@@ -198,7 +198,7 @@ function score(bundlePath,submissionPath,oraclePath){
     const result=spawnSync(compiler,["compile",candidate],{
       cwd:workspace,encoding:"utf8",timeout:180000,maxBuffer:2*1024*1024});
     if(result.status!==0)refuse("Candidate TypeSpec did not compile: "+
-      String(result.stderr??result.stdout).slice(-1300));
+      ("\\nSTDERR:\\n"+String(result.stderr??"")+"\\nSTDOUT:\\n"+String(result.stdout??"")).slice(-3000));
     const newIr=readJson(join(candidate,"tsp-output/@protocolia/compiler/ir.json"));
     const newApi=readJson(join(candidate,"tsp-output/@typespec/openapi3/openapi.json"));
     const oldIr=readJson(join(bundle.root,"protocolia-contract-ir.json"));
