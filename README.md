@@ -32,19 +32,22 @@ review. Read [v1 release scope](docs/releases/v1.0.0.md) and
 ### Generate a supported example
 
 Requires Node.js 24, npm, Docker for running the generated stack and
-Java 21/Maven for `modular-spring`. From a clean checkout:
+Java 21/Maven for `modular-spring`. The Spring build checks both tools before compiling the contract or writing application files. From a clean checkout:
 
 ```sh
 npm ci
-npm run app:build -- examples/vnext/dynamic-order-audited-append \
+npm run app:build -- examples/vnext/dynamic-order-versioned \
   --target nestjs --out /tmp/protocolia-v1-nest
 npm run app:test -- /tmp/protocolia-v1-nest
 ```
 
-This example deliberately uses the non-versioned contract because the
-generic `app:test` cannot yet supply `If-Match`. For the versioned contract
-`examples/vnext/dynamic-order-versioned`, use the dedicated
-PostgreSQL/Chromium acceptance workflow `vnext-b17-versioned-details`.
+For a local compiler and generator check after `npm ci`, run `npm run check:vnext`.
+It compiles the contracts used by the test suite before running its assertions.
+Run `app:test` separately for the generated stack.
+
+For versioned detail mutations, `app:test` reads the parent document and sends
+its ETag in `If-Match`. To exercise stale writes and the generated batch editor
+on both targets, use the [version-aware acceptance workflow](.github/workflows/v11-generic-if-match.yml).
 For Spring Boot use `--target modular-spring` with an empty output directory.
 
 **Architecture:** `@protocolia/domain` TypeSpec decorators → canonical
@@ -60,12 +63,13 @@ historical adapter/spike, **not** the complete v1 runtime.
 - [Release scope, evidence and deferred risks](docs/releases/v1.0.0.md)
 
 
-## Unreleased v1.1 — verified development upgrades
+## Verified development upgrades on main
 
-The `v1.0.0` release above is **immutable**; the following work exists only
-in [Draft PR #55](https://github.com/barbasmarcosi/ProtocolIA/pull/55).
+Use a checkout of `main` for the verified evolution workflow introduced by
+[PR #55](https://github.com/barbasmarcosi/ProtocolIA/pull/55).
+The `v1.0.0` tag preserves the October 20 baseline.
 
-The current development branch adds a generated React bulk editor, a
+The integrated workflow includes a generated React bulk editor, a
 version-aware generic `app:test`, explicit PostgreSQL checkpoint/restore
 rehearsals, and a guarded **`app:evolve:verified`** command. The guarded
 command requires a successful `app:db:preflight` report plus its original

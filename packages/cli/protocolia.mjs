@@ -66,6 +66,9 @@ function main(){
     const java=spawnSync("java",["-version"],{encoding:"utf8"});
     if(java.status!==0||!/version "21[."]/.test((java.stderr||"")+(java.stdout||"")))
       throw Error("Java 21 is required by the modular-spring profile");
+    const maven=spawnSync("mvn",["--version"],{encoding:"utf8",timeout:10000});
+    if(maven.status!==0)
+      throw Error("Maven is required for modular-spring. Install Maven or fix PATH, then verify with mvn --version.");
   }
   if(Number(process.versions.node.split(".")[0])<24)
     throw Error("Node.js 24 is required by the pinned React/Vite toolchain");
