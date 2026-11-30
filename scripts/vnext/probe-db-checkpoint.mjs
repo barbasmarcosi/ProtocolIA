@@ -316,7 +316,6 @@ try{
   assert.equal(statSync(cutoverOverlay).mode&0o077,0);
   const pinnedCompose=[...compose,"-f",join(generated,"compose.yaml"),
     "-f",cutoverOverlay];
-  run("docker",[...pinnedCompose,"config","--quiet"]);
   console.log("PROTOCOLIA_V11_RECOVERY_DRILL_PASS "+JSON.stringify({
     target:afterBuild.target,oldImageRestored:true,
     injectedOutageRecovered:true,noSourceDatabaseMutation:true,
@@ -428,6 +427,8 @@ try{
     "PROTOCOLIA_MIGRATION_DB_PASSWORD="+
       readFileSync(envFile,"utf8").match(/^PROTOCOLIA_DB_PASSWORD=(.+)$/m)[1]
   ].join("\n")+"\n");
+  // Compose interpolates the required principals after their credentials exist.
+  run("docker",[...pinnedCompose,"config","--quiet"]);
   const runtimeRoleState=dbSql("postgres",
     "SELECT (NOT rolsuper AND NOT rolcreaterole AND NOT rolcreatedb)::text FROM pg_roles "+
     "WHERE rolname='protocolia_app_runtime'");
