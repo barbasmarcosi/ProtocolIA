@@ -1,7 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { resolve } from "node:path";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
 
 const cli=resolve("packages/cli/protocolia.mjs");
 function invoke(...args){
@@ -55,4 +57,19 @@ test("A5 refuses to plan evolution of a directory without an ownership seal",()=
   const r=invoke("plan","examples/vnext/taller","examples/vnext/taller");
   assert.notEqual(r.status,0);
   assert.match(r.stderr,/Unsealed output/);
+});
+
+test("Spring build reports missing Maven before compiling or creating output",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"protocolia-cli-toolchain-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  writeFileSync(join(dir,"java"),`#!/bin/sh
+echo 'openjdk version "21.0.1"'
+`,{mode:0o755});
+  const out=join(dir,"app");
+  const result=spawnSync(process.execPath,[cli,"build","examples/vnext/taller",
+    "--target","modular-spring","--out",out],{encoding:"utf8",env:{...process.env,PATH:dir}});
+  assert.equal(result.status,1);
+  assert.match(result.stderr,/Maven is required.*mvn --version/);
+  assert.doesNotMatch(result.stdout,/PROTOCOLIA_EXEC/);
+  assert.equal(existsSync(out),false);
 });

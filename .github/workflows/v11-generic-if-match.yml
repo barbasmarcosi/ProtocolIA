@@ -1,7 +1,7 @@
 name: v1.1-generic-if-match-conformance
 on:
   push:
-    branches: [feature/v1.1-generic-if-match-conformance-20261020]
+    branches: [feature/v1.1-generic-if-match-conformance-20261020, feature/verified-cli-handoff]
     paths:
       - 'packages/cli/**'
       - 'packages/adapters/**'

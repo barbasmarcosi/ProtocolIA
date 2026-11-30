@@ -46,7 +46,7 @@ test("adversarial IR mutations cannot evade owner scope",()=>{
   ir=>{ir.entities[0].fields.find(f=>f.name==="title").reference={target:"PrivateNote",onDelete:"restrict"};}
  ];
  for(const mutate of mutations){const copy=structuredClone(ir);mutate(copy);
-  assert.throws(()=>compileOwnerScopes(copy),/Invalid S1[abc] (?:owner|field)/);
+  assert.throws(()=>compileOwnerScopes(copy),/Invalid S1[abc] (?:owner|field)|Invalid S1d owner relation/);
  }
 });
 test("compilation refuses forgeable owner DTO and unsupported domain operations",()=>{

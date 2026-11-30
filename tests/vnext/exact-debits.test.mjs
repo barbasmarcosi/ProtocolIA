@@ -56,7 +56,7 @@ test("forged reconciliation metadata fails closed",()=>{
     x=>{x.operations.push({name:"bypass",entity:"Wallet",method:"PATCH",path:"/x",capability:"wallets.write",statuses:[200],behavior:{kind:"patchFields",field:"openingBalance",input:"openingBalance"}});}
   ];
   for(const edit of edits){const value=structuredClone(ir);edit(value);
-    assert.throws(()=>compileExactReconciliations(value),/Invalid exact ledger reconciliation|Invalid exact reversal lifecycle/);
+    assert.throws(()=>compileExactReconciliations(value),/Invalid exact ledger reconciliation|Invalid exact reversal lifecycle|Invalid exact charge source reconcileWallet/);
   }
 });
 test("corrupted exact reversal plans fail closed",()=>{

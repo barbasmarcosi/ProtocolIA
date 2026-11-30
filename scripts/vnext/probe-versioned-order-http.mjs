@@ -85,6 +85,16 @@ try{
   assert.equal((await patch(5,1,'"2"')).status,409);
   assert.equal((await patch(5,1,'"3"')).status,200);
   assert.equal((await header()).body.documentVersion,4);
+  // The field precondition still matches. Only the document tag is stale.
+  const staleEdit=await patch(7,5,'"3"');
+  assert.equal(staleEdit.status,409,JSON.stringify(staleEdit));
+  const preserved=await req("GET","/api/order-lines/INITIAL");
+  assert.equal(preserved.status,200);
+  assert.equal(preserved.body.units,5);
+  const preservedParent=await header();
+  assert.equal(preservedParent.status,200);
+  assert.equal(preservedParent.body.documentVersion,4);
+  assert.equal(preservedParent.etag,'"4"');
   const product=await req("PATCH","/api/order-lines/INITIAL/product",
     {product:"Nuevo",expected:"Producto"},{"If-Match":'"4"'});
   assert.equal(product.status,200,JSON.stringify(product));
