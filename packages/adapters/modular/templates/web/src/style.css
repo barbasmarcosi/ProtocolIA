@@ -121,7 +121,7 @@ button:hover:not(:disabled){background:var(--primary-hover);box-shadow:0 5px 12p
 button:active:not(:disabled){transform:translateY(1px)}
 button.ghost{border:1px solid #dbe5f5;background:#f0f5ff;color:#2756ad;box-shadow:none}
 button.ghost:hover:not(:disabled){background:#e2ecff;border-color:#bed1f5;box-shadow:none}
-button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
 button:disabled{opacity:.52;cursor:not-allowed;box-shadow:none}
 .field{gap:7px;margin-bottom:0;color:#42516a;font-weight:560;font-size:.88rem}
 .fields{gap:18px 16px}
