@@ -113,6 +113,16 @@ async function auditAccessibility(page,state){
     id:rule.id,impact:rule.impact,
     nodes:rule.nodes.map(node=>({target:node.target,summary:node.failureSummary}))
   }));
+  for(const rule of result.incomplete){
+    console.log("PROTOCOLIA_WORKSHOP_AXE_REVIEW "+JSON.stringify({
+      state,id:rule.id,nodes:rule.nodes.map(node=>({
+        target:node.target,html:node.html,
+        checks:[...node.any,...node.all,...node.none].map(check=>({
+          id:check.id,message:check.message,data:check.data
+        }))
+      }))
+    }));
+  }
   assert.deepEqual(violations,[],"Accessibility violations at "+state);
   console.log("PROTOCOLIA_WORKSHOP_AXE_PASS "+JSON.stringify({
     state,version:result.testEngine.version,passes:result.passes.length,
