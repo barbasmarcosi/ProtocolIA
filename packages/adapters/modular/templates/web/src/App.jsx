@@ -1874,7 +1874,7 @@ export default function App(){
             <h3 className="form-section-title">Renglones</h3>
             <p className="field-help">Agregá los renglones necesarios. Se guardan todos con la cabecera, o no se guarda ninguno.</p>
             {detailRows.map((row,index)=><div className="form-section" key={index}
-              data-testid={"detail-row-"+index} aria-label={"Renglón "+(index+1)}>
+              data-testid={"detail-row-"+index} role="group" aria-label={"Renglón "+(index+1)}>
               <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:12}}>
                 <strong>Renglón {index+1}</strong>
                 <button type="button" className="ghost" disabled={loading||detailRows.length===1}
