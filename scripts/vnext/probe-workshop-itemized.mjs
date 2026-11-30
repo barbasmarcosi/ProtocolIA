@@ -110,13 +110,40 @@ async function browserSmoke(){
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.goto(base+"/",{waitUntil:"domcontentloaded"});
-    await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
-    await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
-    await page.getByRole("button",{name:"Entrar"}).click();
+    await page.getByRole("textbox",{name:"Usuario",exact:true}).focus();
+    await page.keyboard.type(env.PROTOCOLIA_MANAGER_USERNAME);
+    await page.keyboard.press("Tab");
+    assert.equal(await page.getByLabel("Contraseña",{exact:true}).evaluate(
+      element=>element===document.activeElement),true,"Tab must reach the password field");
+    await page.keyboard.type(env.PROTOCOLIA_MANAGER_PASSWORD);
+    await page.keyboard.press("Enter");
     const nav=page.getByRole("navigation",{name:"Secciones de la aplicación"});
     await nav.waitFor({timeout:30000});
-    await nav.getByRole("button",{name:"Órdenes de trabajo",exact:true}).click();
-    await page.getByTestId("open-create").click();
+    const orders=nav.getByRole("button",{name:"Órdenes de trabajo",exact:true});
+    await orders.focus();
+    await page.keyboard.press("Enter");
+    const opener=page.getByTestId("open-create");
+    await opener.focus();
+    await page.keyboard.press("Enter");
+    const dialog=page.getByTestId("create-dialog");
+    await dialog.waitFor({timeout:20000});
+    await page.waitForFunction(()=>document.querySelector(
+      '[data-testid="create-dialog"]')?.contains(document.activeElement));
+    const close=dialog.getByRole("button",{name:"Cerrar creación",exact:true});
+    await close.focus();
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await dialog.evaluate(element=>element.contains(document.activeElement)),
+      true,"Reverse Tab must remain within the modal");
+    await page.keyboard.press("Tab");
+    assert.equal(await dialog.evaluate(element=>element.contains(document.activeElement)),
+      true,"Tab must remain within the modal");
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({state:"hidden"});
+    await page.waitForFunction(()=>document.querySelector(
+      '[data-testid="open-create"]')===document.activeElement);
+    assert.equal(await opener.evaluate(element=>element===document.activeElement),
+      true,"Closing creation must restore keyboard focus");
+    await page.keyboard.press("Enter");
     const form=page.getByTestId("create-form-WorkOrder");
     await form.waitFor({timeout:20000});
     for(const field of ["openingBalance","available","chargeTotal"])
@@ -128,6 +155,7 @@ async function browserSmoke(){
     await page.getByTestId("add-detail-row").click();
     assert.equal(await page.getByTestId("detail-row-1").count(),1);
     assert.deepEqual(errors,[],"Generated mobile UI must have zero JS exceptions");
+    console.log("PROTOCOLIA_S2B_KEYBOARD_DIALOG_PASS");
     console.log("PROTOCOLIA_S2B_ITEMIZED_MOBILE_PASS");
   }finally{await browser.close();}
 }
@@ -165,6 +193,15 @@ async function previewMobileSmoke(){
     await page.getByTestId("exact-adjustment-toggle").click();
     const form=page.getByTestId("exact-adjustment-form");
     await form.getByTestId("exact-adjustment-direction").selectOption("increase");
+    const direction=form.getByLabel("Tipo de corrección",{exact:true});
+    await direction.focus();
+    await page.keyboard.press("Tab");
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await direction.evaluate(element=>{
+      const style=getComputedStyle(element);
+      return element===document.activeElement&&style.outlineStyle==="solid"&&
+        parseFloat(style.outlineWidth)>=3;
+    }),true,"Native selects must expose a visible keyboard focus indicator");
     await form.getByTestId("exact-adjustment-amount").fill("0.05");
     await form.getByTestId("exact-adjustment-reason").fill(
       "Corrección autorizada y aprobada en navegador móvil");
