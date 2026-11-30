@@ -139,6 +139,8 @@ async function browserSmoke(){
       true,"Tab must remain within the modal");
     await page.keyboard.press("Escape");
     await dialog.waitFor({state:"hidden"});
+    await page.waitForFunction(()=>document.querySelector(
+      '[data-testid="open-create"]')===document.activeElement);
     assert.equal(await opener.evaluate(element=>element===document.activeElement),
       true,"Closing creation must restore keyboard focus");
     await page.keyboard.press("Enter");
