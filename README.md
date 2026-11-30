@@ -41,6 +41,10 @@ npm run app:build -- examples/vnext/dynamic-order-versioned \
 npm run app:test -- /tmp/protocolia-v1-nest
 ```
 
+With `--passport`, requirements and decision declarations are validated against
+the compiled IR before application generation. Invalid declarations leave the
+application output untouched so you can correct them and retry.
+
 For a local compiler and generator check after `npm ci`, run `npm run check:vnext`.
 It compiles the contracts used by the test suite before running its assertions.
 Run `app:test` separately for the generated stack.
