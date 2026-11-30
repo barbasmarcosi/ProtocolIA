@@ -9,8 +9,8 @@ Owner acceptance for daily workshop use remains pending.
 
 | Area | Completion evidence | Current status |
 | --- | --- | --- |
-| Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | Existing CI coverage, repeat with Passport in this increment |
-| Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | Implemented, local tests pass, CI pending |
+| Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
+| Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
 | Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | Versioned-document profile verified in PR 183, workshop-specific evolution pending |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Existing mobile acceptance, accessibility review pending |
@@ -45,3 +45,18 @@ A consolidated release can describe only the supported and verified scope.
 
 The immutable v1.0.0 tag and historical evidence remain the baseline for their
 original claims. Current acceptance should link the exact tested commit and run.
+
+## Verified handoff increment
+
+Commit 8adb00380578caa5bc265980ca541d6b868b8d31 passed all nine PR
+workflows. Workshop generation with Passport, HTTP/PostgreSQL behavior and mobile
+acceptance passed on both targets in
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46464998053.
+Source-handoff evolution and isolated recovery also passed their existing
+fixtures in runs 46464998083 and 46464998110. Those fixtures do not substitute
+for workshop-specific evolution acceptance.
+
+Local verification passed 20 Passport tests and 8 regeneration tests.
+The documented verification command was executed with bundled requirements
+and decisions. Existing root guidance is preserved by refusing replacement,
+and subsequent manual modification is rejected by the ownership seal.
