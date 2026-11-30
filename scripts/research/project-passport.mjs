@@ -169,6 +169,10 @@ function expected(irPath,mappingPath,decisionsPath){
 }
 function location(out,ir,req){const d=resolve(out);check(d!==resolve(ir)&&d!==resolve(req||"__missing__"),"output aliases input");if(existsSync(d))check(lstatSync(d).isDirectory()&&!lstatSync(d).isSymbolicLink(),"unsafe output directory");return d;}
 function enumerate(root){const found=[];function walk(dir){for(const e of readdirSync(dir,{withFileTypes:true})){check(!e.isSymbolicLink(),"symlink artifact");const p=join(dir,e.name);if(e.isDirectory())walk(p);else{check(e.isFile(),"invalid artifact");found.push(relative(root,p).split(sep).join("/"));}}}walk(root);return found.sort();}
+export function validatePassportInputs(ir,map,decisions){
+ const {lock}=expected(ir,map,decisions);
+ return lock.source;
+}
 export function generatePassport(ir,out,map,decisions){
  const {files,lock}=expected(ir,map,decisions),dest=location(out,ir,map);
  check(!existsSync(dest)||readdirSync(dest).length===0,"output directory must be empty");

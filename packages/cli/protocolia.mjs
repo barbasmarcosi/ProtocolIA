@@ -5,6 +5,7 @@ import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { sealApp } from "./ownership.mjs";
 import { bundlePassport } from "./passport-bundle.mjs";
+import { validatePassportInputs } from "../../scripts/research/project-passport.mjs";
 import { createHash } from "node:crypto";
 import { dirname, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -80,6 +81,8 @@ function main(){
   const openapiPath=join(base,"@typespec/openapi3/openapi.json");
   if(!existsSync(irPath)||!existsSync(openapiPath))
     throw Error("TypeSpec emitters did not produce IR and official OpenAPI3");
+  if(passport)
+    validatePassportInputs(irPath,passportRequirements,passportDecisions);
   const generator=target==="nestjs"?"packages/adapters/nest/generate.mjs":
     "packages/adapters/modular/generate.mjs";
   run(process.execPath,[join(repoRoot,generator),irPath,openapiPath,out]);

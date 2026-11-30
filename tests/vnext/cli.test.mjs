@@ -73,3 +73,22 @@ echo 'openjdk version "21.0.1"'
   assert.doesNotMatch(result.stdout,/PROTOCOLIA_EXEC/);
   assert.equal(existsSync(out),false);
 });
+
+test("Invalid Passport declarations fail before generating an application",t=>{
+  const dir=mkdtempSync(join(tmpdir(),"protocolia-cli-passport-"));
+  t.after(()=>rmSync(dir,{recursive:true,force:true}));
+  const requirements=join(dir,"requirements.json");
+  writeFileSync(requirements,JSON.stringify({
+    schemaVersion:"protocolia-requirements/v1",
+    requirements:[{id:"REQ-1",text:"Unmapped requirement",origin:"explicit_owner",
+      evidenceRefs:[],operations:["nonexistentOperation"]}]
+  }));
+  const out=join(dir,"app");
+  const result=spawnSync(process.execPath,[cli,"build","examples/vnext/taller",
+    "--target","nestjs","--out",out,"--passport","--passport-requirements",requirements],
+    {encoding:"utf8",timeout:120000});
+  assert.equal(result.status,1,result.stderr);
+  assert.match(result.stderr,/unknown mapped operation/);
+  assert.doesNotMatch(result.stdout,/PROJECT_GENERATED|npm install/);
+  assert.equal(existsSync(out),false);
+});
