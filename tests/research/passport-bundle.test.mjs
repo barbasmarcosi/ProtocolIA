@@ -72,6 +72,11 @@ test("opt-in Passport builds immutable source snapshots and seals every doc",()=
     "--requirements",reqSnap,"--decisions",decSnap],{encoding:"utf8"});
   assert.equal(portable.status,0,portable.stderr);
   assert.match(portable.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+  assert.match(readFileSync(join(app,"AGENTS.md"),"utf8"),/PROJECT_HANDOFF.md/);
+  const command=readFileSync(join(app,"PROJECT_HANDOFF.md"),"utf8")
+    .split("\n").find(line=>line.startsWith("3. ")).split("verify documents: ")[1];
+  const documented=spawnSync(process.execPath,command.split(" ").slice(1),{cwd:app,encoding:"utf8"});
+  assert.equal(documented.status,0,documented.stderr);
   sealApp(app);verifyApp(app);
   writeFileSync(req,JSON.stringify({...requirements(),requirements:[]}));
   // External files are no longer needed for verification of this app bundle.
@@ -150,4 +155,16 @@ test("TypeSpec snapshot refuses unsafe directory entries",()=>fixture(({app,opti
   writeFileSync(projectFile,"{}");
   assert.throws(()=>bundlePassport(app,options),/Only TypeSpec/);
   assert.equal(existsSync(join(app,"protocolia-contract-source")),false);
+}));
+
+test("root agent guidance is protected and existing instructions are preserved",()=>fixture(({app,options})=>{
+  writeFileSync(join(app,"AGENTS.md"),"Existing instructions");
+  assert.throws(()=>bundlePassport(app,options),/replace existing/);
+  assert.equal(readFileSync(join(app,"AGENTS.md"),"utf8"),"Existing instructions");
+  assert.equal(existsSync(join(app,"passport")),false);
+  rmSync(join(app,"AGENTS.md"));
+  bundlePassport(app,options);
+  sealApp(app);
+  writeFileSync(join(app,"AGENTS.md"),"changed");
+  assert.throws(()=>verifyApp(app),/Managed files modified/);
 }));
