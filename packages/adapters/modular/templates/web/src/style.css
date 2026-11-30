@@ -121,7 +121,7 @@ button:hover:not(:disabled){background:var(--primary-hover);box-shadow:0 5px 12p
 button:active:not(:disabled){transform:translateY(1px)}
 button.ghost{border:1px solid #dbe5f5;background:#f0f5ff;color:#2756ad;box-shadow:none}
 button.ghost:hover:not(:disabled){background:#e2ecff;border-color:#bed1f5;box-shadow:none}
-button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,summary:focus-visible,.scroll:focus-visible{outline:3px solid var(--ring);outline-offset:3px}
 button:disabled{opacity:.52;cursor:not-allowed;box-shadow:none}
 .field{gap:7px;margin-bottom:0;color:#42516a;font-weight:560;font-size:.88rem}
 .fields{gap:18px 16px}
@@ -146,7 +146,7 @@ input:read-only{background:#f6f8fd;color:#607089;cursor:default}
 .data-table-scroll{border-radius:10px;overflow-x:auto}
 .data-table{font-size:.89rem}
 .data-table thead th{text-transform:none;font-size:.75rem;font-weight:750;
-  letter-spacing:.025em;color:#6e809a;padding:15px 12px;border-bottom:1px solid var(--line);
+  letter-spacing:.025em;color:#52637d;padding:15px 12px;border-bottom:1px solid var(--line);
   background:#f8fafd}
 .data-table tbody tr{transition:background-color .15s}
 .data-table tbody tr:hover{background:#f6f9ff}

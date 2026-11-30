@@ -8,6 +8,7 @@ import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
+import {createRequire} from "node:module";
 
 const root=resolve(process.argv[2]??"");
 const build=JSON.parse(readFileSync(join(root,"protocolia-build.json"),"utf8"));
@@ -102,6 +103,22 @@ async function balance(number){
   assert.equal(cents(record.available),cents(snapshot.available));
   return {record,snapshot};
 }
+async function auditAccessibility(page,state){
+  const require=createRequire(import.meta.url);
+  await page.addScriptTag({path:require.resolve("axe-core/axe.min.js")});
+  const result=await page.evaluate(async()=>window.axe.run(document,{
+    runOnly:{type:"tag",values:["wcag2a","wcag2aa","wcag21aa"]}
+  }));
+  const violations=result.violations.map(rule=>({
+    id:rule.id,impact:rule.impact,
+    nodes:rule.nodes.map(node=>({target:node.target,summary:node.failureSummary}))
+  }));
+  assert.deepEqual(violations,[],"Accessibility violations at "+state);
+  console.log("PROTOCOLIA_WORKSHOP_AXE_PASS "+JSON.stringify({
+    state,version:result.testEngine.version,passes:result.passes.length,
+    manualReview:result.incomplete.map(rule=>rule.id)
+  }));
+}
 async function browserSmoke(){
   if(process.env.PROTOCOLIA_BROWSER_VERIFY!=="true")return;
   const {chromium}=await import("playwright");
@@ -110,6 +127,8 @@ async function browserSmoke(){
     const page=await browser.newPage({viewport:{width:390,height:844}});
     const errors=[];page.on("pageerror",e=>errors.push(e.message));
     await page.goto(base+"/",{waitUntil:"domcontentloaded"});
+    await page.getByRole("textbox",{name:"Usuario",exact:true}).waitFor();
+    await auditAccessibility(page,"login");
     await page.getByRole("textbox",{name:"Usuario",exact:true}).focus();
     await page.keyboard.type(env.PROTOCOLIA_MANAGER_USERNAME);
     await page.keyboard.press("Tab");
@@ -123,6 +142,13 @@ async function browserSmoke(){
     await orders.focus();
     await page.keyboard.press("Enter");
     const opener=page.getByTestId("open-create");
+    await opener.waitFor();
+    await auditAccessibility(page,"work-orders");
+    const tableRegion=page.getByRole("region",{name:"Registros de Órdenes de trabajo",exact:true});
+    await tableRegion.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(()=>document.querySelector(
+      '.records-panel .data-table-scroll')?.scrollLeft>0);
     await opener.focus();
     await page.keyboard.press("Enter");
     const dialog=page.getByTestId("create-dialog");
@@ -154,6 +180,7 @@ async function browserSmoke(){
     assert.equal(await rows.count(),1);
     await page.getByTestId("add-detail-row").click();
     assert.equal(await page.getByTestId("detail-row-1").count(),1);
+    await auditAccessibility(page,"create-work-order-two-lines");
     assert.deepEqual(errors,[],"Generated mobile UI must have zero JS exceptions");
     console.log("PROTOCOLIA_S2B_KEYBOARD_DIALOG_PASS");
     console.log("PROTOCOLIA_S2B_ITEMIZED_MOBILE_PASS");
