@@ -113,6 +113,18 @@ async function auditAccessibility(page,state){
     id:rule.id,impact:rule.impact,
     nodes:rule.nodes.map(node=>({target:node.target,summary:node.failureSummary}))
   }));
+  for(const rule of result.incomplete){
+    console.log("PROTOCOLIA_WORKSHOP_AXE_REVIEW "+JSON.stringify({
+      state,id:rule.id,nodes:rule.nodes.map(node=>({
+        target:node.target,html:node.html,
+        checks:[...node.any,...node.all,...node.none].map(check=>({
+          id:check.id,message:check.message,data:check.data
+        }))
+      }))
+    }));
+  }
+  assert.deepEqual(result.incomplete.filter(rule=>rule.id==="aria-prohibited-attr"),[],
+    "Named controls must have supported ARIA semantics at "+state);
   assert.deepEqual(violations,[],"Accessibility violations at "+state);
   console.log("PROTOCOLIA_WORKSHOP_AXE_PASS "+JSON.stringify({
     state,version:result.testEngine.version,passes:result.passes.length,
@@ -180,6 +192,11 @@ async function browserSmoke(){
     assert.equal(await rows.count(),1);
     await page.getByTestId("add-detail-row").click();
     assert.equal(await page.getByTestId("detail-row-1").count(),1);
+    for(const index of [0,1]){
+      const group=page.getByRole("group",{name:"Renglón "+(index+1),exact:true});
+      assert.equal(await group.count(),1,"Each detail row must have an accessible group name");
+      assert.equal(await group.getAttribute("data-testid"),"detail-row-"+index);
+    }
     await auditAccessibility(page,"create-work-order-two-lines");
     assert.deepEqual(errors,[],"Generated mobile UI must have zero JS exceptions");
     console.log("PROTOCOLIA_S2B_KEYBOARD_DIALOG_PASS");
