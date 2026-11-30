@@ -4,7 +4,16 @@
 
 ProtocolIA is a provider-independent research and engineering project for compiling typed software contracts into deterministic artifacts, and into narrowly constrained, auditable local action plans (v0.4). A separate experimental read-only Docker tool is supported only via a trusted host; arbitrary privileged/external agent tools remain unsupported. It is **not** a general-purpose programming language, a replacement for LLMs, or an autonomous coding agent.
 
-## ProtocolIA v1.0.0 — TypeSpec-to-application generator (2026-10-20)
+## Current development workflow
+
+`main` includes version-aware CLI conformance, generated bulk editing,
+verified additive evolution, and optional Passport bundles with TypeSpec sources.
+Build with `--passport` to include root `AGENTS.md` guidance and
+`PROJECT_HANDOFF.md` verification commands for a repository-equipped agent.
+See the [product completion checklist](docs/vnext/PRODUCT_COMPLETION.md)
+for acceptance criteria and remaining product decisions.
+
+## Historical v1.0.0 baseline (2026-10-20)
 
 **First bounded, reproducible vNext release.** ProtocolIA compiles validated
 TypeSpec contracts into semantic IR/OpenAPI and can generate functioning

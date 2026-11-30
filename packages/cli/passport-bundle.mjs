@@ -24,7 +24,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
      names.has("protocolia-contract-source")||
      names.has("protocolia-contract-source.lock.json")||
      names.has("protocolia-contract-source-verify.mjs")||
-     names.has("PROJECT_HANDOFF.md"))
+     names.has("PROJECT_HANDOFF.md")||names.has("AGENTS.md"))
     throw Error("Refusing to replace existing Passport or source files");
   const ir=join(root,"protocolia-contract-ir.json");
   checkedInput(ir,"generated IR");
@@ -68,6 +68,21 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     "contract-source-snapshot.mjs");
   writeFileSync(join(root,"protocolia-contract-source-verify.mjs"),
     checkedInput(sourceVerifier,"TypeSpec source verifier"),{flag:"wx"});
+  writeFileSync(join(root,"AGENTS.md"),[
+    "# Generated ProtocolIA application","",
+    "Start with PROJECT_HANDOFF.md, then passport/PROJECT_PASSPORT.md and",
+    "passport/AGENTS.md for architecture, capabilities, decisions and limits.",
+    "The reviewed TypeSpec contract is the source of truth. IR, OpenAPI,",
+    "backend, UI and Passport are generated artifacts covered by an ownership seal.",
+    "Use the commands in PROJECT_HANDOFF.md to verify and rebuild the application.",
+    "Make contract changes in a separate source workspace. Keep application",
+    "extensions in extensions/ and local credentials in .env.",
+    "Use the repository's verified evolution procedure for an existing database.",
+    "Record unresolved business decisions in the decision ledger before claiming coverage.",""
+  ].join("\n"),{flag:"wx"});
+  const passportCommand="node protocolia-passport-verify.mjs verify --ir protocolia-contract-ir.json --out passport"+
+    (reqPath?" --requirements protocolia-passport-inputs/requirements.json":"")+
+    (decisionPath?" --decisions protocolia-passport-inputs/decisions.json":"");
   writeFileSync(join(root,"PROJECT_HANDOFF.md"),[
     "# ProtocolIA application handoff","",
     "This folder contains generated code, canonical contract bytes, and an",
@@ -75,8 +90,8 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     "## Begin without any prior chats","",
     "1. Read passport/PROJECT_PASSPORT.md and passport/AGENTS.md.",
     "2. Verify the TypeSpec source: node protocolia-contract-source-verify.mjs verify protocolia-contract-source protocolia-contract-source.lock.json",
-    "3. Verify documents: node protocolia-passport-verify.mjs verify --ir protocolia-contract-ir.json --out passport",
-    "4. For any bundled declarations, pass --requirements protocolia-passport-inputs/requirements.json and/or --decisions protocolia-passport-inputs/decisions.json to the Passport verifier.",
+    "3. From this application directory, verify documents: "+passportCommand,
+    "4. Read protocolia-build.json for the target, compiler versions and contract hashes.",
     "5. Inspect protocolia-contract-source/contracts/*.tsp and tspconfig.yaml.",
     "6. Copy the contract-source folder to a separate new project, then use a",
     "   compatible pinned ProtocolIA toolchain to rebuild and test both targets.",

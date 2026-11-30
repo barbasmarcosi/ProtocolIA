@@ -40,7 +40,14 @@ jobs:
       - name: Compile original and new exact-typed contract tests
         run: npm run build:vnext && node --test tests/vnext/financial-itemized.test.mjs
       - name: Generate independent itemized workshop application
-        run: npm run app:build -- examples/vnext/workshop-itemized-guard --target ${{ matrix.target }} --out "${{ runner.temp }}/itemized-app"
+        run: npm run app:build -- examples/vnext/workshop-itemized-guard --target ${{ matrix.target }} --out "${{ runner.temp }}/itemized-app" --passport
+      - name: Verify practical agent handoff
+        working-directory: ${{ runner.temp }}/itemized-app
+        run: |
+          test -s AGENTS.md
+          test -s PROJECT_HANDOFF.md
+          node protocolia-contract-source-verify.mjs verify protocolia-contract-source protocolia-contract-source.lock.json
+          node protocolia-passport-verify.mjs verify --ir protocolia-contract-ir.json --out passport
       - name: Generic generated app conformance on isolated PostgreSQL
         run: npm run app:test -- "${{ runner.temp }}/itemized-app"
       - name: Install deterministic Chromium
