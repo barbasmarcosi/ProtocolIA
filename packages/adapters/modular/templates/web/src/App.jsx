@@ -565,7 +565,7 @@ function DetailLinesPanel({child,operation,filter,identity,auth,editOps=[],paren
         {subtotal!==null&&<p data-testid="detail-lines-subtotal" className="field-help">
           Suma de {fieldLabel(quantity).toLowerCase()} en esta página: {subtotal.toLocaleString("es-AR")}
         </p>}
-        <div className="scroll data-table-scroll">
+        <div className="scroll data-table-scroll" tabIndex={0} role="region" aria-label="Renglones relacionados">
           <table className="data-table"><thead><tr>{columns.map(field=>
             <th scope="col" key={field.name}>{fieldLabel(field)}</th>)}
             {(writableEdits.length>0||canDelete)&&<th scope="col">Acciones</th>}</tr></thead>
@@ -1758,7 +1758,7 @@ export default function App(){
           {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
           <button className="ghost" onClick={refresh}>Actualizar</button></div></div>
         {loading&&<div className="list-loading"><LoadingIndicator message="Actualizando registros…"/></div>}
-        <div className="scroll data-table-scroll"><table className="data-table"><thead><tr>{tableColumns.map(f=><th key={f.name} scope="col">{fieldLabel(f)}</th>)}<th scope="col" className="table-action">Acción</th></tr></thead>
+        <div className="scroll data-table-scroll" tabIndex={0} role="region" aria-label={"Registros de "+(active.view||active.entity.name)}><table className="data-table"><thead><tr>{tableColumns.map(f=><th key={f.name} scope="col">{fieldLabel(f)}</th>)}<th scope="col" className="table-action">Acción</th></tr></thead>
         <tbody>{items.map(item=><tr key={item[active.entity.publicIdentity]}>
           {tableColumns.map(f=><td key={f.name}>{displayCell(f,item[f.name],referenceOptions)}</td>)}
           <td className="table-action"><button className="ghost" data-testid={"open-detail-"+item[active.entity.publicIdentity]} onClick={event=>{detailOpener.current=event.currentTarget;setError("");setNotice("");setAuditOffset(0);setSelected(item);setDetailOpen(true);setRename(String(operations.patchFields?item[operations.patchFields.behavior.field]??"": ""));setCompoundEdit(Object.fromEntries((operations.patchTogether?.behavior.input??"").split(",").filter(Boolean).map(name=>[name,String(item[name]??"")])));setReassigned(String(operations.reassignReference?item[operations.reassignReference.behavior.field]??"":""));}}>Detalle</button></td>
@@ -2042,7 +2042,7 @@ export default function App(){
           <div className="heading"><h3>Historial de cambios <span className="muted">({auditTotal})</span></h3></div>
           {auditBusy&&<div className="list-loading"><LoadingIndicator message="Cargando historial…"/></div>}
           {auditError&&<p role="alert" className="message error">{auditError}</p>}
-          {!auditBusy&&!auditError&&<div className="scroll"><table aria-label="Historial de cambios">
+          {!auditBusy&&!auditError&&<div className="scroll" tabIndex={0} role="region" aria-label="Historial de cambios"><table aria-label="Historial de cambios">
             <thead><tr><th>Fecha</th><th>Usuario</th><th>Operación</th><th>Campo</th><th>Antes</th><th>Después</th></tr></thead>
             <tbody>{auditItems.map(entry=><tr key={entry.id}>
               <td>{entry.occurredAt}</td><td>{entry.actor}</td><td>{entry.operationName}</td>

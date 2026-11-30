@@ -144,6 +144,11 @@ async function browserSmoke(){
     const opener=page.getByTestId("open-create");
     await opener.waitFor();
     await auditAccessibility(page,"work-orders");
+    const tableRegion=page.getByRole("region",{name:"Registros de Órdenes de trabajo",exact:true});
+    await tableRegion.focus();
+    await page.keyboard.press("ArrowRight");
+    await page.waitForFunction(()=>document.querySelector(
+      '.records-panel .data-table-scroll')?.scrollLeft>0);
     await opener.focus();
     await page.keyboard.press("Enter");
     const dialog=page.getByTestId("create-dialog");
