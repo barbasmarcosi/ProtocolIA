@@ -10,8 +10,23 @@ operation remain pending. The immutable v1.0.0 tag retains its historical scope.
 Use Node 24, npm and Docker Compose. Spring additionally requires Java 21 and
 Maven. Install the repository dependencies from its lockfile.
 
-Run from a ProtocolIA checkout. Choose output directories that do not exist or
-are empty and are outside the source project.
+Run from a ProtocolIA checkout. Before installing dependencies or generating an
+application, diagnose the tools for the selected target:
+
+```sh
+npm run app:doctor -- --target nestjs
+npm run app:doctor -- --target modular-spring
+```
+
+The command checks Node, npm, Docker Compose and daemon access; Spring also
+checks Java 21 and Maven. It reports all failed checks with corrective commands
+and exits nonzero if any fail. Each external probe has a ten-second timeout.
+It does not install tools, start containers or change a database. A PASS covers
+tool availability only, not dependencies, network access or application behavior.
+Node 24 is the verified baseline; the existing builder allows newer Node majors.
+
+Choose output directories that do not exist or are empty and are outside the
+source project.
 
 ```sh
 npm ci
@@ -105,3 +120,17 @@ must pass their own compatibility and preservation checks. Accessibility tools
 still report cases involving gradients, clipping and modal focus guards for
 review. Screen-reader testing and owner acceptance for daily work remain open.
 See PRODUCT_COMPLETION.md for the tracked completion criteria.
+
+## Source candidate access
+
+The workshop workflow packages its exact tested commit only after both targets
+pass. Its Actions artifact contains a source archive, `candidate.json` and
+`SHA256SUMS`; it expires after 30 days. Actions downloads require GitHub access
+to the repository and an authenticated session. They are not a public installer.
+If a download link is unavailable, continue from a repository checkout; the
+artifact is not required for the development workflow above.
+
+After downloading and unzipping the artifact, run `sha256sum --check SHA256SUMS`
+before extracting `protocolia-source.tar.gz`. Read the manifest's commit, CI run
+and limitations. For PR runs the commit is the tested merge ref, which may differ
+from the final main merge commit. Dependencies and the toolchain are still needed.

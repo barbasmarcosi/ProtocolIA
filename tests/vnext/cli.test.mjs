@@ -83,10 +83,17 @@ test("Invalid Passport declarations fail before generating an application",t=>{
     requirements:[{id:"REQ-1",text:"Unmapped requirement",origin:"explicit_owner",
       evidenceRefs:[],operations:["nonexistentOperation"]}]
   }));
+  // check:vnext already builds the workspace before parallel tests. Avoid a
+  // second tsc rewriting shared dist files while other tests import the emitter.
+  // Reject any install/build in generated output: invalid Passport must stop first.
+  writeFileSync(join(dir,"npm"),`#!/bin/sh
+if [ "$1" = "run" ] && [ "$2" = "build:vnext" ]; then exit 0; fi
+exit 97
+`,{mode:0o755});
   const out=join(dir,"app");
   const result=spawnSync(process.execPath,[cli,"build","examples/vnext/taller",
     "--target","nestjs","--out",out,"--passport","--passport-requirements",requirements],
-    {encoding:"utf8",timeout:120000});
+    {encoding:"utf8",timeout:120000,env:{...process.env,PATH:dir+":"+process.env.PATH}});
   assert.equal(result.status,1,result.stderr);
   assert.match(result.stderr,/unknown mapped operation/);
   assert.doesNotMatch(result.stdout,/PROJECT_GENERATED|npm install/);

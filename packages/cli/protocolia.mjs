@@ -129,7 +129,10 @@ function main(){
   console.log("PROTOCOLIA_APP_BUILD_SUCCESS "+JSON.stringify({output:out,...metadata}));
 }
 try {
-  if(process.argv[2]==="evolve:verified"){
+  if(process.argv[2]==="doctor"){
+    const {doctor}=await import("./doctor.mjs");
+    doctor(process.argv.slice(3));
+  }else if(process.argv[2]==="evolve:verified"){
     if(process.argv.length!==9||process.argv[5]!=="--checkpoint"||
        process.argv[7]!=="--report")
       throw Error("Usage: protocolia evolve:verified <TypeSpec-project> <generated-dir> --checkpoint <archive.dump> --report <passed-report.json>");
