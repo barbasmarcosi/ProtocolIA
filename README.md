@@ -10,6 +10,7 @@ ProtocolIA is a provider-independent research and engineering project for compil
 verified additive evolution, and optional Passport bundles with TypeSpec sources.
 Build with `--passport` to include root `AGENTS.md` guidance and
 `PROJECT_HANDOFF.md` verification commands for a repository-equipped agent.
+Follow the [current workshop guide](docs/vnext/WORKSHOP_GUIDE.md) for generation, handoff and verified evolution.
 See the [product completion checklist](docs/vnext/PRODUCT_COMPLETION.md)
 for acceptance criteria and remaining product decisions.
 
@@ -91,7 +92,7 @@ before replacing generated artifacts. The legacy `app:evolve` is retained
 for development and is **not** protected by that gate.
 
 For supported additive TypeSpec changes, follow the four explicit steps in
-[the verified evolution runbook](docs/vnext/evidence/V11_VERIFIED_EVOLUTION_GATE_20261021.md). This is a local integrity barrier,
+[the current workshop evolution guide](docs/vnext/WORKSHOP_GUIDE.md). This is a local integrity barrier,
 not signed production authorization or a universal rollback mechanism.
 
 
