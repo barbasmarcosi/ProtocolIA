@@ -2,7 +2,7 @@
 // consumer configuration and extensions live in intentionally separate paths.
 import {createHash} from "node:crypto";
 import {readFileSync,readdirSync,writeFileSync,lstatSync} from "node:fs";
-import {join,relative,sep} from "node:path";
+import {join,relative,sep,resolve} from "node:path";
 
 const generatedSql=[
   "protocolia-provider-journal-runtime-isolation.sql",
@@ -63,7 +63,7 @@ export function sealApp(folder){
   writeFileSync(join(folder,"protocolia-ownership.json"),JSON.stringify(seal,null,2)+"\n");
   return seal;
 }
-export function verifyApp(folder){
+function verifyOwnership(folder,allowLegacySql=false){
   const location=join(folder,"protocolia-ownership.json");
   if(!checkedStat(folder,"protocolia-ownership.json"))throw Error("Unsealed output: existing application cannot be safely evolved");
   const record=JSON.parse(readFileSync(location,"utf8"));
@@ -72,7 +72,7 @@ export function verifyApp(folder){
   const actual=managedDigests(folder),expected=record.files;
   const missing=Object.keys(expected).filter(p=>actual[p]!==expected[p]);
   const added=Object.keys(actual).filter(p=>!Object.hasOwn(expected,p));
-  if(missing.length||added.length)
+  if(missing.length||added.some(path=>!allowLegacySql||!generatedSql.includes(path)))
     throw Error("Managed files modified/removed/added; refusing overwrite. Changed: "+
       [...missing,...added].join(", "));
   // The only consumer-owned areas are extensions/ and the local .env.
@@ -89,4 +89,26 @@ export function verifyApp(folder){
       throw Error("Unexpected consumer file outside extensions/: "+entry.name);
   }
   return record;
+}
+
+export function verifyApp(folder){return verifyOwnership(folder);}
+
+export function upgradeLegacySeal(folder,reference,backup){
+  folder=resolve(folder);reference=resolve(reference);backup=resolve(backup);
+  if(folder===reference)throw Error("Reference must be a separate clean regeneration");
+  for(const root of [folder,reference])
+    if(backup===root||backup.startsWith(root+sep))throw Error("Backup must be outside both application directories");
+  verifyApp(reference);
+  const old=verifyOwnership(folder,true);
+  const actual=managedDigests(folder),clean=managedDigests(reference);
+  const different=[...new Set([...Object.keys(actual),...Object.keys(clean)])]
+    .filter(path=>actual[path]!==clean[path]);
+  if(different.length)throw Error("Regenerated reference differs; review required: "+different.join(", "));
+  const added=Object.keys(actual).filter(path=>!Object.hasOwn(old.files,path));
+  if(!added.length)throw Error("No legacy SQL seal omissions to upgrade");
+  // Preserve original evidence before modifying only the ownership inventory.
+  writeFileSync(backup,readFileSync(join(folder,"protocolia-ownership.json")),{flag:"wx",mode:0o600});
+  sealApp(folder);
+  verifyApp(folder);
+  return {added,backup};
 }
