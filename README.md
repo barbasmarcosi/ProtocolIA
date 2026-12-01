@@ -6,6 +6,9 @@ ProtocolIA is a provider-independent research and engineering project for compil
 
 ## Current development workflow
 
+See the [pinned developer candidate](docs/releases/developer-candidate-2026-12-01.md)
+for exact source retrieval, verified scope and remaining release limits.
+
 Agents continuing development should start with [the operational entry point](AGENTS.md).
 Check tool availability with `npm run app:doctor -- --target nestjs` (or
 `modular-spring`) before generation. Research experiments are separate from
