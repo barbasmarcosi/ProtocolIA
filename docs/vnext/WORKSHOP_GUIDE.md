@@ -195,3 +195,12 @@ evidencia. Los fallos reproducibles se convierten en incrementos de producto;
 las decisiones comerciales permanecen abiertas hasta revisión humana.
 La publicación de una versión debe describir ese alcance y sus límites, incluso
 si se publica solo como candidata developer-grade sin aceptación cotidiana.
+
+## Managed path integrity
+
+Ownership sealing and verification reject symbolic links at managed file roots,
+intermediate directories, and the ownership record itself, including dangling
+links. Keep generated trees as regular files/directories. This prevents a static
+link from redirecting inspection or seal writes outside the generated tree; it
+does not provide locking against concurrent filesystem replacement. Quiesce
+writers during verification and evolution. Legacy seal migration remains pending.
