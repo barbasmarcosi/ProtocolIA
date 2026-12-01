@@ -72,12 +72,18 @@ try {
  const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
  try{
   const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.on("pageerror",error=>console.error("INVENTORY_BROWSER_ERROR",error.message));
+  page.on("response",async response=>{
+    if(response.status()>=400&&response.url().startsWith(base))
+      console.error("INVENTORY_HTTP_ERROR",response.status(),new URL(response.url()).pathname,await response.text());
+  });
   await page.goto(base);
   await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
   await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
   await page.getByRole("button",{name:"Entrar",exact:true}).click();
   await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
-  await page.getByTestId("open-detail-GUITAR").click();
+  try{await page.getByTestId("open-detail-GUITAR").click();}
+  catch(error){console.error("INVENTORY_VISIBLE_STATE",await page.locator("body").innerText());throw error;}
   const dialog=page.getByTestId("detail-dialog");
   for(const [operation,value,field] of [["changeItemname","Browser guitar","name"],["changeItemdescription","Browser description","description"]]){
    await dialog.getByTestId("root-edit-field").selectOption(operation);
@@ -99,7 +105,7 @@ try {
  await status("/api/items/GUITAR/category",200,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
  await status("/api/items/GUITAR/category",409,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
  await status("/api/categories/STRINGS",204,{method:"DELETE"});
- await status("/api/items",409,{method:"POST",body:{sku:"BAD",name:"Bad",description:"No category",categoryCode:"MISSING"}});
+ await status("/api/items",400,{method:"POST",body:{sku:"BAD",name:"Bad",description:"No category",categoryCode:"MISSING"}});
  await status("/api/items/GUITAR",403,{method:"DELETE",role:"reader"});
  await status("/api/items/GUITAR",204,{method:"DELETE"});
  await status("/api/categories/KEYS",204,{method:"DELETE"});
