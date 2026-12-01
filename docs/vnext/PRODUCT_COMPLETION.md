@@ -13,8 +13,8 @@ Owner acceptance for daily workshop use remains pending.
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
 | Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240 |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
-| UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Existing mobile acceptance, accessibility review pending |
-| Release | Pinned toolchain, scope, reproducible install and complete evidence | Pending consolidated release after remaining criteria |
+| UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast fixes and accessible row groups verified in PRs 186–188; manual review pending |
+| Release | Pinned toolchain, scope, reproducible install and complete evidence | Current development guide consolidated in WORKSHOP_GUIDE.md; tagged release pending |
 
 ## Reproduce the reference application
 
@@ -39,8 +39,9 @@ Local hashes prove consistency of bundled files. They do not establish business 
 ## Remaining decisions
 
 Daily workshop acceptance must establish which existing operations are sufficient
-and which additional workflows are necessary. Refunds, repricing, external
-settlement, invoices and backups require their own explicit scope and evidence.
+and which additional workflows are necessary. External refunds, general repricing, provider settlement, invoices and operational
+backups require their own explicit scope and evidence. The existing bounded exact
+adjustment flow is covered by the workshop suite.
 A consolidated release can describe only the supported and verified scope.
 
 The immutable v1.0.0 tag and historical evidence remain the baseline for their
