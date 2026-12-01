@@ -198,6 +198,25 @@ async function browserSmoke(){
       assert.equal(await group.getAttribute("data-testid"),"detail-row-"+index);
     }
     await auditAccessibility(page,"create-work-order-two-lines");
+    // Error text is a description, never part of the field's stable name.
+    const number=form.getByRole("textbox",{name:"Número *",exact:true});
+    assert.equal(await number.count(),1);
+    await form.getByRole("button",{name:"Crear",exact:true}).click();
+    await page.waitForFunction(()=>document.querySelector(
+      '[data-testid="create-number"]')?.getAttribute("aria-invalid")==="true");
+    assert.equal(await number.count(),1,"Validation must preserve the accessible field name");
+    assert.equal(await number.evaluate(element=>element===document.activeElement),true,
+      "Failed validation must focus the first invalid field");
+    assert.equal(await number.evaluate(element=>{
+      const ids=(element.getAttribute("aria-describedby")||"").split(/\s+/).filter(Boolean);
+      return ids.some(id=>document.getElementById(id)?.textContent==="Este campo es obligatorio.");
+    }),true,"Required-field errors must be associated with the control");
+    await number.fill("OT-ACCESSIBILITY-PREVIEW");
+    assert.equal(await number.getAttribute("aria-invalid"),"false");
+    assert.equal(await number.getAttribute("aria-describedby"),null,
+      "Correcting a field must remove its obsolete error description");
+    assert.equal(await number.count(),1);
+    console.log("PROTOCOLIA_S2B_ACCESSIBLE_VALIDATION_PASS");
     assert.deepEqual(errors,[],"Generated mobile UI must have zero JS exceptions");
     console.log("PROTOCOLIA_S2B_KEYBOARD_DIALOG_PASS");
     console.log("PROTOCOLIA_S2B_ITEMIZED_MOBILE_PASS");
