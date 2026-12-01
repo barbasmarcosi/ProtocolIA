@@ -143,3 +143,55 @@ failed submission does not rename the control. The workshop browser acceptance
 checks the stable name, focus on the first invalid field, associated error text
 and removal of that error after editing. These checks do not replace manual
 screen-reader acceptance.
+
+## Recorrido de aceptación de uso real
+
+Estado inicial: **NO EJECUTADO**. Este recorrido no es una aprobación comercial,
+una certificación de accesibilidad ni autorización de despliegue. Complementa la
+suite automatizada; no reemplaza sus pruebas de concurrencia o recuperación.
+
+Preparación: usar una aplicación local generada con el contrato de referencia,
+datos ficticios y credenciales nuevas, siguiendo las instrucciones anteriores.
+Registrar commit de ProtocolIA, target, hash del contrato, navegador y fecha.
+Separar esta base de la usada por app:test. Nunca reutilizar datos de clientes.
+
+| Paso | Acción | Resultado esperado / evidencia a registrar |
+| --- | --- | --- |
+| 1 | Crear un cliente ficticio y un vehículo relacionado | Se identifican correctamente en sus listados y se pueden seleccionar al crear una orden. Anotar campos o términos confusos. |
+| 2 | Crear una orden con dos conceptos de 10.00 y 5.00 | Total derivado 15.00; no se cargan saldos manuales. Verificar que los conceptos registrados sean los elegidos. |
+| 3 | Registrar un cobro de 5.00 y consultar conciliación | Cobrado registrado 5.00, restante 10.00. Esto no prueba acreditación bancaria. |
+| 4 | Intentar registrar 11.00 adicionales | Rechazo sin cobro parcial ni cambio del saldo anterior. Registrar el mensaje y si explica cómo continuar. |
+| 5 | Registrar los 10.00 restantes | Restante 0.00; cobertura interna completa. No equivale a factura ni liquidación de proveedor. |
+| 6 | Ingresar con el rol lector ya definido por el contrato | Puede consultar lo autorizado; no puede realizar escrituras. No crear permisos nuevos para completar el recorrido. |
+| 7 | Navegar con teclado y enviar un formulario vacío | Foco visible, diálogo sin escape accidental del foco, error asociado al campo y nombre accesible estable al corregirlo. |
+| 8 | Repetir navegación y validación con lector de pantalla | Registrar herramienta/versión, nombre/rol/estado anunciados, errores, cambio de foco, cierre y retorno al disparador. No inferir PASS de axe. |
+| 9 | Revisar en una pantalla móvil y con zoom de navegador al 200% | Controles y mensajes alcanzables, sin pérdida de acciones o texto; registrar recortes, solapamientos y dificultad de desplazamiento. |
+| 10 | Recargar e ingresar nuevamente | Los registros y sus relaciones siguen disponibles; no confundir esta comprobación con un ensayo de restauración. |
+
+Si un paso falla, conservar evidencia sin secretos y detener solo las acciones
+que dependan de él. No editar directamente la base para convertir un fallo en
+PASS. Un rechazo correcto también puede revelar un mensaje poco comprensible.
+
+Copiar esta ficha en un registro nuevo por cada sesión; no modificar evidencia
+histórica ni marcar automáticamente los pasos por un resultado de CI:
+
+```text
+Fecha / evaluador:
+Commit ProtocolIA / target / hash del contrato:
+Navegador / dispositivo / lector de pantalla:
+Paso:
+Estado: NO EJECUTADO | PASS | FAIL | BLOQUEADO
+Acción y datos ficticios:
+Resultado observado / evidencia:
+Impacto en el trabajo diario:
+Función faltante o mejora de usabilidad:
+Decisión pendiente y responsable:
+```
+
+Al finalizar, el evaluador debe declarar qué tareas diarias cubre este perfil y
+cuáles no. Necesidades nuevas (facturación, impuestos, devoluciones externas,
+liquidaciones o backups operativos) requieren requisitos explícitos y su propia
+evidencia. Los fallos reproducibles se convierten en incrementos de producto;
+las decisiones comerciales permanecen abiertas hasta revisión humana.
+La publicación de una versión debe describir ese alcance y sus límites, incluso
+si se publica solo como candidata developer-grade sin aceptación cotidiana.
