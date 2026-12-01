@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {mkdtempSync,mkdirSync,writeFileSync,readFileSync} from "node:fs";
+import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {diffContracts,additiveSql,validateOpenApiEvolution} from "../../packages/cli/regeneration.mjs";
@@ -152,4 +152,22 @@ test("generated operational SQL is sealed and manual changes are rejected",()=>{
     assert.throws(()=>verifyApp(root),/Managed files modified/);
     writeFileSync(join(root,name),"SELECT 1;");
   }
+});
+
+for(const path of ["src/main", "web/src", "protocolia-contract-ir.json", "protocolia-ownership.json"]){
+  test("ownership rejects linked managed root or ancestor: "+path,t=>{
+    const root=fixture();t.after(()=>rmSync(root,{recursive:true,force:true}));
+    sealApp(root);
+    const original=join(root,path),saved=original+"-saved";
+    renameSync(original,saved);symlinkSync(saved,original);
+    assert.throws(()=>verifyApp(root),/Symbolic link/);
+    assert.throws(()=>sealApp(root),/Symbolic link/);
+  });
+}
+test("ownership rejects broken managed links rather than omitting them",t=>{
+  const root=fixture();t.after(()=>rmSync(root,{recursive:true,force:true}));
+  sealApp(root);
+  symlinkSync(join(root,"absent"),join(root,"protocolia-provider-journal-runtime-isolation.sql"));
+  assert.throws(()=>verifyApp(root),/Symbolic link/);
+  assert.throws(()=>sealApp(root),/Symbolic link/);
 });

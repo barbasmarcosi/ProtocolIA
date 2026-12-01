@@ -1,7 +1,7 @@
 // Contract-to-app ownership seal. Managed files are immutable between builds;
 // consumer configuration and extensions live in intentionally separate paths.
 import {createHash} from "node:crypto";
-import {existsSync,readFileSync,readdirSync,writeFileSync,statSync} from "node:fs";
+import {readFileSync,readdirSync,writeFileSync,lstatSync} from "node:fs";
 import {join,relative,sep} from "node:path";
 
 const generatedSql=[
@@ -23,10 +23,24 @@ const sources=[...generatedSql,
   "protocolia-contract-source","protocolia-contract-source.lock.json",
   "protocolia-contract-source-verify.mjs","PROJECT_HANDOFF.md","AGENTS.md"
 ];
+function checkedStat(root,path){
+  let full=root,info;
+  for(const part of ["",...path.split(sep).filter(Boolean)]){
+    full=part?join(full,part):full;
+    try {info=lstatSync(full);}catch(error){
+      if(error.code==="ENOENT")return null;
+      throw error;
+    }
+    if(info.isSymbolicLink())throw Error("Symbolic link inside managed files: "+full);
+  }
+  return info;
+}
 function walk(root,path,result){
-  if(!existsSync(join(root,path)))return;
+  const info=checkedStat(root,path);
+  if(!info)return;
   const full=join(root,path);
-  if(statSync(full).isFile()){result.push(path.split(sep).join("/"));return;}
+  if(info.isFile()){result.push(path.split(sep).join("/"));return;}
+  if(!info.isDirectory())throw Error("Unsupported generated file entry: "+path);
   for(const entry of readdirSync(full,{withFileTypes:true})){
     if(entry.isSymbolicLink())throw Error("Symbolic link inside managed files: "+join(path,entry.name));
     if(!entry.isDirectory()&&!entry.isFile())throw Error("Unsupported generated file entry");
@@ -41,6 +55,7 @@ export function managedDigests(folder){
   return Object.fromEntries(paths.map(path=>[path,digest(readFileSync(join(folder,path)))]));
 }
 export function sealApp(folder){
+  checkedStat(folder,"protocolia-ownership.json");
   const digests=managedDigests(folder);
   if(!digests["protocolia-contract-ir.json"]||!digests["protocolia-contract-openapi.json"]||!digests["protocolia-build.json"])
     throw Error("Cannot seal output without its compiled contract and build metadata");
@@ -50,7 +65,7 @@ export function sealApp(folder){
 }
 export function verifyApp(folder){
   const location=join(folder,"protocolia-ownership.json");
-  if(!existsSync(location))throw Error("Unsealed output: existing application cannot be safely evolved");
+  if(!checkedStat(folder,"protocolia-ownership.json"))throw Error("Unsealed output: existing application cannot be safely evolved");
   const record=JSON.parse(readFileSync(location,"utf8"));
   if(record.schema!==1||record.algorithm!=="sha256"||!record.files||Array.isArray(record.files))
     throw Error("Unsupported ownership seal");
