@@ -42,3 +42,12 @@ The accompanying HTTP probe is an acceptance oracle, NOT observed passing eviden
 Category navigation, browser forms, deployment and an evolved requirement remain
 unverified. This pilot is not complete. Demo inventory.assign is a proposed
 independent reassignment capability, not production permission approval.
+
+## Root editor implementation in progress
+
+Both generators now accept up to three distinct audited root field edits,
+reusing the existing expected-value backend operations and manifest options.
+The shared detail UI selects an authorized field, submits its original expected
+value and retains existing conflict reporting. Adapter generation passed locally
+for both targets; actual HTTP/browser acceptance must pass before completion.
+The earlier gap above records the baseline, not the proposed final behavior.

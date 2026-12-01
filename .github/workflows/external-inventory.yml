@@ -1,5 +1,12 @@
 name: External inventory acceptance
 on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/adapters/**'
+      - 'examples/vnext/odin-inventory/**'
+      - 'scripts/vnext/probe-external-inventory.mjs'
+      - '.github/workflows/external-inventory.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -26,4 +33,6 @@ jobs:
       - run: npm ci
       - run: npm run app:build -- examples/vnext/odin-inventory --target ${{ matrix.target }} --out "${{ runner.temp }}/inventory" --passport
       - run: npm run app:test -- "${{ runner.temp }}/inventory"
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/probe-external-inventory.mjs "${{ runner.temp }}/inventory"

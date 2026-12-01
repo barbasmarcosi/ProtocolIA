@@ -68,10 +68,32 @@ try {
  started=true;docker("up","--detach","--build");base="http://127.0.0.1:"+port;await ready(base);
  for(const code of ["STRINGS","KEYS"])await status("/api/categories",201,{method:"POST",body:{code,name:code,description:"Demo category"}});
  await status("/api/items",201,{method:"POST",body:{sku:"GUITAR",name:"Guitar",description:"Demo instrument",categoryCode:"STRINGS"}});
+ const {chromium}=await import("playwright");
+ const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  await page.goto(base);
+  await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
+  await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+  await page.getByRole("button",{name:"Entrar",exact:true}).click();
+  await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
+  await page.getByTestId("open-detail-GUITAR").click();
+  const dialog=page.getByTestId("detail-dialog");
+  for(const [operation,value,field] of [["changeItemname","Browser guitar","name"],["changeItemdescription","Browser description","description"]]){
+   await dialog.getByTestId("root-edit-field").selectOption(operation);
+   await dialog.getByTestId("rename").fill(value);
+   const response=page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith("/"+field));
+   await dialog.getByRole("button",{name:"Guardar cambios",exact:true}).click();
+   assert.equal((await response).status(),200);
+   assert.equal((await status("/api/items/GUITAR",200))[field],value);
+  }
+  console.log("EXTERNAL_INVENTORY_ROOT_EDIT_BROWSER_PASS");
+ }finally{await browser.close();}
  assert.equal((await status("/api/items/search?categoryCode=STRINGS",200)).total,1);
  assert.equal((await status("/api/items/search?categoryCode=KEYS",200)).total,0);
  await status("/api/categories/STRINGS",409,{method:"DELETE"});
- await status("/api/items/GUITAR/name",200,{method:"PATCH",body:{expected:"Guitar",name:"Acoustic guitar"}});
+ await status("/api/items/GUITAR/name",200,{method:"PATCH",body:{expected:"Browser guitar",name:"Acoustic guitar"}});
+ await status("/api/items/GUITAR/name",409,{method:"PATCH",body:{expected:"Browser guitar",name:"Stale overwrite"}});
  assert.equal((await status("/api/items/GUITAR",200)).name,"Acoustic guitar");
  await status("/api/categories/KEYS/description",200,{method:"PATCH",body:{expected:"Demo category",description:"Keyboard instruments"}});
  await status("/api/items/GUITAR/category",200,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});

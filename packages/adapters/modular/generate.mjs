@@ -284,10 +284,10 @@ export function generate(ir, openapi, outDir) {
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
     const associated=ops.some(op=>op.behavior.createDetails?.childEntity===e.name);
-    if(edits.length>1&&(!associated||edits.length>3||
+    if(edits.length>1&&(edits.length>3||
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
-      throw Error("Only unique audited child fields support multiple PATCH operations");
+      throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
     const write=byKind("create",e.name)[0].capability;
     if(!read||!write||read===write||read==="public"||write==="public")
