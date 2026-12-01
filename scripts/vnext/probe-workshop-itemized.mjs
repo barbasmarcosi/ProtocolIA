@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {randomBytes,createHash} from "node:crypto";
-import {mkdtempSync,readFileSync,writeFileSync,rmSync} from "node:fs";
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,cpSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
@@ -889,6 +889,50 @@ try{
   console.log("PROTOCOLIA_S2C1B0_JOURNAL_ALL_PASS "+build.target);
   console.log("PROTOCOLIA_S2C1A_PREVIEW_ALL_PASS "+build.target);
   console.log("PROTOCOLIA_S2B_ITEMIZED_ALL_PASS "+build.target);
+  // Rehearse a synthetic nullable field using the actual populated workshop.
+  const evolutionSource=mkdtempSync(resolve("examples/vnext/.workshop-evolution-"));
+  try{
+    cpSync(join(root,"protocolia-contract-source"),evolutionSource,{recursive:true});
+    const sourceFile=join(evolutionSource,"contracts/main.tsp");
+    const source=readFileSync(sourceFile,"utf8");
+    assert.equal(source.split("contactNote: string;").length-1,2);
+    writeFileSync(sourceFile,source.replaceAll("contactNote: string;",
+      "contactNote: string;\n    @maxLength(140) evolutionNote?: string | null;"));
+    const tables=["customer","vehicle","work_order","charge_line","payment",
+      "protocolia_audit_event",jtable];
+    const snapshot=()=>Object.fromEntries(tables.map(table=>[table,sql(
+      "SELECT COALESCE(jsonb_agg(row ORDER BY row::text),'[]'::jsonb)::text FROM "+
+      "(SELECT to_jsonb(t) - 'evolution_note' AS row FROM "+table+" t) rows")]));
+    const before=snapshot();
+    docker("stop","app");
+    const cli=(...args)=>{
+      const result=spawnSync(process.execPath,["packages/cli/protocolia.mjs",...args],
+        {encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+      assert.equal(result.status,0,(result.stdout+"\n"+result.stderr).slice(-5000));
+      return result.stdout;
+    };
+    const archive=join(scratch,"workshop.dump"),report=join(scratch,"preflight.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
+    assert.equal(JSON.parse(readFileSync(report,"utf8")).status,"pass");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),before,"All business rows, receipts, journal and audit must survive evolution");
+    const customer={customerCode:"EVOLUTION-CUSTOMER",name:"Synthetic evolution",
+      contactNote:"Disposable CI",evolutionNote:"New optional field"};
+    await status("/api/customers",201,{method:"POST",body:customer});
+    assert.equal((await status("/api/customers/EVOLUTION-CUSTOMER",200)).evolutionNote,
+      customer.evolutionNote);
+    await status("/api/customers",403,{method:"POST",role:"reader",
+      body:{...customer,customerCode:"EVOLUTION-DENIED"}});
+    docker("restart","app");
+    await ready(base);
+    assert.equal((await status("/api/customers/EVOLUTION-CUSTOMER",200)).evolutionNote,
+      customer.evolutionNote);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_EVOLUTION_PASS "+build.target);
+  }finally{rmSync(evolutionSource,{recursive:true,force:true});}
+
 }finally{
   if(started)try{docker("down","--volumes","--remove-orphans");}
     catch(e){console.error("PROTOCOLIA_S2B_CLEANUP_FAILED "+e.message);process.exitCode=1;}
