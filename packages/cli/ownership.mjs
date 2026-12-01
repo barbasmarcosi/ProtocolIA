@@ -4,7 +4,14 @@ import {createHash} from "node:crypto";
 import {existsSync,readFileSync,readdirSync,writeFileSync,statSync} from "node:fs";
 import {join,relative,sep} from "node:path";
 
-const sources=[
+const generatedSql=[
+  "protocolia-provider-journal-runtime-isolation.sql",
+  "protocolia-provider-journal-truncate-upgrade.sql",
+  "protocolia-reconciliation-internal-export.sql",
+  "protocolia-tenant-rls-role-candidate.sql",
+  "protocolia-subject-role-guard-candidate.sql"
+];
+const sources=[...generatedSql,
   "src/main/java","src/main/resources","src/main.ts","src/BffSession.ts","src/BffKeyring.ts",
   "src/ProviderWebhookVerifier.ts","src/manifest.json","src/schema.sql","src/migrations","web/src",
   "pom.xml","Dockerfile","compose.yaml",".env.example",".dockerignore",
@@ -54,7 +61,7 @@ export function verifyApp(folder){
     throw Error("Managed files modified/removed/added; refusing overwrite. Changed: "+
       [...missing,...added].join(", "));
   // The only consumer-owned areas are extensions/ and the local .env.
-  const allowed=new Set(["src","web","target","dist","node_modules",".protocolia-toolchain","extensions",
+  const allowed=new Set([...generatedSql,"src","web","target","dist","node_modules",".protocolia-toolchain","extensions",
     "package.json","package-lock.json","tsconfig.json",
     ".env","pom.xml","Dockerfile","compose.yaml",".env.example",".dockerignore",
     "protocolia-generation.json","protocolia-build.json","protocolia-contract-ir.json",

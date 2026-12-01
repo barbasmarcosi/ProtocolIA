@@ -135,3 +135,21 @@ test("R4 verifies all generated Nest security files in the app ownership seal",(
     verifyApp(root);
   }
 });
+
+test("generated operational SQL is sealed and manual changes are rejected",()=>{
+  const root=fixture();
+  for(const name of [
+    "protocolia-provider-journal-runtime-isolation.sql",
+    "protocolia-provider-journal-truncate-upgrade.sql",
+    "protocolia-reconciliation-internal-export.sql",
+    "protocolia-tenant-rls-role-candidate.sql",
+    "protocolia-subject-role-guard-candidate.sql"
+  ]){
+    writeFileSync(join(root,name),"SELECT 1;");
+    sealApp(root);
+    verifyApp(root);
+    writeFileSync(join(root,name),"SELECT 2;");
+    assert.throws(()=>verifyApp(root),/Managed files modified/);
+    writeFileSync(join(root,name),"SELECT 1;");
+  }
+});
