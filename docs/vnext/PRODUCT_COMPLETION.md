@@ -11,7 +11,7 @@ Owner acceptance for daily workshop use remains pending.
 | --- | --- | --- |
 | Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
-| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | Versioned-document profile verified in PR 183, workshop-specific evolution pending |
+| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240 |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Existing mobile acceptance, accessibility review pending |
 | Release | Pinned toolchain, scope, reproducible install and complete evidence | Pending consolidated release after remaining criteria |
@@ -60,3 +60,18 @@ Local verification passed 20 Passport tests and 8 regeneration tests.
 The documented verification command was executed with bundled requirements
 and decisions. Existing root guidance is preserved by refusing replacement,
 and subsequent manual modification is rejected by the ownership seal.
+
+## Workshop evolution
+
+Commit 81a9e626b6256adff24a6be724eb0c1b02f0b612 passed checkpoint,
+isolated preflight and evolve:verified against the populated workshop application
+on NestJS and modular Spring in
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46570128240.
+The exercise adds a synthetic nullable customer field, compares existing business
+rows, adjustment journal and audit, checks reader denial, and verifies persistence
+after restart. This evidence covers that bounded additive change.
+
+The exercise exposed generated operational SQL files omitted from the ownership
+seal. New builds seal those files and reject subsequent edits. Existing outputs
+whose seal omitted them require a separately reviewed rebuild or migration path.
+Their old seals must not be silently rewritten to accept unchecked files.
