@@ -1092,15 +1092,15 @@ function FormField({field,value,onChange,choices,referenceState,pickerOpen=false
     {validationError&&<span id={fieldId+"-error"} className="field-hint error" role="alert">{validationError}</span>}
   </div>;
   return <label className={"field"+(field.uiControl==="textarea"?" field-multiline":"")}>
-    <span>{label(field)}{required?" *":""}</span>
+    <span id={fieldId}>{label(field)}{required?" *":""}</span>
     {field.uiControl==="textarea"?
       <textarea data-testid={"create-"+field.name} rows={3} required={required}
         placeholder={field.uiPlaceholder??undefined} maxLength={field.maxLength??undefined}
-        aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
+        aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         value={value??""} onChange={event=>onChange(field.name,event.target.value)}/>:
       <input data-testid={"create-"+field.name} type={field.type==="int32"?"number":isMonthField(field)?"month":"text"}
         inputMode={field.type==="decimal"?"decimal":undefined} autoComplete={field.type==="decimal"?"off":undefined} required={required}
-        aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
+        aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         placeholder={field.uiPlaceholder??undefined}
         min={field.min??undefined} max={field.max??undefined}
         maxLength={field.maxLength??undefined}

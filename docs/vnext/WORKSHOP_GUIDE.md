@@ -134,3 +134,12 @@ After downloading and unzipping the artifact, run `sha256sum --check SHA256SUMS`
 before extracting `protocolia-source.tar.gz`. Read the manifest's commit, CI run
 and limitations. For PR runs the commit is the tested merge ref, which may differ
 from the final main merge commit. Dependencies and the toolchain are still needed.
+
+## Accessible validation
+
+Generated text inputs and textareas keep their visible field label as their
+accessible name. Help and validation errors are separate descriptions, so a
+failed submission does not rename the control. The workshop browser acceptance
+checks the stable name, focus on the first invalid field, associated error text
+and removal of that error after editing. These checks do not replace manual
+screen-reader acceptance.
