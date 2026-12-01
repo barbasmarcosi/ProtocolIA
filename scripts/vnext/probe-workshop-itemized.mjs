@@ -904,7 +904,6 @@ try{
       "SELECT COALESCE(jsonb_agg(row ORDER BY row::text),'[]'::jsonb)::text FROM "+
       "(SELECT to_jsonb(t) - 'evolution_note' AS row FROM "+table+" t) rows")]));
     const before=snapshot();
-    docker("stop","app");
     const cli=(...args)=>{
       const result=spawnSync(process.execPath,["packages/cli/protocolia.mjs",...args],
         {encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
@@ -915,6 +914,7 @@ try{
     cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
     cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
     assert.equal(JSON.parse(readFileSync(report,"utf8")).status,"pass");
+    docker("stop","app");
     cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
     docker("up","--detach","--build","app");
     await ready(base);
