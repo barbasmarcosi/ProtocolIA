@@ -62,3 +62,50 @@ jobs:
         env:
           PROTOCOLIA_BROWSER_VERIFY: 'true'
         run: node scripts/vnext/probe-workshop-itemized.mjs "${{ runner.temp }}/itemized-app"
+
+  verified-source-bundle:
+    needs: generated-itemized-acceptance
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package the exact tested source
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/verified-candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$CANDIDATE_DIR"
+          git archive --format=tar --prefix=protocolia/ "$GITHUB_SHA" | gzip -n > "$CANDIDATE_DIR/protocolia-source.tar.gz"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path(os.environ["CANDIDATE_DIR"])
+          archive = root / "protocolia-source.tar.gz"
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          (root / "SHA256SUMS").write_text(digest + "  protocolia-source.tar.gz\n")
+          manifest = {
+              "schemaVersion": "protocolia-source-candidate/v1",
+              "commit": os.environ["GITHUB_SHA"],
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "runUrl": os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+              "archiveSha256": digest,
+              "targets": ["nestjs", "modular-spring"],
+              "profile": "workshop-itemized-guard",
+              "checks": ["generation", "passport", "http", "postgresql", "mobile", "keyboard", "axe", "verified-additive-evolution"],
+              "limitations": ["Source bundle requires toolchain and dependency installation", "Owner acceptance and manual accessibility review pending", "Legacy incomplete seals require reviewed migration", "No production attestation"]
+          }
+          (root / "candidate.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          cd "$CANDIDATE_DIR"
+          sha256sum --check SHA256SUMS
+          tar -tzf protocolia-source.tar.gz > archive-files.txt
+          grep -qx 'protocolia/package-lock.json' archive-files.txt
+          grep -qx 'protocolia/docs/vnext/WORKSHOP_GUIDE.md' archive-files.txt
+          rm archive-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: protocolia-source-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-candidate/
+          if-no-files-found: error
+          retention-days: 30
