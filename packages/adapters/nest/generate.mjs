@@ -1,3 +1,4 @@
+import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
 import {tenantRlsRoleCandidateSql} from "../tenant-rls-role-candidate.mjs";
@@ -160,10 +161,10 @@ export function generate(ir,spec,out){
       if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
     const associated=ir.operations.some(op=>op.behavior.createDetails?.childEntity===e.name);
-    if(edits.length>1&&(!associated||edits.length>3||
+    if(edits.length>1&&(edits.length>3||
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
-      throw Error("Only distinct audited child fields support multiple PATCH operations");
+      throw Error("Only distinct audited fields support multiple PATCH operations");
     const read=of("get",e.name)[0].capability,write=of("create",e.name)[0].capability;
     if(!read||!write||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
@@ -528,7 +529,7 @@ export function generate(ir,spec,out){
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name)}))})),
-    operations:compiled,readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
+    operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
     hasOverdueRules:overdueRules.length>0,
     providerInboxEnabled:[...exactReconciliations.values()].some(x=>x.unverifiedProofField)};

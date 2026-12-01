@@ -1,3 +1,4 @@
+import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
 import {tenantRlsRoleCandidateSql} from "../tenant-rls-role-candidate.mjs";
@@ -284,10 +285,10 @@ export function generate(ir, openapi, outDir) {
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
     const associated=ops.some(op=>op.behavior.createDetails?.childEntity===e.name);
-    if(edits.length>1&&(!associated||edits.length>3||
+    if(edits.length>1&&(edits.length>3||
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
-      throw Error("Only unique audited child fields support multiple PATCH operations");
+      throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
     const write=byKind("create",e.name)[0].capability;
     if(!read||!write||read===write||read==="public"||write==="public")
@@ -427,7 +428,7 @@ export function generate(ir, openapi, outDir) {
     "  );",
     "  public static final List<Op> OPS=List.of(",
   ];
-  const mapped=ops.filter(op=>op.behavior.kind!=="health").map(op=>{
+  const mapped=orderRoutes(ops).filter(op=>op.behavior.kind!=="health").map(op=>{
     const b=op.behavior;
     let mn=0,mx=0,ld=0,lmin=0,lmax=0,od=0,om=0;
     if(b.kind==="atomicIncrement"){

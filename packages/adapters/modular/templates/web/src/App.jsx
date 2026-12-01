@@ -1179,6 +1179,7 @@ export default function App(){
   const [detailRows,setDetailRows]=useState([{}]);
   const [detailErrors,setDetailErrors]=useState({});
   const [rename,setRename]=useState("");
+  const [rootEditName,setRootEditName]=useState("");
   const [compoundEdit,setCompoundEdit]=useState({});
   const [reassigned,setReassigned]=useState("");
   const [increment,setIncrement]=useState(1);
@@ -1276,7 +1277,13 @@ export default function App(){
     setConfig(c);setForm(createEmpty(c.entity.fields));
   }).catch(e=>setStartupError(e.message));},[]);
   const active=config?.resources?.[resourceIndex]??config;
-  const operations=useMemo(()=>active?.operations??{},[active]);
+  const rootEdits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
+  const operations=useMemo(()=>{
+    const base=active?.operations??{};
+    const edits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
+    const chosen=edits.find(op=>op.name===rootEditName)??edits[0];
+    return chosen?{...base,patchFields:chosen}:base;
+  },[active,rootEditName,capabilities]);
   const transitions=active?.transitions??[];
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
@@ -1972,7 +1979,14 @@ export default function App(){
           <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
         <div className="actions record-actions">
-          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:rename}});}}>
+          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
+            {rootEdits.length>1&&<label className="field"><span>Campo a modificar</span>
+              <select data-testid="root-edit-field" value={operations.patchFields.name} disabled={loading}
+                onChange={event=>{const next=rootEdits.find(op=>op.name===event.target.value);
+                  setRootEditName(next.name);setRename(String(selected[next.behavior.field]??""));}}>
+                {rootEdits.map(op=><option key={op.name} value={op.name}>
+                  {fieldLabel(active.entity.fields.find(f=>f.name===op.behavior.field))}</option>)}
+              </select></label>}
             <label className="field"><span>Modificar {operations.patchFields.behavior.field}</span><input data-testid="rename" value={rename} onChange={e=>setRename(e.target.value)}/></label>
             <button type="submit" disabled={loading}>Guardar cambios</button></form>}
           {can("patchTogether")&&<form data-testid="compound-update-form" onSubmit={e=>{

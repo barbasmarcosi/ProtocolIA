@@ -1,0 +1,116 @@
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {randomBytes,createHash} from "node:crypto";
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,cpSync} from "node:fs";
+import {join,resolve} from "node:path";
+import {tmpdir} from "node:os";
+import {createServer} from "node:net";
+import {createRequire} from "node:module";
+
+
+const root=resolve(process.argv[2]);
+const scratch=mkdtempSync(join(tmpdir(),"pia-financial-guard-"));
+const project="pia_financial_"+randomBytes(5).toString("hex");
+const env={
+  PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString("hex"),
+  PROTOCOLIA_ALLOW_DEMO_AUTH:"true",
+  PROTOCOLIA_MANAGER_USERNAME:"payment_manager",
+  PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString("hex"),
+  PROTOCOLIA_READER_USERNAME:"payment_reader",
+  PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString("hex")
+};
+let started=false;
+const cases=[];
+function pass(id){assert.ok(!cases.includes(id));cases.push(id);
+  console.log("PROTOCOLIA_V12D_FINANCE_CASE_PASS "+id);}
+function docker(...args){
+  const cmd=spawnSync("docker",["compose","--project-name",project,"--env-file",
+    join(scratch,"env"),...args],{cwd:root,env:{...process.env,...env},
+    encoding:"utf8",timeout:600000,maxBuffer:3*1024*1024});
+  if(cmd.error||cmd.status!==0)throw Error("Compose "+args.join(" ")+": "+
+    (cmd.stderr??cmd.error?.message??"").slice(-1600));
+  return cmd.stdout?.trim();
+}
+const sql=statement=>docker("exec","-T","db","psql","-v","ON_ERROR_STOP=1",
+    "-U","protocolia","-d","protocolia","-Atc",statement);
+async function freePort(){return await new Promise((yes,no)=>{
+  const s=createServer();s.once("error",no);
+  s.listen(0,"127.0.0.1",()=>{const p=s.address().port;
+    s.close(err=>err?no(err):yes(p));});
+});}
+async function ready(base){for(let i=0;i<120;i++){
+  try{const res=await fetch(base+"/health",{signal:AbortSignal.timeout(2000)});
+    if(res.status===200)return;}catch{}
+  await new Promise(r=>setTimeout(r,1000));
+}throw Error("Generated application not healthy");}
+function auth(role){const m=role==="reader";
+  return "Basic "+Buffer.from((m?env.PROTOCOLIA_READER_USERNAME:env.PROTOCOLIA_MANAGER_USERNAME)+":"+
+    (m?env.PROTOCOLIA_READER_PASSWORD:env.PROTOCOLIA_MANAGER_PASSWORD)).toString("base64");}
+let base;
+async function request(path,{method="GET",role="manager",body}={}){
+  const res=await fetch(base+path,{
+    method,headers:{Authorization:auth(role),
+      ...(body===undefined?{}:{"Content-Type":"application/json"})},
+    ...(body===undefined?{}:{body:JSON.stringify(body)})
+  });
+  const raw=await res.text();let data;
+  try{data=JSON.parse(raw);}catch{data=raw;}
+  return {status:res.status,data};
+}
+async function status(path,expected,opts){const res=await request(path,opts);
+  assert.equal(res.status,expected,path+" "+JSON.stringify(res.data));
+  return res.data;}
+
+
+try {
+ const port=await freePort();env.PROTOCOLIA_HOST_PORT=String(port);
+ writeFileSync(join(scratch,"env"),Object.entries(env).map(([k,v])=>k+"="+v).join("\n"),{mode:0o600});
+ started=true;docker("up","--detach","--build");base="http://127.0.0.1:"+port;await ready(base);
+ for(const code of ["STRINGS","KEYS"])await status("/api/categories",201,{method:"POST",body:{code,name:code,description:"Demo category"}});
+ await status("/api/items",201,{method:"POST",body:{sku:"GUITAR",name:"Guitar",description:"Demo instrument",categoryCode:"STRINGS"}});
+ const {chromium}=await import("playwright");
+ const browser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ try{
+  const page=await browser.newPage({viewport:{width:390,height:844}});
+  page.on("pageerror",error=>console.error("INVENTORY_BROWSER_ERROR",error.message));
+  page.on("response",async response=>{
+    if(response.status()>=400&&response.url().startsWith(base))
+      console.error("INVENTORY_HTTP_ERROR",response.status(),new URL(response.url()).pathname,await response.text());
+  });
+  await page.goto(base);
+  await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
+  await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+  await page.getByRole("button",{name:"Entrar",exact:true}).click();
+  await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
+  try{await page.getByTestId("open-detail-GUITAR").click();}
+  catch(error){console.error("INVENTORY_VISIBLE_STATE",await page.locator("body").innerText());throw error;}
+  const dialog=page.getByTestId("detail-dialog");
+  for(const [operation,value,field] of [["changeItemname","Browser guitar","name"],["changeItemdescription","Browser description","description"]]){
+   await dialog.getByTestId("root-edit-field").selectOption(operation);
+   await dialog.getByTestId("rename").fill(value);
+   const response=page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith("/"+field));
+   await dialog.getByRole("button",{name:"Guardar cambios",exact:true}).click();
+   assert.equal((await response).status(),200);
+   assert.equal((await status("/api/items/GUITAR",200))[field],value);
+  }
+  console.log("EXTERNAL_INVENTORY_ROOT_EDIT_BROWSER_PASS");
+ }finally{await browser.close();}
+ assert.equal((await status("/api/items/search?categoryCode=STRINGS",200)).total,1);
+ assert.equal((await status("/api/items/search?categoryCode=KEYS",200)).total,0);
+ await status("/api/categories/STRINGS",409,{method:"DELETE"});
+ await status("/api/items/GUITAR/name",200,{method:"PATCH",body:{expected:"Browser guitar",name:"Acoustic guitar"}});
+ await status("/api/items/GUITAR/name",409,{method:"PATCH",body:{expected:"Browser guitar",name:"Stale overwrite"}});
+ assert.equal((await status("/api/items/GUITAR",200)).name,"Acoustic guitar");
+ await status("/api/categories/KEYS/description",200,{method:"PATCH",body:{expected:"Demo category",description:"Keyboard instruments"}});
+ await status("/api/items/GUITAR/category",200,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
+ await status("/api/items/GUITAR/category",409,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
+ await status("/api/categories/STRINGS",204,{method:"DELETE"});
+ await status("/api/items",400,{method:"POST",body:{sku:"BAD",name:"Bad",description:"No category",categoryCode:"MISSING"}});
+ await status("/api/items/GUITAR",403,{method:"DELETE",role:"reader"});
+ await status("/api/items/GUITAR",204,{method:"DELETE"});
+ await status("/api/categories/KEYS",204,{method:"DELETE"});
+ console.log("EXTERNAL_INVENTORY_HTTP_PASS");
+}finally{
+ if(started)try{docker("down","--volumes","--remove-orphans");}catch(e){process.exitCode=1;console.error(e.message);}
+ rmSync(scratch,{recursive:true,force:true});
+}
