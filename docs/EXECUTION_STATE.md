@@ -1,5 +1,11 @@
 # ProtocolIA — Execution State
 
+> Current development entry point (2026-12-01): [agent guidance](../AGENTS.md),
+> [workshop guide](vnext/WORKSHOP_GUIDE.md) and
+> [completion criteria](vnext/PRODUCT_COMPLETION.md).
+> The dated milestones below are preserved historical records; their “current”
+> and “latest” wording refers to their recorded dates, not today's main branch.
+
 Historical baseline updated 2026-10-10. G0–G5 bounded full-stack pilot closeout recorded 2026-10-13. P0, P1, bounded P2 and P3-A local action execution and P3-B1 bounded Docker read-only adapter and P3-B2.1 typed read-only broker and P3-B2.2 Ed25519 signer gateway, P3-B3 local host approval service and P3-B4 signed cost ledger are MERGED and independently verified within their bounded scopes. P3 as a whole remains open.
 
 ## Product vNext — current authoritative plan (2026-10-14)
