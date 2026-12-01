@@ -1,3 +1,4 @@
+import {relatedNavigation} from "./RelatedNavigation.js";
 import NotificationInbox from "./NotificationInbox.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -1277,6 +1278,7 @@ export default function App(){
     setConfig(c);setForm(createEmpty(c.entity.fields));
   }).catch(e=>setStartupError(e.message));},[]);
   const active=config?.resources?.[resourceIndex]??config;
+  const relatedLinks=active?relatedNavigation(config?.resources??[],active.entity,capabilities):[];
   const rootEdits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
   const operations=useMemo(()=>{
     const base=active?.operations??{};
@@ -1975,6 +1977,18 @@ export default function App(){
              (detailPlan?.closeField&&previous[detailPlan.closeField]!==parent[detailPlan.closeField]))?
               {...previous,...parent}:previous)}
           onSaved={()=>setSummaryRevision(n=>n+1)}/>} 
+        {relatedLinks.length>0&&<section className="details-section" aria-label="Registros relacionados">
+          <h3>Registros relacionados</h3>
+          {relatedLinks.map(link=><button type="button" className="ghost"
+            key={link.entity+":"+link.field} disabled={loading}
+            data-testid={"related-"+link.entity+"-"+link.field}
+            onClick={()=>{
+              const filters={[link.parameter]:String(selected[active.entity.publicIdentity])};
+              setDetailOpen(false);setSelected(null);setError("");setNotice("");
+              pushWorkspaceRoute({resourceIndex:link.resourceIndex,offset:0,
+                appliedFilters:filters,draftFilters:filters});
+            }}>Ver {link.label} · {link.field}</button>)}
+        </section>}
         <div className="details-section"><h3>Datos generales</h3>
           <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
