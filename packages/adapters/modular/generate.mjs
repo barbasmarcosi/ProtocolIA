@@ -1,3 +1,4 @@
+import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
 import {tenantRlsRoleCandidateSql} from "../tenant-rls-role-candidate.mjs";
@@ -427,7 +428,7 @@ export function generate(ir, openapi, outDir) {
     "  );",
     "  public static final List<Op> OPS=List.of(",
   ];
-  const mapped=ops.filter(op=>op.behavior.kind!=="health").map(op=>{
+  const mapped=orderRoutes(ops).filter(op=>op.behavior.kind!=="health").map(op=>{
     const b=op.behavior;
     let mn=0,mx=0,ld=0,lmin=0,lmax=0,od=0,om=0;
     if(b.kind==="atomicIncrement"){

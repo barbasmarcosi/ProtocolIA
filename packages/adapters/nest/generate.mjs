@@ -1,3 +1,4 @@
+import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
 import {tenantRlsRoleCandidateSql} from "../tenant-rls-role-candidate.mjs";
@@ -528,7 +529,7 @@ export function generate(ir,spec,out){
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name)}))})),
-    operations:compiled,readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
+    operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
     hasOverdueRules:overdueRules.length>0,
     providerInboxEnabled:[...exactReconciliations.values()].some(x=>x.unverifiedProofField)};
