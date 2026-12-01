@@ -1,0 +1,29 @@
+name: External inventory acceptance
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/odin-inventory --target ${{ matrix.target }} --out "${{ runner.temp }}/inventory" --passport
+      - run: npm run app:test -- "${{ runner.temp }}/inventory"
+      - run: node scripts/vnext/probe-external-inventory.mjs "${{ runner.temp }}/inventory"
