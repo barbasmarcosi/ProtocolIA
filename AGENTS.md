@@ -1,5 +1,42 @@
 # ProtocolIA — Guidance for coding agents
 
+## Operational entry point (2026-12-01)
+
+ProtocolIA's product path is reviewed requirements → TypeSpec → semantic IR and
+OpenAPI → NestJS or modular Spring + React/PostgreSQL → independent tests →
+Passport → guarded evolution. Domain decisions remain in reviewed contracts.
+
+Start with `git status --short --branch`, `git log -5 --oneline`, package.json,
+[workshop guide](docs/vnext/WORKSHOP_GUIDE.md) and
+[completion criteria](docs/vnext/PRODUCT_COMPLETION.md). Recheck remote main and
+relevant open PRs before integration. Read historical evidence only when needed
+for the behavior being changed; do not restart completed milestones below.
+
+- Current reference: `examples/vnext/workshop-itemized-guard`.
+- PRs #183–193 include reproducible fixtures, practical Passport handoff, sealed
+  operational SQL, workshop additive evolution, accessibility fixes, source
+  candidate packaging and `app:doctor`.
+- Exact tested code `be478658fcba2153690b0bb1841b40ab112a2966` passed both workshop
+  targets in [CI 46641447968](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46641447968).
+  This is bounded HTTP/PostgreSQL/browser/evolution evidence, not owner acceptance.
+- First setup check: `npm run app:doctor -- --target nestjs` (or `modular-spring`).
+  Then `npm ci`; `npm run check:vnext` builds and prepares fixtures before tests.
+  Run focused tests first for an installed workspace; avoid concurrent rebuilds
+  of shared compiler output. Use the guide for app generation and disposable tests.
+- Remaining: owner daily-use acceptance, manual screen-reader/accessibility review,
+  consolidated tagged release, and reviewed migration of legacy incomplete seals.
+  Do not silently reseal old generated outputs or claim production readiness.
+- R1–R4/Qwen cold-handoff are secondary research, never a product gate.
+  Practical handoff assumes repository access and a real agent harness.
+- Preserve immutable `v1.0.0`, historical evidence, user extensions and data.
+  Report exact commands, observed results and residual limits for each increment.
+
+## Historical context (2026-10-30)
+
+The following dated priority and milestones are retained as historical context.
+The operational entry point above supersedes their old next-step instructions;
+the invariants and delivery rules later in this file still apply.
+
 ## Current priority (2026-10-30)
 
 The central mission is **reviewed TypeSpec contracts → complete working applications**. Evidence of a functioning API, persistent PostgreSQL, server-side authorization and generated browser UI matters more than additional deployment infrastructure, model-token ROI or ornamental planning.

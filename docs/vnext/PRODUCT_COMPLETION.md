@@ -13,8 +13,8 @@ Owner acceptance for daily workshop use remains pending.
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
 | Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240 |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
-| UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast fixes and accessible row groups verified in PRs 186–188; manual review pending |
-| Release | Pinned toolchain, scope, reproducible install and complete evidence | Current development guide consolidated in WORKSHOP_GUIDE.md; tagged release pending |
+| UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
+| Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
 
 ## Reproduce the reference application
 
@@ -22,6 +22,7 @@ From a ProtocolIA checkout with Node 24, npm and Docker, plus Java 21 and
 Maven for modular-spring, run these commands with a new output directory.
 
 ```sh
+npm run app:doctor -- --target nestjs
 npm ci
 npm run app:build -- examples/vnext/workshop-itemized-guard --target nestjs --out /tmp/workshop-nest --passport
 npm run app:test -- /tmp/workshop-nest
@@ -76,3 +77,22 @@ The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs
 whose seal omitted them require a separately reviewed rebuild or migration path.
 Their old seals must not be silently rewritten to accept unchecked files.
+
+## Latest bounded workshop verification (2026-12-01)
+
+PR #193 tested code `be478658fcba2153690b0bb1841b40ab112a2966` passed
+both targets in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46641447968.
+The run includes generation, portable Passport verification, HTTP/PostgreSQL,
+mobile/keyboard/automated accessibility, exact-money and additive evolution.
+Both browser jobs explicitly passed stable accessible field naming, invalid-field
+focus, linked error text and error removal after correction. This extends the
+previous evidence; it does not replace manual screen-reader or owner acceptance.
+
+PR #192 added read-only toolchain diagnosis and removed a test's concurrent
+rebuild of the shared emitter. Local `check:vnext` passed 402 tests plus example
+compilation; CI evidence is recorded in that PR. This is prior observed evidence,
+not a claim that the suite was rerun for documentation-only updates.
+
+The source archive is a developer candidate, not an installer or a tagged release.
+GitHub Actions access and artifact retention apply; repository checkout remains
+the normal development route. See WORKSHOP_GUIDE.md for access and verification.

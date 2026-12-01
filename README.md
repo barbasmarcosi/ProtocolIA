@@ -6,6 +6,11 @@ ProtocolIA is a provider-independent research and engineering project for compil
 
 ## Current development workflow
 
+Agents continuing development should start with [the operational entry point](AGENTS.md).
+Check tool availability with `npm run app:doctor -- --target nestjs` (or
+`modular-spring`) before generation. Research experiments are separate from
+product acceptance and do not block this workflow.
+
 `main` includes version-aware CLI conformance, generated bulk editing,
 verified additive evolution, and optional Passport bundles with TypeSpec sources.
 Build with `--passport` to include root `AGENTS.md` guidance and
