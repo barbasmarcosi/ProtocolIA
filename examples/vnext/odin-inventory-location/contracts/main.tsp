@@ -46,4 +46,7 @@ op changeItemname(@path sku:string,@body input:ItemnameChange):Item | NotFound |
 model ItemdescriptionChange { @minLength(1) @maxLength(300) expected:string; @minLength(1) @maxLength(300) description:string; }
 @route("/api/items/{sku}/description") @patch @behavior("patchFields","Item","description","description") @audit("description") @capability("inventory.write")
 op changeItemdescription(@path sku:string,@body input:ItemdescriptionChange):Item | NotFound | BadRequest | Conflict | Unauthorized | Forbidden;
+model ItemLocationChange { @maxLength(120) expected:string | null; @maxLength(120) storageLocation:string | null; }
+@route("/api/items/{sku}/location") @patch @behavior("patchFields","Item","storageLocation","storageLocation") @audit("storageLocation") @capability("inventory.write")
+op changeItemLocation(@path sku:string,@body input:ItemLocationChange):Item | NotFound | BadRequest | Conflict | Unauthorized | Forbidden;
 }
