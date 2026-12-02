@@ -5,6 +5,7 @@ on:
     paths:
       - 'packages/adapters/**'
       - 'examples/vnext/odin-inventory/**'
+      - 'examples/vnext/odin-inventory-location/**'
       - 'scripts/vnext/probe-external-inventory.mjs'
       - '.github/workflows/external-inventory.yml'
   workflow_dispatch:
