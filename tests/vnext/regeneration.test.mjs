@@ -4,7 +4,7 @@ import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {diffContracts,additiveSql,validateOpenApiEvolution} from "../../packages/cli/regeneration.mjs";
-import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
+import {sealApp,verifyApp,upgradeLegacySeal} from "../../packages/cli/ownership.mjs";
 
 const base={
   irVersion:"vnext-a0.1",namespace:"Acme",
@@ -171,3 +171,26 @@ test("ownership rejects broken managed links rather than omitting them",t=>{
   assert.throws(()=>verifyApp(root),/Symbolic link/);
   assert.throws(()=>sealApp(root),/Symbolic link/);
 });
+
+for(const scenario of ["matching","modified-sql","different-reference","existing-backup"]){
+ test("legacy upgrade: "+scenario,t=>{
+  const old=fixture(),clean=fixture(),dir=mkdtempSync(join(tmpdir(),"seal-backup-"));
+  t.after(()=>[old,clean,dir].forEach(p=>rmSync(p,{recursive:true,force:true})));
+  const sql="protocolia-provider-journal-runtime-isolation.sql";
+  for(const root of [old,clean]){writeFileSync(join(root,sql),"SELECT 1;");sealApp(root);}
+  const seal=JSON.parse(readFileSync(join(old,"protocolia-ownership.json")));delete seal.files[sql];
+  const original=JSON.stringify(seal);writeFileSync(join(old,"protocolia-ownership.json"),original);
+  const backup=join(dir,"before.json");
+  if(scenario==="modified-sql")writeFileSync(join(old,sql),"SELECT 2;");
+  if(scenario==="different-reference"){writeFileSync(join(clean,"web/src/App.jsx"),"different");sealApp(clean);}
+  if(scenario==="existing-backup")writeFileSync(backup,"keep");
+  if(scenario==="matching"){
+   assert.deepEqual(upgradeLegacySeal(old,clean,backup).added,[sql]);verifyApp(old);
+   assert.equal(readFileSync(backup,"utf8"),original);
+   assert.equal(readFileSync(join(old,"extensions/consumer.txt"),"utf8"),"keep me");
+  }else{
+   assert.throws(()=>upgradeLegacySeal(old,clean,backup));
+   assert.equal(readFileSync(join(old,"protocolia-ownership.json"),"utf8"),original);
+  }
+ });
+}

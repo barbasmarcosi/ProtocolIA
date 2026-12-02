@@ -99,7 +99,7 @@ Preserve the original output and database. Rebuild its authoritative source into
 a new empty directory with the current compiler, compare the regenerated
 artifacts and review the migration/recovery path before any data cutover.
 Rewriting the old seal would accept previously unchecked files and is not an
-integrity verification. Automatic upgrade of these legacy seals remains pending.
+integrity verification. A bounded repair is available when a clean regeneration matches every managed file; see the command below.
 
 ## Evidence and remaining scope
 
@@ -203,4 +203,25 @@ intermediate directories, and the ownership record itself, including dangling
 links. Keep generated trees as regular files/directories. This prevents a static
 link from redirecting inspection or seal writes outside the generated tree; it
 does not provide locking against concurrent filesystem replacement. Quiesce
-writers during verification and evolution. Legacy seal migration remains pending.
+writers during verification and evolution. Legacy outputs with other differences still require reviewed migration.
+
+## Repair a matching legacy ownership seal
+
+Regenerate the same authoritative contract into a separate empty directory using
+trusted tooling, inspect it, and keep both directories free of concurrent writers.
+The reference seal proves consistency, not provenance: do not use an untrusted
+application or manually reseal a reference to make this comparison pass.
+
+```sh
+npm run app:ownership:upgrade -- /path/legacy-app --reference /path/clean-regeneration --backup /private/original-ownership.json
+```
+
+The command verifies the reference and all previously sealed legacy files. Only
+omissions of the five known operational SQL files are eligible. Every managed
+file must match the reference byte-for-byte, including contracts, metadata, UI
+and lockfiles. Differences require review; this command never copies code from
+the reference or accepts edited SQL. A pre-existing backup is never overwritten.
+The original seal is saved first outside both applications; only the legacy seal
+is then replaced. Extensions, credentials and database contents are untouched.
+This is a narrow inventory repair, not a schema migration or universal upgrade.
+After repair, normal ownership verification and guarded evolution can proceed.

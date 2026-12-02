@@ -129,7 +129,12 @@ function main(){
   console.log("PROTOCOLIA_APP_BUILD_SUCCESS "+JSON.stringify({output:out,...metadata}));
 }
 try {
-  if(process.argv[2]==="doctor"){
+  if(process.argv[2]==="ownership:upgrade"){
+    if(process.argv.length!==8||process.argv[4]!=="--reference"||process.argv[6]!=="--backup")
+      throw Error("Usage: protocolia ownership:upgrade <legacy-app> --reference <clean-regeneration> --backup <new-file>");
+    const {upgradeLegacySeal}=await import("./ownership.mjs");
+    console.log("PROTOCOLIA_OWNERSHIP_UPGRADED "+JSON.stringify(upgradeLegacySeal(process.argv[3],process.argv[5],process.argv[7])));
+  }else if(process.argv[2]==="doctor"){
     const {doctor}=await import("./doctor.mjs");
     doctor(process.argv.slice(3));
   }else if(process.argv[2]==="evolve:verified"){
