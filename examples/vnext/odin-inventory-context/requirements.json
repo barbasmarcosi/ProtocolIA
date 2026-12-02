@@ -1,0 +1,87 @@
+{
+  "schemaVersion": "protocolia-requirements/v1",
+  "requirements": [
+    {
+      "id": "INV-01",
+      "text": "Browse related categories and items, including category-specific item lists.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.theodinproject.com/lessons/node-path-nodejs-inventory-application"
+      ],
+      "operations": [
+        "getCategory",
+        "listCategory",
+        "getItem",
+        "listItem",
+        "searchItems"
+      ]
+    },
+    {
+      "id": "INV-02",
+      "text": "Create, read, update and delete categories and items.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.theodinproject.com/lessons/node-path-nodejs-inventory-application"
+      ],
+      "operations": [
+        "createCategory",
+        "getCategory",
+        "listCategory",
+        "changeCategoryname",
+        "changeCategorydescription",
+        "deleteCategory",
+        "createItem",
+        "getItem",
+        "listItem",
+        "changeItemname",
+        "changeItemdescription",
+        "deleteItem"
+      ]
+    },
+    {
+      "id": "INV-03",
+      "text": "Provide creation and editing forms.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.theodinproject.com/lessons/node-path-nodejs-inventory-application"
+      ],
+      "operations": [
+        "createCategory",
+        "createItem",
+        "changeCategoryname",
+        "changeCategorydescription",
+        "changeItemname",
+        "changeItemdescription"
+      ]
+    },
+    {
+      "id": "INV-04",
+      "text": "Choose and review what happens when a category containing items is deleted.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.theodinproject.com/lessons/node-path-nodejs-inventory-application"
+      ],
+      "operations": [
+        "deleteCategory"
+      ]
+    },
+    {
+      "id": "INV-05",
+      "text": "Provide demonstration data and deploy the application.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.theodinproject.com/lessons/node-path-nodejs-inventory-application"
+      ],
+      "operations": []
+    },
+    {
+      "id": "DEMO-LOCATION",
+      "text": "Proposed optional storage location and audited editing; not an external assignment requirement or owner-approved policy.",
+      "origin": "agent_assumption",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ],
+      "operations": []
+    }
+  ]
+}

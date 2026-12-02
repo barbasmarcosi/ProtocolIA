@@ -6,6 +6,7 @@ on:
       - 'packages/adapters/**'
       - 'examples/vnext/odin-inventory/**'
       - 'examples/vnext/odin-inventory-location/**'
+      - 'examples/vnext/odin-inventory-context/**'
       - 'scripts/vnext/probe-external-inventory.mjs'
       - '.github/workflows/external-inventory.yml'
   workflow_dispatch:
@@ -32,7 +33,7 @@ jobs:
           java-version: '21'
           cache: maven
       - run: npm ci
-      - run: npm run app:build -- examples/vnext/odin-inventory --target ${{ matrix.target }} --out "${{ runner.temp }}/inventory" --passport
+      - run: npm run app:build -- examples/vnext/odin-inventory --target ${{ matrix.target }} --out "${{ runner.temp }}/inventory" --passport --passport-requirements examples/vnext/odin-inventory-context/requirements.json --passport-decisions examples/vnext/odin-inventory-context/decisions.json
       - run: npm run app:test -- "${{ runner.temp }}/inventory"
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium

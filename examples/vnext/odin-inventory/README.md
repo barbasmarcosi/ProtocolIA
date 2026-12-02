@@ -25,57 +25,48 @@ nonempty deletion, delete item then empty category. Browser acceptance must
 separately assess the required category-to-items navigation; API success is not
 UI acceptance. Deployment requires separate authorization.
 
-Initial evidence: NOT EXECUTED. INV-04 needs owner review; INV-05 deployment
-not authorized. No claims of full requirement coverage before execution.
+## Implemented slice and evidence
 
-## First observed gap
+PR #199 closed root multi-field editing and search-route precedence; #200 added
+category navigation and browser creation/deletion. PRs #201–202 added optional
+location evolution, nullable audited editing and null-safe concurrent writes.
+Both targets passed real disposable PostgreSQL/mobile-browser acceptance at the
+exact source and CI linked below. This is not owner or production acceptance.
 
-TypeSpec and official OpenAPI compile. Both generators reject multiple patchFields
-on Category/Item because they allow multiple field edits only for createDetails
-children. The generated main detail dialog also exposes only one patchFields
-operation. patchTogether cannot substitute: it requires compound-key fields.
-Do not add a fake parent or artificial unique key to bypass this limitation.
+Initial observed gap: both generators rejected multiple patchFields on root
+entities, and the root dialog exposed only one edit. The implementation reused
+existing audited operations instead of fake parents or compound keys. The
+historical failures and subsequent evidence remain recorded in PRs #199–202.
 
-Required product increment: general independent field editors on root entities,
-with matching authorization and audited updates in both targets and generated UI.
-The accompanying HTTP probe is an acceptance oracle, NOT observed passing evidence.
-Category navigation, browser forms, deployment and an evolved requirement remain
-unverified. This pilot is not complete. Demo inventory.assign is a proposed
-independent reassignment capability, not production permission approval.
+## Complete practical handoff
 
-## Root editor implementation in progress
-
-Both generators now accept up to three distinct audited root field edits,
-reusing the existing expected-value backend operations and manifest options.
-The shared detail UI selects an authorized field, submits its original expected
-value and retains existing conflict reporting. Adapter generation passed locally
-for both targets; actual HTTP/browser acceptance must pass before completion.
-The earlier gap above records the baseline, not the proposed final behavior.
-
-## Verified root editing and current navigation increment
-
-PR #199 merged as `6962032`. Exact source `e770665` passed both targets in
-[CI 46770489923](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46770489923):
-HTTP/PostgreSQL conformance, mobile browser name/description editing, filters,
-stale-update rejection, reference integrity and restricted deletion. The initial
-sections above preserve the baseline; they are not the current acceptance result.
-
-The next increment adds a related-records link derived from declared references
-and equality filters, gated by query and field-read capabilities. It preserves
-filter URLs and browser history. No query operation or permission is invented.
-The expanded disposable probe exercises category navigation, reload/re-login,
-creation through the reference picker and deletion of both resources in the UI.
-This expanded browser acceptance is pending CI, not yet a verified claim.
-
-Reproduce with Docker (plus Java 21/Maven for Spring):
+Build with the explicit source claims and unresolved decision ledger (from the
+repository root, using a fresh output directory):
 
 ```sh
-npm run app:build -- examples/vnext/odin-inventory --target nestjs --out /tmp/inventory --passport
-npm run app:test -- /tmp/inventory
+npm run app:build -- examples/vnext/odin-inventory --target nestjs --out /tmp/inventory-context --passport --passport-requirements examples/vnext/odin-inventory-context/requirements.json --passport-decisions examples/vnext/odin-inventory-context/decisions.json
+npm run app:test -- /tmp/inventory-context
 npm install --no-save --ignore-scripts playwright@1.56.1
 npx playwright install --with-deps chromium
-node scripts/vnext/probe-external-inventory.mjs /tmp/inventory
+node scripts/vnext/probe-external-inventory.mjs /tmp/inventory-context
+
 ```
 
-Use a fresh output path for `--target modular-spring`. No real data or deployment.
-A subsequent evolved requirement and owner review of demo policies remain open.
+Use `modular-spring` with a separate output path for Spring. The full evolution
+probe starts from **odin-inventory**, not from the already evolved variant.
+The external-inventory workflow now supplies both Passport inputs explicitly;
+bare --passport produces source-only documentation and does not satisfy the
+context-aware inventory acceptance probe.
+
+In the generated app, begin with AGENTS.md and PROJECT_HANDOFF.md. The Passport
+contains declared requirement-to-operation mappings and open decisions. Source
+requirements are unverified; demo location assumptions deliberately claim no
+executable requirement coverage. Generated `verification: NOT_RUN` is retained:
+CI evidence lives separately, and no generated document grants owner approval.
+Verified evolution preserves these exact inputs and regenerates documentation
+against the new IR. A new unmapped operation remains visible for later review.
+
+Runtime editing/evolution already passed both targets at `adbb5e0` in
+[CI 46812168277](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46812168277).
+Context-preservation evidence for this increment is recorded in its PR after
+execution.
