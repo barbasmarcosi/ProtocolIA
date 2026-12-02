@@ -81,7 +81,23 @@ try {
   await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
   await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
   await page.getByRole("button",{name:"Entrar",exact:true}).click();
-  await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
+  const navigate=async name=>page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name,exact:true}).click();
+  await navigate("Category");
+  await page.getByTestId("open-detail-KEYS").click();
+  let listed=page.waitForResponse(r=>r.url().includes("/api/items/search?")&&new URL(r.url()).searchParams.get("categoryCode")==="KEYS");
+  await page.getByTestId("related-Item-categoryCode").click();
+  assert.equal((await (await listed).json()).total,0);
+  assert.equal(new URL(page.url()).searchParams.get("filter.categoryCode"),"KEYS");
+  await page.goBack();
+  await page.getByTestId("open-detail-STRINGS").click();
+  listed=page.waitForResponse(r=>r.url().includes("/api/items/search?")&&new URL(r.url()).searchParams.get("categoryCode")==="STRINGS");
+  await page.getByTestId("related-Item-categoryCode").click();
+  assert.equal((await (await listed).json()).total,1);
+  await page.reload();
+  await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
+  await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+  await page.getByRole("button",{name:"Entrar",exact:true}).click();
+  assert.equal(new URL(page.url()).searchParams.get("filter.categoryCode"),"STRINGS");
   try{await page.getByTestId("open-detail-GUITAR").click();}
   catch(error){console.error("INVENTORY_VISIBLE_STATE",await page.locator("body").innerText());throw error;}
   const dialog=page.getByTestId("detail-dialog");
@@ -94,6 +110,35 @@ try {
    assert.equal((await status("/api/items/GUITAR",200))[field],value);
   }
   console.log("EXTERNAL_INVENTORY_ROOT_EDIT_BROWSER_PASS");
+  await dialog.getByRole("button",{name:"Cerrar detalle",exact:true}).click();
+  await navigate("Category");
+  await page.getByTestId("open-create").click();
+  for(const [field,value] of Object.entries({code:"BROWSER",name:"Browser category",description:"Created in UI"}))
+    await page.getByTestId("create-"+field).fill(value);
+  let changed=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/categories"));
+  await page.getByTestId("create-dialog").getByRole("button",{name:"Crear",exact:true}).click();
+  assert.equal((await changed).status(),201);
+  await page.getByTestId("open-detail-BROWSER").click();
+  await page.getByTestId("related-Item-categoryCode").click();
+  await page.getByTestId("open-create").click();
+  for(const [field,value] of Object.entries({sku:"BROWSER-ITEM",name:"Browser item",description:"Created in UI"}))
+    await page.getByTestId("create-"+field).fill(value);
+  await page.getByTestId("create-categoryCode").click();
+  await page.getByRole("option",{name:/Browser category/}).click();
+  changed=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/items"));
+  await page.getByTestId("create-dialog").getByRole("button",{name:"Crear",exact:true}).click();
+  assert.equal((await changed).status(),201);
+  assert.equal((await status("/api/items/BROWSER-ITEM",200)).categoryCode,"BROWSER");
+  page.on("dialog",dialog=>dialog.accept());
+  for(const [resource,code,path] of [["Item","BROWSER-ITEM","items"],["Category","BROWSER","categories"]]){
+    await navigate(resource);
+    await page.getByTestId("open-detail-"+code).click();
+    changed=page.waitForResponse(r=>r.request().method()==="DELETE"&&r.url().endsWith("/api/"+path+"/"+code));
+    await page.getByTestId("detail-dialog").getByRole("button",{name:"Eliminar",exact:true}).click();
+    assert.equal((await changed).status(),204);
+    await status("/api/"+path+"/"+code,404);
+  }
+  console.log("EXTERNAL_INVENTORY_NAVIGATION_CREATE_DELETE_BROWSER_PASS");
  }finally{await browser.close();}
  assert.equal((await status("/api/items/search?categoryCode=STRINGS",200)).total,1);
  assert.equal((await status("/api/items/search?categoryCode=KEYS",200)).total,0);
