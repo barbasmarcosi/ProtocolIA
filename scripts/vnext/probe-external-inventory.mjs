@@ -198,6 +198,37 @@ try {
  await status("/api/items/LOCATED",204,{method:"DELETE"});
  await status("/api/items/LEGACY",204,{method:"DELETE"});
  assert.deepEqual(snapshot(),before,"Old rows and audit remain intact after new-client operations");
+ const locationAudit=()=>Number(sql("SELECT count(*) FROM protocolia_audit_event WHERE field_name='storageLocation'"));
+ assert.equal(locationAudit(),0);
+ const editBrowser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ try{
+  const page=await editBrowser.newPage({viewport:{width:390,height:844}});
+  await page.goto(base);
+  await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
+  await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+  await page.getByRole("button",{name:"Entrar",exact:true}).click();
+  await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
+  await page.getByTestId("open-detail-GUITAR").click();
+  await page.getByTestId("root-edit-field").selectOption("changeItemLocation");
+  await page.getByTestId("rename").fill("Shelf C");
+  for(const clear of [false,true]){
+   if(clear)await page.getByTestId("clear-root-value").check();
+   const changed=page.waitForResponse(r=>r.request().method()==="PATCH"&&r.url().endsWith("/location"));
+   await page.getByTestId("detail-dialog").getByRole("button",{name:"Guardar cambios",exact:true}).click();
+   assert.equal((await changed).status(),200);
+   assert.equal((await status("/api/items/GUITAR",200)).storageLocation,clear?null:"Shelf C");
+  }
+ }finally{await editBrowser.close();}
+ assert.equal(locationAudit(),2);
+ assert.equal(sql("SELECT count(*) FROM protocolia_audit_event WHERE field_name='storageLocation' AND before_value IS NULL AND after_value='Shelf C'"),"1");
+ assert.equal(sql("SELECT count(*) FROM protocolia_audit_event WHERE field_name='storageLocation' AND before_value='Shelf C' AND after_value IS NULL"),"1");
+ const race=await Promise.all(["Shelf D","Shelf E"].map(storageLocation=>request("/api/items/GUITAR/location",{method:"PATCH",body:{expected:null,storageLocation}})));
+ assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
+ for(const body of [{storageLocation:"Missing expected"},{expected:null},{expected:null,storageLocation:"x".repeat(121)}])
+  await status("/api/items/GUITAR/location",400,{method:"PATCH",body});
+ await status("/api/items/GUITAR/location",403,{method:"PATCH",role:"reader",body:{expected:null,storageLocation:"Denied"}});
+ assert.equal(locationAudit(),3,"Only successful mutations are audited");
+ console.log("EXTERNAL_INVENTORY_NULLABLE_EDIT_PASS");
  console.log("EXTERNAL_INVENTORY_VERIFIED_EVOLUTION_PASS");
  await status("/api/categories/STRINGS",204,{method:"DELETE"});
  await status("/api/items",400,{method:"POST",body:{sku:"BAD",name:"Bad",description:"No category",categoryCode:"MISSING"}});

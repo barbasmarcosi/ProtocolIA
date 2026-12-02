@@ -443,7 +443,7 @@ public class DomainRuntime {
         Object after=updated.get(field);
         String before=matched.kind().equals("transition")?matched.fromState():
             Set.of("reassignReference","patchFields").contains(matched.kind())?
-              String.valueOf(body.get("expected")):null;
+              (body.get("expected")==null?null:String.valueOf(body.get("expected"))):null;
         jdbc.update("INSERT INTO protocolia_audit_event "+
           "(actor,entity_name,resource_id,operation_name,field_name,before_value,after_value) "+
           "VALUES (:actor,:entity,:id,:op,:field,:before,:after)",
@@ -1320,13 +1320,12 @@ public class DomainRuntime {
       if (!body.containsKey(op.input())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }else{
       if(body==null||body.size()!=2||!body.containsKey(op.input())||
-          !body.containsKey("expected")||body.get(op.input())==null||
-          body.get("expected")==null)
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected non-null field and previous value");
-      if(body.get(op.input()).equals(body.get("expected")))
+          !body.containsKey("expected"))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected field and previous value");
+      if(java.util.Objects.equals(body.get(op.input()),body.get("expected")))
         throw new ResponseStatusException(HttpStatus.CONFLICT,"New value matches the previous value");
-      validate(e,Map.of(op.input(),body.get(op.input())),false,Set.of(op.field()));
-      validate(e,Map.of(op.input(),body.get("expected")),false,Set.of(op.field()));
+      validate(e,java.util.Collections.singletonMap(op.input(),body.get(op.input())),false,Set.of(op.field()));
+      validate(e,java.util.Collections.singletonMap(op.input(),body.get("expected")),false,Set.of(op.field()));
     }
     var versionedCreator=Manifest.OPS.stream()
       .filter(x->x.createDetails()!=null&&x.createDetails().versioned()&&
@@ -1353,7 +1352,7 @@ public class DomainRuntime {
     String guard=e.ownerField()==null?"":" AND "+e.ownerColumn()+"=:owner";
     if(!op.audit().isEmpty()){
       params.addValue("expected",body.get("expected"));
-      guard+=" AND "+col+"=:expected";
+      guard+=" AND "+col+" IS NOT DISTINCT FROM :expected";
     }
     int changed;
     try {

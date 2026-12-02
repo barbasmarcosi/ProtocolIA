@@ -1181,6 +1181,7 @@ export default function App(){
   const [detailErrors,setDetailErrors]=useState({});
   const [rename,setRename]=useState("");
   const [rootEditName,setRootEditName]=useState("");
+  const [clearRootValue,setClearRootValue]=useState(false);
   const [compoundEdit,setCompoundEdit]=useState({});
   const [reassigned,setReassigned]=useState("");
   const [increment,setIncrement]=useState(1);
@@ -1770,7 +1771,7 @@ export default function App(){
         <div className="scroll data-table-scroll" tabIndex={0} role="region" aria-label={"Registros de "+(active.view||active.entity.name)}><table className="data-table"><thead><tr>{tableColumns.map(f=><th key={f.name} scope="col">{fieldLabel(f)}</th>)}<th scope="col" className="table-action">Acción</th></tr></thead>
         <tbody>{items.map(item=><tr key={item[active.entity.publicIdentity]}>
           {tableColumns.map(f=><td key={f.name}>{displayCell(f,item[f.name],referenceOptions)}</td>)}
-          <td className="table-action"><button className="ghost" data-testid={"open-detail-"+item[active.entity.publicIdentity]} onClick={event=>{detailOpener.current=event.currentTarget;setError("");setNotice("");setAuditOffset(0);setSelected(item);setDetailOpen(true);setRename(String(operations.patchFields?item[operations.patchFields.behavior.field]??"": ""));setCompoundEdit(Object.fromEntries((operations.patchTogether?.behavior.input??"").split(",").filter(Boolean).map(name=>[name,String(item[name]??"")])));setReassigned(String(operations.reassignReference?item[operations.reassignReference.behavior.field]??"":""));}}>Detalle</button></td>
+          <td className="table-action"><button className="ghost" data-testid={"open-detail-"+item[active.entity.publicIdentity]} onClick={event=>{detailOpener.current=event.currentTarget;setError("");setNotice("");setAuditOffset(0);setClearRootValue(false);setSelected(item);setDetailOpen(true);setRename(String(operations.patchFields?item[operations.patchFields.behavior.field]??"": ""));setCompoundEdit(Object.fromEntries((operations.patchTogether?.behavior.input??"").split(",").filter(Boolean).map(name=>[name,String(item[name]??"")])));setReassigned(String(operations.reassignReference?item[operations.reassignReference.behavior.field]??"":""));}}>Detalle</button></td>
         </tr>)}</tbody></table></div>
         {items.length===0&&!loading&&<div className="empty-state" role="status">
           <span className="empty-state-illustration" aria-hidden="true">⌕</span>
@@ -1993,15 +1994,18 @@ export default function App(){
           <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
         <div className="actions record-actions">
-          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
+          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:clearRootValue&&active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable?null:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
             {rootEdits.length>1&&<label className="field"><span>Campo a modificar</span>
               <select data-testid="root-edit-field" value={operations.patchFields.name} disabled={loading}
                 onChange={event=>{const next=rootEdits.find(op=>op.name===event.target.value);
-                  setRootEditName(next.name);setRename(String(selected[next.behavior.field]??""));}}>
+                  setRootEditName(next.name);setClearRootValue(false);setRename(String(selected[next.behavior.field]??""));}}>
                 {rootEdits.map(op=><option key={op.name} value={op.name}>
                   {fieldLabel(active.entity.fields.find(f=>f.name===op.behavior.field))}</option>)}
               </select></label>}
             <label className="field"><span>Modificar {operations.patchFields.behavior.field}</span><input data-testid="rename" value={rename} onChange={e=>setRename(e.target.value)}/></label>
+            {active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable&&
+              <label className="field"><span>Borrar valor</span><input type="checkbox" data-testid="clear-root-value"
+                checked={clearRootValue} onChange={event=>setClearRootValue(event.target.checked)} disabled={loading}/></label>}
             <button type="submit" disabled={loading}>Guardar cambios</button></form>}
           {can("patchTogether")&&<form data-testid="compound-update-form" onSubmit={e=>{
               e.preventDefault();

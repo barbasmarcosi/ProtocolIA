@@ -1111,14 +1111,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const incoming=field(p,value);
         const target=entity.fields.find(x=>x.name===f);
         const scalarMatch=(v:IrField|undefined|null)=>!!v&&!!target&&
-          v.type===target.type&&!v.nullable&&
+          v.type===target.type&&v.nullable===target.nullable&&
           (target.type==="string"?
             v.minLength===target.minLength&&v.maxLength===target.maxLength&&
             v.pattern===target.pattern:
             v.min===target.min&&v.max===target.max);
         if(payload.properties.size!==2||!old||old.optional||value.optional||
           !target||!["string","int32"].includes(target.type)||
-          target.reference||target.initial!==undefined||target.nullable||!target.required||
+          target.reference||target.initial!==undefined||
+          (target.nullable?target.type!=="string":!target.required)||
           target.ownerManaged||target.choices||target.computedSum||
           target.computedProduct||target.computedRoundedProduct||target.computedDiscountedTotal||
           (target.type==="int32"&&((target.min??0)<1||
@@ -1126,7 +1127,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           !scalarMatch(incoming)||!scalarMatch(parsed)||
           incoming?.choices!==undefined||parsed?.choices!==undefined){
           reject("invalid-audited-patch",op.name+
-            " needs required string or positive bounded int32 plus matching typed expected value",op);
+            " needs string (optionally nullable) or required positive bounded int32 plus matching required expected value",op);
           continue;
         }
       }

@@ -1474,7 +1474,7 @@ class RuntimeService{
           await this.assertDocumentVersion(client,versionedParent,versionedParentId,ifMatch);
         }
         const changed=await client.query("UPDATE "+e.table+" SET "+field.column+
-          "=$1 WHERE "+e.identityColumn+"=$2 AND "+field.column+"=$3 RETURNING "+
+          "=$1 WHERE "+e.identityColumn+"=$2 AND "+field.column+" IS NOT DISTINCT FROM $3 RETURNING "+
           e.identityColumn,[input[op.input!],key,body.expected]);
         if(!changed.rowCount){
           const found=await client.query("SELECT 1 FROM "+e.table+" WHERE "+

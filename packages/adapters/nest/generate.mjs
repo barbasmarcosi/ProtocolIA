@@ -303,7 +303,7 @@ export function generate(ir,spec,out){
       if(["patchFields","atomicIncrement"].includes(kind)){
         const field=e.fields.find(f=>f.name===b.field);
         if(!field||!b.input||
-           (kind==="patchFields"&&(field.nullable||field.initial!==undefined||
+           (kind==="patchFields"&&((field.nullable&&!(field.type==="string"&&b.audit?.length===1))||field.initial!==undefined||
              field.computedSum||b.input!==b.field||
              (field.type!=="string"&&!(field.type==="int32"&&b.audit?.length===1&&
                (field.min??0)>=1&&(field.max??2147483647)<=1000000000))))||

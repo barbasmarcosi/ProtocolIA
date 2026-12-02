@@ -268,11 +268,11 @@ export function generate(ir, openapi, outDir) {
       if(!f||op.behavior.input!==op.behavior.field&&op.behavior.kind==="patchFields") throw Error("Unsupported field/input mapping");
       if(op.behavior.kind==="atomicIncrement"&&f.type!=="int32") throw Error("Atomic addition requires int32 field");
       if(op.behavior.kind==="patchFields"&&(
-         f.nullable||f.initial!==undefined||
+         (f.nullable&&!(f.type==="string"&&op.behavior.audit?.length===1))||f.initial!==undefined||
          (f.type!=="string"&&!(
            f.type==="int32"&&op.behavior.audit?.length===1&&
            (f.min??0)>=1&&(f.max??2147483647)<=1000000000))))
-        throw Error("Current patchFields runtime requires non-null string or audited bounded positive int32 field");
+        throw Error("Current patchFields runtime requires string (nullable only with audit) or audited bounded positive int32 field");
     }
   }
   const byKind=(kind,entity)=>ops.filter(o=>o.behavior.kind===kind&&(!entity||o.entity===entity));
