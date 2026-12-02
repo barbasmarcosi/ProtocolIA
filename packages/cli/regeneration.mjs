@@ -174,6 +174,27 @@ export function diffContracts(oldIr,nextIr){
       }
       continue;
     }
+    if(b.kind==="patchFields"){
+      const entity=nextIr.entities.find(e=>e.name===op.entity);
+      const target=entity?.fields.find(f=>f.name===b.field);
+      const keys=[...op.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const existing=oldIr.operations.filter(x=>x.entity===op.entity);
+      if(!source||!target||target.type!=="string"||!target.nullable||
+         target.name===entity.publicIdentity||target.unique||target.reference||
+         target.initial!==undefined||target.ownerManaged||target.choices||
+         target.requiredWhen||target.forbidWhen||target.computedSum||
+         target.computedProduct||target.computedRoundedProduct||target.computedDiscountedTotal||
+         b.input!==target.name||!same(b.audit,[target.name])||
+         Object.keys(b).some(k=>!["kind","field","input","audit"].includes(k))||
+         op.method!=="PATCH"||keys.length!==1||keys[0]!==entity.publicIdentity||
+         !op.path.startsWith("/api/")||op.capability!==source.capability||op.capability==="public"||
+         ![200,400,401,403,404,409].every(code=>op.statuses.includes(code))||
+         existing.some(x=>x.method===op.method&&x.path===op.path||
+           x.behavior.kind==="patchFields"&&x.behavior.field===target.name)){
+        blockers.push("Unsafe additive audited nullable text edit: "+op.name);
+      }else changes.push({kind:"addOperation",entity:op.entity,operation:structuredClone(op)});
+      continue;
+    }
     if(b.kind==="reassignReference"){
       const entity=oldIr.entities.find(e=>e.name===op.entity);
       const relation=entity?.fields.find(f=>f.name===b.field);
@@ -260,6 +281,26 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
     const endpoint=next.paths?.[op.path]?.[op.method.toLowerCase()];
     if(!endpoint){
       issues.push("New operation missing from OpenAPI: "+op.name);continue;
+    }
+    if(op.behavior.kind==="patchFields"){
+      const entity=nextIr.entities.find(e=>e.name===op.entity);
+      const field=entity.fields.find(f=>f.name===op.behavior.field);
+      const expected={anyOf:[{type:"string"},{type:"null"}],
+        ...(field.minLength!==undefined?{minLength:field.minLength}:{}),
+        ...(field.maxLength!==undefined?{maxLength:field.maxLength}:{}),
+        ...(field.pattern!==undefined?{pattern:field.pattern}:{})};
+      const dto=nextSchemas[op.request];
+      const body=endpoint.requestBody;
+      if(endpoint.operationId!==op.name||
+         !same(canonical(endpoint.parameters),canonical([{name:entity.publicIdentity,in:"path",required:true,schema:{type:"string"}}]))||
+         !body?.required||body.content?.["application/json"]?.schema?.$ref!=="#/components/schemas/"+op.request||
+         dto?.type!=="object"||!same([...(dto.required??[])].sort(),["expected",field.name].sort())||
+         !same(Object.keys(dto.properties??{}).sort(),["expected",field.name].sort())||
+         !same(canonical(dto.properties?.expected),canonical(expected))||
+         !same(canonical(dto.properties?.[field.name]),canonical(expected))||
+         endpoint.responses?.["200"]?.content?.["application/json"]?.schema?.$ref!=="#/components/schemas/"+entity.name)
+        issues.push("Unsafe audited nullable edit OpenAPI: "+op.name);
+      gatherRefs(endpoint);
     }
     if(["inboxPage","ackNotification"].includes(op.behavior.kind)){
       try{assertInboxOpenApi(newApi,op);}catch(error){

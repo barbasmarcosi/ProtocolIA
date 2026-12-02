@@ -23,3 +23,27 @@ test("nullable text editing requires explicit matching expected and new values",
   }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+import {diffContracts,validateOpenApiEvolution} from "../../packages/cli/regeneration.mjs";
+test("evolution admits only existing-authority audited nullable editing with matching OpenAPI",()=>{
+ const load=(root,file)=>JSON.parse(readFileSync(root+"/tsp-output/"+file,"utf8"));
+ const oldRoot="examples/vnext/odin-inventory";
+ const compiled=spawnSync("node_modules/.bin/tsp",["compile",oldRoot],{encoding:"utf8"});
+ assert.equal(compiled.status,0,compiled.stdout+compiled.stderr);
+ const compiledNext=spawnSync("node_modules/.bin/tsp",["compile",source],{encoding:"utf8"});
+ assert.equal(compiledNext.status,0,compiledNext.stdout+compiledNext.stderr);
+ const oldIr=load(oldRoot,"@protocolia/compiler/ir.json"),nextIr=load(source,"@protocolia/compiler/ir.json");
+ const oldApi=load(oldRoot,"@typespec/openapi3/openapi.json"),nextApi=load(source,"@typespec/openapi3/openapi.json");
+ const plan=diffContracts(oldIr,nextIr);assert.equal(plan.compatible,true,JSON.stringify(plan));
+ assert.deepEqual(validateOpenApiEvolution(oldApi,nextApi,oldIr,nextIr,plan),[]);
+ for(const mutate of [op=>op.capability="new.write",op=>op.behavior.audit=[],op=>op.behavior.field="sku",op=>op.method="POST"]){
+  const bad=structuredClone(nextIr);mutate(bad.operations.find(x=>x.name==="changeItemLocation"));
+  assert.equal(diffContracts(oldIr,bad).compatible,false);
+ }
+ for(const mutate of [api=>api.components.schemas.ItemLocationChange.properties.expected.maxLength=121,
+  api=>api.components.schemas.ItemLocationChange.required=["storageLocation"],
+  api=>api.paths["/api/items/{sku}/location"].patch.parameters[0].name="other"]){
+  const bad=structuredClone(nextApi);mutate(bad);
+  assert.ok(validateOpenApiEvolution(oldApi,bad,oldIr,nextIr,plan).length>0);
+ }
+});
