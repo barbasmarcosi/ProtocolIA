@@ -149,6 +149,56 @@ try {
  await status("/api/categories/KEYS/description",200,{method:"PATCH",body:{expected:"Demo category",description:"Keyboard instruments"}});
  await status("/api/items/GUITAR/category",200,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
  await status("/api/items/GUITAR/category",409,{method:"PATCH",body:{expected:"STRINGS",categoryCode:"KEYS"}});
+ // Evolve while both categories, the reclassified item and its audit are populated.
+ const evolutionSource=resolve(process.argv[3]??"examples/vnext/odin-inventory-location");
+ const tables=["category","item","protocolia_audit_event"];
+ const snapshot=()=>Object.fromEntries(tables.map(table=>[table,sql(
+  "SELECT COALESCE(jsonb_agg(row ORDER BY row::text),'[]'::jsonb)::text FROM "+
+  "(SELECT to_jsonb(t) - 'storage_location' AS row FROM "+table+" t) rows")]));
+ const before=snapshot();
+ const cli=(...args)=>{
+  const result=spawnSync(process.execPath,["packages/cli/protocolia.mjs",...args],
+   {encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+  assert.equal(result.status,0,(result.stdout+"\n"+result.stderr).slice(-5000));
+ };
+ const archive=join(scratch,"inventory.dump"),report=join(scratch,"preflight.json");
+ cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+ cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
+ assert.equal(JSON.parse(readFileSync(report,"utf8")).status,"pass");
+ docker("stop","app");
+ cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
+ docker("up","--detach","--build","app");await ready(base);
+ assert.deepEqual(snapshot(),before,"Existing categories, items and audit must survive evolution");
+ assert.equal((await status("/api/items/GUITAR",200)).storageLocation,null);
+ const evolvedBrowser=await chromium.launch({headless:true,args:["--no-sandbox"]});
+ try{
+  const page=await evolvedBrowser.newPage({viewport:{width:390,height:844}});
+  await page.goto(base);
+  await page.getByTestId("username").fill(env.PROTOCOLIA_MANAGER_USERNAME);
+  await page.getByTestId("password").fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+  await page.getByRole("button",{name:"Entrar",exact:true}).click();
+  await page.getByRole("navigation",{name:"Secciones de la aplicación"}).getByRole("button",{name:"Item",exact:true}).click();
+  await page.getByTestId("open-create").click();
+  for(const [field,value] of Object.entries({sku:"LOCATED",name:"Located item",description:"Evolved UI",storageLocation:"Shelf A-3"}))
+   await page.getByTestId("create-"+field).fill(value);
+  await page.getByTestId("create-categoryCode").click();
+  await page.getByRole("option",{name:"KEYS",exact:true}).click();
+  const created=page.waitForResponse(r=>r.request().method()==="POST"&&r.url().endsWith("/api/items"));
+  await page.getByTestId("create-dialog").getByRole("button",{name:"Crear",exact:true}).click();
+  assert.equal((await created).status(),201);
+ }finally{await evolvedBrowser.close();}
+ const legacy={sku:"LEGACY",name:"Old client",description:"Field omitted",categoryCode:"KEYS"};
+ await status("/api/items",201,{method:"POST",body:legacy});
+ assert.equal((await status("/api/items/LEGACY",200)).storageLocation,null);
+ await status("/api/items",400,{method:"POST",body:{...legacy,sku:"LONG",storageLocation:"x".repeat(121)}});
+ await status("/api/items",403,{method:"POST",role:"reader",body:{...legacy,sku:"DENIED",storageLocation:"Shelf B"}});
+ docker("restart","app");await ready(base);
+ assert.equal((await status("/api/items/LOCATED",200)).storageLocation,"Shelf A-3");
+ assert.equal((await status("/api/items/GUITAR",200)).categoryCode,"KEYS");
+ await status("/api/items/LOCATED",204,{method:"DELETE"});
+ await status("/api/items/LEGACY",204,{method:"DELETE"});
+ assert.deepEqual(snapshot(),before,"Old rows and audit remain intact after new-client operations");
+ console.log("EXTERNAL_INVENTORY_VERIFIED_EVOLUTION_PASS");
  await status("/api/categories/STRINGS",204,{method:"DELETE"});
  await status("/api/items",400,{method:"POST",body:{sku:"BAD",name:"Bad",description:"No category",categoryCode:"MISSING"}});
  await status("/api/items/GUITAR",403,{method:"DELETE",role:"reader"});
