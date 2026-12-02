@@ -1,0 +1,21 @@
+name: PackScheduler recovery
+on:
+  push:
+    branches: [recovery/packscheduler-remote]
+  pull_request:
+    paths:
+      - 'packages/adapters/admission-request.mjs'
+      - 'tests/vnext/admission-request.test.mjs'
+      - '.github/workflows/packscheduler-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  transport:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --test tests/vnext/admission-request.test.mjs
