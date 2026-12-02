@@ -46,6 +46,22 @@ async function ready(base){for(let i=0;i<120;i++){
 function auth(role){const m=role==="reader";
   return "Basic "+Buffer.from((m?env.PROTOCOLIA_READER_USERNAME:env.PROTOCOLIA_MANAGER_USERNAME)+":"+
     (m?env.PROTOCOLIA_READER_PASSWORD:env.PROTOCOLIA_MANAGER_PASSWORD)).toString("base64");}
+function verifyInventoryPassport(){
+ const req=join(root,"protocolia-passport-inputs/requirements.json");
+ const decisions=join(root,"protocolia-passport-inputs/decisions.json");
+ const result=spawnSync(process.execPath,[join(root,"protocolia-passport-verify.mjs"),"verify",
+  "--ir",join(root,"protocolia-contract-ir.json"),"--out",join(root,"passport"),
+  "--requirements",req,"--decisions",decisions],{encoding:"utf8"});
+ assert.equal(result.status,0,result.stdout+result.stderr);
+ const trace=JSON.parse(readFileSync(join(root,"passport/docs/traceability.json"),"utf8"));
+ assert.equal(trace.requirementMappingProvided,true);
+ assert.equal(trace.requirements.find(r=>r.id==="INV-02").operations.includes("createItem"),true);
+ assert.deepEqual(trace.requirements.find(r=>r.id==="DEMO-LOCATION").operations,[]);
+ assert.ok(trace.requirements.every(r=>r.verification==="NOT_RUN"));
+ const ledger=JSON.parse(readFileSync(decisions,"utf8"));
+ assert.ok(ledger.decisions.every(d=>d.state==="unresolved"));
+ return {requirements:readFileSync(req,"utf8"),decisions:readFileSync(decisions,"utf8")};
+}
 let base;
 async function request(path,{method="GET",role="manager",body}={}){
   const res=await fetch(base+path,{
@@ -63,6 +79,10 @@ async function status(path,expected,opts){const res=await request(path,opts);
 
 
 try {
+ const metadata=JSON.parse(readFileSync(join(root,"protocolia-build.json"),"utf8"));
+ assert.ok(metadata.passport?.requirementsProvided&&metadata.passport?.decisionsProvided,
+  "Inventory acceptance requires --passport-requirements and --passport-decisions; see the example README");
+ const passportInputs=verifyInventoryPassport();
  const port=await freePort();env.PROTOCOLIA_HOST_PORT=String(port);
  writeFileSync(join(scratch,"env"),Object.entries(env).map(([k,v])=>k+"="+v).join("\n"),{mode:0o600});
  started=true;docker("up","--detach","--build");base="http://127.0.0.1:"+port;await ready(base);
@@ -169,6 +189,8 @@ try {
  cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
  docker("up","--detach","--build","app");await ready(base);
  assert.deepEqual(snapshot(),before,"Existing categories, items and audit must survive evolution");
+ assert.deepEqual(verifyInventoryPassport(),passportInputs,"Evolution preserves requirements and unresolved decisions");
+ console.log("EXTERNAL_INVENTORY_PASSPORT_CONTEXT_PASS");
  assert.equal((await status("/api/items/GUITAR",200)).storageLocation,null);
  const evolvedBrowser=await chromium.launch({headless:true,args:["--no-sandbox"]});
  try{

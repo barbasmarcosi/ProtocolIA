@@ -1,0 +1,67 @@
+{
+  "schemaVersion": "protocolia-decision-ledger/v0.1",
+  "authority": "SELF_DECLARED_UNVERIFIED",
+  "sourceSha256": "5e224f2fa8037ca957bf0dd207ce2bbe4ed481d2723e3a3f68dab34106903233",
+  "decisions": [
+    {
+      "id": "DEC-CATEGORY",
+      "question": "Approve rejecting deletion of categories that still contain items?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Demo restrict behavior only; owner review is pending.",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ]
+    },
+    {
+      "id": "DEC-IDENTITY",
+      "question": "Approve immutable category codes/item SKUs and one category per item?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Demo contract choice, not an authenticated owner policy.",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ]
+    },
+    {
+      "id": "DEC-AUTH",
+      "question": "Which production identity provider and roles should replace demonstration accounts?",
+      "classification": "security_privilege",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Demo manager/reader and inventory.assign are not production authorization approval.",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ]
+    },
+    {
+      "id": "DEC-LOCATION",
+      "question": "Approve the optional free-text location and its audited edit semantics?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Agent-proposed demonstration extension; no stock allocation semantics.",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ]
+    },
+    {
+      "id": "DEC-DEPLOY",
+      "question": "Where and under what authorization may this application be deployed?",
+      "classification": "external_effect",
+      "state": "unresolved",
+      "affectsSupported": false,
+      "origin": "agent_assumption",
+      "decision": "No deployment is authorized by this pilot.",
+      "evidenceRefs": [
+        "https://github.com/barbasmarcosi/ProtocolIA/blob/main/examples/vnext/odin-inventory-context/BRIEF.md"
+      ]
+    }
+  ]
+}
