@@ -101,7 +101,7 @@ export function compileExactTable(spec){
  // Copy scalar bounds into closure; caller mutation of source cannot change plan.
  // Empty result or a null column is a checked input/output-domain rejection;
  // consumers MUST validate all rows before returning any result.
- return Object.freeze({sql,sqlSpring:sql.replace(/\$[1-9][0-9]*/g,'?'),parameterNames:Object.freeze(names),parameters,columns:output,count:spec.count,bind(values){
+ return Object.freeze({sql,sqlSpring:sql.replace(/\$([1-9][0-9]*)/g,(_,i)=>':p'+i),parameterNames:Object.freeze(names),parameters,columns:output,count:spec.count,bind(values){
   object(values,names);
   return names.map(n=>{const v=integer(values[n]),p=params.get(n);if(v<p.lo||v>p.hi)throw Error('Input bound '+n);return v.toString();});
  }});
@@ -135,7 +135,7 @@ export function compileExactTableOperations(ir,api){
  if(ir?.irVersion!=='vnext-a0.1'||!Array.isArray(ir.operations)||!Array.isArray(ir.entities))throw Error('Invalid IR');
  const out=new Map();
  const operations=ir.operations.filter(o=>o.behavior?.kind==='exactTablePreview'||o.behavior?.exactTable!==undefined);
- if(operations.length>8)throw Error('Too many projections');
+ if(operations.length>8||new Set(operations.map(o=>o.entity)).size!==operations.length)throw Error('Too many projections or multiple previews per entity');
  for(const op of operations){
   const b=op.behavior;
   object(b,['kind','exactTable']);object(b.exactTable,['profile','spec']);
