@@ -35,7 +35,8 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type Operation={exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
-type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
+type Manifest={atomicCommand?:AtomicCommand;entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
 class Problem extends Error{
@@ -637,7 +638,7 @@ class RuntimeService{
     return process.env.PROTOCOLIA_BFF_ENABLED==="true"?{mode:"bff",enabled:true}:this.browserAuth;
   }
   private tenantApp():boolean{
-    return spec.operations.some(op=>op.kind==="create"&&
+    return !!spec.atomicCommand||spec.operations.some(op=>op.kind==="create"&&
       op.capability===op.entity.toLowerCase()+".write.tenant");
   }
   private tenantMakerApp():boolean{
@@ -911,15 +912,47 @@ class RuntimeService{
   private async row(e:Entity,id:string,subject?:string,tenant?:string):Promise<Record<string,unknown>>{
     const owner=e.fields.find(f=>f.ownerManaged);
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
-    const scoped=this.tenantEntity(e);
+    const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
+    const scoped=!!scopeColumn||this.tenantEntity(e);
     if(scoped)tenant=this.trustedTenant(tenant);
     const args:unknown[]=owner?[id,subject]:[id];
     const clause=(owner?" AND "+owner.column+"=$2":"")+
-      (scoped?" AND protocolia_tenant_id=$"+(args.length+1):"");
+      (scoped?" AND "+safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+(args.length+1):"");
     if(scoped)args.push(tenant);
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
+  }
+  private async atomicCommand(op:Operation,body:unknown,query:Record<string,unknown>,session:{username:string;capabilities:string[];tenant?:string}):Promise<unknown>{
+    const p=spec.atomicCommand;
+    if(!p||p.name!==op.name)throw Error("Missing atomic command plan");
+    if(p.requiredRead.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related resource read authority");
+    const scope=this.trustedTenant(session.tenant);
+    const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>=1&&v.length<=40&&!/[^A-Za-z0-9_-]/.test(v);
+    if(!validId(scope)||!validId(session.username))throw new Problem(401,"Unsupported authenticated command identity");
+    if(!isRecord(body)||Object.keys(query).length||Object.keys(body).length!==p.parameters.length+1||!validId(body.command)||
+       p.parameters.some(x=>!Object.hasOwn(body,x.name)))throw new Problem(400,"Invalid command input");
+    const payload:Record<string,string>={};
+    for(const x of p.parameters){
+      const v=body[x.name];
+      if(x.type==="id"){
+        if(!validId(v))throw new Problem(400,"Invalid command input");
+      }else if(typeof v!=="string"||v.length>32||!/^(0|-?[1-9][0-9]*)$/.test(v)||BigInt(v).toString()!==v)
+        throw new Problem(400,"Invalid command integer");
+      payload[x.name]=v as string;
+    }
+    try{
+      const rows=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+"($1,$2,$3,$4::jsonb) AS result",[scope,session.username,body.command,JSON.stringify(payload)]);
+      return rows.rows[0].result;
+    }catch(error){
+      const pg=error as {code?:string;message?:string};
+      if(pg.code==="P0001"){
+        if(pg.message==="ROW_NOT_FOUND")throw new Problem(404,"Not found");
+        if(["GUARD_FAILED","IDEMPOTENCY_CONFLICT","EFFECT_BOUND"].includes(pg.message??""))throw new Problem(409,"Command conflict");
+        if(pg.message==="INVALID_INPUT")throw new Problem(400,"Invalid command input");
+      }
+      throw error;
+    }
   }
   private async exactTablePreview(op:Operation,body:unknown,query:Record<string,unknown>):Promise<unknown>{
     const p=op.exactTable;if(!p)throw Error("Missing exact table plan");
@@ -996,12 +1029,13 @@ class RuntimeService{
       throw new Problem(400,"Invalid page bounds");
     const owner=e.fields.find(f=>f.ownerManaged);
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
-    const scoped=this.tenantEntity(e);
+    const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
+    const scoped=!!scopeColumn||this.tenantEntity(e);
     if(scoped)tenant=this.trustedTenant(tenant);
     const predicates:string[]=[];
     const args:unknown[]=[];
     if(owner){args.push(subject);predicates.push(owner.column+"=$"+args.length);}
-    if(scoped){args.push(tenant);predicates.push("protocolia_tenant_id=$"+args.length);}
+    if(scoped){args.push(tenant);predicates.push(safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+args.length);}
     const clause=predicates.length?" WHERE "+predicates.join(" AND "):"";
     const [items,count]=await Promise.all([
       this.sqlPool().query(this.select(e)+clause+" ORDER BY "+e.identityColumn+
@@ -2142,6 +2176,7 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
         case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
         case "completedOrderDurationPage":data=await this.completedOrderDurationPage(op,identity,req.query??{},session.capabilities);break;
         case "groupedStockPage":data=await this.groupedStockPage(op,identity,req.query??{},session.capabilities);break;
@@ -2180,7 +2215,7 @@ class RuntimeService{
       if(["get","create"].includes(op.kind)&&isRecord(data)&&
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
-      if(["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
+      if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
       res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){
