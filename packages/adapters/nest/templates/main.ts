@@ -31,7 +31,8 @@ type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;c
 type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
 type FrozenReceipt={functionName:string;order:string;version:string;confirmation:string;required:string[]};
 type GroupedStock={sqlNest:string;requiredRead:string[]};
-type Operation={groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
+type Operation={groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -2034,6 +2035,17 @@ class RuntimeService{
       throw error;
     }
   }
+  private async placeGroupedDocument(op:Operation,body:unknown,capabilities:string[],actor:string):Promise<unknown>{
+    const p=op.groupedPlacement;
+    if(!p||!/^public\."protocolia_place_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound grouped placement");
+    if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient placement authority");
+    if(!isRecord(body)||Object.keys(body).length!==3||![p.batch,p.store,"lines"].every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid placement fields");
+    const batch=body[p.batch],store=body[p.store],rows=body.lines;
+    const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
+    if(!text(batch)||!text(store)||!Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==2||!text(r.product)||typeof r.units!=="number"||!Number.isInteger(r.units)||Number(r.units)<1||Number(r.units)>100))throw new Problem(400,"Invalid placement lines");
+    try{const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3::jsonb,$4) AS result",[batch,store,JSON.stringify(rows),actor]);return r.rows[0].result;}
+    catch(error){const code=(error as {code?:string})?.code;if(code==="23505"||code==="23514")throw new Problem(409,"Placement conflict");if(code==="22023")throw new Problem(400,"Invalid placement");if(code==="42501")throw new Problem(403,"Placement database authority required");throw error;}
+  }
   private async receiveFrozenOrder(e:Entity,op:Operation,body:unknown,capabilities:string[],actor:string):Promise<unknown>{
     const p=op.frozenReceipt;
     if(!p||!/^public\."protocolia_receive_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound frozen receipt");
@@ -2088,6 +2100,7 @@ class RuntimeService{
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){
+        case "placeGroupedDocument":data=await this.placeGroupedDocument(op,req.body,session.capabilities,session.username);break;
         case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities,session.username);break;
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
@@ -2129,7 +2142,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(op.kind==="lookupExactAdjustment")res.setHeader("Cache-Control","no-store");
-      res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder"].includes(op.kind)?201:200).json(data);
+      res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){

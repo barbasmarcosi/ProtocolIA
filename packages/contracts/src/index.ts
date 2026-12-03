@@ -35,6 +35,7 @@ export const $lib = createTypeSpecLibrary({
     reserve: {description:"Atomic checked stock debit and referenced reservation insert"},
     moveUnits: {description:"Atomic two-record inventory transfer and durable movement creation"},
     moveBatch: {description:"Atomic 2–4-leg movement net settlement over shared parent balances and durable journal row"},
+    groupedPlacement: {description:"Atomic local placement of immutable documents grouped by source relationship"},
     groupedStock: {description:"Scoped grouped stock report, exact totals before paging"},
     frozenReceipt: {description:"Bounded receipt of a frozen versioned document"},
     pricedDocument: {description:"Candidate bounded server-priced atomic document with catalog effects"},
@@ -190,6 +191,9 @@ function detailSum(context: DecoratorContext, target: Operation, childEntity: st
   context.program.stateMap($lib.stateKeys.detailSum).set(target,
     {childEntity,parentField,quantityField});
 }
+function groupedPlacement(context: DecoratorContext,target: Operation,bindings:string):void {
+  context.program.stateMap($lib.stateKeys.groupedPlacement).set(target,{bindings});
+}
 function groupedStock(context: DecoratorContext,target: Operation,bindings:string):void {
   context.program.stateMap($lib.stateKeys.groupedStock).set(target,{bindings});
 }
@@ -316,6 +320,7 @@ export const $decorators = {
     moveUnits,
     moveBatch,
     createDetails,
+    groupedPlacement,
     groupedStock,
     frozenReceipt,
     pricedDocument,

@@ -410,6 +410,7 @@ public class DomainRuntime {
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
     switch (matched.kind()) {
+      case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
@@ -478,7 +479,7 @@ public class DomainRuntime {
         result=record;
       }
     }
-    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
+    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
     var response=ResponseEntity.status(status);
     if(matched.kind().equals("lookupExactAdjustment"))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
@@ -854,6 +855,19 @@ public class DomainRuntime {
       if(constraintSqlState(ex,"42501"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       throw ex;
     }
+  }
+  private Map<String,Object> placeGroupedDocument(Map<String,Object> body,Authentication user){
+    var p=Manifest.GROUPED_PLACEMENT;
+    if(p==null||!p.functionName().matches("public[.]\"protocolia_place_[a-z0-9_]+\""))throw new IllegalStateException("Unbound grouped placement");
+    if(user==null||p.required().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(body==null||!body.keySet().equals(Set.of(p.batch(),p.store(),"lines")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    Object batch=body.get(p.batch()),store=body.get(p.store()),rows=body.get("lines");
+    if(!pricedText(batch)||!pricedText(store)||!(rows instanceof List<?> list)||list.isEmpty()||list.size()>20)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    for(Object value:list)if(!(value instanceof Map<?,?> row)||!row.keySet().equals(Set.of("product","units"))||!pricedText(row.get("product"))||!(row.get("units") instanceof Integer units)||units<1||units>100)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var mapper=new tools.jackson.databind.json.JsonMapper();
+    var args=new MapSqlParameterSource().addValue("batch",batch).addValue("store",store).addValue("rows",mapper.writeValueAsString(list)).addValue("actor",user.getName());
+    try{String json=jdbc.queryForObject("SELECT "+p.functionName()+"(:batch,:store,CAST(:rows AS jsonb),:actor)::text",args,String.class);return mapper.readValue(json,Map.class);}
+    catch(DataAccessException ex){if(constraintSqlState(ex,"23505")||constraintSqlState(ex,"23514"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Placement conflict",ex);if(constraintSqlState(ex,"22023"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);if(constraintSqlState(ex,"42501"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);throw ex;}
   }
   private Map<String,Object> receiveFrozenOrder(Manifest.Entity entity,Map<String,Object> body,Authentication user){
     var p=Manifest.FROZEN_RECEIPT;

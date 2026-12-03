@@ -13,7 +13,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -505,6 +505,52 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    const groupedPlacement=metadata(p,"groupedPlacement",op);
+    if(kind==="placeGroupedDocument"||groupedPlacement){
+      const keys=["enterprise","store","supplier","product","enrollment","stock","storeEnterprise","productSupplier","enrollmentEnterprise","enrollmentSupplier","stockStore","stockProduct","quantity","minimum","maximum","line","batch","orderStore","orderSupplier","orderedAt","lineParent","lineProduct","lineUnits"] as const;
+      const values=typeof groupedPlacement?.bindings==="string"?groupedPlacement.bindings.split(","):[];
+      const c=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const enterprise=declared.get(c.enterprise),store=declared.get(c.store),supplier=declared.get(c.supplier),product=declared.get(c.product),enrollment=declared.get(c.enrollment),stock=declared.get(c.stock),line=declared.get(c.line);
+      const get=(e:IrEntity|undefined,n:string)=>e?.fields.find(f=>f.name===n);
+      const simple=(f:IrField|undefined)=>!!f&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.choices&&!f.pattern&&
+        f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField;
+      const text=(f:IrField|undefined,unique=false)=>simple(f)&&f?.type==="string"&&f.unique===unique&&f.minLength===1&&f.maxLength===40&&!f.greaterThanField;
+      const plain=(f:IrField|undefined,unique=false)=>text(f,unique)&&!f?.reference;
+      const fk=(f:IrField|undefined,e:IrEntity|undefined)=>!!e&&text(f)&&f?.reference?.target===e.name&&f.reference.onDelete==="restrict";
+      const int=(f:IrField|undefined,min:number,max:number)=>simple(f)&&f?.type==="int32"&&!f.unique&&!f.reference&&f.min===min&&f.max===max;
+      const entities=[enterprise,store,supplier,product,enrollment,stock,entity,line];
+      const exact=(e:IrEntity|undefined,names:string[])=>!!e&&new Set(names).size===names.length&&e.fields.length===names.length&&names.every(n=>!!get(e,n));
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const row=props?.get("lines"),item=row?.type.kind==="Model"&&row.type.indexer?.value.kind==="Model"?row.type.indexer.value:undefined;
+      const dtoField=(f:ModelProperty|undefined)=>f?field(p,f)??undefined:undefined;
+      const model=models.find(m=>m.name===entity.name);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>v.kind==="Model"&&v.properties.size===2&&
+        [...v.properties.values()].some(prop=>prop.type.kind==="Number"&&prop.type.value===201&&!prop.optional)&&
+        [...v.properties.values()].some(prop=>{if(prop.optional||prop.type.kind!=="Model"||prop.type.properties.size!==1)return false;
+          const items=prop.type.properties.get("items");return !!items&&!items.optional&&items.type.kind==="Model"&&items.type.indexer?.value===model;}));
+      const other=["groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="placeGroupedDocument"||!groupedPlacement||values.length!==keys.length||values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
+        entities.some(e=>!e||!plain(get(e,e.publicIdentity),true)||e.fields.some(f=>f.ownerManaged||f.readCapability))||new Set(entities.map(e=>e?.name)).size!==8||
+        !fk(get(store,c.storeEnterprise),enterprise)||!fk(get(product,c.productSupplier),supplier)||!fk(get(enrollment,c.enrollmentEnterprise),enterprise)||!fk(get(enrollment,c.enrollmentSupplier),supplier)||
+        !fk(get(stock,c.stockStore),store)||!fk(get(stock,c.stockProduct),product)||
+        enrollment?.uniqueTogether?.join(",")!==[c.enrollmentEnterprise,c.enrollmentSupplier].join(",")||stock?.uniqueTogether?.join(",")!==[c.stockStore,c.stockProduct].join(",")||
+        !int(get(stock,c.quantity),0,1000000)||!int(get(stock,c.minimum),0,999999)||!int(get(stock,c.maximum),1,1000000)||get(stock,c.maximum)?.greaterThanField!==c.minimum||
+        !exact(entity,[entity.publicIdentity,c.batch,c.orderStore,c.orderSupplier,c.orderedAt])||!plain(get(entity,c.batch))||
+        !fk(get(entity,c.orderStore),store)||!fk(get(entity,c.orderSupplier),supplier)||!simple(get(entity,c.orderedAt))||get(entity,c.orderedAt)?.type!=="utcDateTime"||get(entity,c.orderedAt)?.reference||get(entity,c.orderedAt)?.unique||
+        entity.uniqueTogether?.join(",")!==[c.batch,c.orderSupplier].join(",")||
+        !line||!exact(line,[line.publicIdentity,c.lineParent,c.lineProduct,c.lineUnits])||!fk(get(line,c.lineParent),entity)||!fk(get(line,c.lineProduct),product)||!int(get(line,c.lineUnits),1,100)||line.uniqueTogether?.join(",")!==[c.lineParent,c.lineProduct].join(",")||
+        !props||props.size!==3||!plain(dtoField(props.get(c.batch)))||!plain(dtoField(props.get(c.orderStore)))||!item||item.properties.size!==2||!plain(dtoField(item.properties.get("product")))||!int(dtoField(item.properties.get("units")),1,100)||
+        !row||row.optional||getMinItems(p,row)!==1||getMaxItems(p,row)!==20||
+        diagnostics.length||http.verb!=="post"||http.path.includes("{")||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||
+        statuses.join(",")!=="201,400,401,403,409"||!success||cap.name==="public"||behavior.field!==undefined||behavior.input!==undefined||other.some(k=>!!metadata(p,k,op))||
+        relevant.some(o=>o!==op&&[entity.name,line?.name].includes(String(metadata(p,"behavior",o)?.entity))&&!["get","listPage","queryPage"].includes(String(metadata(p,"behavior",o)?.kind)))){
+        reject("invalid-grouped-placement",op.name+" requires normalized supplier routing, immutable grouped documents and exact bounded input",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"placeGroupedDocument",groupedPlacement:{...c,profile:"local-grouped-placement-v0"}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});continue;
+    }
     const groupedStock=metadata(p,"groupedStock",op);
     if(kind==="groupedStockPage"||groupedStock){
       const keys=["enterprise","store","stock","enterpriseRef","storeRef","group","quantity"] as const;

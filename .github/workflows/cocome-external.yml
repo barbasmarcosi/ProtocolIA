@@ -15,6 +15,9 @@ on:
       - 'examples/vnext/cocome-enterprise-native/**'
       - 'examples/vnext/cocome-enterprise-integrated/**'
       - 'examples/vnext/cocome-replenishment/**'
+      - 'examples/vnext/cocome-grouped-placement/**'
+      - 'scripts/vnext/probe-grouped-placement-preflight.mjs'
+      - 'scripts/vnext/probe-cocome-grouped-placement.mjs'
       - 'experiments/cocome-replenishment/**'
       - 'scripts/vnext/probe-cocome-replenishment.mjs'
       - 'scripts/vnext/probe-enterprise-composition-preflight.mjs'
@@ -406,3 +409,29 @@ jobs:
       - run: npm ci
       - run: npm run app:build -- examples/vnext/cocome-replenishment --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-replenishment" --passport
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-replenishment" replenishment
+
+  grouped-placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-grouped-placement
+      - run: node scripts/vnext/probe-grouped-placement-preflight.mjs examples/vnext/cocome-grouped-placement/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-grouped-placement --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placement" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placement" grouped-placement
