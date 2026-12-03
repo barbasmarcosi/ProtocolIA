@@ -65,12 +65,16 @@ function inputBounds(spec, op) {
 }
 export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
-  if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>9)
+  if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
   const priced=runtimePricedDocument(ir,openapi);
-  const durationReports=compileCompletedOrderDuration(ir,openapi);
-  const placement=runtimeGroupedPlacement({...ir,operations:ir.operations.filter(o=>!durationReports.has(o.name))},openapi);
-  if(placement&&priced)throw Error("Grouped placement cannot yet compose with priced document");
+  const normalized=priced?.config.profile==="local-int32-normalized-v2";
+  if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
+  const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
+  const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
+  const durationReports=compileCompletedOrderDuration(procurement,openapi);
+  const placement=runtimeGroupedPlacement({...procurement,operations:procurement.operations.filter(o=>!durationReports.has(o.name))},openapi);
+  if(placement&&priced&&(!normalized||!priced.placement?.receipt||!placement.receipt))throw Error("Unsupported grouped placement and priced document composition");
   const receiptPlan=priced?.receipt??placement?.receipt;
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
@@ -302,7 +306,7 @@ export function generate(ir, openapi, outDir) {
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
-    const write=serverOwned?(placement?(placement.order.name===e.name?placement.op.capability:placement.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
+    const write=serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid capabilities on "+e.name);
     if(!readCaps.includes(read))readCaps.push(read);
