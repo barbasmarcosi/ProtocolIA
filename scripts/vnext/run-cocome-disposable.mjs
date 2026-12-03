@@ -37,7 +37,7 @@ if(['grouped-placement','placed-receipt','delivery-report','duration-native'].in
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
   env.PROTOCOLIA_SCOPED_CAPABILITIES='placements.write,placements.read,placement-lines.read'+(['placed-receipt','delivery-report','duration-native'].includes(process.argv[3])?',receipts.write,receipts.read':'');
 }
-if(process.argv[3]==='duration-native')env.PROTOCOLIA_SCOPED_CAPABILITIES+=',reports.read';
+if(process.argv[3]==='duration-native')env.PROTOCOLIA_SCOPED_CAPABILITIES+=',reports.read,enterprises.read';
 function docker(...args) {
   const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
     cwd:root, env:{...process.env,...env}, encoding:'utf8', timeout:600000,maxBuffer:4*1024*1024
@@ -81,6 +81,10 @@ try {
       if(['delivery-report','duration-native'].includes(process.argv[3])){
         const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-delivery-report.mjs',import.meta.url)),root,project,join(scratch,'env'),fileURLToPath(new URL('../../examples/vnext/cocome-placed-receipt/tsp-output',import.meta.url))],{env:{...process.env,COCOME_DISPOSABLE:'yes',...(process.argv[3]==='duration-native'?{COCOME_DURATION_HTTP:'yes',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED')}: {})},stdio:'inherit',timeout:180000});
         if(report.error)throw report.error;assert.equal(report.status,0,'Delivery report candidate failed');
+        if(process.argv[3]==='duration-native'){
+          const durationBrowser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-duration-browser.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+          if(durationBrowser.error)throw durationBrowser.error;assert.equal(durationBrowser.status,0,'Completed order duration browser failed');
+        }
       }
     }
   }else if(process.argv[3]==='replenishment'){
