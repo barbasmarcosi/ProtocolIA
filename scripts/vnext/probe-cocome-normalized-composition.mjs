@@ -21,7 +21,7 @@ assert.match(sql,/FOR UPDATE/);assert.match(sql,/ORDER BY 1/);
 assert.match(plan.placement.receipt.sql,/ORDER BY s\."entry_code" COLLATE "C" FOR UPDATE OF s/);
 assert.match(sql,/UPDATE public\."stock_entry" SET "quantity"="quantity"-r.n/);
 assert.match(plan.placement.receipt.sql,/UPDATE public\."stock_entry" s SET "quantity"=/);
-assert.throws(()=>runtimePricedDocument(ir,api),/UNSUPPORTED_NORMALIZED_COMPOSITION_RUNTIME|UNSUPPORTED_PRICED_DOCUMENT_RUNTIME/);
+const runtime=runtimePricedDocument(ir,api);assert.equal(runtime.sql,sql);assert.equal(runtime.placement.receipt.op.name,"receiveGoods");
 // Full source bindings and DTOs remain intact: no weakening a FK or threshold
 // merely to reuse an older sale planner.
 for(const mutate of [
@@ -48,4 +48,4 @@ for(const mutate of [
 const wrong=structuredClone(api);
 delete wrong.paths[sale.path].post.responses['409'];
 assert.throws(()=>planPricedDocument(ir,wrong,sale.name));
-console.log('COCOME_NORMALIZED_COMPOSITION_PREFLIGHT_PASS (11 resources, real IR/OpenAPI, 18 rejected mutations, matching stock effects and lock order, runtime intentionally blocked)');
+console.log('COCOME_NORMALIZED_COMPOSITION_PREFLIGHT_PASS (11 resources, real IR/OpenAPI, 18 rejected mutations, matching stock effects and lock order, runtime plan checked)');
