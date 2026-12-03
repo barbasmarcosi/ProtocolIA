@@ -6,6 +6,7 @@ import {compileExactTableOperations} from '../../packages/adapters/exact-table.m
 import {validateIr} from '../research/project-passport.mjs';
 import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
 import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
+import {diffContracts} from '../../packages/cli/regeneration.mjs';
 
 const fixture=resolve('examples/vnext/credit-exact-preview');
 const source=readFileSync(join(fixture,'contracts/main.tsp'),'utf8'),cfg=readFileSync(join(fixture,'tspconfig.yaml'),'utf8');
@@ -59,11 +60,16 @@ mutateAPI(a=>{a.components.schemas.SchedulePreviewInput.properties.principal.max
 mutateAPI(a=>{a.components.schemas.SchedulePreviewRow.properties.interest.type='number';});
 mutateAPI(a=>{a.components.schemas.SchedulePreviewResult.properties.items.maxItems=257;});
 mutateAPI(a=>{a.paths[op.path].post.responses['409']={description:'conflict'};});
-// Compiler and adapter prove semantics; existing generators must not pretend
-// to implement the new behavior until native HTTP support is explicitly enabled.
+// Both generators independently revalidate the wire before emitting sources.
+// Unsupported live regeneration must fail closed even for an unchanged IR.
 const dir=mkdtempSync(resolve('examples/vnext/.exact-runtime-denial-'));
 try{
- for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(dir,name)),/Exact table preview runtime not enabled/);
+ assert.throws(()=>diffContracts(ir,ir));
+ for(const [name,generate] of [['nest',nest],['spring',spring]]){
+  const invalid=structuredClone(api);invalid.components.schemas.SchedulePreviewRow.properties.interest.type='number';
+  assert.throws(()=>generate(ir,invalid,join(dir,name+'-invalid')));
+  generate(ir,api,join(dir,name));
+ }
 }finally{rmSync(dir,{recursive:true,force:true});}
 
 // Actual emitted TypeSpec-derived plan with full date domain, no narrowed range.
@@ -88,4 +94,4 @@ const sql='PREPARE projection('+plan.parameterNames.map(()=> 'numeric').join(','
 const pg=spawnSync('psql',['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'],{input:sql,encoding:'utf8',timeout:30000});
 assert.equal(pg.status,0,pg.stderr);
 assert.deepEqual(pg.stdout.trim().split('\n').map(JSON.parse),JSON.parse(py.stdout));
-console.log('EXACT_TABLE_NATIVE_TYPESPEC_PASS (real TypeSpec/IR/OpenAPI, 12 compiler rejections, 8 IR/OpenAPI rejections, full date guard, both generators fail closed; no HTTP yet)');
+console.log('EXACT_TABLE_NATIVE_TYPESPEC_PASS (real TypeSpec/IR/OpenAPI, 12 compiler rejections, 8 IR/OpenAPI rejections, full date guard, both generators emitted, rejected mutated wire and unsupported evolution; HTTP separate)');
