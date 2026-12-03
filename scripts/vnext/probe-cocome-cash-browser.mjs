@@ -7,7 +7,7 @@ async function api(method,path,body,status=200){
  const r=await fetch(new URL(path,base),{method,headers:{authorization:auth,'content-type':'application/json'},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});
  const text=await r.text();assert.equal(r.status,status,method+' '+path+' '+text.slice(0,300));return JSON.parse(text);
 }
-await api('POST','/api/stores',{code:'WEB',name:'Browser store'},201);
+await api('POST','/api/stores',{code:'WEB',name:'Browser store',...(process.env.COCOME_ENTERPRISE_INTEGRATED==='yes'?{enterpriseCode:'E1'}:{})},201);
 for(const [entryCode,productCode,priceMinor] of [['WEB-P','P',125],['WEB-Q','Q',230]])
  await api('POST','/api/stock',{entryCode,storeCode:'WEB',productCode,description:'Browser '+productCode,quantity:10,priceMinor},201);
 const browser=await chromium.launch({headless:true,args:['--no-sandbox']});

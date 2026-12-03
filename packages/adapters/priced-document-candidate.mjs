@@ -1,3 +1,4 @@
+import {compileGroupedStock} from "./grouped-stock.mjs";
 import {runtimeFrozenReceipt} from "./frozen-order-receipt.mjs";
 import {assertCreateDetails} from "./create-details.mjs";
 // Experimental shared planner for local-int32-v0. It is deliberately NOT activated
@@ -40,12 +41,27 @@ export function planPricedDocument(ir,api,operationName){
   const dn=[doc.publicIdentity,c.documentScope,c.tender,c.total,c.change],cn=[cat.publicIdentity,c.catalogScope,c.catalogUnits,c.catalogPrice],ln=[line.publicIdentity,c.parentRef,c.catalogRef,c.lineUnits,c.linePrice,c.subtotal];
   const scope=scoped?get(c.scopeEntity):null;
   const description=f=>clean(f)&&f.type==="string"&&!f.unique&&!f.reference&&f.minLength===1&&Number.isInteger(f.maxLength)&&f.maxLength>=1&&f.maxLength<=120;
+  const reportOps=ir.operations.filter(o=>o.behavior?.kind==="groupedStockPage"||o.behavior?.groupedStock);
+  const reports=compileGroupedStock(ir,api);
+  const scopeRefs=scope?.fields.filter(f=>f.reference)??[];
+  const reportOp=reportOps.length===1?reportOps[0]:null,rc=reportOp?.behavior.groupedStock;
+  const parent=rc?get(rc.enterprise):null;
+  const hierarchy=!!scope&&!!parent&&!!rc&&reports.size===1&&reports.has(reportOp.name)&&
+    scopeRefs.length===1&&new Set([parent.name,scope.name,cat.name,doc.name,line.name].map(snake)).size===5&&
+    rc.store===scope.name&&rc.stock===cat.name&&rc.enterpriseRef===scopeRefs[0].name&&
+    rc.storeRef===c.catalogScope&&rc.group===c.lookupField&&rc.quantity===c.catalogUnits&&
+    str(scopeRefs[0],false,parent.name)&&str(fields(parent,parent.publicIdentity),true)&&
+    shape(parent,parent.fields.map(f=>f.name))&&!parent.uniqueTogether&&parent.fields.length<=4&&
+    parent.fields.filter(f=>f.name!==parent.publicIdentity).every(description)&&
+    ir.operations.filter(o=>o.entity===parent.name).map(o=>o.behavior.kind).sort().join(",")==="create,get,groupedStockPage,listPage"&&
+    ir.operations.filter(o=>o.entity===parent.name&&o!==reportOp).every(o=>Object.keys(o.behavior).join(",")==="kind"&&o.capability&&o.capability!=="public");
+  if(reportOps.length&&!hierarchy)fail();
   const extra=cat.fields.filter(f=>!cn.includes(f.name)&&f.name!==c.lookupField);
   const catalogShape=scoped?(
     scope&&new Set([scope.name,cat.name,doc.name,line.name].map(snake)).size===4&&
     ident(scope.publicIdentity)&&shape(scope,scope.fields.map(f=>f.name))&&!scope.uniqueTogether&&
     str(fields(scope,scope.publicIdentity),true)&&scope.fields.length>=1&&scope.fields.length<=4&&
-    scope.fields.filter(f=>f.name!==scope.publicIdentity).every(description)&&
+    scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>description(f)||(hierarchy&&f===scopeRefs[0]))&&
     str(fields(cat,c.catalogScope),false,scope.name)&&str(fields(doc,c.documentScope),false,scope.name)&&
     cat.uniqueTogether?.join(",")===[c.catalogScope,c.lookupField].join(",")&&!cn.includes(c.lookupField)&&
     str(fields(cat,c.lookupField))&&cat.fields.length>=5&&cat.fields.length<=8&&extra.every(description)&&
@@ -81,7 +97,7 @@ export function planPricedDocument(ir,api,operationName){
   const response=deref(api,ep.responses["201"]);
   const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
-  return {operation:op.name,capability:op.capability,doc,cat,line,scope,receipt,config:{...c}};
+  return {operation:op.name,capability:op.capability,doc,cat,line,scope,receipt,hierarchy:hierarchy?{parent,reportOp}:null,config:{...c}};
 }
 export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
   if(!['priced_candidate','public'].includes(schema))fail();
@@ -133,9 +149,11 @@ REVOKE ALL ON FUNCTION ${fn}(text,text,integer,jsonb) FROM PUBLIC;
 function assertIndependentResources(ir,plan){
  const protectedNames=new Set([plan.doc.name,plan.cat.name,plan.line.name,...(plan.scope?[plan.scope.name]:[])]);
  if(plan.receipt)protectedNames.add(plan.receipt.entity.name);
+ if(plan.hierarchy)protectedNames.add(plan.hierarchy.parent.name);
  const extras=ir.entities.filter(e=>!protectedNames.has(e.name));
+ if(ir.entities.length>8&&(!plan.hierarchy||!plan.receipt||ir.entities.length!==9))fail();
  if(!extras.length)return;
- if(!plan.scope||ir.entities.length>8)fail();
+ if(!plan.scope||ir.entities.length>(plan.hierarchy&&plan.receipt?9:8))fail();
  const allNames=new Set(ir.entities.map(e=>e.name));
  if(allNames.size!==ir.entities.length||new Set(ir.entities.map(e=>snake(e.name))).size!==ir.entities.length)fail();
  const extraNames=new Set(extras.map(e=>e.name));

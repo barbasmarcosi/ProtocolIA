@@ -53,9 +53,10 @@ function numberSchema(spec,op,query){
 }
 export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
-    ir.entities.length<1||ir.entities.length>8||!Array.isArray(ir.operations))
+    ir.entities.length<1||ir.entities.length>9||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
   const priced=runtimePricedDocument(ir,spec);
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt))throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];

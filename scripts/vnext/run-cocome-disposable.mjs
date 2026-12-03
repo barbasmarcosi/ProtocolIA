@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
+if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -22,7 +22,7 @@ const env = {
   PROTOCOLIA_READER_USERNAME: 'cocome_reader',
   PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex')
 };
-if(process.argv[3]==='receipt'){
+if(['receipt','enterprise-integrated'].includes(process.argv[3])){
   env.PROTOCOLIA_SCOPED_USERNAME='cocome_receipt_only';
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
   env.PROTOCOLIA_SCOPED_CAPABILITIES='receipts.write,receipts.read,orders.read,lines.read,stock.read,stores.read';
@@ -66,44 +66,48 @@ try {
   await ready(base);
   if(process.argv[3]==='enterprise-native'){
     const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-native.mjs',import.meta.url)),root,project,join(scratch,'env')],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(report.error)throw report.error;assert.equal(report.status,0,'CoCoME generated report failed');
   }else if(process.argv[3]==='enterprise-report'){
     const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-report.mjs',import.meta.url)),root,project,join(scratch,'env')],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(report.error)throw report.error;
     assert.equal(report.status,0,'CoCoME enterprise report candidate failed');
   }else{
-  const child=spawnSync(process.execPath,[fileURLToPath(new URL(['procurement','integrated','receipt'].includes(process.argv[3])?'./probe-cocome-procurement.mjs':process.argv[3]==='cash'?'./probe-cocome-cash.mjs':process.argv[3]==='priced'?'./probe-priced-http.mjs':'./probe-cocome.mjs',import.meta.url))],{
-    env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
+  const child=spawnSync(process.execPath,[fileURLToPath(new URL(['procurement','integrated','receipt','enterprise-integrated'].includes(process.argv[3])?'./probe-cocome-procurement.mjs':process.argv[3]==='cash'?'./probe-cocome-cash.mjs':process.argv[3]==='priced'?'./probe-priced-http.mjs':'./probe-cocome.mjs',import.meta.url))],{
+    env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},
     stdio:'inherit',timeout:180000
   });
   if(child.error)throw child.error;
   assert.equal(child.status,0,'CoCoME HTTP acceptance failed');
   if(['procurement','integrated'].includes(process.argv[3])){
     const candidate=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-receipt-candidate.mjs',import.meta.url)),root,project,join(scratch,'env')],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(candidate.error)throw candidate.error;
     assert.equal(candidate.status,0,'CoCoME experimental receipt candidate failed');
   }
-  if(process.argv[3]==='receipt'){
+  if(['receipt','enterprise-integrated'].includes(process.argv[3])){
     const native=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-native-receipt.mjs',import.meta.url)),root,project,join(scratch,'env')],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(native.error)throw native.error;
     assert.equal(native.status,0,'CoCoME generated receipt failed');
     const receiptBrowser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-receipt-browser.mjs',import.meta.url))],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(receiptBrowser.error)throw receiptBrowser.error;
     assert.equal(receiptBrowser.status,0,'CoCoME receipt browser acceptance failed');
   }
-  if(['cash','integrated','receipt'].includes(process.argv[3])){
+  if(process.argv[3]==='enterprise-integrated'){
+    const composed=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-composed.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000});
+    if(composed.error)throw composed.error;assert.equal(composed.status,0,'Enterprise composition failed');
+  }
+  if(['cash','integrated','receipt','enterprise-integrated'].includes(process.argv[3])){
     const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},
       stdio:'inherit',timeout:180000
     });
     if(browser.error)throw browser.error;

@@ -15,7 +15,9 @@ const order=(code,storeCode,supplierCode,lines)=>({code,storeCode,supplierCode,t
 const header=code=>req('GET','/api/orders/'+code);
 const rows=async code=>(await get('/api/order-lines/query/by-order?orderCode='+code+'&limit=50')).items;
 const stock=()=>get('/api/stock?limit=50');
-for(const code of ['A','B'])await create('/api/stores',{code,name:'Store '+code});
+const hierarchical=process.env.COCOME_ENTERPRISE_INTEGRATED==='yes';
+if(hierarchical){for(const code of ['E1','E2'])await create('/api/enterprises',{code,name:code});}
+for(const code of ['A','B'])await create('/api/stores',{code,name:'Store '+code,...(hierarchical?{enterpriseCode:code==='A'?'E1':'E2'}:{})});
 for(const code of ['S1','S2'])await create('/api/suppliers',{code,name:'Supplier '+code});
 for(const [entryCode,storeCode,productCode] of [['A-P','A','P'],['A-Q','A','Q'],['B-P','B','P']])
  await create('/api/stock',{entryCode,storeCode,productCode,description:productCode,quantity:10,priceMinor:125});

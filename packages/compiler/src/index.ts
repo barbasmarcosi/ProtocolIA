@@ -622,10 +622,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const lookupName=catalog?.uniqueTogether?.[1]??"";
       const plainDescription=(f:IrField)=>simple(f)&&f.type==="string"&&!f.unique&&!f.reference&&
         f.minLength===1&&Number.isInteger(f.maxLength)&&f.maxLength!>=1&&f.maxLength!<=120;
+      // A scope may have one immutable parent only when an explicit grouped
+      // report declares the same hierarchy and stock bindings.
+      const hierarchyOps=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="groupedStockPage");
+      const hierarchy=hierarchyOps.length===1?metadata(p,"groupedStock",hierarchyOps[0]):undefined;
+      const hierarchyValues=typeof hierarchy?.bindings==="string"?hierarchy.bindings.split(","):[];
+      const enterprise=declared.get(hierarchyValues[0]??"");
+      const scopeRefs=scope?.fields.filter(f=>f.reference)??[];
+      const parentBinding=scopeRefs.length===1&&!!enterprise&&!!scope&&!!catalog&&
+        new Set([enterprise.name,scope.name,catalog.name,entity.name,child?.name]).size===5&&
+        hierarchyValues.join(",")===[enterprise.name,scope.name,catalog.name,scopeRefs[0].name,cfg.catalogScope,lookupName,cfg.catalogUnits].join(",")&&
+        reference(scopeRefs[0],enterprise)&&plain(identity(enterprise),true);
       const baseCatalog=[catalog?.publicIdentity??"",cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice];
       const scoped=!!catalog&&!!child&&!!scope&&new Set([catalog.name,child.name,entity.name,scope.name]).size===4&&
         cleanEntity(scope)&&!scope.uniqueTogether&&scope.fields.length>=1&&scope.fields.length<=4&&
-        plain(identity(scope),true)&&scope.fields.filter(f=>f.name!==scope.publicIdentity).every(plainDescription)&&
+        plain(identity(scope),true)&&scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>plainDescription(f)||(parentBinding&&f===scopeRefs[0]))&&
         reference(catalogScopeField,scope)&&reference(documentScopeField,scope)&&
         catalog.uniqueTogether?.join(",")===[cfg.catalogScope,lookupName].join(",")&&
         !baseCatalog.includes(lookupName)&&plain(lookup(catalog,lookupName))&&
