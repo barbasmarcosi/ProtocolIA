@@ -62,6 +62,8 @@ try {
   await ready(base);
   const child=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-atomic-command-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(child.error)throw child.error;assert.equal(child.status,0,'Atomic command HTTP acceptance failed');
+  const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-atomic-command-browser.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+  if(browser.error)throw browser.error;assert.equal(browser.status,0,'Atomic command browser acceptance failed');
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
