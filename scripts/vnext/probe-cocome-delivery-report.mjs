@@ -72,6 +72,29 @@ function report(code,limit=25,offset=0){
  assert.match(code,/^[A-Z0-9-]+$/);assert.ok(Number.isInteger(limit)&&limit>=1&&limit<=50&&Number.isInteger(offset)&&offset>=0);
  const out=sql("BEGIN READ ONLY; PREPARE delivery(text,integer,integer) AS "+plan.sql+" EXECUTE delivery('"+code+"',"+limit+","+offset+"); COMMIT;");return out?JSON.parse(out):null;
 }
+const native=process.env.COCOME_DURATION_HTTP==='yes';
+const base=process.env.COCOME_URL,auth=process.env.COCOME_AUTH,reader=process.env.COCOME_READER_AUTH,scoped=process.env.COCOME_SCOPED_AUTH;
+if(native)assert.ok(base&&auth&&reader&&scoped&&new URL(base).hostname==='127.0.0.1');
+const url=(id,query='')=>'/api/enterprises/'+encodeURIComponent(id)+'/completed-order-duration'+query;
+async function http(path,status=200,credential=auth){
+ const r=await fetch(new URL(path,base),{headers:credential?{authorization:credential}:{},redirect:'error',signal:AbortSignal.timeout(15000)});
+ const text=await r.text();assert.equal(r.status,status,path+' '+text.slice(0,300));
+ return r.ok?JSON.parse(text):null;
+}
+async function sameReport(id,limit=25,offset=0,credential=auth){
+ const expected=report(id,limit,offset);
+ assert.equal(expected.status,'ready');const {status,...wire}=expected;
+ assert.deepEqual(await http(url(id,'?limit='+limit+'&offset='+offset),200,credential),wire);
+}
+if(native){
+ await http(url('E1'),401,'');
+ await http(url('E1'),403,scoped); // report grant alone is insufficient
+ for(const query of ['?limit=0','?limit=51','?offset=-1','?offset=1000001','?limit=1.5','?limit=1&limit=2','?limit=%2B1','?offset=abc','?unexpected=1'])
+   await http(url('E1',query),400);
+ await http(url('X'.repeat(41)),400);
+ await sameReport('E1');await sameReport('E1',25,0,reader);await sameReport('E2');
+ const {status,...wire}=report('E1');assert.deepEqual(await http(url('E1')),wire);
+}
 // First observe actual HTTP placements and receipts already created by the
 // preceding tests. Pending orders must not count as completed samples.
 const live=report('E1');assert.equal(live.status,'ready');assert.equal(live.total,'2');
@@ -86,6 +109,13 @@ assert.deepEqual(report('D1'),{status:'ready',items:[r1,r2],total:'2',limit:25,o
 assert.deepEqual(report('D1',1,0).items,[r1]);assert.deepEqual(report('D1',1,1).items,[r2]);assert.deepEqual(report('D1',1,2).items,[]);
 assert.deepEqual(report('D2').items,[{supplier:'S1',sampleCount:'1',elapsedMicroseconds:'86400000000',averageSeconds:'86400.000000'}]);
 assert.deepEqual(report('D3').items,[]);assert.equal(report('ABSENT'),null);
+if(native){
+ for(const [id,limit,offset] of [['D1',25,0],['D1',1,0],['D1',1,1],['D1',1,2],['D2',25,0],['D3',25,0]])await sameReport(id,limit,offset);
+ const result=await http(url('D1'));assert.deepEqual(result.items,[r1,r2]);assert.deepEqual(Object.keys(result).sort(),['items','limit','offset','total']);
+ await http(url('ABSENT'),404);
+}
 sql("INSERT INTO placed_order(code,batch_code,store_code,supplier_code,ordered_at) VALUES ('D-BAD','D-BAD','D-A','S2','2020-01-02T00:00:00Z'); INSERT INTO goods_receipt(receipt_code,order_code,received_at) VALUES ('D-BAD-R','D-BAD','2020-01-01T00:00:00Z');");
 assert.deepEqual(report('D1'),{status:'invalid-chronology'});assert.equal(report('D2').status,'ready');
 console.log('COCOME_DELIVERY_REPORT_CANDIDATE_SQL_PASS (actual completed orders plus exact synthetic durations, pending excluded, chronology fail closed)');
+
+if(native){await http(url('D1'),409);await http(url('D1','?limit=1&offset=100'),409);await sameReport('D2');console.log('COCOME_COMPLETED_ORDER_DURATION_HTTP_PASS (real HTTP sources, precision, exact wire, pagination, authorization, invalid chronology)');}
