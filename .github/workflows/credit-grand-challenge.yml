@@ -1,0 +1,48 @@
+name: Credit core grand challenge — foundation
+on:
+  push:
+    branches: [experiment/fineract-credit-grand-challenge]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: credit-grand-challenge-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  oracle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: git diff --exit-code bb94eb8ed239da2e0fcdf90da4122331af2c777b HEAD -- packages package.json package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python experiments/fineract-credit-grand-challenge/credit_oracle.py
+  foundation:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: git diff --exit-code bb94eb8ed239da2e0fcdf90da4122331af2c777b HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
+      - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
