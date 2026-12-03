@@ -523,7 +523,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
         spec=JSON.parse(atomic.plan);binding=bindAtomicCommand(entities,spec,entity.name);
       }catch{ /* diagnostic below */ }
       const success=binding&&variants.some(v=>{
-        if(v.kind!=="Model"||v.properties.size!==3||!scalar(v.properties.get("command"),"id")||!scalar(v.properties.get("actor"),"id"))return false;
+        if(v.kind!=="Model"||v.properties.size!==(binding!.plan.appendCollections.length?4:3)||!scalar(v.properties.get("command"),"id")||!scalar(v.properties.get("actor"),"id"))return false;
+        const collections=binding!.plan.appendCollections;
+        if(collections.length){
+          const cs=v.properties.get("collections");
+          if(!cs||cs.optional||cs.type.kind!=="Model"||cs.type.properties.size!==collections.length)return false;
+          for(const c of collections){
+            const f=cs.type.properties.get(c.table.slice("pia_append_".length));
+            const row=f?.type.kind==="Model"?f.type.indexer?.value:undefined;
+            if(!f||f.optional||getMinItems(p,f)!==1||getMaxItems(p,f)!==c.countMax||row?.kind!=="Model"||
+              row.properties.size!==c.columns.length||!c.columns.every(col=>scalar(row.properties.get(col.name),"int")))return false;
+          }
+        }
         const effects=v.properties.get("effects");
         if(!effects||effects.optional||effects.type.kind!=="Model"||effects.type.properties.size!==Object.keys(binding!.resultRows).length)return false;
         return Object.entries(binding!.resultRows).every(([alias,fields])=>{
