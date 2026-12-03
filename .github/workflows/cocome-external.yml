@@ -12,6 +12,7 @@ on:
       - 'examples/vnext/cocome-local-integrated/**'
       - 'examples/vnext/cocome-local-receipt/**'
       - 'scripts/vnext/probe-cocome-native-receipt.mjs'
+      - 'scripts/vnext/probe-frozen-receipt-preflight.mjs'
       - 'experiments/cocome-order-receipt/**'
       - 'scripts/vnext/probe-cocome-receipt-candidate.mjs'
       - 'scripts/vnext/probe-cocome-composition.mjs'
@@ -281,7 +282,10 @@ jobs:
           java-version: '21'
           cache: maven
       - run: npm ci
-      - run: npm run app:build -- examples/vnext/cocome-local-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-receipt" --passport
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-local-receipt
+      - run: node scripts/vnext/probe-frozen-receipt-preflight.mjs examples/vnext/cocome-local-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-local-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-receipt" --passport --passport-requirements examples/vnext/cocome-context/receipt-requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-receipt" receipt

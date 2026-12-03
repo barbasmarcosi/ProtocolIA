@@ -537,7 +537,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(kind!=="receiveFrozenOrder"||!receipt||values.length!==keys.length||values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
         !order||!line||!stock||!scope||new Set([entity.name,order.name,line.name,stock.name,scope.name]).size!==5||
         ![order,line,stock,scope,entity].every(e=>plain(identity(e),true))||
-        !details||details.childEntity!==line.name||details.parentField!==c.lineParent||versioned?.closeField!==c.state||versioned.closeState!=="closed"||
+        !details||details.childEntity!==line.name||details.parentField!==c.lineParent||versioned?.closeField!==c.state||versioned?.closeState!=="closed"||
         get(order,c.state)?.initial!=="draft"||!fk(get(order,c.orderScope),scope)||!fk(get(stock,c.stockScope),scope)||
         !fk(get(line,c.lineParent),order)||!simple(get(line,c.lineProduct))||get(line,c.lineProduct)?.type!=="string"||get(line,c.lineProduct)?.reference||
         !plain(get(stock,c.stockProduct))||stock.uniqueTogether?.join(",")!==[c.stockScope,c.stockProduct].join(",")||

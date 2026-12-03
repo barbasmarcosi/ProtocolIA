@@ -22,11 +22,16 @@ const env = {
   PROTOCOLIA_READER_USERNAME: 'cocome_reader',
   PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex')
 };
+if(process.argv[3]==='receipt'){
+  env.PROTOCOLIA_SCOPED_USERNAME='cocome_receipt_only';
+  env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='receipts.write,receipts.read,orders.read,lines.read,stock.read,stores.read';
+}
 function docker(...args) {
   const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
     cwd:root, env:{...process.env,...env}, encoding:'utf8', timeout:600000,maxBuffer:4*1024*1024
   });
-  if (result.error || result.status !== 0) throw new Error('Compose '+args.join(' ')+' failed: '+(result.stderr||result.error?.message||'').slice(-1800).replaceAll(env.PROTOCOLIA_DB_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_MANAGER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_READER_PASSWORD,'[redacted]'));
+  if (result.error || result.status !== 0) throw new Error('Compose '+args.join(' ')+' failed: '+(result.stderr||result.error?.message||'').slice(-1800).replaceAll(env.PROTOCOLIA_DB_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_MANAGER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_READER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_SCOPED_PASSWORD??'__unused_receipt_secret__','[redacted]'));
 }
 function freePort() {
   return new Promise((resolve,reject)=>{
@@ -69,7 +74,7 @@ try {
   }
   if(process.argv[3]==='receipt'){
     const native=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-native-receipt.mjs',import.meta.url)),root,project,join(scratch,'env')],{
-      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
     });
     if(native.error)throw native.error;
     assert.equal(native.status,0,'CoCoME generated receipt failed');

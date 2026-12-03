@@ -1,5 +1,5 @@
-// Candidate only: reviewed binding of generated IR, no HTTP adapter or runtime grants.
-// The binding must come from a trusted benchmark fixture, never from a request.
+// Bounded generated receipt plan. Bindings originate from the independently validated IR,
+// never from a request. No production database grants.
 const fail=()=>{throw Error("UNSAFE_RECEIPT_CANDIDATE");};
 const name=n=>{if(typeof n!=="string"||!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n))fail();return n;};
 const q=n=>'"'+name(n).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';

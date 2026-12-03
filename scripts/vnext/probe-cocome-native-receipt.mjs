@@ -2,8 +2,8 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 const [root,project,envFile]=process.argv.slice(2);
 assert.ok(root&&/^pia_cocome_[a-f0-9]{16}$/.test(project)&&envFile);
-const base=process.env.COCOME_URL,auth=process.env.COCOME_AUTH,reader=process.env.COCOME_READER_AUTH;
-assert.ok(auth&&reader&&process.env.COCOME_DISPOSABLE==='yes'&&new URL(base).hostname==='127.0.0.1');
+const base=process.env.COCOME_URL,auth=process.env.COCOME_AUTH,reader=process.env.COCOME_READER_AUTH,scoped=process.env.COCOME_SCOPED_AUTH;
+assert.ok(auth&&reader&&scoped&&process.env.COCOME_DISPOSABLE==='yes'&&new URL(base).hostname==='127.0.0.1');
 async function req(method,path,body,codes,credential=auth,tag){
  const r=await fetch(new URL(path,base),{method,headers:{'content-type':'application/json',...(credential?{authorization:credential}:{}),...(tag?{'If-Match':tag}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
  const raw=await r.text();assert.ok(codes.includes(r.status),method+' '+path+' expected '+codes+' got '+r.status+' '+raw.slice(0,300));return {status:r.status,body:r.ok&&raw?JSON.parse(raw):null};
@@ -18,6 +18,7 @@ const body=(receiptCode,orderCode,reviewedVersion,confirmation='complete')=>({re
 const receive=(b,codes=[201],credential=auth)=>req('POST','/api/receipts',b,codes,credential);
 const initial=await snap();
 const o=await get('/api/orders/O1');
+await receive(body('SCOPED','O1',o.documentVersion),[403],scoped);assert.equal(await snap(),initial);
 for(const [b,code,credential] of [[body('BAD1','O1',o.documentVersion,'incomplete'),400,auth],[body('BAD2','O1',o.documentVersion-1),409,auth],[body('BAD3','O2',1),409,auth],[body('BAD4','ABSENT',1),409,auth],[body('BAD5','O1',o.documentVersion),403,reader],[body('BAD6','O1',o.documentVersion),401,''],[{...body('BAD7','O1',o.documentVersion),receivedAt:'2020-01-01T00:00:00Z'},400,auth]]){
  await receive(b,[code],credential);assert.equal(await snap(),initial);
 }
@@ -37,6 +38,8 @@ sql("CREATE FUNCTION public.test_receipt_failure() RETURNS trigger LANGUAGE plpg
 await receive(body('FAIL','NATIVE-FAIL',rollback.documentVersion),[409]);assert.equal(await snap(),after);
 sql("DROP TRIGGER test_receipt_failure ON goods_receipt; DROP FUNCTION public.test_receipt_failure();");
 await receive(body('FAIL','NATIVE-FAIL',rollback.documentVersion));
+await req('POST','/api/stock',{entryCode:'A-FULL',storeCode:'A',productCode:'FULL',description:'full',quantity:1000000,priceMinor:125},[201]);
+const overflow=await order('NATIVE-OVERFLOW',[['P',1],['FULL',1]]);const full=await snap();await receive(body('OVERFLOW','NATIVE-OVERFLOW',overflow.documentVersion),[409]);assert.equal(await snap(),full);
 const mixed=await order('NATIVE-MIX',[['P',2],['Q',3]]);
 const sale={saleCode:'NATIVE-SALE',storeCode:'A',tenderMinor:500,lines:[{entryCode:'A-Q',units:1,expectedPriceMinor:125},{entryCode:'A-P',units:1,expectedPriceMinor:125}]};
 const both=await Promise.all([receive(body('MIX','NATIVE-MIX',mixed.documentVersion)),req('POST','/api/sales',sale,[201])]);
