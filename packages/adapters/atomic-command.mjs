@@ -222,8 +222,9 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
- const appended=spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[])]);
+ const composed=spec?.version==='atomic-command/v3';
+ const appended=composed||spec?.version==='atomic-command/v2';
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(composed?['composition']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
@@ -303,12 +304,90 @@ export function bindAtomicCommand(entities,spec,anchor){
  })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
- return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
+ const composition=composed?bindStreamComposition(spec,rs,root,plan):null;
+ return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows,...(composition?{composition}:{})};
 }
+
+// A bounded native stream profile. This binds the future replay/clock runtime
+// to a single validated atomic append command. It does NOT enable that runtime.
+// Every identifier is logical contract metadata; no caller SQL or arbitrary
+// mutator path. A more expressive workflow must introduce a new profile.
+const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const fieldExpr=(row,field)=>({op:'field',row,field});
+const integerExpr=value=>({op:'integer',value:String(value)});
+const textExpr=value=>({op:'text',value});
+const binary=(op,a,b)=>({op,a,b});
+const exactLiteral=value=>({op:'literal',value:String(value)});
+const exactParam=name=>({op:'param',name});
+const account=x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]{0,30}$/.test(x)&&!/[^A-Z0-9_]/.test(x);
+function bindStreamComposition(spec,rs,root,plan){
+ const c=spec.composition;
+ shape(c,['version','stream','balance','demand','journal','limits','routes']);
+ if(c.version!=='stream-composition/v1'||rs.size!==2||spec.parameters.length!==2||spec.parameters.some(p=>p.type!=='id')||new Set([...rs.values()].map(r=>r.parameter)).size!==2)throw Error('Unsupported stream graph');
+ const st=c.stream,bal=c.balance,d=c.demand,j=c.journal;
+ shape(st,['resource','day','state','initial','active','settled','principal','allocated']);
+ shape(bal,['resource','amount']);
+ shape(d,['collection','ordinal','day','components','priority','principal']);
+ shape(j,['collection','accountColumn','amountColumn','debitCode','creditCode','accounts','equity']);
+ shape(c.limits,['maxEvents','maxStreams']);
+ shape(c.routes,['payment','reversal','close']);
+ if(st.resource!==root||bal.resource===root||!rs.has(bal.resource)||spec.links.length!==1||spec.links[0].to!==bal.resource)throw Error('Stream balance relationship');
+ const f=(r,n)=>rs.get(r)?.fields.get(n);
+ const ints=[st.day,st.principal,st.allocated].map(n=>f(root,n));
+ const balance=f(bal.resource,bal.amount),state=f(root,st.state);
+ if(new Set([st.day,st.state,st.principal,st.allocated]).size!==4||ints.some(x=>x?.type!=='int')||
+    num(ints[0].min)!==0n||num(ints[0].max)!==100000n||num(ints[1].min)<1n||num(ints[2].min)!==0n||
+    ints[1].max!==ints[2].max||balance?.type!=='int'||num(balance.min)!==0n||
+    state?.type!=='enum'||new Set([st.initial,st.active,st.settled]).size!==3||
+    ![st.initial,st.active,st.settled].every(x=>state.values.includes(x)))throw Error('Stream state/balance bounds');
+ const principal=fieldExpr(root,st.principal),available=fieldExpr(bal.resource,bal.amount);
+ const expected=[
+  {row:root,field:st.state,value:textExpr(st.active)},
+  {row:root,field:st.allocated,value:principal},
+  {row:bal.resource,field:bal.amount,value:binary('sub',available,principal)}
+ ];
+ if(spec.effects.length!==expected.length||expected.some(x=>!spec.effects.some(y=>same(x,y))))throw Error('Unproven activation effects');
+ const guards=[binary('eq',fieldExpr(root,st.state),textExpr(st.initial)),binary('eq',fieldExpr(root,st.allocated),integerExpr(0)),binary('gte',available,principal)];
+ if(guards.some(x=>!spec.guards.some(y=>same(x,y))))throw Error('Unproven activation guards');
+ if(!Array.isArray(d.components)||d.components.length<1||d.components.length>8||!d.components.every(id)||new Set(d.components).size!==d.components.length||
+    !Array.isArray(d.priority)||d.priority.length!==d.components.length||new Set(d.priority).size!==d.priority.length||!d.priority.every(x=>d.components.includes(x))||
+    !d.components.includes(d.principal)||new Set([d.ordinal,d.day,...d.components]).size!==d.components.length+2||d.components.includes('supply'))throw Error('Stream demand policy');
+ const da=spec.appends.find(a=>a.collection===d.collection),ja=spec.appends.find(a=>a.collection===j.collection);
+ if(spec.appends.length!==2||!da||!ja||da===ja)throw Error('Stream collection binding');
+ const dc=plan.appendCollections.find(a=>a.table==='pia_append_'+d.collection),jc=plan.appendCollections.find(a=>a.table==='pia_append_'+j.collection);
+ if(!dc||!jc||dc.columns.length!==d.components.length+2||![d.ordinal,d.day,...d.components].every(n=>dc.columns.some(x=>x.name===n))||
+    dc.countMax>60||dc.columns.some(x=>num(x.min)<0n)||dc.columns.find(x=>x.name===d.ordinal).min!=='1'||
+    num(dc.columns.find(x=>x.name===d.day).max)>100000n||!da.invariants.some(i=>i.column===d.principal&&same(i.equals,principal)))throw Error('Unproven stream demand bounds');
+ if(j.accountColumn===j.amountColumn||jc.countMax!==2||jc.columns.length!==2||![j.accountColumn,j.amountColumn].every(n=>jc.columns.some(x=>x.name===n))||
+    !ja.invariants.some(i=>i.column===j.amountColumn&&same(i.equals,integerExpr(0))))throw Error('Unproven opening journal');
+ // Verify the exact two-line initial movement. A zero aggregate alone
+ // does not establish which accounts or amount were posted.
+ if(j.debitCode!=='1'||j.creditCode!=='2')throw Error('Unsupported account code mapping');
+ const jp=ja.projection,amount=jp.parameters.find(p=>same(ja.bindings[p.name],principal)),count=jp.parameters.find(p=>p.name===jp.count);
+ if(!amount||!count||jp.parameters.length!==2||count.min!=='2'||count.max!=='2'||!same(ja.bindings[count.name],integerExpr(2))||
+    !same(jp.columns.find(x=>x.name===j.accountColumn)?.expression,binary('add',{op:'index'},exactLiteral(1)))||
+    !same(jp.columns.find(x=>x.name===j.amountColumn)?.expression,binary('mul',exactParam(amount.name),binary('sub',exactLiteral(1),binary('mul',exactLiteral(2),{op:'index'})))))throw Error('Unproven opening posting expression');
+ shape(j.accounts,['supply',...d.components]);
+ if(!account(j.equity)||!Object.values(j.accounts).every(account)||new Set([j.equity,...Object.values(j.accounts)]).size!==d.components.length+2)throw Error('Stream account mapping');
+ if(!Number.isInteger(c.limits.maxEvents)||c.limits.maxEvents<1||c.limits.maxEvents>1024||!Number.isInteger(c.limits.maxStreams)||c.limits.maxStreams<1||c.limits.maxStreams>1000)throw Error('Stream bounds');
+ for(const x of Object.values(c.routes)){shape(x,['operation','capability']);if(typeof x.operation!=='string'||!/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(x.operation)||typeof x.capability!=='string'||!/^[a-z][a-z0-9.]{1,60}\.command$/.test(x.capability))throw Error('Stream route authority');}
+ if(new Set(Object.values(c.routes).map(x=>x.operation)).size!==3||new Set(Object.values(c.routes).map(x=>x.capability)).size!==3)throw Error('Distinct stream authorities required');
+ return {profile:c.version,scopeEntity:spec.scopeEntity,anchor:rs.get(root).entity.name,balanceEntity:rs.get(bal.resource).entity.name,spec:c};
+}
+export const STREAM_KINDS=['streamPayment','streamReversal','streamClose'];
+export function streamWire(kind){
+ const common={command:'id',day:'int'};
+ if(kind==='streamPayment')return {input:{...common,stream:'id',amount:'int'},output:{command:'id',actor:'id',day:'int',sequence:'int',cash:'int',outstanding:'int',received:'int'}};
+ if(kind==='streamReversal')return {input:{...common,stream:'id',target:'id'},output:{command:'id',actor:'id',day:'int',sequence:'int',cash:'int',outstanding:'int',received:'int'}};
+ if(kind==='streamClose')return {input:common,output:{command:'id',actor:'id',day:'int',next_day:'int',cash:'int',outstanding:'int'}};
+ throw Error('Unknown stream behavior');
+}
+
 export function validateAtomicCommandBindings(ir){
  const commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined);
  if(commands.length>8)throw Error('Too many commands');
  const result=new Map(),names=new Set();
+ const streamOps=ir.operations.filter(o=>STREAM_KINDS.includes(o.behavior?.kind));
  for(const o of commands){
   shape(o.behavior,['kind','atomicCommand']);shape(o.behavior.atomicCommand,['profile','spec']);
   if(o.behavior.kind!=='atomicCommand'||o.behavior.atomicCommand.profile!=='atomic-command-v1'||o.method!=='POST'||
@@ -320,13 +399,25 @@ export function validateAtomicCommandBindings(ir){
   for(const entity of b.participants){
    const ops=ir.operations.filter(x=>x.entity===entity&&x.behavior.kind!=='health');
    if(ops.filter(x=>x.behavior.kind==='get').length!==1||ops.filter(x=>x.behavior.kind==='listPage').length!==1||
-     ops.some(x=>!['get','listPage','atomicCommand'].includes(x.behavior.kind)||x.capability==='public'||
-      (x.behavior.kind!=='atomicCommand'&&(x.capability===o.capability||!x.capability.endsWith('.read')))))throw Error('Unreviewed competing resource mutation or authority');
+     ops.some(x=>!['get','listPage','atomicCommand',...(b.composition?STREAM_KINDS:[])].includes(x.behavior.kind)||x.capability==='public'||
+      (['get','listPage'].includes(x.behavior.kind)&&(x.capability===o.capability||!x.capability.endsWith('.read')))))throw Error('Unreviewed competing resource mutation or authority');
   }
   // A create on another entity with a multi-resource effect may also bypass
   // the command. This first profile admits only pure read and command operations.
-  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
+  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand',...(b.composition?STREAM_KINDS:[])].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
   result.set(o.name,b);
+ }
+ const composed=[...result.entries()].filter(([,b])=>b.composition);
+ if(streamOps.length||composed.length){
+  if(commands.length!==1||composed.length!==1||streamOps.length!==3)throw Error('Incomplete or competing stream composition');
+  const [opName,b]=composed[0],anchor=ir.operations.find(x=>x.name===opName),c=b.composition;
+  if(b.participants.length!==ir.entities.length||ir.operations.some(x=>x.behavior.kind==='health'&&x.capability!=='public'))throw Error('Unreviewed stream resource');
+  const caps=new Set([anchor.capability,...ir.operations.filter(x=>['get','listPage'].includes(x.behavior.kind)).map(x=>x.capability)]);
+  for(const [key,kind] of [['payment','streamPayment'],['reversal','streamReversal'],['close','streamClose']]){
+   const route=c.spec.routes[key],op=streamOps.find(x=>x.name===route.operation);
+   if(!op||op.behavior.kind!==kind||Object.keys(op.behavior).length!==1||op.entity!==(key==='close'?c.scopeEntity:c.anchor)||op.method!=='POST'||op.capability!==route.capability||caps.has(op.capability)||op.statuses.join(',')!=='200,400,401,403,404,409'||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith('/api/auth')||op.path.startsWith('/api/_protocolia')||ir.operations.some(x=>x!==op&&(x.name===op.name||(x.path===op.path&&x.method===op.method))))throw Error('Unbound stream route or authority');
+   caps.add(op.capability);
+  }
  }
  return result;
 }
@@ -378,6 +469,12 @@ export function compileAtomicCommandOperations(ir,api){
    }
   }
  }
+ for(const op of ir.operations.filter(o=>STREAM_KINDS.includes(o.behavior?.kind))){
+  const wire=streamWire(op.behavior.kind),ep=api?.paths?.[op.path]?.post;
+  if(!ep||ep.parameters?.length||!ep.requestBody?.required||Object.keys(ep.requestBody.content??{}).join(',')!=='application/json'||Object.keys(ep.responses??{}).sort().join(',')!=='200,400,401,403,404,409'||Object.keys(ep.responses['200']?.content??{}).join(',')!=='application/json')throw Error('Stream HTTP wire');
+  const input=wireObject(api,ep.requestBody.content['application/json'].schema,Object.keys(wire.input)),output=wireObject(api,ep.responses['200'].content['application/json'].schema,Object.keys(wire.output));
+  for(const [k,v] of Object.entries(wire.input))wireScalar(api,input[k],v);for(const [k,v] of Object.entries(wire.output))wireScalar(api,output[k],v);
+ }
  return bindings;
 }
 
@@ -389,6 +486,7 @@ export function compileAtomicCommandOperations(ir,api){
 export function atomicCommandRuntime(ir,api){
  const bindings=compileAtomicCommandOperations(ir,api);
  if(!bindings.size)return null;
+ if([...bindings.values()].some(b=>b.composition))throw Error('Stream composition runtime not enabled');
  if(bindings.size!==1)throw Error('Runtime supports exactly one command');
  const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
