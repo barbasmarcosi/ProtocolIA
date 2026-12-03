@@ -1,3 +1,4 @@
+import {compileExactTable} from "./exact-table.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -36,8 +37,10 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
- shape(spec,['version','name','parameters','resources','guards','effects']);
- if(spec.version!=='atomic-command/v0'||!id(spec.name))throw Error('Invalid command');
+ const appended=spec?.version==='atomic-append/v0';
+ shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[])]);
+ if(appended)array(spec.appends,1,4);
+ if((!appended&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,1,24);array(spec.effects,1,24);
  const params=new Map(),resources=new Map(),tables=new Set(),effects=new Map();
  for(const p of spec.parameters){
@@ -93,13 +96,41 @@ export function compileAtomicCommand(spec){
   if(x.type!==f.type)throw Error('Effect type');
   effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size});
  }
+ // Every output relation is a new immutable collection keyed by scope,
+ // command and ordinal. This candidate has no arbitrary INSERT or SQL input.
+ const appends=[],appendTables=new Set();
+ for(const a of spec.appends??[]){
+  shape(a,['table','projection','bindings','invariants']);
+  if(!id(a.table)||!a.table.startsWith('pia_append_')||tables.has(a.table)||appendTables.has(a.table)||a.table.startsWith('pia_atomic_'))throw Error('Unsafe append table');
+  appendTables.add(a.table);
+  const projection=compileExactTable(a.projection);
+  shape(a.bindings,[...projection.parameterNames]);
+  if(projection.columns.some(c=>['scope_key','command_key','ordinal','actor_key'].includes(c.name)))throw Error('Reserved output column');
+  const bindings=projection.parameters.map(p=>{
+   const x=expression(a.bindings[p.name]);
+   if(x.type!=='int')throw Error('Noninteger projection binding');
+   return {sql:x.sql,min:p.min,max:p.max,name:p.name};
+  });
+  array(a.invariants,1,8);
+  const invariants=a.invariants.map(i=>{
+   shape(i,['column','equals']);
+   if(!projection.columns.some(c=>c.name===i.column))throw Error('Unknown aggregate column');
+   const x=expression(i.equals);
+   if(x.type!=='int')throw Error('Noninteger aggregate invariant');
+   return {column:i.column,sql:x.sql};
+  });
+  if(new Set(invariants.map(i=>i.column)).size!==invariants.length)throw Error('Repeated aggregate invariant');
+  const countIndex=projection.parameterNames.indexOf(projection.count);
+  appends.push({table:a.table,projection,bindings,invariants,countIndex});
+ }
  const ordered=[...resources.values()].sort((a,b)=>a.table<b.table?-1:a.table>b.table?1:0);
  const fn='pia_cmd_'+spec.name;
  const declarations=[
   'prior public.pia_atomic_command_outcome%ROWTYPE','outcome jsonb',
   ...[...params].map(([n,p])=>'v_'+n+' '+(p.type==='int'?'numeric':'text')),
   ...ordered.map(r=>'r_'+r.alias+' public.'+q(r.table)+'%ROWTYPE'),
-  ...[...effects.values()].map(e=>e.variable+' '+(e.target.type==='int'?'numeric':'text'))
+  ...[...effects.values()].map(e=>e.variable+' '+(e.target.type==='int'?'numeric':'text')),
+  ...appends.flatMap((a,i)=>['projected_'+i+' jsonb','inserted_'+i+' bigint',...a.bindings.map((_,j)=>'arg_'+i+'_'+j+' numeric')])
  ];
  const lines=[
   ...['p_scope','p_actor','p_command'].map(n=>unless(n+" IS NOT NULL AND length("+n+") BETWEEN 1 AND 40 AND "+n+" !~ '[^A-Za-z0-9_-]'","INVALID_CONTEXT")),
@@ -132,12 +163,40 @@ export function compileAtomicCommand(spec){
   lines.push(e.variable+':=('+e.value.sql+');');
   lines.push(unless(validValue(e.variable,e.target),'EFFECT_BOUND'));
  }
+ // Evaluate projection inputs and all derived rows from the ORIGINAL locked
+ // snapshots. Row-count, null output, sum invariants must pass before writes.
+ for(const [i,a] of appends.entries()){
+  const vars=a.bindings.map((b,j)=>{
+   const v='arg_'+i+'_'+j;
+   lines.push(v+':=('+b.sql+');');
+   lines.push(unless(v+' BETWEEN '+literal(num(b.min))+' AND '+literal(num(b.max)),'PROJECTION_INPUT_BOUND'));
+   return v;
+  });
+  const rows='projected_'+i;
+  const cols=a.projection.columns.map(c=>c.name);
+  lines.push("EXECUTE $projection$SELECT COALESCE(jsonb_agg(t),'[]'::jsonb) FROM ("+a.projection.sql+") t$projection$ INTO "+rows+" USING "+vars.join(", ")+";");
+  lines.push(unless('jsonb_array_length('+rows+')='+vars[a.countIndex],'PROJECTION_ROW_COUNT'));
+  for(const c of cols)lines.push(unless('NOT EXISTS (SELECT 1 FROM jsonb_array_elements('+rows+') r WHERE r->>'+text(c)+' IS NULL)','PROJECTION_OUTPUT_BOUND'));
+  for(const j of a.invariants)lines.push(unless('(SELECT COALESCE(sum((r->>'+text(j.column)+')::numeric),0) FROM jsonb_array_elements('+rows+') r)=('+j.sql+')','PROJECTION_INVARIANT'));
+ }
  for(const r of ordered){
   const list=[...effects.values()].filter(e=>e.row===r.alias);
   if(!list.length)continue;
   lines.push('UPDATE public.'+q(r.table)+' SET '+list.map(e=>q(e.field)+'='+e.variable).join(', ')+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope RETURNING * INTO r_'+r.alias+';');
   lines.push('IF NOT FOUND THEN '+fail('EFFECT_MISSING')+' END IF;');
   for(const e of list)lines.push(unless('r_'+r.alias+'.'+q(e.field)+'='+e.variable,'EFFECT_MISMATCH'));
+ }
+ // Writes are in the same PostgreSQL transaction as the state and outcome.
+ // Candidate schema must constrain uniqueness and disallow UPDATE/DELETE.
+ for(const [i,a] of appends.entries()){
+  const cols=a.projection.columns.map(c=>c.name),rows='projected_'+i;
+  lines.push('INSERT INTO public.'+q(a.table)+' (scope_key,command_key,actor_key,ordinal,'+cols.map(q).join(',')+') SELECT p_scope,p_command,p_actor,idx,'+cols.map(c=>'(r->>'+text(c)+')::numeric').join(',')+' FROM jsonb_array_elements('+rows+') WITH ORDINALITY AS data(r,idx);');
+  lines.push('GET DIAGNOSTICS inserted_'+i+'=ROW_COUNT;');
+  lines.push(unless('inserted_'+i+'=jsonb_array_length('+rows+')','APPEND_COUNT'));
+  // Verify stored values, including scope, actor and canonical row ordinal.
+  const actual="(SELECT COALESCE(jsonb_agg(jsonb_build_object("+cols.map(c=>text(c)+","+q(c)+"::text").join(",")+") ORDER BY ordinal),'[]'::jsonb) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor)";
+  lines.push(unless(actual+"="+rows,'APPEND_MISMATCH'));
+  lines.push(unless("(SELECT count(*) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor AND ordinal BETWEEN 1 AND jsonb_array_length("+rows+"))=jsonb_array_length("+rows+")",'APPEND_ORDINAL'));
  }
  const result=ordered.flatMap(r=>{
   const list=[...effects.values()].filter(e=>e.row===r.alias);
@@ -147,8 +206,8 @@ export function compileAtomicCommand(spec){
  lines.push("INSERT INTO public.pia_atomic_command_outcome(scope_key,command_key,actor_key,operation,payload,result) VALUES(p_scope,p_command,p_actor,"+text(spec.name)+",p_payload,outcome);");
  lines.push('RETURN outcome;');
  const ddl='CREATE FUNCTION public.'+q(fn)+'(p_scope text,p_actor text,p_command text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE\n'+declarations.join(';\n')+';\nBEGIN\n'+lines.join('\n')+'\nEND;\n$pia$;\nREVOKE ALL ON FUNCTION public.'+q(fn)+'(text,text,text,jsonb) FROM PUBLIC;\n';
- if(ddl.length>64000)throw Error('Expanded command bound');
- return Object.freeze({functionName:fn,ddl,lockOrder:Object.freeze(ordered.map(r=>r.table))});
+ if(ddl.length>(appended?160000:64000))throw Error('Expanded command bound');
+ return Object.freeze({functionName:fn,ddl,lockOrder:Object.freeze(ordered.map(r=>r.table)),appendCollections:Object.freeze(appends.map(a=>Object.freeze({table:a.table,columns:a.projection.columns,countMax:Number(a.projection.parameters.find(p=>p.name===a.projection.count).max)})))});
 }
 
 // Lower a closed logical binding to SQL identifiers exclusively from canonical IR.
@@ -162,8 +221,10 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects']);
- if(spec.version!=='atomic-command/v1'||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ const appended=spec?.version==='atomic-command/v2';
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[])]);
+ if(appended)array(spec.appends,1,4);
+ if((!appended&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
  const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
@@ -225,9 +286,20 @@ export function bindAtomicCommand(entities,spec,anchor){
  // Logical field names must already be portable for result properties. Do not
  // silently change a client's wire or accept two names for the same field.
  for(const r of rs.values())for(const [name,f] of r.fields)if(name!==f.name)throw Error('Nonportable result field');
- const lowered={version:'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const appends=(spec.appends??[]).map(a=>{
+  shape(a,['collection','projection','bindings','invariants']);
+  if(!id(a.collection)||a.collection.length>19)throw Error('Invalid append collection');
+  const table='pia_append_'+a.collection;
+  if(entities.some(e=>snake(e.name)===table))throw Error('Append collection collides with resource');
+  const projection=compileExactTable(a.projection);
+  shape(a.bindings,[...projection.parameterNames]);
+  array(a.invariants,1,8);
+  return {table,projection:a.projection,bindings:Object.fromEntries(Object.entries(a.bindings).map(([k,v])=>[k,expr(v)])),
+   invariants:a.invariants.map(i=>{shape(i,['column','equals']);return {column:i.column,equals:expr(i.equals)};})};
+ });
+ const lowered={version:appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects};
+ })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
@@ -309,6 +381,7 @@ export function atomicCommandRuntime(ir,api){
  if(!bindings.size)return null;
  if(bindings.size!==1)throw Error('Runtime supports exactly one command');
  const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
+ if(spec.version==='atomic-command/v2')throw Error('Atomic append runtime not enabled');
  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
     e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)))||
     ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
