@@ -1,0 +1,49 @@
+name: Open311 frozen-toolchain holdout
+on:
+  push:
+    branches: [experiment/open311-frozen-toolchain]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: open311-holdout-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  holdout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: git diff --exit-code 59e5d59c38cf003a87d3432fed6f2789e8cfd296 HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - name: Build from contract and record elapsed seconds
+        shell: bash
+        run: |
+          start=$(date +%s)
+          npm run app:build -- examples/vnext/open311-holdout --target ${{ matrix.target }} --out "${{ runner.temp }}/open311" --passport
+          elapsed=$(($(date +%s)-start))
+          node scripts/vnext/measure-open311-holdout.mjs "${{ runner.temp }}/open311" "${{ runner.temp }}/metrics.json" "$elapsed"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open311-metrics-${{ matrix.target }}
+          path: ${{ runner.temp }}/metrics.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-open311-disposable.mjs "${{ runner.temp }}/open311"
