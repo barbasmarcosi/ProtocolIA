@@ -28,6 +28,24 @@ const b=compileAtomicCommandOperations(ir,api).get(op.name);
 assert.equal(b.composition.profile,'stream-composition/v1');
 assert.deepEqual([b.composition.scopeEntity,b.composition.anchor,b.composition.balanceEntity],['Branch','CreditCase','CashPool']);
 assert.equal(ir.operations.filter(o=>o.behavior.kind.startsWith('stream')).length,3);
+assert.deepEqual(b.composition.physical.scope,{table:'branch',key:'id'});
+assert.deepEqual(b.composition.physical.stream,{table:'credit_case',key:'id',scope:'branch',parameter:'case_id',columns:{day:'day',state:'state',amount:'amount',allocated:'allocated',pool:'pool'},balanceReference:'pool'});
+assert.equal(b.composition.physical.balance.table,'cash_pool');
+assert.equal(b.composition.physical.demand.table,'pia_append_installment');
+assert.equal(b.composition.physical.activationFunction,'pia_cmd_disburse_credit');
+// Different application vocabulary and component labels. No domain-specific
+// entity or component names can be required by this generic binding.
+let alternative=source;
+for(const [from,to] of Object.entries({Branch:'Depot',CashPool:'CapacityPool',CreditCase:'WorkCase',credit:'work',branch:'depot',pool:'bin',principal:'units',interest:'overhead',fee:'setup',installment:'quota',posting:'movement',CASH:'CAPACITY',RECEIVABLE:'ASSIGNED',INTEREST:'OVERHEAD',FEES:'SETUP',EQUITY:'RESERVE',disburseCredit:'allocateWork',recordPayment:'recordReturn',reversePayment:'reverseReturn'})){
+ alternative=alternative.replace(new RegExp('\\b'+from+'\\b','g'),()=>to);
+}
+const alt=compile(alternative);
+const ab=compileAtomicCommandOperations(alt.ir,alt.api).get('allocateWork');
+assert.equal(ab.composition.physical.scope.table,'depot');
+assert.equal(ab.composition.physical.stream.table,'work_case');
+assert.equal(ab.composition.physical.balance.table,'capacity_pool');
+assert.equal(ab.composition.physical.demand.table,'pia_append_quota');
+assert.deepEqual(ab.composition.physical.demand.priority,['setup','overhead','units']);
 const decorator=source.match(/@atomicCommand\(("(?:[^"\\]|\\.)*")\)/)?.[0];assert.ok(decorator);
 function mutate(fn){const x=structuredClone(spec);fn(x);compile(source.replace(decorator,()=> '@atomicCommand('+JSON.stringify(JSON.stringify(x))+')'),'protocolia-invalid-atomic-command');}
 mutate(x=>x.composition.balance.resource='credit');
@@ -43,6 +61,7 @@ mutate(x=>x.composition.routes.close.capability=x.composition.routes.payment.cap
 mutate(x=>x.effects[2].value.op='add');
 mutate(x=>x.appends[0].invariants[0].equals={op:'integer',value:'1'});
 mutate(x=>x.appends[1].projection.columns[1].expression={op:'literal',value:'0'});
+mutate(x=>x.appends[0].projection.columns[0].expression={op:'literal',value:'1'});
 function sourceBad(from,to,diag){assert.ok(source.includes(from));compile(source.replace(from,()=>to),diag);}
 sourceBad('@capability("branch.close.command")','@capability("credit.pay.command")','protocolia-invalid-atomic-composition');
 sourceBad(' model PaymentInput {',' model PaymentInput { actor:string;','protocolia-invalid-stream-command');
@@ -63,4 +82,4 @@ try{
  for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/Stream composition runtime not enabled/);
  assert.throws(()=>diffContracts(ir,ir));
 }finally{rmSync(out,{recursive:true,force:true});}
-console.log('UNIFIED_NATIVE_CONTRACT_PASS (real TypeSpec, IR, OpenAPI; 13 plan, 3 source, 5 IR and 4 wire rejections; distinct authority; both generators fail closed; no runtime enabled)');
+console.log('UNIFIED_NATIVE_CONTRACT_PASS (real TypeSpec, IR, OpenAPI; 14 plan, 3 source, 5 IR and 4 wire rejections; renamed nonfinancial vocabulary; distinct authority; both generators fail closed; no runtime enabled)');

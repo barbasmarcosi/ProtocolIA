@@ -304,7 +304,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
- const composition=composed?bindStreamComposition(spec,rs,root,plan):null;
+ const composition=composed?bindStreamComposition(spec,rs,root,plan,scope):null;
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows,...(composition?{composition}:{})};
 }
 
@@ -321,7 +321,7 @@ const binary=(op,a,b)=>({op,a,b});
 const exactLiteral=value=>({op:'literal',value:String(value)});
 const exactParam=name=>({op:'param',name});
 const account=x=>typeof x==='string'&&/^[A-Z][A-Z0-9_]{0,30}$/.test(x)&&!/[^A-Z0-9_]/.test(x);
-function bindStreamComposition(spec,rs,root,plan){
+function bindStreamComposition(spec,rs,root,plan,scope){
  const c=spec.composition;
  shape(c,['version','stream','balance','demand','journal','limits','routes']);
  if(c.version!=='stream-composition/v1'||rs.size!==2||spec.parameters.length!==2||spec.parameters.some(p=>p.type!=='id')||new Set([...rs.values()].map(r=>r.parameter)).size!==2)throw Error('Unsupported stream graph');
@@ -358,6 +358,8 @@ function bindStreamComposition(spec,rs,root,plan){
  const dc=plan.appendCollections.find(a=>a.table==='pia_append_'+d.collection),jc=plan.appendCollections.find(a=>a.table==='pia_append_'+j.collection);
  if(!dc||!jc||dc.columns.length!==d.components.length+2||![d.ordinal,d.day,...d.components].every(n=>dc.columns.some(x=>x.name===n))||
     dc.countMax>60||dc.columns.some(x=>num(x.min)<0n)||dc.columns.find(x=>x.name===d.ordinal).min!=='1'||
+    num(dc.columns.find(x=>x.name===d.ordinal).max)<BigInt(dc.countMax)||
+    !same(da.projection.columns.find(x=>x.name===d.ordinal)?.expression,binary('add',{op:'index'},exactLiteral(1)))||
     num(dc.columns.find(x=>x.name===d.day).max)>100000n||!da.invariants.some(i=>i.column===d.principal&&same(i.equals,principal)))throw Error('Unproven stream demand bounds');
  if(j.accountColumn===j.amountColumn||jc.countMax!==2||jc.columns.length!==2||![j.accountColumn,j.amountColumn].every(n=>jc.columns.some(x=>x.name===n))||
     !ja.invariants.some(i=>i.column===j.amountColumn&&same(i.equals,integerExpr(0))))throw Error('Unproven opening journal');
@@ -373,7 +375,24 @@ function bindStreamComposition(spec,rs,root,plan){
  if(!Number.isInteger(c.limits.maxEvents)||c.limits.maxEvents<1||c.limits.maxEvents>1024||!Number.isInteger(c.limits.maxStreams)||c.limits.maxStreams<1||c.limits.maxStreams>1000)throw Error('Stream bounds');
  for(const x of Object.values(c.routes)){shape(x,['operation','capability']);if(typeof x.operation!=='string'||!/^[A-Za-z][A-Za-z0-9]{0,63}$/.test(x.operation)||typeof x.capability!=='string'||!/^[a-z][a-z0-9.]{1,60}\.command$/.test(x.capability))throw Error('Stream route authority');}
  if(new Set(Object.values(c.routes).map(x=>x.operation)).size!==3||new Set(Object.values(c.routes).map(x=>x.capability)).size!==3)throw Error('Distinct stream authorities required');
- return {profile:c.version,scopeEntity:spec.scopeEntity,anchor:rs.get(root).entity.name,balanceEntity:rs.get(bal.resource).entity.name,spec:c};
+ const physicalResource=(alias,names)=>{
+  const r=rs.get(alias);
+  return {table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,
+   columns:Object.fromEntries(names.map(n=>[n,r.fields.get(n).name]))};
+ };
+ const link=spec.links[0].field;
+ const physical={
+  scope:{table:snake(scope.name),key:snake(scope.publicIdentity)},
+  stream:{...physicalResource(root,[st.day,st.state,st.principal,st.allocated,link]),balanceReference:f(root,link).name},
+  balance:physicalResource(bal.resource,[bal.amount]),
+  demand:{table:dc.table,ordinal:d.ordinal,day:d.day,components:[...d.components],priority:[...d.priority]},
+  journal:{table:jc.table,accountColumn:j.accountColumn,amountColumn:j.amountColumn},
+  activationFunction:plan.functionName
+ };
+ // The SQL emitter may consume these names only after rebinding the canonical
+ // IR; never accept this physical plan as input from a public contract.
+ for(const n of [physical.scope.table,physical.scope.key,physical.stream.table,physical.stream.key,physical.stream.scope,physical.stream.balanceReference,physical.balance.table,physical.balance.key,physical.balance.scope,...Object.values(physical.stream.columns),...Object.values(physical.balance.columns),physical.demand.table,physical.journal.table,physical.activationFunction])if(!id(n))throw Error('Nonportable composition identifier');
+ return {profile:c.version,scopeEntity:spec.scopeEntity,anchor:rs.get(root).entity.name,balanceEntity:rs.get(bal.resource).entity.name,spec:c,physical};
 }
 export const STREAM_KINDS=['streamPayment','streamReversal','streamClose'];
 export function streamWire(kind){
