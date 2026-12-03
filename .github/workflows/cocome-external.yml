@@ -10,6 +10,8 @@ on:
       - 'examples/vnext/cocome-cash-local/**'
       - 'examples/vnext/cocome-procurement-draft/**'
       - 'examples/vnext/cocome-local-integrated/**'
+      - 'examples/vnext/cocome-local-receipt/**'
+      - 'scripts/vnext/probe-cocome-native-receipt.mjs'
       - 'experiments/cocome-order-receipt/**'
       - 'scripts/vnext/probe-cocome-receipt-candidate.mjs'
       - 'scripts/vnext/probe-cocome-composition.mjs'
@@ -258,3 +260,28 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-integrated" integrated
+
+  cocome-native-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-local-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-receipt" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-receipt" receipt

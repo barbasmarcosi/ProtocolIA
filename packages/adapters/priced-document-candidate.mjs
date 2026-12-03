@@ -1,3 +1,4 @@
+import {runtimeFrozenReceipt} from "./frozen-order-receipt.mjs";
 import {assertCreateDetails} from "./create-details.mjs";
 // Experimental shared planner for local-int32-v0. It is deliberately NOT activated
 // in either HTTP adapter. IR and OpenAPI are independently checked before SQL emission.
@@ -53,11 +54,12 @@ export function planPricedDocument(ir,api,operationName){
   if(!shape(doc,dn)||!catalogShape||!shape(line,ln)||doc.uniqueTogether||line.uniqueTogether?.join(",")!==[c.parentRef,c.catalogRef].join(",")||!int(fields(cat,c.catalogUnits),0,1000000)||!int(fields(cat,c.catalogPrice),1,100000)||
     !int(fields(doc,c.tender),0,2000000000)||!int(fields(doc,c.total),1,2000000000)||!int(fields(doc,c.change),0,2000000000)||
     !str(fields(line,c.parentRef),false,doc.name)||!str(fields(line,c.catalogRef),false,cat.name)||!int(fields(line,c.lineUnits),1,1000)||!int(fields(line,c.linePrice),1,100000)||!int(fields(line,c.subtotal),1,100000000))fail();
+  const receipt=runtimeFrozenReceipt(ir,api,op);
   // No alternate mutation surface on document/line, nor hidden stock effects
   // from other operation metadata. This deliberately rejects broad composition.
   const read=["get","listPage","queryPage","health","auditPage"];
   for(const other of ir.operations){
-    if(other===op)continue;
+    if(other===op||other===receipt?.op)continue;
     const ob=other.behavior;
     if(!ob)fail();
     if(Object.values(ob).some(v=>v&&typeof v==="object"&&(v.stockEntity===cat.name||v.childEntity===line.name||v.childEntity===doc.name||v.catalogEntity===cat.name)))fail();
@@ -79,7 +81,7 @@ export function planPricedDocument(ir,api,operationName){
   const response=deref(api,ep.responses["201"]);
   const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
-  return {operation:op.name,capability:op.capability,doc,cat,line,scope,config:{...c}};
+  return {operation:op.name,capability:op.capability,doc,cat,line,scope,receipt,config:{...c}};
 }
 export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
   if(!['priced_candidate','public'].includes(schema))fail();
@@ -130,6 +132,7 @@ REVOKE ALL ON FUNCTION ${fn}(text,text,integer,jsonb) FROM PUBLIC;
 // priced-document resource. This is not a general effect-composition engine.
 function assertIndependentResources(ir,plan){
  const protectedNames=new Set([plan.doc.name,plan.cat.name,plan.line.name,...(plan.scope?[plan.scope.name]:[])]);
+ if(plan.receipt)protectedNames.add(plan.receipt.entity.name);
  const extras=ir.entities.filter(e=>!protectedNames.has(e.name));
  if(!extras.length)return;
  if(!plan.scope||ir.entities.length>8)fail();
@@ -176,7 +179,7 @@ function assertIndependentResources(ir,plan){
 /** Executable opt-in: reviewed local priced document plus independently bounded resources. */
 export function runtimePricedDocument(ir,api){
  const candidates=ir.operations?.filter(o=>o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument)??[];
- if(!candidates.length)return null;
+ if(!candidates.length){if(ir.operations?.some(o=>o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt))fail();return null;}
  const op=candidates[0],c=op.behavior.pricedDocument;
  const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
  const scoped=c?.profile==="local-int32-scoped-v1";

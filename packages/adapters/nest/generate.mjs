@@ -149,15 +149,15 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
   for(const e of ir.entities){
-    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name);
+    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
       if(of(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
@@ -168,7 +168,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=of("get",e.name)[0].capability,write=serverOwned?(priced.doc.name===e.name?priced.capability:undefined):of("create",e.name)[0].capability;
+    const read=of("get",e.name)[0].capability,write=serverOwned?(priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):of("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
     if(!reads.includes(read))reads.push(read);
@@ -204,7 +204,7 @@ export function generate(ir,spec,out){
           throw Error("Unsafe compound-key PATCH "+op.name);
       }
       const cap=kind==="health"?"public":
-        ["commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
+        ["receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
       if(reviewedAdjustment){
@@ -316,6 +316,7 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
+      if(kind==="receiveFrozenOrder")item.frozenReceipt=priced.receipt.wire;
       if(kind==="commitPricedDocument")item.pricedDocument=priced.wire;
       if(b.reverseUnits){
         const plan=assertReverseUnits(ir,e,op);
@@ -505,7 +506,7 @@ export function generate(ir,spec,out){
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
     // Only the independently preflighted, transition-free priced document resources lack create routes.
-    if(!priced||![priced.doc.name,priced.line.name].includes(e.name))schema.push(...checkedMakerGuardDdl(ir,e));
+    if(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
@@ -531,6 +532,7 @@ export function generate(ir,spec,out){
     ...exactAdjustmentWriteSql(ir,exactReconciliations));
   schema.push(...recipientInboxSql(inboxes),...providerEnvelopeInboxSql(exactReconciliations));
   if(priced)schema.push(priced.sql);
+  if(priced?.receipt)schema.push(priced.receipt.sql);
   const manifest={entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),

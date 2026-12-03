@@ -143,9 +143,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const inboxes=compileRecipientInboxes(ir);
   const relatedSums=compileRelatedSums(ir);
@@ -281,7 +281,7 @@ export function generate(ir, openapi, outDir) {
   if(byKind("health").length!==1)throw Error("Exactly one health operation required");
   const readCaps=[],writeCaps=[],auditCaps=[],assignmentCaps=[];
   for(const e of entities){
-    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name);
+    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
       if(byKind(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
@@ -293,7 +293,7 @@ export function generate(ir, openapi, outDir) {
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
-    const write=serverOwned?(priced.doc.name===e.name?priced.capability:undefined):byKind("create",e.name)[0].capability;
+    const write=serverOwned?(priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid capabilities on "+e.name);
     if(!readCaps.includes(read))readCaps.push(read);
@@ -318,7 +318,7 @@ export function generate(ir, openapi, outDir) {
     }
     for(const op of ops.filter(o=>o.entity===e.name&&o.behavior.kind!=="health")){
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
-      const expected=["commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      const expected=["receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -403,6 +403,8 @@ export function generate(ir, openapi, outDir) {
         ].join(",")+")").join(",")+")"].join(",")+
       "))").join(",\n"),
     "  );",
+    "  public record FrozenReceipt(String functionName,String order,String version,String confirmation,List<String> required) {}",
+    "  public static final FrozenReceipt FROZEN_RECEIPT="+(priced?.receipt?"new FrozenReceipt("+[priced.receipt.wire.functionName,priced.receipt.wire.order,priced.receipt.wire.version,priced.receipt.wire.confirmation].map(j).join(",")+",List.of("+priced.receipt.wire.required.map(j).join(",")+"))":"null")+";",
     "  public record PricedDocument(String functionName,String scope,String tender,String rows,String catalogRef,String units,String catalogWrite,List<String> requiredRead,String expectedPrice) {}",
     "  public static final PricedDocument PRICED_DOCUMENT="+(priced?"new PricedDocument("+[priced.wire.functionName,priced.wire.scope,priced.wire.tender,priced.wire.rows,priced.wire.catalogRef,priced.wire.units,priced.wire.catalogWrite].map(j).join(",")+",List.of("+priced.wire.requiredRead.map(j).join(",")+"),"+j(priced.wire.expectedPrice)+")":"null")+";",
     "  public record Op(String name,String method,String path,String entity,String kind,String capability,String field,String input,int inputMin,int inputMax,int limitDefault,int limitMin,int limitMax,int offsetDefault,int offsetMax,String fromState,String toState,Reserve reserve,Reserve release,ExactDebit exactDebit,ExactReverse exactReverse,MoveUnits moveUnits,ReverseUnits reverseUnits,MoveBatch moveBatch,MoveBatch reverseBatch,CreateDetails createDetails,List<String> audit) {}",
@@ -643,7 +645,7 @@ export function generate(ir, openapi, outDir) {
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
     // Only the independently preflighted, transition-free priced document resources lack create routes.
-    if(!priced||![priced.doc.name,priced.line.name].includes(e.name))sql.push(...checkedMakerGuardDdl(ir,e));
+    if(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))sql.push(...checkedMakerGuardDdl(ir,e));
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
@@ -670,6 +672,7 @@ export function generate(ir, openapi, outDir) {
   if(overdueRules.length)write("protocolia-overdue-rules.json",JSON.stringify(
     overdueRules.map(({ddl,...policy})=>policy),null,2)+"\n");
   if(priced)sql.push(priced.sql);
+  if(priced?.receipt)sql.push(priced.receipt.sql);
   const signature=createHash("sha256").update(JSON.stringify(entities)).digest("hex");
   write("src/main/resources/db/migration/V1__contract_baseline.sql",
     "-- ProtocolIA schema SHA256 "+signature+" (generated from canonical IR)\n"+

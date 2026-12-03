@@ -13,7 +13,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -505,6 +505,56 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    const receipt=metadata(p,"frozenReceipt",op);
+    if(kind==="receiveFrozenOrder"||receipt){
+      const keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"] as const;
+      const values=typeof receipt?.bindings==="string"?receipt.bindings.split(","):[];
+      const c=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const order=declared.get(c.order),line=declared.get(c.line),stock=declared.get(c.stock),scope=declared.get(c.scope);
+      const get=(e:IrEntity|undefined,n:string)=>e?.fields.find(f=>f.name===n);
+      const identity=(e:IrEntity|undefined)=>get(e,e?.publicIdentity??"");
+      const simple=(f:IrField|undefined)=>!!f&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.choices&&!f.pattern&&
+        f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+      const str=(f:IrField|undefined,unique=false)=>simple(f)&&f?.type==="string"&&f.unique===unique&&f.minLength===1&&f.maxLength===40;
+      const plain=(f:IrField|undefined,unique=false)=>str(f,unique)&&!f?.reference;
+      const fk=(f:IrField|undefined,target:IrEntity|undefined,unique=false)=>!!target&&str(f,unique)&&f?.reference?.target===target.name&&f.reference.onDelete==="restrict";
+      const quantity=(f:IrField|undefined,min:number)=>simple(f)&&f?.type==="int32"&&!f.unique&&!f.reference&&f.min===min&&Number.isInteger(f.max)&&f.max!>=min&&f.max!<=2147483647;
+      const creators=relevant.filter(o=>{const b=metadata(p,"behavior",o);return b?.entity===c.order&&b.kind==="create";});
+      const details=creators.length===1?metadata(p,"createDetails",creators[0]):undefined;
+      const versioned=creators.length===1?metadata(p,"versionedDetails",creators[0]):undefined;
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!):undefined;
+      const confirmation=props?.get(c.confirmation);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const model=models.find(m=>m.name===entity.name);
+      const success=variants.some(v=>v.kind==="Model"&&v.properties.size===2&&
+        [...v.properties.values()].some(prop=>prop.type===model&&!prop.optional)&&
+        [...v.properties.values()].some(prop=>prop.type.kind==="Number"&&prop.type.value===201&&!prop.optional));
+      const ids=[entity.publicIdentity,c.receiptOrder,c.reviewedVersion,c.receivedAt];
+      const extraDecorators=["pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="receiveFrozenOrder"||!receipt||values.length!==keys.length||values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
+        !order||!line||!stock||!scope||new Set([entity.name,order.name,line.name,stock.name,scope.name]).size!==5||
+        ![order,line,stock,scope,entity].every(e=>plain(identity(e),true))||
+        !details||details.childEntity!==line.name||details.parentField!==c.lineParent||versioned?.closeField!==c.state||versioned.closeState!=="closed"||
+        get(order,c.state)?.initial!=="draft"||!fk(get(order,c.orderScope),scope)||!fk(get(stock,c.stockScope),scope)||
+        !fk(get(line,c.lineParent),order)||!simple(get(line,c.lineProduct))||get(line,c.lineProduct)?.type!=="string"||get(line,c.lineProduct)?.reference||
+        !plain(get(stock,c.stockProduct))||stock.uniqueTogether?.join(",")!==[c.stockScope,c.stockProduct].join(",")||
+        !quantity(get(line,c.lineQuantity),1)||!quantity(get(stock,c.stockQuantity),0)||
+        new Set(ids).size!==4||entity.fields.length!==4||!ids.every(n=>!!get(entity,n))||entity.uniqueTogether||entity.uniqueWhen||entity.overdueAlert||entity.recipientIdentity||
+        !fk(get(entity,c.receiptOrder),order,true)||!quantity(get(entity,c.reviewedVersion),1)||get(entity,c.reviewedVersion)?.max!==2147483647||
+        !simple(get(entity,c.receivedAt))||get(entity,c.receivedAt)?.type!=="utcDateTime"||get(entity,c.receivedAt)?.unique||get(entity,c.receivedAt)?.reference||
+        !props||props.size!==4||!plain(dtoField(entity.publicIdentity))||!plain(dtoField(c.receiptOrder))||!quantity(dtoField(c.reviewedVersion),1)||dtoField(c.reviewedVersion)?.max!==2147483647||
+        !confirmation||confirmation.optional||confirmation.type.kind!=="String"||confirmation.type.value!=="complete"||
+        diagnostics.length||http.verb!=="post"||http.path.includes("{")||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+        op.parameters.properties.size!==1||statuses.join(",")!=="201,400,401,403,409"||!success||cap.name==="public"||behavior.field!==undefined||behavior.input!==undefined||
+        extraDecorators.some(d=>!!metadata(p,d,op))||relevant.some(other=>other!==op&&metadata(p,"behavior",other)?.entity===entity.name&&
+          !["get","listPage"].includes(String(metadata(p,"behavior",other)?.kind)))){
+        reject("invalid-frozen-receipt",op.name+" requires a frozen versioned source, unique receipt and exact reviewed-version input",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"receiveFrozenOrder",frozenReceipt:{...c,profile:"local-frozen-v1"}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});continue;
+    }
     const priced=metadata(p,"pricedDocument",op);
     if(kind==="commitPricedDocument"||priced){
       const keys=["catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change",

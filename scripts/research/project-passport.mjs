@@ -6,7 +6,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} f
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -38,6 +38,12 @@ export function validateIr(ir){
   check(["GET","POST","PUT","PATCH","DELETE"].includes(op.method),"invalid method");
   check(typeof op.path==="string"&&/^\/[A-Za-z0-9_{}\/.-]*$/.test(op.path),"unsafe path");
   check(typeof op.capability==="string"&&/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(op.capability),"invalid capability");
+  if(op.behavior.kind==="receiveFrozenOrder"){
+   const c=op.behavior.frozenReceipt,keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="local-frozen-v1"&&op.method==="POST"&&op.capability!=="public","invalid frozen receipt metadata");
+   for(const k of keys)id(c[k],"frozen receipt binding");
+   check([c.order,c.line,c.stock,c.scope].every(n=>names.has(n)),"unresolved frozen receipt resources");
+  }else check(op.behavior.frozenReceipt===undefined,"unexpected frozen receipt metadata");
   if(op.behavior.kind==="commitPricedDocument"){
    const c=op.behavior.pricedDocument;
    const keys=["catalogEntity","childEntity","catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change","parentRef","catalogRef","lineUnits","linePrice","subtotal","rows","maxRows","profile"];

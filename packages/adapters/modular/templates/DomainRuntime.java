@@ -410,6 +410,7 @@ public class DomainRuntime {
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
     switch (matched.kind()) {
+      case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
@@ -476,7 +477,7 @@ public class DomainRuntime {
         result=record;
       }
     }
-    int status = Set.of("create","adjustExact","commitPricedDocument").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
+    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
     var response=ResponseEntity.status(status);
     if(matched.kind().equals("lookupExactAdjustment"))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
@@ -837,6 +838,24 @@ public class DomainRuntime {
     }catch(DataAccessException ex){
       if(constraintSqlState(ex,"23505")||constraintSqlState(ex,"23514"))
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Priced document conflict",ex);
+      if(constraintSqlState(ex,"22023"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if(constraintSqlState(ex,"42501"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      throw ex;
+    }
+  }
+  private Map<String,Object> receiveFrozenOrder(Manifest.Entity entity,Map<String,Object> body,Authentication user){
+    var p=Manifest.FROZEN_RECEIPT;
+    if(p==null||!p.functionName().matches("public[.]\"protocolia_receive_[a-z0-9_]+\""))throw new IllegalStateException("Unbound frozen receipt");
+    if(user==null||p.required().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(body==null||!body.keySet().equals(Set.of(entity.identity(),p.order(),p.version(),p.confirmation())))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    Object id=body.get(entity.identity()),order=body.get(p.order()),version=body.get(p.version()),confirmation=body.get(p.confirmation());
+    if(!pricedText(id)||!pricedText(order)||!(version instanceof Integer reviewed)||reviewed<1||!"complete".equals(confirmation))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var args=new MapSqlParameterSource().addValue("id",id).addValue("order",order).addValue("version",reviewed).addValue("confirmation",confirmation);
+    try{
+      String json=jdbc.queryForObject("SELECT "+p.functionName()+"(:id,:order,:version,:confirmation)::text",args,String.class);
+      return new tools.jackson.databind.json.JsonMapper().readValue(json,Map.class);
+    }catch(DataAccessException ex){
+      if(constraintSqlState(ex,"23505")||constraintSqlState(ex,"23514"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Receipt conflict",ex);
       if(constraintSqlState(ex,"22023"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       if(constraintSqlState(ex,"42501"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       throw ex;
