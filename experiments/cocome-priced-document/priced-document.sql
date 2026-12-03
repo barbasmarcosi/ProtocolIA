@@ -56,7 +56,41 @@ BEGIN
        OR jsonb_typeof(r.line->'catalogId') <> 'string'
        OR length(r.line->>'catalogId') NOT BETWEEN 1 AND 80
        OR jsonb_typeof(r.line->'units') <> 'number'
-       OR (r.line->>'units') !~ '^[1-9][0-9]{0,3}$' THEN
+       OR (r.line->>'units') !~ '^([1-9][0-9]{0,3}|10000) THEN
+      RAISE EXCEPTION 'invalid line fields' USING ERRCODE='22023';
+    END IF;
+  END LOOP;
+  -- Serialize reuse of document identity before acquiring ordered catalog locks.
+  -- Hash collisions only cause additional serialization, never shared identity.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_id, 4297));
+  IF EXISTS (SELECT 1 FROM document d WHERE d.id=p_id) THEN
+    RAISE EXCEPTION 'duplicate document' USING ERRCODE='23505';
+  END IF;
+  FOR r IN
+    SELECT value->>'catalogId' AS cid, sum((value->>'units')::integer)::integer AS n
+    FROM jsonb_array_elements(p_lines) GROUP BY value->>'catalogId' ORDER BY value->>'catalogId' COLLATE "C"
+  LOOP
+    SELECT * INTO c FROM catalog WHERE id=r.cid AND scope_id=p_scope FOR UPDATE;
+    IF NOT FOUND OR r.n > 10000 OR c.units < r.n THEN
+      RAISE EXCEPTION 'unknown, out-of-scope or insufficient catalog row' USING ERRCODE='23514';
+    END IF;
+    v_total := v_total + c.unit_price*r.n;
+  END LOOP;
+  IF p_tender < v_total THEN
+    RAISE EXCEPTION 'insufficient tender' USING ERRCODE='23514';
+  END IF;
+  INSERT INTO document(id,scope_id,tender,total) VALUES(p_id,p_scope,p_tender,v_total);
+  FOR r IN
+    SELECT value->>'catalogId' AS cid, sum((value->>'units')::integer)::integer AS n
+    FROM jsonb_array_elements(p_lines) GROUP BY value->>'catalogId' ORDER BY value->>'catalogId' COLLATE "C"
+  LOOP
+    UPDATE catalog SET units=units-r.n WHERE id=r.cid AND scope_id=p_scope RETURNING unit_price INTO STRICT v_price;
+    INSERT INTO document_line(document_id,catalog_id,units,unit_price) VALUES(p_id,r.cid,r.n,v_price);
+  END LOOP;
+  RETURN QUERY SELECT v_total,p_tender-v_total;
+END;
+$$;
+ THEN
       RAISE EXCEPTION 'invalid line fields' USING ERRCODE='22023';
     END IF;
   END LOOP;
