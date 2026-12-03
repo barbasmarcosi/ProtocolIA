@@ -1,3 +1,4 @@
+import {compileExactTableOperations} from "../exact-table.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
 import {compileCompletedOrderDuration} from "../completed-order-duration.mjs";
 import {compileGroupedStock} from "../grouped-stock.mjs";
@@ -57,8 +58,8 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
-  if(ir.operations?.some(o=>o.behavior?.kind==="exactTablePreview"||o.behavior?.exactTable!==undefined))
-    throw Error("Exact table preview runtime not enabled");
+  const exactTables=compileExactTableOperations(ir,spec);
+  if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,spec);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
   if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
@@ -164,9 +165,9 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
@@ -434,6 +435,10 @@ export function generate(ir,spec,out){
       if(kind==="queryPage")item.query=buildQueryPlan(ir,op);
       if(kind==="groupedStockPage")item.groupedStock=groupedStock.get(op.name);
       if(kind==="completedOrderDurationPage")item.durationReport=durationReports.get(op.name);
+      if(kind==="exactTablePreview"){
+        const p=exactTables.get(op.name);if(!p)throw Error("Missing exact table plan");
+        item.exactTable={sql:p.sql,parameters:p.parameters,columns:p.columns,count:p.count};
+      }
       if(kind==="sumRelated")item.relatedSum=relatedSums.get(op.name);
       if(kind==="sumDetails")item.detailSum=detailSums.get(op.name);
       if(kind==="reconcileExact")item.exactReconciliation=exactReconciliations.get(op.name);
