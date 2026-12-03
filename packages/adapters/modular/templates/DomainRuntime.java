@@ -287,9 +287,12 @@ public class DomainRuntime {
   // Only a signed resource-server JWT or isolated demo principal grants
   // a tenant identity. A request header/body/path cannot nominate a tenant.
   private boolean tenantEntity(Manifest.Entity e){
-    return Manifest.OPS.stream().anyMatch(op->op.entity().equals(e.name())&&
+    return (Manifest.ATOMIC_COMMAND!=null&&Manifest.ATOMIC_COMMAND.scopeColumns().containsKey(e.name()))||Manifest.OPS.stream().anyMatch(op->op.entity().equals(e.name())&&
       op.kind().equals("create")&&
       op.capability().equals(e.name().toLowerCase(java.util.Locale.ROOT)+".write.tenant"));
+  }
+  private String scopeColumn(Manifest.Entity e){
+    return Manifest.ATOMIC_COMMAND==null?"protocolia_tenant_id":Manifest.ATOMIC_COMMAND.scopeColumns().getOrDefault(e.name(),"protocolia_tenant_id");
   }
   static String verifiedTenant(Authentication user){
     String raw=null;
@@ -324,6 +327,7 @@ public class DomainRuntime {
     if (user == null || !user.isAuthenticated())
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     SecurityConfig.verifyOidcIdentity(request,user);
+    if(Manifest.ATOMIC_COMMAND!=null)verifiedTenant(user);
     var declared=java.util.stream.Stream.of(Manifest.READ_CAPABILITIES,
         Manifest.WRITE_CAPABILITIES,Manifest.AUDIT_CAPABILITIES,
         Manifest.ASSIGN_CAPABILITIES,Manifest.FIELD_READ_CAPABILITIES)
@@ -416,6 +420,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
+      case "atomicCommand" -> result = atomicCommand(matched,body,request,user);
       case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
       case "completedOrderDurationPage" -> result = completedOrderDurationPage(matched,publicKey,query,user,request);
       case "groupedStockPage" -> result = groupedStockPage(matched,publicKey,query,user);
@@ -484,7 +489,7 @@ public class DomainRuntime {
     }
     int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
     var response=ResponseEntity.status(status);
-    if(Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
+    if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
       response.header("ETag","\""+number.intValue()+"\"");
     return response.body(result);
@@ -683,6 +688,39 @@ public class DomainRuntime {
     return Map.of("totalUnits",String.valueOf(rows.get(0).get("totalUnits")));
   }
 
+  private boolean commandIdentity(Object x){
+    return x instanceof String text&&text.matches("[A-Za-z0-9_-]{1,40}");
+  }
+  private Object atomicCommand(Manifest.Op op,Map<String,Object> body,HttpServletRequest request,Authentication user){
+    var p=Manifest.ATOMIC_COMMAND;
+    if(p==null||!p.name().equals(op.name()))throw new IllegalStateException("Missing atomic command plan");
+    if(p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Insufficient related resource read authority");
+    String scope=verifiedTenant(user),actor=user.getName();
+    if(!commandIdentity(scope)||!commandIdentity(actor))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Unsupported command identity");
+    if(body==null||!request.getParameterMap().isEmpty()||body.size()!=p.parameters().size()+1||
+       !commandIdentity(body.get("command"))||p.parameters().stream().anyMatch(x->!body.containsKey(x.name())))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
+    var payload=new LinkedHashMap<String,String>();
+    for(var x:p.parameters()){
+      Object raw=body.get(x.name());
+      if(!(raw instanceof String text))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
+      if(x.type().equals("id")?!commandIdentity(text):text.length()>32||!text.matches("^(0|-?[1-9][0-9]*)$")||!new BigInteger(text).toString().equals(text))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
+      payload.put(x.name(),text);
+    }
+    var json=new tools.jackson.databind.json.JsonMapper();
+    var args=new MapSqlParameterSource().addValue("scope",scope).addValue("actor",actor).addValue("command",body.get("command")).addValue("payload",json.writeValueAsString(payload));
+    try{
+      String result=jdbc.queryForObject("SELECT public."+p.functionName()+"(:scope,:actor,:command,CAST(:payload AS jsonb))::text",args,String.class);
+      return json.readValue(result,Map.class);
+    }catch(DataAccessException error){
+      if(constraintSqlState(error,"PZ404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(constraintSqlState(error,"PZ409"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Command conflict");
+      if(constraintSqlState(error,"PZ400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
+      throw error;
+    }
+  }
   private String exactInteger(Object value,Manifest.ExactBound bound){
     if(!(value instanceof String text)||text.length()>32||!text.matches("^(0|-?[1-9][0-9]*)$"))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid exact integer");
@@ -765,7 +803,7 @@ public class DomainRuntime {
     try {
       String tenant=currentTenant(e);
       String condition=(e.ownerField()==null?"":" AND "+e.ownerColumn()+"=:owner")+
-        (tenant==null?"":" AND protocolia_tenant_id=:tenant");
+        (tenant==null?"":" AND "+scopeColumn(e)+"=:tenant");
       var args=new MapSqlParameterSource().addValue("key",id);
       if(e.ownerField()!=null)args.addValue("owner",subject);
       if(tenant!=null)args.addValue("tenant",tenant);
@@ -1308,7 +1346,7 @@ public class DomainRuntime {
     String tenant=currentTenant(e);
     if(tenant!=null)args.addValue("tenant",tenant);
     String predicate=(e.ownerField()==null?"":" WHERE "+e.ownerColumn()+"=:owner")+
-      (tenant==null?"":(e.ownerField()==null?" WHERE ":" AND ")+"protocolia_tenant_id=:tenant");
+      (tenant==null?"":(e.ownerField()==null?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
     var result=jdbc.queryForList(selectSql(e)+predicate+" ORDER BY "+e.identityColumn()+
       " LIMIT :limit OFFSET :offset",args);
     List<Map<String,Object>> items = result.stream().map(r -> serialized(r, e)).toList();

@@ -39,6 +39,7 @@ export const $lib = createTypeSpecLibrary({
     groupedStock: {description:"Scoped grouped stock report, exact totals before paging"},
     completedOrderDuration: {description:"Exact elapsed duration over immutable placement and unique receipt"},
     exactTable: {description:"Bounded exact integer table preview with explicit guard and output ranges"},
+    atomicCommand: {description:"Candidate guarded multi-resource command with explicit relationship bindings"},
     frozenReceipt: {description:"Bounded receipt of a frozen versioned document"},
     pricedDocument: {description:"Candidate bounded server-priced atomic document with catalog effects"},
     createDetails: {description:"Atomic parent and dynamic typed child collection insert (1–20 rows)"},
@@ -196,6 +197,9 @@ function detailSum(context: DecoratorContext, target: Operation, childEntity: st
 function groupedPlacement(context: DecoratorContext,target: Operation,bindings:string):void {
   context.program.stateMap($lib.stateKeys.groupedPlacement).set(target,{bindings});
 }
+function atomicCommand(context: DecoratorContext,target: Operation,plan:string):void {
+  context.program.stateMap($lib.stateKeys.atomicCommand).set(target,{plan});
+}
 function exactTable(context: DecoratorContext,target: Operation,plan:string):void {
   context.program.stateMap($lib.stateKeys.exactTable).set(target,{plan});
 }
@@ -332,6 +336,7 @@ export const $decorators = {
     groupedStock,
     completedOrderDuration,
     exactTable,
+    atomicCommand,
     frozenReceipt,
     pricedDocument,
     versionedDetails,

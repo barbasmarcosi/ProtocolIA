@@ -1,0 +1,333 @@
+// Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
+// No arbitrary SQL, no domain-specific conditions, no production grant.
+// Caller scope/actor must eventually come from independently verified authority.
+const LIMIT=10n**30n;
+const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(x)&&!/[^a-z0-9_]/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
+const symbol=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(x)&&!/[^A-Za-z0-9_-]/.test(x);
+const q=x=>{if(!id(x))throw Error('Unsafe identifier');return '"'+x+'"';};
+const text=x=>{if(!symbol(x))throw Error('Unsafe literal');return "'"+x+"'";};
+const num=x=>{if(typeof x!=='string'||x.length>32||!/^(0|-?[1-9][0-9]*)$/.test(x))throw Error('Integer syntax');const n=BigInt(x);if(n.toString()!==x||n>LIMIT||n< -LIMIT)throw Error('Integer bound');return n;};
+const literal=n=>'('+n.toString()+'::numeric)';
+const min=(a,b)=>a<b?a:b,max=(a,b)=>a>b?a:b;
+function shape(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');}
+function array(x,lo,hi){if(!Array.isArray(x)||x.length<lo||x.length>hi)throw Error('Array bound');}
+const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
+const unless=(sql,code)=>'IF ('+sql+') IS DISTINCT FROM TRUE THEN '+fail(code)+' END IF;';
+function integerRange(x){
+ shape(x,['name','type','min','max']);
+ const lo=num(x.min),hi=num(x.max);
+ if(lo>hi)throw Error('Inverted bound');
+ return {type:'int',lo,hi};
+}
+function type(x,allowId){
+ if(x.type==='int')return integerRange(x);
+ if(x.type==='id'){shape(x,['name','type']);return {type:'text',id:true};}
+ if(x.type==='enum'&&!allowId){
+  shape(x,['name','type','values']);array(x.values,2,16);
+  if(new Set(x.values).size!==x.values.length||!x.values.every(symbol))throw Error('Invalid enum');
+  return {type:'text',values:[...x.values]};
+ }
+ throw Error('Unknown field type');
+}
+function validValue(sql,t){
+ const x='('+sql+')';
+ if(t.type==='int')return x+' IS NOT NULL AND trunc('+x+'::numeric)='+x+'::numeric AND '+x+'::numeric BETWEEN '+literal(t.lo)+' AND '+literal(t.hi);
+ if(t.id)return x+" IS NOT NULL AND length("+x+") BETWEEN 1 AND 40 AND "+x+" !~ '[^A-Za-z0-9_-]'";
+ return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
+}
+export function compileAtomicCommand(spec){
+ shape(spec,['version','name','parameters','resources','guards','effects']);
+ if(spec.version!=='atomic-command/v0'||!id(spec.name))throw Error('Invalid command');
+ array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,1,24);array(spec.effects,1,24);
+ const params=new Map(),resources=new Map(),tables=new Set(),effects=new Map();
+ for(const p of spec.parameters){
+  if(!id(p.name)||params.has(p.name))throw Error('Invalid parameter');
+  params.set(p.name,{...type(p,true),sql:'v_'+p.name});
+ }
+ for(const row of spec.resources){
+  shape(row,['alias','table','key','scope','parameter','fields']);
+  if(![row.alias,row.table,row.key,row.scope,row.parameter].every(id)||resources.has(row.alias)||tables.has(row.table)||
+     row.key===row.scope||row.table.startsWith('pia_atomic_')||!params.get(row.parameter)?.id)throw Error('Unsafe resource binding');
+  array(row.fields,1,24);
+  const fields=new Map();
+  for(const f of row.fields){
+   if(!id(f.name)||fields.has(f.name)||[row.key,row.scope].includes(f.name))throw Error('Invalid field binding');
+   const t=type(f,false);fields.set(f.name,{...t,sql:'r_'+row.alias+'.'+q(f.name)});
+  }
+  tables.add(row.table);resources.set(row.alias,{...row,fields});
+ }
+ let nodes=0;
+ function expression(x,depth=0){
+  if(depth>20||++nodes>256||!x||typeof x!=='object'||Array.isArray(x))throw Error('Expression bound');
+  if(x.op==='param'){shape(x,['op','name']);const p=params.get(x.name);if(!p)throw Error('Unknown parameter');return p;}
+  if(x.op==='field'){shape(x,['op','row','field']);const f=resources.get(x.row)?.fields.get(x.field);if(!f)throw Error('Unknown field');return f;}
+  if(x.op==='integer'){shape(x,['op','value']);const n=num(x.value);return {type:'int',lo:n,hi:n,sql:literal(n)};}
+  if(x.op==='text'){shape(x,['op','value']);return {type:'text',sql:text(x.value)};}
+  shape(x,['op','a','b']);const a=expression(x.a,depth+1),b=expression(x.b,depth+1);
+  if(a.type!=='int'||b.type!=='int')throw Error('Numeric expression type');
+  const A='('+a.sql+'::numeric)',B='('+b.sql+'::numeric)';
+  let lo,hi,sql;
+  switch(x.op){
+   case 'add':lo=a.lo+b.lo;hi=a.hi+b.hi;sql=A+'+'+B;break;
+   case 'sub':lo=a.lo-b.hi;hi=a.hi-b.lo;sql=A+'-'+B;break;
+   case 'min':lo=min(a.lo,b.lo);hi=min(a.hi,b.hi);sql='least('+A+','+B+')';break;
+   case 'max':lo=max(a.lo,b.lo);hi=max(a.hi,b.hi);sql='greatest('+A+','+B+')';break;
+   default:throw Error('Unknown expression');
+  }
+  if(lo< -LIMIT||hi>LIMIT)throw Error('Intermediate bound');
+  return {type:'int',lo,hi,sql};
+ }
+ const guards=spec.guards.map(g=>{
+  shape(g,['op','a','b']);
+  const a=expression(g.a),b=expression(g.b);
+  if(a.type!==b.type||!['eq','ne','lte','gte'].includes(g.op)||(['lte','gte'].includes(g.op)&&a.type!=='int'))throw Error('Guard type');
+  const cmp={eq:'=',ne:'<>',lte:'<=',gte:'>='}[g.op];
+  return unless('('+a.sql+') '+cmp+' ('+b.sql+')','GUARD_FAILED');
+ });
+ for(const e of spec.effects){
+  shape(e,['row','field','value']);
+  const f=resources.get(e.row)?.fields.get(e.field);
+  const key=e.row+'.'+e.field;
+  if(!f||f.id||effects.has(key))throw Error('Invalid or repeated effect');
+  const x=expression(e.value);
+  if(x.type!==f.type)throw Error('Effect type');
+  effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size});
+ }
+ const ordered=[...resources.values()].sort((a,b)=>a.table<b.table?-1:a.table>b.table?1:0);
+ const fn='pia_cmd_'+spec.name;
+ const declarations=[
+  'prior public.pia_atomic_command_outcome%ROWTYPE','outcome jsonb',
+  ...[...params].map(([n,p])=>'v_'+n+' '+(p.type==='int'?'numeric':'text')),
+  ...ordered.map(r=>'r_'+r.alias+' public.'+q(r.table)+'%ROWTYPE'),
+  ...[...effects.values()].map(e=>e.variable+' '+(e.target.type==='int'?'numeric':'text'))
+ ];
+ const lines=[
+  ...['p_scope','p_actor','p_command'].map(n=>unless(n+" IS NOT NULL AND length("+n+") BETWEEN 1 AND 40 AND "+n+" !~ '[^A-Za-z0-9_-]'","INVALID_CONTEXT")),
+  unless("jsonb_typeof(p_payload)='object'","INVALID_INPUT"),
+  unless('(SELECT count(*) FROM jsonb_object_keys(p_payload))='+params.size,'INVALID_INPUT')
+ ];
+ for(const [n,p] of params){
+  const v="(p_payload->>"+text(n)+")";
+  lines.push(unless("jsonb_typeof(p_payload->"+text(n)+")='string'",'INVALID_INPUT'));
+  if(p.type==='int'){
+   lines.push(unless('length('+v+") BETWEEN 1 AND 32 AND "+v+" ~ '^(0|-?[1-9][0-9]*)$' AND "+v+" !~ '[^0-9-]'",'INVALID_INPUT'));
+   lines.push(p.sql+':='+v+'::numeric;');
+   lines.push(unless(p.sql+'::text='+v+' AND '+validValue(p.sql,p),'INVALID_INPUT'));
+  }else{lines.push(p.sql+':='+v+';');lines.push(unless(validValue(p.sql,p),'INVALID_INPUT'));}
+ }
+ // One scope/command identity across all operation types. Advisory hash
+ // collisions only serialize additional commands, not change identity.
+ lines.push("PERFORM pg_advisory_xact_lock(745293001, hashtext(p_scope||':'||p_command));");
+ lines.push('SELECT * INTO prior FROM public.pia_atomic_command_outcome WHERE scope_key=p_scope AND command_key=p_command;');
+ lines.push("IF FOUND THEN "+unless("prior.actor_key=p_actor AND prior.operation="+text(spec.name)+" AND prior.payload=p_payload",'IDEMPOTENCY_CONFLICT')+" RETURN prior.result; END IF;");
+ // A globally stable table order, one locked row per table in this profile.
+ for(const r of ordered){
+  lines.push('SELECT * INTO r_'+r.alias+' FROM public.'+q(r.table)+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope FOR UPDATE;');
+  lines.push('IF NOT FOUND THEN '+fail('ROW_NOT_FOUND')+' END IF;');
+  for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
+ }
+ lines.push(...guards);
+ // All expressions use original locked snapshots, not sequential mutations.
+ for(const e of effects.values()){
+  lines.push(e.variable+':=('+e.value.sql+');');
+  lines.push(unless(validValue(e.variable,e.target),'EFFECT_BOUND'));
+ }
+ for(const r of ordered){
+  const list=[...effects.values()].filter(e=>e.row===r.alias);
+  if(!list.length)continue;
+  lines.push('UPDATE public.'+q(r.table)+' SET '+list.map(e=>q(e.field)+'='+e.variable).join(', ')+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope RETURNING * INTO r_'+r.alias+';');
+  lines.push('IF NOT FOUND THEN '+fail('EFFECT_MISSING')+' END IF;');
+  for(const e of list)lines.push(unless('r_'+r.alias+'.'+q(e.field)+'='+e.variable,'EFFECT_MISMATCH'));
+ }
+ const result=ordered.flatMap(r=>{
+  const list=[...effects.values()].filter(e=>e.row===r.alias);
+  return list.length?[text(r.alias)+',jsonb_build_object('+list.map(e=>text(e.field)+',r_'+r.alias+'.'+q(e.field)+'::text').join(',')+')']:[];
+ }).join(',');
+ lines.push("outcome:=jsonb_build_object('command',p_command,'actor',p_actor,'effects',jsonb_build_object("+result+"));");
+ lines.push("INSERT INTO public.pia_atomic_command_outcome(scope_key,command_key,actor_key,operation,payload,result) VALUES(p_scope,p_command,p_actor,"+text(spec.name)+",p_payload,outcome);");
+ lines.push('RETURN outcome;');
+ const ddl='CREATE FUNCTION public.'+q(fn)+'(p_scope text,p_actor text,p_command text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE\n'+declarations.join(';\n')+';\nBEGIN\n'+lines.join('\n')+'\nEND;\n$pia$;\nREVOKE ALL ON FUNCTION public.'+q(fn)+'(text,text,text,jsonb) FROM PUBLIC;\n';
+ if(ddl.length>64000)throw Error('Expanded command bound');
+ return Object.freeze({functionName:fn,ddl,lockOrder:Object.freeze(ordered.map(r=>r.table))});
+}
+
+// Lower a closed logical binding to SQL identifiers exclusively from canonical IR.
+// Deliberately excludes mixed ownership, writable registries, alternate mutators,
+// generated columns, state initializers, and non-integer numeric fields.
+export const COMMAND_ID_PATTERN='^[A-Za-z0-9_-]{1,40}$';
+export const COMMAND_INTEGER_PATTERN='^(0|-?[1-9][0-9]*)$';
+const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.readCapability&&
+ f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&
+ !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField&&!f.pattern;
+const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
+const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
+export function bindAtomicCommand(entities,spec,anchor){
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects']);
+ if(spec.version!=='atomic-command/v1'||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
+ const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
+ const get=(e,n)=>e?.fields.find(f=>f.name===n);
+ if(!scope||!identity(get(scope,scope.publicIdentity),true)||get(scope,scope.publicIdentity).reference)throw Error('Invalid scope entity');
+ const parameters=spec.parameters.map(p=>{if(p.name==='command'||p.name==='actor'||p.name==='scope')throw Error('Reserved context parameter');return p;});
+ const rs=new Map(),participants=new Set([scope.name]);
+ for(const x of spec.resources){
+  shape(x,['alias','entity','scope','parameter','fields']);
+  const e=em.get(x.entity),key=get(e,e?.publicIdentity),sf=get(e,x.scope);
+  if(!e||!id(x.alias)||rs.has(x.alias)||participants.has(e.name)||!identity(key,true)||key.reference||
+     !identity(sf,false)||sf.reference?.target!==scope.name||sf.reference?.onDelete!=='restrict'||
+     e.uniqueWhen||e.uniqueTogether||e.overdueAlert||e.recipientIdentity||e.fields.some(f=>!clean(f)))
+    throw Error('Unsupported scoped resource');
+  array(x.fields,1,24);
+  if(new Set(x.fields).size!==x.fields.length)throw Error('Duplicate binding field');
+  const fields=new Map();
+  for(const name of x.fields){
+   const f=get(e,name),column=snake(name);
+   if(!id(column)||!f||f.unique||name===e.publicIdentity||name===x.scope)throw Error('Unsafe bound field');
+   let lowered;
+   if(f.reference&&identity(f,false)&&f.reference.onDelete==='restrict')lowered={name:column,type:'id'};
+   else if(f.type==='decimal'&&f.decimal?.scale===0&&f.decimal.precision<=30&&f.decimal.min!==undefined&&f.decimal.max!==undefined)
+    lowered={name:column,type:'int',min:f.decimal.min,max:f.decimal.max};
+   else if(f.type==='int32'&&Number.isInteger(f.min)&&Number.isInteger(f.max)&&!f.reference)
+    lowered={name:column,type:'int',min:String(f.min),max:String(f.max)};
+   else if(f.type==='string'&&f.choices?.length&&!f.reference)
+    lowered={name:column,type:'enum',values:f.choices.map(c=>c.value)};
+   else throw Error('Unsupported bound field type');
+   fields.set(name,lowered);
+  }
+  if(new Set([...fields.values()].map(f=>f.name)).size!==fields.size)throw Error('Column collision');
+  rs.set(x.alias,{entity:e,fields,parameter:x.parameter,scope:x.scope});
+  participants.add(e.name);
+ }
+ const roots=[...rs.entries()].filter(([,r])=>r.entity.name===anchor);
+ if(roots.length!==1)throw Error('Missing command anchor');
+ const [root,rr]=roots[0],targets=new Set();
+ const linkGuards=spec.links.map(l=>{
+  shape(l,['from','field','to']);
+  const to=rs.get(l.to),f=get(rr.entity,l.field);
+  if(l.from!==root||l.to===root||!to||targets.has(l.to)||!rr.fields.has(l.field)||f.reference?.target!==to.entity.name)throw Error('Unproven resource relationship');
+  targets.add(l.to);
+  return {op:'eq',a:{op:'field',row:root,field:l.field},b:{op:'param',name:to.parameter}};
+ });
+ if(targets.size!==rs.size-1)throw Error('Every secondary resource must be linked from anchor');
+ const resolveField=(row,name)=>{const f=rs.get(row)?.fields.get(name);if(!f)throw Error('Unknown bound field');return f;};
+ function expr(x,depth=0){
+  if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
+  if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
+  if(['param','integer','text'].includes(x.op))return x;
+  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
+ }
+ array(spec.guards,1,24);array(spec.effects,1,24);
+ const effects=spec.effects.map(e=>{
+  shape(e,['row','field','value']);const f=resolveField(e.row,e.field);
+  if(f.type==='id')throw Error('Reference effect forbidden');
+  return {row:e.row,field:f.name,value:expr(e.value)};
+ });
+ // Logical field names must already be portable for result properties. Do not
+ // silently change a client's wire or accept two names for the same field.
+ for(const r of rs.values())for(const [name,f] of r.fields)if(name!==f.name)throw Error('Nonportable result field');
+ const lowered={version:'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+  alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
+ })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects};
+ const plan=compileAtomicCommand(lowered);
+ const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
+ return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
+}
+export function validateAtomicCommandBindings(ir){
+ const commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined);
+ if(commands.length>8)throw Error('Too many commands');
+ const result=new Map(),names=new Set();
+ for(const o of commands){
+  shape(o.behavior,['kind','atomicCommand']);shape(o.behavior.atomicCommand,['profile','spec']);
+  if(o.behavior.kind!=='atomicCommand'||o.behavior.atomicCommand.profile!=='atomic-command-v1'||o.method!=='POST'||
+   !/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)||/\s/.test(o.path)||o.path.startsWith('/api/_protocolia')||o.path.startsWith('/api/auth')||
+   o.statuses.join(',')!=='200,400,401,403,404,409'||typeof o.capability!=='string'||o.capability==='public'||
+   !o.capability.endsWith('.command')||ir.operations.some(x=>x!==o&&(x.name===o.name||(x.path===o.path&&x.method===o.method))))throw Error('Invalid command operation');
+  const b=bindAtomicCommand(ir.entities,o.behavior.atomicCommand.spec,o.entity);
+  if(names.has(b.plan.functionName))throw Error('Duplicate function name');names.add(b.plan.functionName);
+  for(const entity of b.participants){
+   const ops=ir.operations.filter(x=>x.entity===entity&&x.behavior.kind!=='health');
+   if(ops.filter(x=>x.behavior.kind==='get').length!==1||ops.filter(x=>x.behavior.kind==='listPage').length!==1||
+     ops.some(x=>!['get','listPage','atomicCommand'].includes(x.behavior.kind)||x.capability==='public'||
+      (x.behavior.kind!=='atomicCommand'&&(x.capability===o.capability||!x.capability.endsWith('.read')))))throw Error('Unreviewed competing resource mutation or authority');
+  }
+  // A create on another entity with a multi-resource effect may also bypass
+  // the command. This first profile admits only pure read and command operations.
+  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
+  result.set(o.name,b);
+ }
+ return result;
+}
+
+// Independent HTTP contract check. The command planner accepts no transport
+// metadata or SQL from OpenAPI; the schema must match the already-bound plan.
+function derefWire(api,x){
+ if(!x?.$ref)return x;
+ if(typeof x.$ref!=='string'||!/^#\/components\/schemas\/[A-Za-z0-9_.-]+$/.test(x.$ref))throw Error('Unsafe command wire reference');
+ const name=x.$ref.split('/').at(-1),y=api?.components?.schemas?.[name];
+ if(!y||y.$ref)throw Error('Unresolved command wire reference');return y;
+}
+function wireObject(api,x,names){
+ const y=derefWire(api,x);
+ if(y?.type!=='object'||!y.properties||!Array.isArray(y.required)||y.required.length!==names.length||
+    Object.keys(y.properties).length!==names.length||names.some(n=>!Object.hasOwn(y.properties,n)||!y.required.includes(n))||
+    y.additionalProperties===true||y.anyOf||y.oneOf||y.allOf)throw Error('Command wire object');
+ return y.properties;
+}
+function wireScalar(api,x,kind){
+ const y=derefWire(api,x),pattern=kind==='id'?COMMAND_ID_PATTERN:kind==='int'?COMMAND_INTEGER_PATTERN:undefined;
+ if(y?.type!=='string'||y.minLength!==1||y.maxLength!==(kind==='int'?32:40)||y.pattern!==pattern||
+    y.nullable||y.anyOf||y.oneOf||y.allOf||y.enum||y.default!==undefined)throw Error('Command wire scalar');
+}
+export function compileAtomicCommandOperations(ir,api){
+ const bindings=validateAtomicCommandBindings(ir);
+ for(const [name,b] of bindings){
+  const op=ir.operations.find(x=>x.name===name),ep=api?.paths?.[op.path]?.post;
+  if(!ep||ep.parameters?.length||!ep.requestBody?.required||Object.keys(ep.requestBody.content??{}).join(',')!=='application/json'||
+   Object.keys(ep.responses??{}).sort().join(',')!=='200,400,401,403,404,409')throw Error('Command HTTP wire');
+  const req=wireObject(api,ep.requestBody.content['application/json'].schema,['command',...b.parameters.map(x=>x.name)]);
+  wireScalar(api,req.command,'id');for(const p of b.parameters)wireScalar(api,req[p.name],p.type);
+  const response=ep.responses['200'];
+  if(Object.keys(response?.content??{}).join(',')!=='application/json')throw Error('Command response content');
+  const result=wireObject(api,response.content['application/json'].schema,['command','actor','effects']);
+  wireScalar(api,result.command,'id');wireScalar(api,result.actor,'id');
+  const effects=wireObject(api,result.effects,Object.keys(b.resultRows));
+  for(const [alias,fields] of Object.entries(b.resultRows)){
+   const row=wireObject(api,effects[alias],fields);
+   for(const x of Object.values(row))wireScalar(api,x,'result');
+  }
+ }
+ return bindings;
+}
+
+// First generated runtime profile: all resources belong to one bounded
+// command graph. No write route besides the command; bootstrap is operator-only.
+// Authenticated subject and organization enter through existing session
+// verification, never through the public DTO. This is application-level
+// scoping, not a database-RLS or production IAM assertion.
+export function atomicCommandRuntime(ir,api){
+ const bindings=compileAtomicCommandOperations(ir,api);
+ if(!bindings.size)return null;
+ if(bindings.size!==1)throw Error('Runtime supports exactly one command');
+ const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
+ if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
+    e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)))||
+    ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
+  throw Error('Unsupported isolated command runtime graph');
+ const scope=ir.entities.find(e=>e.name===spec.scopeEntity);
+ const scopeColumns=Object.fromEntries([[scope.name,snake(scope.publicIdentity)],...spec.resources.map(x=>[x.entity,snake(x.scope)])]);
+ const requiredRead=[];
+ for(const entity of b.participants){
+  const read=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='get');
+  const list=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='listPage');
+  if(read.capability!==list.capability||read.capability===op.capability)throw Error('Inconsistent protected read authority');
+  requiredRead.push(read.capability);
+ }
+ const ddl=[
+  'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key));',
+  "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
+  'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
+  'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
+  b.plan.ddl
+ ];
+ return {name,capability:op.capability,scopeColumns,parameters:b.parameters,requiredRead:[...new Set(requiredRead)].sort(),functionName:b.plan.functionName,ddl};
+}

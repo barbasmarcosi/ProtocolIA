@@ -62,7 +62,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   // The complete runtime directory is covered by the outer ownership seal.
   const verifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "../../scripts/research/project-passport.mjs");
-  const dependencies=[["../../packages/adapters/exact-table.mjs","exact-table.mjs"]];
+  const dependencies=[["../../packages/adapters/exact-table.mjs","exact-table.mjs"],["../../packages/adapters/atomic-command.mjs","atomic-command.mjs"]];
   let verifierSource=checkedInput(verifier,"Passport verifier").toString("utf8");
   const runtime=join(root,"protocolia-passport-runtime");mkdirSync(runtime);
   for(const [from,name] of dependencies){
