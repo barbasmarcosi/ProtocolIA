@@ -5,6 +5,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import java.net.URLDecoder;
 import java.sql.SQLException;
 import java.math.BigDecimal;
+import java.math.BigInteger;
 import java.nio.charset.StandardCharsets;
 import java.sql.Timestamp;
 import java.time.OffsetDateTime;
@@ -415,6 +416,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
+      case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
       case "completedOrderDurationPage" -> result = completedOrderDurationPage(matched,publicKey,query,user,request);
       case "groupedStockPage" -> result = groupedStockPage(matched,publicKey,query,user);
       case "sumRelated" -> result = sumRelated(matched,publicKey);
@@ -482,7 +484,7 @@ public class DomainRuntime {
     }
     int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
     var response=ResponseEntity.status(status);
-    if(matched.kind().equals("lookupExactAdjustment"))response.header("Cache-Control","no-store");
+    if(Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
       response.header("ETag","\""+number.intValue()+"\"");
     return response.body(result);
@@ -681,6 +683,38 @@ public class DomainRuntime {
     return Map.of("totalUnits",String.valueOf(rows.get(0).get("totalUnits")));
   }
 
+  private String exactInteger(Object value,Manifest.ExactBound bound){
+    if(!(value instanceof String text)||text.length()>32||!text.matches("^(0|-?[1-9][0-9]*)$"))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid exact integer");
+    BigInteger n=new BigInteger(text);
+    if(!n.toString().equals(text)||n.compareTo(new BigInteger(bound.min()))<0||n.compareTo(new BigInteger(bound.max()))>0)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Projection bound");
+    return text;
+  }
+  private Map<String,Object> exactTablePreview(Manifest.Op op,Map<String,Object> body,HttpServletRequest request){
+    var p=Manifest.EXACT_TABLES.get(op.name());
+    if(p==null)throw new IllegalStateException("Missing exact table plan");
+    if(body==null||!request.getParameterMap().isEmpty()||body.size()!=p.parameters().size()||
+       p.parameters().stream().anyMatch(x->!body.containsKey(x.name())))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid projection input");
+    var args=new MapSqlParameterSource();
+    int index=0,expected=0;
+    for(var x:p.parameters()){
+      String value=exactInteger(body.get(x.name()),x);
+      args.addValue("p"+(++index),value);
+      if(x.name().equals(p.count()))expected=Integer.parseInt(value);
+    }
+    var rows=jdbc.queryForList(p.sql(),args);
+    if(rows.size()!=expected)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Projection condition not satisfied");
+    var items=new ArrayList<Map<String,Object>>();
+    for(var row:rows){
+      if(row.size()!=p.columns().size())throw new IllegalStateException("Projection result shape");
+      var item=new LinkedHashMap<String,Object>();
+      for(var x:p.columns())item.put(x.name(),exactInteger(row.get(x.name()),x));
+      items.add(item);
+    }
+    return Map.of("items",items);
+  }
   private Map<String,Object> completedOrderDurationPage(Manifest.Op op,String id,Map<String,String> query,Authentication user,HttpServletRequest request){
     var p=Manifest.DURATION_REPORTS.get(op.name());
     if(p==null)throw new IllegalStateException("Missing duration report plan");

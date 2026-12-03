@@ -1,3 +1,4 @@
+import {compileExactTableOperations} from "../exact-table.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
 import {compileCompletedOrderDuration} from "../completed-order-duration.mjs";
 import {compileGroupedStock} from "../grouped-stock.mjs";
@@ -67,6 +68,8 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
+  const exactTables=compileExactTableOperations(ir,openapi);
+  if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,openapi);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
   if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
@@ -155,9 +158,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const inboxes=compileRecipientInboxes(ir);
   const groupedStock=compileGroupedStock(ir,openapi);
@@ -400,6 +403,14 @@ export function generate(ir, openapi, outDir) {
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
     "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern) {}",
     "  public record QuerySpec(String projection,String source,String order,List<QueryFilter> filters) {}",
+    "  public record ExactBound(String name,String min,String max) {}",
+    "  public record ExactTable(String sql,List<ExactBound> parameters,List<ExactBound> columns,String count) {}",
+    "  public static final java.util.Map<String,ExactTable> EXACT_TABLES=java.util.Map.ofEntries(",
+    [...exactTables.entries()].map(([name,p])=>{
+      const bounds=xs=>"List.of("+xs.map(x=>"new ExactBound("+[x.name,x.min,x.max].map(j).join(",")+")").join(",")+")";
+      return "    java.util.Map.entry("+j(name)+",new ExactTable("+[j(p.sqlSpring),bounds(p.parameters),bounds(p.columns),j(p.count)].join(",")+"))";
+    }).join(",\n"),
+    "  );",
     "  public record DurationReport(String sql,List<String> requiredRead) {}",
     "  public static final java.util.Map<String,DurationReport> DURATION_REPORTS=java.util.Map.ofEntries(",
     [...durationReports.entries()].map(([name,p])=>"    java.util.Map.entry("+j(name)+",new DurationReport("+j(p.sqlSpring)+",List.of("+p.requiredRead.map(j).join(",")+")))").join(",\n"),
@@ -597,7 +608,7 @@ export function generate(ir, openapi, outDir) {
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",
-    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/style.css"
+    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/style.css"
   ]) copy("web/"+file,"web/"+file);
   for(const file of ["Dockerfile","compose.yaml",".env.example",".dockerignore"])
     copy(file,file);

@@ -32,7 +32,9 @@ type PricedDocument={functionName:string;scope:string;tender:string;rows:string;
 type FrozenReceipt={functionName:string;order:string;version:string|null;confirmation:string;required:string[]};
 type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
-type Operation={durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type ExactBound={name:string;min:string;max:string};
+type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
+type Operation={exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -918,6 +920,26 @@ class RuntimeService{
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
+  }
+  private async exactTablePreview(op:Operation,body:unknown,query:Record<string,unknown>):Promise<unknown>{
+    const p=op.exactTable;if(!p)throw Error("Missing exact table plan");
+    if(!isRecord(body)||Object.keys(query).length!==0||Object.keys(body).length!==p.parameters.length||
+       p.parameters.some(x=>!Object.hasOwn(body,x.name)))throw new Problem(400,"Invalid projection input");
+    const checked=(value:unknown,bound:ExactBound):string=>{
+      if(typeof value!=="string"||value.length>32||!/^(0|-?[1-9][0-9]*)$/.test(value))throw new Problem(400,"Invalid exact integer");
+      const n=BigInt(value);
+      if(n.toString()!==value||n<BigInt(bound.min)||n>BigInt(bound.max))throw new Problem(400,"Projection bound");
+      return value;
+    };
+    const args=p.parameters.map(x=>checked(body[x.name],x));
+    const expected=Number(args[p.parameters.findIndex(x=>x.name===p.count)]);
+    const result=await this.sqlPool().query(p.sql,args);
+    if(result.rows.length!==expected)throw new Problem(400,"Projection condition not satisfied");
+    const items=result.rows.map(row=>{
+      if(Object.keys(row).length!==p.columns.length)throw Error("Projection result shape");
+      return Object.fromEntries(p.columns.map(x=>[x.name,checked(row[x.name],x)]));
+    });
+    return {items};
   }
   private async completedOrderDurationPage(op:Operation,id:string,query:Record<string,unknown>,caps:string[]):Promise<unknown>{
     const p=op.durationReport;if(!p)throw Error("Missing duration report plan");
@@ -2120,6 +2142,7 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
         case "completedOrderDurationPage":data=await this.completedOrderDurationPage(op,identity,req.query??{},session.capabilities);break;
         case "groupedStockPage":data=await this.groupedStockPage(op,identity,req.query??{},session.capabilities);break;
         case "sumRelated":data=await this.sumRelated(op,identity);break;
@@ -2157,7 +2180,7 @@ class RuntimeService{
       if(["get","create"].includes(op.kind)&&isRecord(data)&&
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
-      if(op.kind==="lookupExactAdjustment")res.setHeader("Cache-Control","no-store");
+      if(["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
       res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){

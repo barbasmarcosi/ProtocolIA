@@ -5,8 +5,9 @@ import {createHash} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} from "node:fs";
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
+import {compileExactTable} from "../../packages/adapters/exact-table.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -44,6 +45,12 @@ export function validateIr(ir){
    for(const k of keys)id(c[k],"grouped placement binding");
    check([c.enterprise,c.store,c.supplier,c.product,c.enrollment,c.stock,c.line].every(n=>names.has(n)),"unresolved grouped placement resources");
   }else check(op.behavior.groupedPlacement===undefined,"unexpected grouped placement metadata");
+  if(op.behavior.kind==="exactTablePreview"){
+   const c=op.behavior.exactTable;
+   check(obj(c)&&Object.keys(c).sort().join(",")==="profile,spec"&&c.profile==="exact-table-v1"&&op.method==="POST"&&op.capability!=="public","invalid exact table metadata");
+   compileExactTable(c.spec);
+   check(ir.operations.filter(o=>o.entity===op.entity&&o.behavior.kind==="get"&&o.capability===op.capability).length===1,"missing exact table read authority");
+  }else check(op.behavior.exactTable===undefined,"unexpected exact table metadata");
   if(op.behavior.kind==="completedOrderDurationPage"){
    const c=op.behavior.durationReport;
    check(obj(c)&&Object.keys(c).sort().join(",")==="placement,profile,receipt"&&c.profile==="local-completed-order-duration-v0"&&op.method==="GET"&&op.capability!=="public","invalid duration report metadata");
