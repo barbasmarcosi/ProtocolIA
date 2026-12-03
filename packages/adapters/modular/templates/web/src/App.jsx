@@ -1312,7 +1312,7 @@ export default function App(){
     if(!active?.entity)return [];
     const fields=active.entity.fields.filter(f=>!f.readCapability||capabilities.includes(f.readCapability));
     const catalogPlan=config?.resources?.map(r=>r.operations?.commitPricedDocument?.behavior?.pricedDocument)
-      .find(p=>p?.profile==="local-int32-scoped-v1"&&p.catalogEntity===active.entity.name);
+      .find(p=>["local-int32-scoped-v1","local-int32-normalized-v2"].includes(p?.profile)&&p.catalogEntity===active.entity.name);
     // The reviewed scoped catalog is itself a bounded stock report; include
     // all of its visible contract fields rather than hiding its quantities.
     return catalogPlan?fields:visibleColumns({...active.entity,fields});
