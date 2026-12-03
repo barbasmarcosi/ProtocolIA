@@ -14,6 +14,9 @@ on:
       - 'examples/vnext/cocome-enterprise-report/**'
       - 'examples/vnext/cocome-enterprise-native/**'
       - 'examples/vnext/cocome-enterprise-integrated/**'
+      - 'examples/vnext/cocome-replenishment/**'
+      - 'experiments/cocome-replenishment/**'
+      - 'scripts/vnext/probe-cocome-replenishment.mjs'
       - 'scripts/vnext/probe-enterprise-composition-preflight.mjs'
       - 'scripts/vnext/probe-cocome-enterprise-composed.mjs'
       - 'scripts/vnext/probe-cocome-grouped-stock-browser.mjs'
@@ -380,3 +383,26 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-enterprise-integrated" enterprise-integrated
+
+  cocome-replenishment-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-replenishment --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-replenishment" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-replenishment" replenishment

@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
+if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated','replenishment'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -64,7 +64,10 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
-  if(process.argv[3]==='enterprise-native'){
+  if(process.argv[3]==='replenishment'){
+    const replenishment=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-replenishment.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+    if(replenishment.error)throw replenishment.error;assert.equal(replenishment.status,0,'CoCoME replenishment candidate failed');
+  }else if(process.argv[3]==='enterprise-native'){
     const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-native.mjs',import.meta.url)),root,project,join(scratch,'env')],{
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
