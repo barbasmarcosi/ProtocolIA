@@ -26,7 +26,7 @@ export default function FrozenReceiptPanel({resource,resources,auth,capabilities
  async function load(event){event.preventDefault();await work(async()=>{
   setReview(null);setConfirmed(false);setPhase("idle");
   const head=await request(order.operations.get,{key:code});
-  if(head[order.entity.publicIdentity]!==code||(placed?!Number.isFinite(Date.parse(head[p.orderedAt])):head[p.state]!=="closed"||!Number.isInteger(head.documentVersion)||head.documentVersion<1))throw Error("La orden debe estar cerrada y tener una versión válida.");
+  if(head[order.entity.publicIdentity]!==code||(placed?!Number.isFinite(Date.parse(head[p.orderedAt])):head[p.state]!=="closed"||!Number.isInteger(head.documentVersion)||head.documentVersion<1))throw Error(placed?"La orden debe estar colocada y tener una fecha válida.":"La orden debe estar cerrada y tener una versión válida.");
   const page=await request(query,{params:{[filter.parameter]:code,limit:"50",offset:"0"}});
   if(!Array.isArray(page.items)||page.total!==page.items.length||page.total<1||page.total>20||
    page.items.some(r=>r[p.lineParent]!==code||typeof r[p.lineProduct]!=="string"||!Number.isInteger(r[p.lineQuantity])||r[p.lineQuantity]<1))throw Error("No se pudo verificar el detalle completo de la orden.");

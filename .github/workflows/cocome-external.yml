@@ -19,6 +19,7 @@ on:
       - 'examples/vnext/cocome-placed-receipt/**'
       - 'scripts/vnext/probe-placed-receipt-preflight.mjs'
       - 'scripts/vnext/probe-cocome-placed-receipt.mjs'
+      - 'scripts/vnext/probe-cocome-placed-receipt-browser.mjs'
       - 'scripts/vnext/probe-grouped-placement-preflight.mjs'
       - 'scripts/vnext/probe-cocome-grouped-placement.mjs'
       - 'experiments/cocome-replenishment/**'
@@ -463,4 +464,6 @@ jobs:
       - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
       - run: node scripts/vnext/probe-placed-receipt-preflight.mjs examples/vnext/cocome-placed-receipt/tsp-output
       - run: npm run app:build -- examples/vnext/cocome-placed-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placed-receipt" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placed-receipt" placed-receipt
