@@ -946,11 +946,9 @@ class RuntimeService{
       return rows.rows[0].result;
     }catch(error){
       const pg=error as {code?:string;message?:string};
-      if(pg.code==="P0001"){
-        if(pg.message==="ROW_NOT_FOUND")throw new Problem(404,"Not found");
-        if(["GUARD_FAILED","IDEMPOTENCY_CONFLICT","EFFECT_BOUND"].includes(pg.message??""))throw new Problem(409,"Command conflict");
-        if(pg.message==="INVALID_INPUT")throw new Problem(400,"Invalid command input");
-      }
+      if(pg.code==="PZ404")throw new Problem(404,"Not found");
+      if(pg.code==="PZ409")throw new Problem(409,"Command conflict");
+      if(pg.code==="PZ400")throw new Problem(400,"Invalid command input");
       throw error;
     }
   }
