@@ -57,6 +57,8 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  if(ir.operations?.some(o=>o.behavior?.kind==="exactTablePreview"||o.behavior?.exactTable!==undefined))
+    throw Error("Exact table preview runtime not enabled");
   const priced=runtimePricedDocument(ir,spec);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
   if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
