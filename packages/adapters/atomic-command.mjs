@@ -298,3 +298,36 @@ export function compileAtomicCommandOperations(ir,api){
  }
  return bindings;
 }
+
+// First generated runtime profile: all resources belong to one bounded
+// command graph. No write route besides the command; bootstrap is operator-only.
+// Authenticated subject and organization enter through existing session
+// verification, never through the public DTO. This is application-level
+// scoping, not a database-RLS or production IAM assertion.
+export function atomicCommandRuntime(ir,api){
+ const bindings=compileAtomicCommandOperations(ir,api);
+ if(!bindings.size)return null;
+ if(bindings.size!==1)throw Error('Runtime supports exactly one command');
+ const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
+ if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
+    e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)))||
+    ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
+  throw Error('Unsupported isolated command runtime graph');
+ const scope=ir.entities.find(e=>e.name===spec.scopeEntity);
+ const scopeColumns=Object.fromEntries([[scope.name,snake(scope.publicIdentity)],...spec.resources.map(x=>[x.entity,snake(x.scope)])]);
+ const requiredRead=[];
+ for(const entity of b.participants){
+  const read=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='get');
+  const list=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='listPage');
+  if(read.capability!==list.capability||read.capability===op.capability)throw Error('Inconsistent protected read authority');
+  requiredRead.push(read.capability);
+ }
+ const ddl=[
+  'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key));',
+  "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
+  'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
+  'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
+  b.plan.ddl
+ ];
+ return {name,capability:op.capability,scopeColumns,parameters:b.parameters,requiredRead:[...new Set(requiredRead)].sort(),functionName:b.plan.functionName,ddl};
+}
