@@ -415,6 +415,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
+      case "completedOrderDurationPage" -> result = completedOrderDurationPage(matched,publicKey,query,user,request);
       case "groupedStockPage" -> result = groupedStockPage(matched,publicKey,query,user);
       case "sumRelated" -> result = sumRelated(matched,publicKey);
       case "sumDetails" -> result = sumDetails(matched,publicKey);
@@ -680,6 +681,26 @@ public class DomainRuntime {
     return Map.of("totalUnits",String.valueOf(rows.get(0).get("totalUnits")));
   }
 
+  private Map<String,Object> completedOrderDurationPage(Manifest.Op op,String id,Map<String,String> query,Authentication user,HttpServletRequest request){
+    var p=Manifest.DURATION_REPORTS.get(op.name());
+    if(p==null)throw new IllegalStateException("Missing duration report plan");
+    if(user==null||p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(id==null||id.isBlank()||id.length()>40||!Set.of("limit","offset").containsAll(query.keySet())||
+       request.getParameterMap().values().stream().anyMatch(v->v.length!=1))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    int limit,offset;try{
+      String l=query.getOrDefault("limit","25"),o=query.getOrDefault("offset","0");
+      if(!l.matches("-?[0-9]+")||!o.matches("-?[0-9]+"))throw new NumberFormatException();
+      limit=Integer.parseInt(l);offset=Integer.parseInt(o);
+    }catch(NumberFormatException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
+    if(limit<1||limit>50||offset<0||offset>1000000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var args=new MapSqlParameterSource().addValue("identity",id).addValue("limit",limit).addValue("offset",offset);
+    String json=jdbc.queryForObject("SELECT ("+p.sql()+")::text",args,String.class);
+    if(json==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    Map<String,Object> value=new tools.jackson.databind.json.JsonMapper().readValue(json,Map.class);
+    if("invalid-chronology".equals(value.get("status")))throw new ResponseStatusException(HttpStatus.CONFLICT);
+    if(!"ready".equals(value.get("status")))throw new IllegalStateException("Invalid duration report status");
+    var page=new LinkedHashMap<String,Object>(value);page.remove("status");return page;
+  }
   private Map<String,Object> groupedStockPage(Manifest.Op op,String id,Map<String,String> query,Authentication user){
     var p=Manifest.GROUPED_STOCK.get(op.name());
     if(p==null||user==null||p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
