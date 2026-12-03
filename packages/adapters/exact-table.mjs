@@ -109,3 +109,58 @@ export function compileExactTable(spec){
 
 export const INTEGER_WIRE_PATTERN='^(0|-?[1-9][0-9]*)$';
 export const INTEGER_WIRE_MAX=32;
+
+// Independently check canonical IR and actual OpenAPI. No trust in SQL strings
+// supplied by contracts or IR; the only SQL authority is the closed planner.
+function deref(api,x){
+ if(!x?.$ref)return x;
+ if(typeof x.$ref!=='string'||!/^#\/components\/schemas\/[A-Za-z0-9_.-]+$/.test(x.$ref))throw Error('Unsafe schema reference');
+ const name=x.$ref.split('/').at(-1);
+ const y=api?.components?.schemas?.[name];
+ if(!y||y.$ref)throw Error('Unresolved schema reference');return y;
+}
+function shape(api,x,keys){
+ const y=deref(api,x);
+ if(y?.type!=='object'||!y.properties||!Array.isArray(y.required)||y.required.length!==keys.length||
+    Object.keys(y.properties).length!==keys.length||keys.some(k=>!Object.hasOwn(y.properties,k)||!y.required.includes(k))||
+    y.additionalProperties===true)throw Error('Exact table object wire');
+ return y.properties;
+}
+function scalar(api,x){
+ const y=deref(api,x);
+ if(y?.type!=='string'||y.pattern!==INTEGER_WIRE_PATTERN||y.minLength!==1||y.maxLength!==INTEGER_WIRE_MAX||
+    y.nullable||y.anyOf||y.oneOf||y.allOf||y.enum||y.default!==undefined)throw Error('Exact table integer wire');
+}
+export function compileExactTableOperations(ir,api){
+ if(ir?.irVersion!=='vnext-a0.1'||!Array.isArray(ir.operations)||!Array.isArray(ir.entities))throw Error('Invalid IR');
+ const out=new Map();
+ const operations=ir.operations.filter(o=>o.behavior?.kind==='exactTablePreview'||o.behavior?.exactTable!==undefined);
+ if(operations.length>8)throw Error('Too many projections');
+ for(const op of operations){
+  const b=op.behavior;
+  object(b,['kind','exactTable']);object(b.exactTable,['profile','spec']);
+  if(b.kind!=='exactTablePreview'||b.exactTable.profile!=='exact-table-v1'||op.method!=='POST'||
+     !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(op.name)||!/^\/[A-Za-z0-9_/-]+$/.test(op.path)||
+     op.statuses?.join(',')!=='200,400,401,403'||typeof op.capability!=='string'||op.capability==='public'||
+     op.capability.endsWith('.tenant')||op.capability.endsWith('.decide.checked')||
+     ir.operations.some(o=>o!==op&&(o.name===op.name||(o.method===op.method&&o.path===op.path))))throw Error('Invalid exact table operation');
+  const e=ir.entities.find(x=>x.name===op.entity);
+  const reads=ir.operations.filter(x=>x.entity===op.entity&&x.behavior?.kind==='get');
+  if(!e||e.fields.some(f=>f.ownerManaged||f.readCapability)||reads.length!==1||reads[0].capability!==op.capability)throw Error('Missing exact table authority');
+  const plan=compileExactTable(b.exactTable.spec),ep=api?.paths?.[op.path]?.post;
+  if(!ep||ep.parameters?.length||!ep.requestBody?.required||
+     Object.keys(ep.requestBody.content??{}).join(',')!=='application/json'||
+     Object.keys(ep.responses??{}).sort().join(',')!=='200,400,401,403')throw Error('Exact table HTTP wire');
+  const fields=shape(api,ep.requestBody.content['application/json'].schema,plan.parameterNames);
+  for(const x of Object.values(fields))scalar(api,x);
+  const response=ep.responses['200'];
+  if(Object.keys(response?.content??{}).join(',')!=='application/json')throw Error('Exact table response content');
+  const result=shape(api,response.content['application/json'].schema,['items']);
+  const items=deref(api,result.items);
+  if(items?.type!=='array'||items.minItems!==1||items.maxItems!==256)throw Error('Exact table array bounds');
+  const row=shape(api,items.items,plan.columns.map(c=>c.name));
+  for(const x of Object.values(row))scalar(api,x);
+  out.set(op.name,plan);
+ }
+ return out;
+}
