@@ -87,7 +87,10 @@ badWire(x=>x.components.schemas.CloseReceipt.properties.cash.maxLength=31);
 badWire(x=>x.paths['/api/close-day'].post.responses['201']={description:'unsafe'});
 const out=mkdtempSync(resolve('examples/vnext/.unified-denial-'));
 try{
- for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/Stream composition runtime not enabled/);
+ for(const [name,generate] of [['nest',nest],['spring',spring]]){
+  const bad=structuredClone(api);bad.components.schemas.PaymentInput.properties.amount.type='number';assert.throws(()=>generate(ir,bad,join(out,name+'-invalid')));
+  generate(ir,api,join(out,name));
+ }
  assert.throws(()=>diffContracts(ir,ir));
 }finally{rmSync(out,{recursive:true,force:true});}
-console.log('UNIFIED_NATIVE_CONTRACT_PASS (real TypeSpec, IR, OpenAPI; 14 plan, 3 source, 5 IR and 4 wire rejections; renamed nonfinancial vocabulary; distinct authority; both generators fail closed; no runtime enabled)');
+console.log('UNIFIED_NATIVE_CONTRACT_PASS (real TypeSpec, IR, OpenAPI; 14 plan, 3 source, 5 IR and 4 wire rejections; renamed nonfinancial vocabulary; distinct authority; both generators emit checked runtime; HTTP separate)');
