@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
-import {validateAtomicCommandBindings} from '../../packages/adapters/atomic-command.mjs';
+import {validateAtomicCommandBindings,compileAtomicCommandOperations} from '../../packages/adapters/atomic-command.mjs';
 import {validateIr} from '../research/project-passport.mjs';
 import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
 import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
@@ -24,7 +24,7 @@ function compile(src,diagnostic){
 const {ir,api}=compile(source);
 validateIr(ir);
 const op=ir.operations.find(o=>o.name==='allocateCredit'),spec=op.behavior.atomicCommand.spec;
-const b=validateAtomicCommandBindings(ir).get(op.name),plan=b.plan;
+const b=compileAtomicCommandOperations(ir,api).get(op.name),plan=b.plan;
 assert.deepEqual(plan.lockOrder,['cash_pool','credit_case']);
 assert.deepEqual(b.resultRows,{credit:['state','allocated'],pool:['available']});
 const ep=api.paths[op.path].post;
@@ -57,6 +57,13 @@ badIR((_,o)=>o.capability='cases.read');
 badIR((_,o)=>o.behavior.atomicCommand.spec.resources[0].scope='pool');
 badIR((x)=>x.operations.push({name:'unsafe',entity:'CashPool',method:'PATCH',path:'/api/unsafe',behavior:{kind:'patchFields'},capability:'pools.write',statuses:[200]}));
 badIR((x)=>x.entities.find(e=>e.name==='CashPool').fields.find(f=>f.name==='available').computedSum=['id']);
+function badAPI(fn){const copy=structuredClone(api);fn(copy);assert.throws(()=>compileAtomicCommandOperations(ir,copy));}
+badAPI(x=>x.components.schemas.AllocationInput.properties.command.maxLength=41);
+badAPI(x=>x.components.schemas.AllocationInput.properties.case_id.type='number');
+badAPI(x=>x.components.schemas.AllocationInput.required=x.components.schemas.AllocationInput.required.filter(n=>n!=='pool_id'));
+badAPI(x=>x.components.schemas.AllocationResult.properties.actor.pattern='.*');
+badAPI(x=>x.components.schemas.PoolEffects.properties.available.type='integer');
+badAPI(x=>x.paths[op.path].post.responses['201']={description:'invalid'});
 const out=mkdtempSync(resolve('examples/vnext/.atomic-no-runtime-'));
 try{
  for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/Atomic command runtime not enabled/);
@@ -87,4 +94,4 @@ assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome;"),'1');
 run('OK','P2','B1','CLERK','IDEMPOTENCY_CONFLICT');
 run('OK','P1','B1','OTHER','IDEMPOTENCY_CONFLICT');
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='P2';"),'100000');
-console.log('ATOMIC_NATIVE_BOUNDARY_PASS (real TypeSpec/IR, 12 compiler rejects, 5 IR rejects, mandatory FK binding, wrong same-scope pool denied, idempotent command, no generator/HTTP/evolution enabled)');
+console.log('ATOMIC_NATIVE_BOUNDARY_PASS (real TypeSpec/IR, 12 compiler rejects, 5 IR rejects, 6 OpenAPI rejects, mandatory FK binding, wrong same-scope pool denied, idempotent command, no generator/HTTP/evolution enabled)');
