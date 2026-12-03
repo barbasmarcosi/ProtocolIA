@@ -22,7 +22,14 @@ function copy(path){
 }
 for(const file of Object.keys(seal.files))copy(file);
 copy('protocolia-ownership.json');
-if(meta.target==='nestjs'){copy('dist');assert.ok(existsSync(join(dest,'dist/main.js')));}
+if(meta.target==='nestjs'){
+ // Dockerfile COPY requires the migrations directory even when this contract
+ // has no migration files. File seals do not encode empty directories.
+ const migrations=lstatSync(join(src,'src/migrations'));
+ assert.ok(migrations.isDirectory()&&!migrations.isSymbolicLink());
+ mkdirSync(join(dest,'src/migrations'),{recursive:true});
+ copy('dist');assert.ok(existsSync(join(dest,'dist/main.js')));
+}
 else copy('target/modular-generated-0.0.1.jar');
 assert.deepEqual(verifyApp(dest),seal);
 for(const forbidden of ['.env','node_modules','.protocolia-toolchain','web/node_modules','web/dist'])assert.ok(!existsSync(join(dest,forbidden)));
