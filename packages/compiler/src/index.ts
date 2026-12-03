@@ -13,7 +13,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -505,6 +505,45 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    const duration=metadata(p,"completedOrderDuration",op);
+    if(kind==="completedOrderDurationPage"||duration){
+      const placementName=String(duration?.placement??""),receiptName=String(duration?.receipt??"");
+      const placements=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="placeGroupedDocument");
+      const receipts=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="receiveFrozenOrder");
+      const reports=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="completedOrderDurationPage"||metadata(p,"completedOrderDuration",o));
+      const placement=placements.length===1?placements[0]:undefined;
+      const receipt=receipts.length===1?receipts[0]:undefined;
+      const placementMeta=placement?metadata(p,"groupedPlacement",placement):undefined;
+      const receiptMeta=receipt?metadata(p,"frozenReceipt",receipt):undefined;
+      const pv=typeof placementMeta?.bindings==="string"?placementMeta.bindings.split(","):[];
+      const rv=typeof receiptMeta?.bindings==="string"?receiptMeta.bindings.split(","):[];
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const params=op.parameters.properties;
+      const required=(m:Model,k:string,t:string)=>{const f=m.properties.get(k),v=f?typeOfField(f):null;return !!f&&!f.optional&&v?.type===t&&!v.nullable&&!v.choices;};
+      const bounded=(n:string,min:number,max:number)=>{const f=params.get(n);return !!f&&f.optional&&typeOfField(f)?.type==="int32"&&getMinValue(p,f)===min&&getMaxValue(p,f)===max;};
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>{
+        if(v.kind!=="Model"||v.properties.size!==4)return false;
+        const items=v.properties.get("items"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
+        return !!items&&!items.optional&&row?.kind==="Model"&&row.properties.size===4&&
+          ["supplier","sampleCount","elapsedMicroseconds","averageSeconds"].every(k=>required(row,k,"string"))&&
+          required(v,"total","string")&&required(v,"limit","int32")&&required(v,"offset","int32");
+      });
+      const extra=["groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="completedOrderDurationPage"||!duration||reports.length!==1||
+        ![placementName,receiptName].every(n=>/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n))||
+        placement?.name!==placementName||receipt?.name!==receiptName||pv.length!==23||rv.length!==15||pv[0]!==entity.name||
+        !placement||!receipt||metadata(p,"behavior",placement)?.entity!==rv[0]||
+        diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||
+        [...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join(",")!==entity.publicIdentity||
+        params.size!==3||!required(op.parameters,entity.publicIdentity,"string")||!bounded("limit",1,50)||!bounded("offset",0,1000000)||
+        statuses.join(",")!=="200,400,401,403,404,409"||!success||cap.name==="public"||
+        cap.name.endsWith(".tenant")||cap.name.endsWith(".decide.checked")||behavior.field!==undefined||behavior.input!==undefined||extra.some(k=>!!metadata(p,k,op))){
+        reject("invalid-completed-order-duration",op.name+" requires a bounded GET bound to immutable grouped placement and unique receipt",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"completedOrderDurationPage",durationReport:{profile:"local-completed-order-duration-v0",placement:placementName,receipt:receiptName}},capability:cap.name,statuses});continue;
+    }
     const groupedPlacement=metadata(p,"groupedPlacement",op);
     if(kind==="placeGroupedDocument"||groupedPlacement){
       const keys=["enterprise","store","supplier","product","enrollment","stock","storeEnterprise","productSupplier","enrollmentEnterprise","enrollmentSupplier","stockStore","stockProduct","quantity","minimum","maximum","line","batch","orderStore","orderSupplier","orderedAt","lineParent","lineProduct","lineUnits"] as const;
