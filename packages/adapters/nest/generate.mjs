@@ -1,3 +1,4 @@
+import {runtimePricedDocument} from "../priced-document-candidate.mjs";
 import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
@@ -53,8 +54,7 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>8||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
-  if(ir.operations?.some(op=>op.behavior?.kind==="commitPricedDocument"||op.behavior?.pricedDocument))
-    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: candidate IR has no executable adapter yet");
+  const priced=runtimePricedDocument(ir,spec);
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
@@ -149,16 +149,17 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
   for(const e of ir.entities){
+    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name);
     for(const kind of ["create","get","listPage"])
-      if(of(kind,e.name).length!==1)throw Error("Missing "+kind+" on "+e.name);
+      if(of(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
@@ -167,11 +168,11 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=of("get",e.name)[0].capability,write=of("create",e.name)[0].capability;
-    if(!read||!write||read===write||read==="public"||write==="public")
+    const read=of("get",e.name)[0].capability,write=serverOwned?(priced.doc.name===e.name?priced.capability:undefined):of("create",e.name)[0].capability;
+    if(!read||(!write&&!(priced&&priced.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
     if(!reads.includes(read))reads.push(read);
-    if(!writes.includes(write))writes.push(write);
+    if(write&&!writes.includes(write))writes.push(write);
     const transitionAuthority=auditedTransitionAuthority(ir,e,read,write);
     auditedTenantStatePolicy(ir,e); // Reject mixed/unreviewed tenant operator grants.
     if(transitionAuthority){
@@ -203,7 +204,7 @@ export function generate(ir,spec,out){
           throw Error("Unsafe compound-key PATCH "+op.name);
       }
       const cap=kind==="health"?"public":
-        ["create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
+        ["commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
       if(reviewedAdjustment){
@@ -315,6 +316,7 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
+      if(kind==="commitPricedDocument")item.pricedDocument=priced.wire;
       if(b.reverseUnits){
         const plan=assertReverseUnits(ir,e,op);
         item.reverseUnits={
@@ -498,7 +500,7 @@ export function generate(ir,spec,out){
     // Persist the maker identity server-side, never exposed as a TypeSpec field.
     // The only permitted writer is the guarded submit transition.
     const checked=auditedTransitionAuthority(ir,e,
-      of("get",e.name)[0].capability,of("create",e.name)[0].capability)?.makerChecker;
+      of("get",e.name)[0].capability,of("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     schema.push("CREATE TABLE "+snake(e.name)+" (\n"+[...fields,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
@@ -527,6 +529,7 @@ export function generate(ir,spec,out){
   schema.push(...exactAdjustmentJournalSql(exactReconciliations),
     ...exactAdjustmentWriteSql(ir,exactReconciliations));
   schema.push(...recipientInboxSql(inboxes),...providerEnvelopeInboxSql(exactReconciliations));
+  if(priced)schema.push(priced.sql);
   const manifest={entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
