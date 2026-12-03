@@ -101,6 +101,8 @@ namespace ProtocolIA.Domain {
   extern dec completedOrderDuration(target: Operation, placement: valueof string, receipt: valueof string);
   // Bounded exact-integer table preview: closed expression plan, no persistence effects.
   extern dec exactTable(target: Operation, plan: valueof string);
+  // Candidate guarded command with logical IR resource bindings.
+  extern dec atomicCommand(target: Operation, plan: valueof string);
   extern dec frozenReceipt(target: Operation, bindings: valueof string);
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,
