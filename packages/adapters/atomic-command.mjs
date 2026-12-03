@@ -11,7 +11,7 @@ const literal=n=>'('+n.toString()+'::numeric)';
 const min=(a,b)=>a<b?a:b,max=(a,b)=>a>b?a:b;
 function shape(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');}
 function array(x,lo,hi){if(!Array.isArray(x)||x.length<lo||x.length>hi)throw Error('Array bound');}
-const fail=code=>"RAISE EXCEPTION USING ERRCODE='P0001', MESSAGE='"+code+"';";
+const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
 const unless=(sql,code)=>'IF ('+sql+') IS DISTINCT FROM TRUE THEN '+fail(code)+' END IF;';
 function integerRange(x){
  shape(x,['name','type','min','max']);
