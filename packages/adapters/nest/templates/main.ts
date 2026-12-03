@@ -2017,7 +2017,7 @@ class RuntimeService{
     if(!p||!/^public\."protocolia_commit_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound priced document");
     if(!capabilities.includes(p.catalogWrite)||!p.requiredRead.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient catalog or scope authority");
     const keys=[e.publicIdentity,p.scope,p.tender,p.rows];
-    if(!isRecord(body)||Object.keys(body).length!==keys.length||!keys.every(k=>Object.hasOwn(body,k)))
+    if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))
       throw new Problem(400,"Invalid priced document fields");
     const id=body[e.publicIdentity],scope=body[p.scope],tender=body[p.tender],rows=body[p.rows];
     const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
@@ -2051,7 +2051,7 @@ class RuntimeService{
     if(!p||!/^public\."protocolia_receive_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound frozen receipt");
     if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient receipt authority");
     const keys=[e.publicIdentity,p.order,...(p.version?[p.version]:[]),p.confirmation];
-    if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid receipt fields");
+    if(!isRecord(body)||Object.keys(body).length!==keys.length||!keys.every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid receipt fields");
     const id=body[e.publicIdentity],order=body[p.order],version=p.version?body[p.version]:null,confirmation=body[p.confirmation];
     const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
     if(!text(id)||!text(order)||(p.version&&(typeof version!=="number"||!Number.isInteger(version)||version<1||version>2147483647))||confirmation!=="complete")
