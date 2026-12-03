@@ -110,10 +110,10 @@ function emitRuntimeReceipt(p){
  const fn='public."protocolia_receive_'+name(p.operation).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';
  if(fn.length>71)fail();
  const sql=[
- 'CREATE FUNCTION '+fn+'(p_id text,p_order text,p_version integer,p_confirmation text) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$',
+ 'CREATE FUNCTION '+fn+'(p_id text,p_order text,p_version integer,p_confirmation text,p_actor text) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$',
  'DECLARE current_scope text; current_state text; current_version integer; expected_rows integer; matched integer:=0; r record; received_time timestamptz;',
  'BEGIN',
- " IF p_id IS NULL OR length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_order IS NULL OR length(p_order) NOT BETWEEN 1 AND 40 OR btrim(p_order)='' OR p_version IS NULL OR p_version<1 OR p_confirmation IS DISTINCT FROM 'complete' THEN RAISE EXCEPTION 'invalid confirmation' USING ERRCODE='22023'; END IF;",
+ " IF p_id IS NULL OR length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_order IS NULL OR length(p_order) NOT BETWEEN 1 AND 40 OR btrim(p_order)='' OR p_version IS NULL OR p_version<1 OR p_confirmation IS DISTINCT FROM 'complete' OR p_actor IS NULL OR length(p_actor) NOT BETWEEN 1 AND 255 OR btrim(p_actor)='' THEN RAISE EXCEPTION 'invalid confirmation' USING ERRCODE='22023'; END IF;",
  ' SELECT '+scope+','+state+',document_version INTO current_scope,current_state,current_version FROM '+o+' WHERE '+oid+'=p_order FOR UPDATE;',
  " IF NOT FOUND OR current_state<>'closed' OR current_version<>p_version THEN RAISE EXCEPTION 'order not frozen at reviewed version' USING ERRCODE='23514'; END IF;",
  ' IF EXISTS(SELECT 1 FROM '+journal+' WHERE '+receiptOrder+'=p_order OR '+receiptId+'=p_id) THEN RAISE EXCEPTION \'already received\' USING ERRCODE=\'23505\'; END IF;',
@@ -126,9 +126,10 @@ function emitRuntimeReceipt(p){
  " IF matched<>expected_rows THEN RAISE EXCEPTION 'unresolved scoped product' USING ERRCODE='23514'; END IF;",
  ' UPDATE '+s+' s SET '+quantity+'=(s.'+quantity+'::bigint+g.units)::integer FROM ('+grouped+') g WHERE s.'+stScope+'=current_scope AND s.'+product+'=g.product;',
  ' INSERT INTO '+journal+'('+receiptId+','+receiptOrder+','+version+','+at+') VALUES(p_id,p_order,p_version,clock_timestamp()) RETURNING '+at+' INTO received_time;',
+ " INSERT INTO public.protocolia_audit_event(actor,entity_name,resource_id,operation_name,field_name,before_value,after_value) VALUES(p_actor,'"+receipt.name+"',p_id,'"+p.operation+"','"+c.receiptOrder+"',NULL,p_order);",
  " RETURN jsonb_build_object('"+receipt.publicIdentity+"',p_id,'"+c.receiptOrder+"',p_order,'"+c.reviewedVersion+"',p_version,'"+c.receivedAt+"',received_time);",
  'END; $$;',
- 'REVOKE ALL ON FUNCTION '+fn+'(text,text,integer,text) FROM PUBLIC;'
+ 'REVOKE ALL ON FUNCTION '+fn+'(text,text,integer,text,text) FROM PUBLIC;'
  ].join("\n");
  return {sql,functionName:fn};
 }

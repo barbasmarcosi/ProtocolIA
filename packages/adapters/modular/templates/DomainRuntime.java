@@ -850,9 +850,9 @@ public class DomainRuntime {
     if(body==null||!body.keySet().equals(Set.of(entity.identity(),p.order(),p.version(),p.confirmation())))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     Object id=body.get(entity.identity()),order=body.get(p.order()),version=body.get(p.version()),confirmation=body.get(p.confirmation());
     if(!pricedText(id)||!pricedText(order)||!(version instanceof Integer reviewed)||reviewed<1||!"complete".equals(confirmation))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    var args=new MapSqlParameterSource().addValue("id",id).addValue("order",order).addValue("version",reviewed).addValue("confirmation",confirmation);
+    var args=new MapSqlParameterSource().addValue("id",id).addValue("order",order).addValue("version",reviewed).addValue("confirmation",confirmation).addValue("actor",user.getName());
     try{
-      String json=jdbc.queryForObject("SELECT "+p.functionName()+"(:id,:order,:version,:confirmation)::text",args,String.class);
+      String json=jdbc.queryForObject("SELECT "+p.functionName()+"(:id,:order,:version,:confirmation,:actor)::text",args,String.class);
       return new tools.jackson.databind.json.JsonMapper().readValue(json,Map.class);
     }catch(DataAccessException ex){
       if(constraintSqlState(ex,"23505")||constraintSqlState(ex,"23514"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Receipt conflict",ex);

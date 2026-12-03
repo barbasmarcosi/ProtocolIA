@@ -569,7 +569,7 @@ export function generate(ir, openapi, outDir) {
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",
-    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/style.css"
+    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/style.css"
   ]) copy("web/"+file,"web/"+file);
   for(const file of ["Dockerfile","compose.yaml",".env.example",".dockerignore"])
     copy(file,file);
@@ -656,7 +656,7 @@ export function generate(ir, openapi, outDir) {
       snake(f.name)+" FOREIGN KEY ("+snake(f.name)+") REFERENCES "+
       snake(parent.name)+" ("+snake(parent.publicIdentity)+") ON DELETE RESTRICT;");
   }
-  if(ops.some(op=>op.behavior.audit))sql.push(
+  if(priced?.receipt||ops.some(op=>op.behavior.audit))sql.push(
     "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY, "+
     "actor VARCHAR(255) NOT NULL, entity_name VARCHAR(128) NOT NULL, "+
     "resource_id VARCHAR(255) NOT NULL, operation_name VARCHAR(128) NOT NULL, "+

@@ -78,6 +78,11 @@ try {
     });
     if(native.error)throw native.error;
     assert.equal(native.status,0,'CoCoME generated receipt failed');
+    const receiptBrowser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-receipt-browser.mjs',import.meta.url))],{
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+    });
+    if(receiptBrowser.error)throw receiptBrowser.error;
+    assert.equal(receiptBrowser.status,0,'CoCoME receipt browser acceptance failed');
   }
   if(['cash','integrated','receipt'].includes(process.argv[3])){
     const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{

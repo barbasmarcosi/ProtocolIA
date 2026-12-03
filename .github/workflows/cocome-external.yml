@@ -12,6 +12,8 @@ on:
       - 'examples/vnext/cocome-local-integrated/**'
       - 'examples/vnext/cocome-local-receipt/**'
       - 'scripts/vnext/probe-cocome-native-receipt.mjs'
+      - 'scripts/vnext/probe-cocome-receipt-browser.mjs'
+      - 'scripts/vnext/probe-cocome-cash-browser.mjs'
       - 'scripts/vnext/probe-frozen-receipt-preflight.mjs'
       - 'experiments/cocome-order-receipt/**'
       - 'scripts/vnext/probe-cocome-receipt-candidate.mjs'

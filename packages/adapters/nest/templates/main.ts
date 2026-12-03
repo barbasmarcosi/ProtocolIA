@@ -2023,7 +2023,7 @@ class RuntimeService{
       throw error;
     }
   }
-  private async receiveFrozenOrder(e:Entity,op:Operation,body:unknown,capabilities:string[]):Promise<unknown>{
+  private async receiveFrozenOrder(e:Entity,op:Operation,body:unknown,capabilities:string[],actor:string):Promise<unknown>{
     const p=op.frozenReceipt;
     if(!p||!/^public\."protocolia_receive_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound frozen receipt");
     if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient receipt authority");
@@ -2034,7 +2034,7 @@ class RuntimeService{
     if(!text(id)||!text(order)||typeof version!=="number"||!Number.isInteger(version)||version<1||version>2147483647||confirmation!=="complete")
       throw new Problem(400,"Invalid receipt confirmation");
     try{
-      const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4) AS receipt",[id,order,version,confirmation]);return r.rows[0].receipt;
+      const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4,$5) AS receipt",[id,order,version,confirmation,actor]);return r.rows[0].receipt;
     }catch(error){
       const code=(error as {code?:string})?.code;
       if(code==="23505"||code==="23514")throw new Problem(409,"Receipt conflict");
@@ -2077,7 +2077,7 @@ class RuntimeService{
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){
-        case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities);break;
+        case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities,session.username);break;
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
