@@ -53,6 +53,8 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>8||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  if(ir.operations?.some(op=>op.behavior?.kind==="commitPricedDocument"||op.behavior?.pricedDocument))
+    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: candidate IR has no executable adapter yet");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
