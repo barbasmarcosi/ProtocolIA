@@ -6,8 +6,9 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} f
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 import {compileExactTable} from "../../packages/adapters/exact-table.mjs";
+import {validateAtomicCommandBindings} from "../../packages/adapters/atomic-command.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("atomicCommand exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -85,7 +86,7 @@ export function validateIr(ir){
   }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");return ir;
+ unique(ir.operations.map(op=>op.name),"operations");validateAtomicCommandBindings(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];
