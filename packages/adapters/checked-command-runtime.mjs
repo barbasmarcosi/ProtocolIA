@@ -10,7 +10,7 @@ export function checkedCommandRuntime(ir,api){
  const native=compileUnifiedStreamSql(ir,api),routes={};
  for(const [key,kind] of [["payment","streamPayment"],["reversal","streamReversal"],["close","streamClose"]]){
   const route=b.composition.spec.routes[key],wire=streamWire(kind);
-  routes[route.operation]={name:route.operation,capability:route.capability,functionName:native.wire[key],parameters:Object.entries(wire.input).filter(([n])=>n!=="command").map(([name,type])=>({name,type})),requiredRead:base.requiredRead};
+  routes[route.operation]={name:route.operation,capability:route.capability,functionName:native.wire[key],parameters:Object.entries(wire.input).filter(([n])=>n!=="command").map(([name,type])=>({name,type})),requiredRead:base.requiredRead,scopeColumns:{}};
  }
  return {...base,functionName:native.wire.activation,ddl:[...base.ddl,native.ddl],routes};
 }
