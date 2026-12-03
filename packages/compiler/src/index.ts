@@ -531,7 +531,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const extras=["completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
       const reads=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="get"&&metadata(p,"behavior",o)?.entity===entity.name);
       if(kind!=="exactTablePreview"||!plan||!success||dto?.kind!=="Model"||!matches(dto,plan.parameterNames)||
-        diagnostics.length||http.verb!=="post"||!/^\/[A-Za-z0-9_/-]+$/.test(http.path)||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+        diagnostics.length||http.verb!=="post"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(http.path)||/\s/.test(http.path)||http.path.startsWith("/api/_protocolia")||http.path.startsWith("/api/auth")||http.path==="/api/session"||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
         op.parameters.properties.size!==1||statuses.join(",")!=="200,400,401,403"||
         reads.length!==1||metadata(p,"capability",reads[0])?.name!==cap.name||cap.name==="public"||
         entity.fields.some(f=>f.ownerManaged||f.readCapability)||behavior.field!==undefined||behavior.input!==undefined||
