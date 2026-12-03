@@ -78,7 +78,7 @@ export interface IrOperation {
     frozenReceipt?: {order:string;line:string;stock:string;scope:string;orderScope:string;stockScope:string;lineParent:string;lineProduct:string;stockProduct:string;lineQuantity:string;stockQuantity:string;state:string;receiptOrder:string;reviewedVersion:string;receivedAt:string;confirmation:string;profile:"local-frozen-v1"} | { order:string;line:string;stock:string;scope:string;orderScope:string;stockScope:string;lineParent:string;lineProduct:string;stockProduct:string;lineQuantity:string;stockQuantity:string;orderedAt:string;receiptOrder:string;receivedAt:string;confirmation:string;profile:"local-placed-v1"};
     pricedDocument?: {catalogEntity:string;childEntity:string;catalogScope:string;catalogUnits:string;catalogPrice:string;
       documentScope:string;tender:string;total:string;change:string;parentRef:string;catalogRef:string;
-      lineUnits:string;linePrice:string;subtotal:string;rows:string;maxRows:20;profile:"local-int32-v0"|"local-int32-scoped-v1";scopeEntity?:string;lookupField?:string;expectedPrice?:string};
+      lineUnits:string;linePrice:string;subtotal:string;rows:string;maxRows:20;profile:"local-int32-v0"|"local-int32-scoped-v1"|"local-int32-normalized-v2";scopeEntity?:string;lookupField?:string;expectedPrice?:string};
     reserve?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
     moveUnits?: {stockEntity:string;availableField:string;sourceField:string;targetField:string;quantityField:string};
     moveBatch?: {stockEntity:string;availableField:string;legs:{sourceField:string;targetField:string;quantityField:string}[]};
