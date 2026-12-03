@@ -386,33 +386,61 @@ export function compileAtomicCommandOperations(ir,api){
 // Authenticated subject and organization enter through existing session
 // verification, never through the public DTO. This is application-level
 // scoping, not a database-RLS or production IAM assertion.
-export function atomicCommandRuntime(ir,api){
+// Native composition only. A shared graph and scoped command namespace are
+// required; adapters must not expose multiple commands until their independent
+// authorization and dispatch are implemented.
+export function atomicCommandComposition(ir,api){
  const bindings=compileAtomicCommandOperations(ir,api);
  if(!bindings.size)return null;
- if(bindings.size!==1)throw Error('Runtime supports exactly one command');
- const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
- if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
-    e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)))||
-    ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
+ const commands=[],collections=[],tables=new Set();
+ let scope,scopeColumns,requiredRead;
+ const reserved=ir.entities.some(e=>e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)));
+ if(reserved||ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
   throw Error('Unsupported isolated command runtime graph');
- const scope=ir.entities.find(e=>e.name===spec.scopeEntity);
- const scopeColumns=Object.fromEntries([[scope.name,snake(scope.publicIdentity)],...spec.resources.map(x=>[x.entity,snake(x.scope)])]);
- const requiredRead=[];
- for(const entity of b.participants){
-  const read=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='get');
-  const list=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='listPage');
-  if(read.capability!==list.capability||read.capability===op.capability)throw Error('Inconsistent protected read authority');
-  requiredRead.push(read.capability);
+ for(const [name,b] of bindings){
+  const op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
+  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)))
+   throw Error('Unsupported isolated command runtime graph');
+  const currentScope=ir.entities.find(e=>e.name===spec.scopeEntity);
+  const columns=Object.fromEntries([[currentScope.name,snake(currentScope.publicIdentity)],...spec.resources.map(x=>[x.entity,snake(x.scope)])]);
+  if(scope&&(scope.name!==currentScope.name||Object.keys(columns).some(k=>scopeColumns[k]!==columns[k])))
+   throw Error('Incompatible command scope graph');
+  if(!scope){scope=currentScope;scopeColumns=columns;}
+  const reads=[];
+  for(const entity of b.participants){
+   const read=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='get');
+   const list=ir.operations.find(o=>o.entity===entity&&o.behavior.kind==='listPage');
+   if(read.capability!==list.capability||read.capability===op.capability)throw Error('Inconsistent protected read authority');
+   reads.push(read.capability);
+  }
+  const normalized=[...new Set(reads)].sort();
+  if(requiredRead&&JSON.stringify(requiredRead)!==JSON.stringify(normalized))throw Error('Incompatible command read authority');
+  requiredRead=normalized;
+  for(const collection of b.plan.appendCollections){
+   if(tables.has(collection.table))throw Error('Shared append collection unsupported');
+   tables.add(collection.table);collections.push(collection);
+  }
+  commands.push({name,capability:op.capability,parameters:b.parameters,functionName:b.plan.functionName,plan:b.plan});
  }
  const ddl=[
   'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
   "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
   'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
   'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
-  ...atomicAppendStorage(b.plan),
-  b.plan.ddl
+  ...atomicAppendStorage({appendCollections:collections}),
+  ...commands.map(c=>c.plan.ddl)
  ];
- return {name,capability:op.capability,scopeColumns,parameters:b.parameters,requiredRead:[...new Set(requiredRead)].sort(),functionName:b.plan.functionName,ddl};
+
+ return {scopeColumns,requiredRead,commands,ddl};
+}
+
+export function atomicCommandRuntime(ir,api){
+ const composition=atomicCommandComposition(ir,api);
+ if(!composition)return null;
+ if(composition.commands.length!==1)throw Error('Runtime supports exactly one command');
+ const {name,capability,parameters,functionName}=composition.commands[0];
+ const {scopeColumns,requiredRead,ddl}=composition;
+ return {name,capability,scopeColumns,parameters,requiredRead,functionName,ddl};
 }
 
 // Storage for private derived collections. Only the command may append;

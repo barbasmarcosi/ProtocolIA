@@ -1,0 +1,43 @@
+name: Atomic command composition native boundary
+on:
+  push:
+    branches: [experiment/atomic-command-composition-native]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: atomic-composition-native-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-atomic-native
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Verify actual compiler and relationship-checked SQL
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node scripts/vnext/probe-atomic-command-composition.mjs

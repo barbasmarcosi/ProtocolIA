@@ -1,0 +1,89 @@
+import assert from 'node:assert/strict';
+import {spawnSync,spawn} from 'node:child_process';
+import {readFileSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
+import {resolve,join} from 'node:path';
+import {validateAtomicCommandBindings,compileAtomicCommandOperations,atomicCommandRuntime,atomicCommandComposition} from '../../packages/adapters/atomic-command.mjs';
+import {validateIr} from '../research/project-passport.mjs';
+import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
+import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
+import {diffContracts} from '../../packages/cli/regeneration.mjs';
+const fixture=resolve('examples/vnext/credit-append-boundary');
+const source=readFileSync(join(fixture,'contracts/main.tsp'),'utf8'),cfg=readFileSync(join(fixture,'tspconfig.yaml'),'utf8');
+function compile(src,diagnostic){
+ const root=mkdtempSync(resolve('examples/vnext/.atomic-native-'));
+ try{
+  mkdirSync(join(root,'contracts'));writeFileSync(join(root,'contracts/main.tsp'),src);writeFileSync(join(root,'tspconfig.yaml'),cfg);
+  const r=spawnSync(resolve('node_modules/.bin/tsp'),['compile',root],{encoding:'utf8',timeout:60000});
+  if(r.error)throw r.error;const log=(r.stdout??'')+(r.stderr??'');
+  if(diagnostic){assert.notEqual(r.status,0,log);assert.ok(log.includes(diagnostic),log);return;}
+  assert.equal(r.status,0,log);
+  const dir=join(root,'tsp-output');
+  return {ir:JSON.parse(readFileSync(join(dir,'@protocolia/compiler/ir.json'),'utf8')),api:JSON.parse(readFileSync(join(dir,'@typespec/openapi3/openapi.json'),'utf8'))};
+ }finally{rmSync(root,{recursive:true,force:true});}
+}
+const initial=compile(source);
+const original=initial.ir.operations.find(o=>o.name==='disburseCredit').behavior.atomicCommand.spec;
+const second=structuredClone(original);
+second.version='atomic-command/v1';second.name='review_credit';delete second.appends;
+second.guards=[{op:'eq',a:{op:'field',row:'credit',field:'state'},b:{op:'text',value:'active'}}];
+second.effects=[{row:'credit',field:'state',value:{op:'text',value:'reviewed'}}];
+const addOp=(src,spec,model='ReviewResult')=>src.replace(' @route("/health")',
+ ' model ReviewResult { @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string; @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) actor:string; effects:{credit:{@minLength(1) @maxLength(40) state:string;};}; }\n'+
+ ' @route("/api/review-credit") @post @behavior("atomicCommand","CreditCase") @capability("review.command") @atomicCommand('+JSON.stringify(JSON.stringify(spec))+')\n'+
+ ' op reviewCredit(@body input:AllocationInput):'+model+' | Invalid | Unauthenticated | Forbidden | Missing | Conflict;\n @route("/health")');
+const expanded=source.replace('active:"active"','active:"active", reviewed:"reviewed"');
+assert.notEqual(expanded,source);
+const {ir,api}=compile(addOp(expanded,second));
+validateIr(ir);
+const composition=atomicCommandComposition(ir,api);
+assert.equal(composition.commands.length,2);
+assert.deepEqual(composition.scopeColumns,{Branch:'id',CreditCase:'branch',CashPool:'branch'});
+const byName=Object.fromEntries(composition.commands.map(c=>[c.name,c]));
+assert.deepEqual(byName.disburseCredit.plan.lockOrder,byName.reviewCredit.plan.lockOrder);
+assert.equal(composition.ddl.filter(s=>s.startsWith('CREATE TABLE public.pia_atomic_command_outcome')).length,1);
+assert.throws(()=>atomicCommandRuntime(ir,api),/exactly one command/);
+const out=mkdtempSync(resolve('examples/vnext/.composition-denial-'));
+try{for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/exactly one command/);}
+finally{rmSync(out,{recursive:true,force:true});}
+const duplicate=structuredClone(original);duplicate.name='review_credit';
+const collision=compile(addOp(expanded,duplicate,'AllocationResult'));
+assert.throws(()=>atomicCommandComposition(collision.ir,collision.api),/Shared append collection/);
+const args=['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'];
+function sql(statement,expected){
+ const r=spawnSync('psql',args,{input:statement+'\n',encoding:'utf8',timeout:30000});
+ if(expected){assert.notEqual(r.status,0,r.stdout);assert.match(r.stderr,new RegExp(expected));return;}
+ assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+}
+sql([
+ 'CREATE TABLE branch(id text PRIMARY KEY,name text NOT NULL);',
+ 'CREATE TABLE cash_pool(id text PRIMARY KEY,branch text NOT NULL REFERENCES branch,available numeric(30,0) NOT NULL);',
+ 'CREATE TABLE credit_case(id text PRIMARY KEY,branch text NOT NULL REFERENCES branch,pool text NOT NULL REFERENCES cash_pool,state text NOT NULL,amount numeric(30,0) NOT NULL,allocated numeric(30,0) NOT NULL,count integer NOT NULL,period integer NOT NULL,rate integer NOT NULL,fee integer NOT NULL,day integer NOT NULL);',
+ ...composition.ddl,
+ "INSERT INTO branch VALUES ('B1','One'),('B2','Two');",
+ "INSERT INTO cash_pool VALUES ('P1','B1',100000);",
+ "INSERT INTO credit_case VALUES ('C1','B1','P1','approved',10001,0,3,30,100,50,100);"
+].join('\n'));
+const snapshot=()=>sql("SELECT jsonb_build_object('credit',(SELECT jsonb_agg(t) FROM credit_case t),'cash',(SELECT jsonb_agg(t) FROM cash_pool t),'outcomes',(SELECT COALESCE(jsonb_agg(t),'[]'::jsonb) FROM (SELECT * FROM pia_atomic_command_outcome ORDER BY command_key)t),'schedule',(SELECT COALESCE(jsonb_agg(t),'[]'::jsonb) FROM (SELECT * FROM pia_append_installment ORDER BY ordinal)t))::text;");
+const run=(name,key,expected,scope='B1',actor='CLERK')=>sql("SELECT public."+byName[name].functionName+"('"+scope+"','"+actor+"','"+key+"','{\"case_id\":\"C1\",\"pool_id\":\"P1\"}'::jsonb);",expected);
+const before=snapshot();
+run('reviewCredit','EARLY','GUARD_FAILED');assert.equal(snapshot(),before);
+const disbursed=run('disburseCredit','DISBURSE');
+assert.equal(JSON.parse(disbursed).effects.pool.available,'89999');
+const after=snapshot();
+run('reviewCredit','DISBURSE','IDEMPOTENCY_CONFLICT');assert.equal(snapshot(),after);
+run('reviewCredit','CROSS','ROW_NOT_FOUND','B2');assert.equal(snapshot(),after);
+const reviewed=run('reviewCredit','REVIEW');
+assert.deepEqual(JSON.parse(reviewed).effects,{credit:{state:'reviewed'}});
+assert.equal(run('reviewCredit','REVIEW'),reviewed);
+assert.equal(run('disburseCredit','DISBURSE'),disbursed);
+const final=snapshot();
+run('reviewCredit','REVIEW','IDEMPOTENCY_CONFLICT','B1','OTHER');
+run('disburseCredit','REVIEW','IDEMPOTENCY_CONFLICT');
+run('disburseCredit','AGAIN','GUARD_FAILED');
+assert.equal(snapshot(),final);
+assert.equal(sql("SELECT state FROM credit_case WHERE id='C1';"),'reviewed');
+assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'89999');
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome;"),'2');
+assert.equal(sql("SELECT count(*) FROM pia_append_installment;"),'3');
+assert.equal(sql("SELECT sum(signed_amount) FROM pia_append_posting;"),'0');
+console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters fail closed)');
