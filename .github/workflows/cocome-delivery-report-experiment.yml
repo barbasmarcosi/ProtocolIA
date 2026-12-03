@@ -1,11 +1,11 @@
 name: CoCoME delivery report focused experiment
 on:
   push:
-    branches: [experiment/cocome-delivery-report]
+    branches: [experiment/cocome-delivery-report, experiment/cocome-duration-contract-preflight]
 permissions:
   contents: read
 concurrency:
-  group: cocome-delivery-report-experiment
+  group: cocome-delivery-report-experiment-${{ github.ref }}
   cancel-in-progress: true
 jobs:
 
