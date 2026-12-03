@@ -87,6 +87,8 @@ try {
           if(process.argv[3]==='normalized-composition'){
             const cross=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-normalized-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
             if(cross.error)throw cross.error;assert.equal(cross.status,0,'Normalized composition HTTP failed');
+            const fullBrowser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-normalized-browser.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+            if(fullBrowser.error)throw fullBrowser.error;assert.equal(fullBrowser.status,0,'Normalized full browser failed');
           }
         }
       }
