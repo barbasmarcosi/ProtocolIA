@@ -28,7 +28,8 @@ type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
-type Operation={query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string};
+type Operation={pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -1998,6 +1999,29 @@ class RuntimeService{
       else sendProblem(res,error);
     }
   }
+  private async commitPricedDocument(e:Entity,op:Operation,body:unknown,capabilities:string[]):Promise<unknown>{
+    const p=op.pricedDocument;
+    if(!p||!/^public\."protocolia_commit_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound priced document");
+    if(!capabilities.includes(p.catalogWrite))throw new Problem(403,"Insufficient catalog write capability");
+    const keys=[e.publicIdentity,p.scope,p.tender,p.rows];
+    if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))
+      throw new Problem(400,"Invalid priced document fields");
+    const id=body[e.publicIdentity],scope=body[p.scope],tender=body[p.tender],rows=body[p.rows];
+    const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
+    if(!text(id)||!text(scope)||typeof tender!=="number"||!Number.isInteger(tender)||tender<0||tender>2000000000||
+      !Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==2||!text(r[p.catalogRef])||typeof r[p.units]!=="number"||!Number.isInteger(Number(r[p.units]))||Number(r[p.units])<1||Number(r[p.units])>1000))
+      throw new Problem(400,"Invalid priced document input");
+    try{
+      const result=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4::jsonb) AS document",[id,scope,tender,JSON.stringify(rows)]);
+      return result.rows[0].document;
+    }catch(error){
+      const code=(error as {code?:string})?.code;
+      if(code==="23505"||code==="23514")throw new Problem(409,"Priced document conflict");
+      if(code==="22023")throw new Problem(400,"Invalid priced document");
+      if(code==="42501")throw new Problem(403,"Priced document database authority required");
+      throw error;
+    }
+  }
   async dispatch(op:Operation,req:any,res:any):Promise<void>{
     try{
       const session=await this.login(req);
@@ -2032,6 +2056,7 @@ class RuntimeService{
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){
+        case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
         case "sumRelated":data=await this.sumRelated(op,identity);break;
@@ -2070,7 +2095,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(op.kind==="lookupExactAdjustment")res.setHeader("Cache-Control","no-store");
-      res.status(["create","adjustExact"].includes(op.kind)?201:200).json(data);
+      res.status(["create","adjustExact","commitPricedDocument"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
