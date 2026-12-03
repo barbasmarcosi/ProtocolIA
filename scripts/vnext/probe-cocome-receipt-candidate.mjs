@@ -9,7 +9,9 @@ const base=process.env.COCOME_URL,auth=process.env.COCOME_AUTH;
 assert.equal(process.env.COCOME_DISPOSABLE,'yes');assert.ok(auth&&new URL(base).hostname==='127.0.0.1');
 const ir=JSON.parse(readFileSync(join(resolve(root),'protocolia-contract-ir.json'),'utf8'));
 const binding={order:'PurchaseOrder',line:'OrderLine',stock:'StockEntry',scope:'Store',orderScope:'storeCode',stockScope:'storeCode',lineParent:'orderCode',lineProduct:'product',stockProduct:'productCode',lineQuantity:'units',stockQuantity:'quantity',state:'status'};
-const plan=planReceipt(ir,binding);
+const apiSpec=JSON.parse(readFileSync(join(resolve(root),'protocolia-contract-openapi.json'),'utf8'));
+const plan=planReceipt(ir,binding,apiSpec);
+const integrated=ir.operations.some(o=>o.behavior.kind==='commitPricedDocument');
 for(const mutate of [
  x=>x.entities.find(e=>e.name==='StockEntry').uniqueTogether=undefined,
  x=>x.entities.find(e=>e.name==='OrderLine').fields.find(f=>f.name==='units').min=0,
@@ -17,7 +19,7 @@ for(const mutate of [
  x=>x.operations.find(o=>o.name==='closePurchaseOrder').behavior.to='received',
  x=>x.operations.find(o=>o.name==='changePrice').behavior.field='quantity',
  x=>x.operations.find(o=>o.name==='createOrderLine').behavior.audit=[]
-]){const copy=structuredClone(ir);mutate(copy);assert.throws(()=>planReceipt(copy,binding),/UNSAFE_RECEIPT_CANDIDATE/);}
+]){const copy=structuredClone(ir);mutate(copy);assert.throws(()=>planReceipt(copy,binding,apiSpec),/UNSAFE_RECEIPT_CANDIDATE/);}
 function sql(command){
  return new Promise((resolvePromise,reject)=>{
   const child=spawn('docker',['compose','--project-name',project,'--env-file',envFile,'exec','-T','db','psql','-X','-U','protocolia','-d','protocolia','-At','-v','ON_ERROR_STOP=1'],{cwd:root,stdio:['pipe','pipe','pipe']});
@@ -65,4 +67,19 @@ const pair=await Promise.all([sql(call('RECEIPT-B',b.documentVersion)),sql(call(
 assert.equal((await api('GET','/api/stock/A-P',undefined,200)).quantity,20);
 assert.equal((await api('GET','/api/stock/A-Q',undefined,200)).quantity,17);
 assert.equal(await ok('SELECT count(*) FROM receipt_candidate.journal;'),'4');
+if(integrated){
+ // These are generated HTTP sales, not a test-only SQL debit. The receipt
+ // is still a laboratory SQL call and is explicitly reported as such.
+ const mixed=await order('MIXED-RECEIPT',[['P',2],['Q',3]]);
+ const sale={saleCode:'MIXED-SALE',storeCode:'A',tenderMinor:500,lines:[{entryCode:'A-Q',units:1,expectedPriceMinor:125},{entryCode:'A-P',units:1,expectedPriceMinor:125}]};
+ const both=await Promise.all([sql(call('MIXED-RECEIPT',mixed.documentVersion)),api('POST','/api/sales',sale,201)]);
+ assert.equal(both[0].status,0,both[0].err);assert.equal(both[1].totalMinor,250);assert.equal(both[1].changeMinor,250);
+ assert.equal((await api('GET','/api/stock/A-P',undefined,200)).quantity,21);
+ assert.equal((await api('GET','/api/stock/A-Q',undefined,200)).quantity,19);
+ assert.equal((await api('GET','/api/stock/B-P',undefined,200)).quantity,10);
+ assert.equal((await api('GET','/api/sales/MIXED-SALE',undefined,200)).totalMinor,250);
+ assert.equal((await api('GET','/api/sale-lines/search?saleCode=MIXED-SALE',undefined,200)).total,2);
+ assert.equal(await ok('SELECT count(*) FROM receipt_candidate.journal;'),'5');
+ console.log('COCOME_COMPOSED_CASH_RECEIPT_RACE_PASS (generated cash, experimental SQL receipt)');
+}
 console.log('COCOME_RECEIPT_CANDIDATE_SQL_PASS (explicit binding, generated schema; not generated HTTP or supplier dispatch)');

@@ -1,3 +1,4 @@
+import {assertCreateDetails} from "./create-details.mjs";
 // Experimental shared planner for local-int32-v0. It is deliberately NOT activated
 // in either HTTP adapter. IR and OpenAPI are independently checked before SQL emission.
 const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
@@ -124,19 +125,68 @@ REVOKE ALL ON FUNCTION ${fn}(text,text,integer,jsonb) FROM PUBLIC;
   return {functionName:fn,sql};
 }
 
-/** Executable opt-in limited to a complete three-resource local demo profile. */
+// Composition is intentionally limited to ordinary masters and independently
+// validated versioned details. No other effectful operation may target a
+// priced-document resource. This is not a general effect-composition engine.
+function assertIndependentResources(ir,plan){
+ const protectedNames=new Set([plan.doc.name,plan.cat.name,plan.line.name,...(plan.scope?[plan.scope.name]:[])]);
+ const extras=ir.entities.filter(e=>!protectedNames.has(e.name));
+ if(!extras.length)return;
+ if(!plan.scope||ir.entities.length>8)fail();
+ const allNames=new Set(ir.entities.map(e=>e.name));
+ if(allNames.size!==ir.entities.length||new Set(ir.entities.map(e=>snake(e.name))).size!==ir.entities.length)fail();
+ const extraNames=new Set(extras.map(e=>e.name));
+ const allowedTargets=new Set([...extraNames,plan.scope.name]);
+ const allowedKeys={
+  create:["kind","audit","createDetails"],get:["kind"],listPage:["kind"],
+  queryPage:["kind","filters","sort"],sumDetails:["kind","detailSum"],
+  transition:["kind","field","from","to","audit"],replaceDetails:["kind"],
+  patchFields:["kind","field","input","audit"],delete:["kind","audit"]
+ };
+ for(const e of extras){
+  if(!ident(e.name)||e.uniqueWhen||e.overdueAlert||e.recipientIdentity||!Array.isArray(e.fields)||
+    e.fields.some(f=>f.ownerManaged||f.readCapability||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
+      f.reference&&(!allowedTargets.has(f.reference.target)||f.reference.onDelete!=="restrict")))fail();
+ }
+ const extraOps=ir.operations.filter(o=>extraNames.has(o.entity));
+ for(const o of extraOps){
+  const b=o.behavior,keys=allowedKeys[b?.kind];
+  if(!keys||Object.keys(b).some(k=>!keys.includes(k))||!o.capability||o.capability==="public")fail();
+  if(b.kind==="create"&&b.createDetails){
+   if(!b.createDetails.versioned||!extraNames.has(b.createDetails.childEntity)||b.createDetails.chargeAmountField||b.createDetails.chargeTotalField)fail();
+   assertCreateDetails(ir,extras.find(e=>e.name===o.entity),o);
+  }
+  if(b.detailSum&&!extraNames.has(b.detailSum.childEntity))fail();
+  if(b.filters?.some(f=>f.via))fail();
+ }
+ // Every extra resource must be an ordinary master, a reviewed versioned
+ // parent, or its child. Do not allow arbitrary mutation lifecycles.
+ for(const e of extras){
+  const ops=extraOps.filter(o=>o.entity===e.name);
+  const creators=ops.filter(o=>o.behavior.kind==="create");
+  const parents=extraOps.filter(o=>o.behavior.createDetails?.childEntity===e.name);
+  if(creators.length!==1||parents.length>1)fail();
+  if(creators[0].behavior.createDetails){
+   if(parents.length||ops.some(o=>!["create","get","listPage","queryPage","sumDetails","replaceDetails","transition"].includes(o.behavior.kind)))fail();
+  }else if(parents.length){
+   if(ops.some(o=>!["create","get","listPage","queryPage","patchFields","delete"].includes(o.behavior.kind)))fail();
+  }else if(ops.some(o=>!["create","get","listPage","queryPage"].includes(o.behavior.kind)))fail();
+ }
+}
+/** Executable opt-in: reviewed local priced document plus independently bounded resources. */
 export function runtimePricedDocument(ir,api){
  const candidates=ir.operations?.filter(o=>o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument)??[];
  if(!candidates.length)return null;
  const op=candidates[0],c=op.behavior.pricedDocument;
  const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
  const scoped=c?.profile==="local-int32-scoped-v1";
- if(candidates.length!==1||!c||ir.entities.length!==(scoped?4:3)||
+ if(candidates.length!==1||!c||ir.entities.length<(scoped?4:3)||(!scoped&&ir.entities.length!==3)||
    (scoped?kinds(c.scopeEntity)!=="create,get,health,listPage"||kinds(c.catalogEntity)!=="create,get,listPage,patchFields,queryPage":kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields")||
    kinds(op.entity)!=="commitPricedDocument,get,listPage"||
    kinds(c.childEntity)!==(c.expectedPrice?"get,listPage,queryPage":"get,listPage"))
    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
  const plan=planPricedDocument(ir,api,op.name);
+ assertIndependentResources(ir,plan);
  const catalogWrite=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="create").capability;
  if(!catalogWrite||catalogWrite==="public"||catalogWrite===op.capability)fail();
  const readers=ir.operations.filter(o=>["get","listPage"].includes(o.behavior.kind));

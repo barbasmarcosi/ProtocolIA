@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
+if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -54,20 +54,20 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
-  const child=spawnSync(process.execPath,[fileURLToPath(new URL(process.argv[3]==='procurement'?'./probe-cocome-procurement.mjs':process.argv[3]==='cash'?'./probe-cocome-cash.mjs':process.argv[3]==='priced'?'./probe-priced-http.mjs':'./probe-cocome.mjs',import.meta.url))],{
+  const child=spawnSync(process.execPath,[fileURLToPath(new URL(['procurement','integrated'].includes(process.argv[3])?'./probe-cocome-procurement.mjs':process.argv[3]==='cash'?'./probe-cocome-cash.mjs':process.argv[3]==='priced'?'./probe-priced-http.mjs':'./probe-cocome.mjs',import.meta.url))],{
     env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
     stdio:'inherit',timeout:180000
   });
   if(child.error)throw child.error;
   assert.equal(child.status,0,'CoCoME HTTP acceptance failed');
-  if(process.argv[3]==='procurement'){
+  if(['procurement','integrated'].includes(process.argv[3])){
     const candidate=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-receipt-candidate.mjs',import.meta.url)),root,project,join(scratch,'env')],{
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
     });
     if(candidate.error)throw candidate.error;
     assert.equal(candidate.status,0,'CoCoME experimental receipt candidate failed');
   }
-  if(process.argv[3]==='cash'){
+  if(['cash','integrated'].includes(process.argv[3])){
     const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
       stdio:'inherit',timeout:180000

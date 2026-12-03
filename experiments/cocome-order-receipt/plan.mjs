@@ -1,3 +1,4 @@
+import {runtimePricedDocument} from "../../packages/adapters/priced-document-candidate.mjs";
 // Candidate only: reviewed binding of generated IR, no HTTP adapter or runtime grants.
 // The binding must come from a trusted benchmark fixture, never from a request.
 const fail=()=>{throw Error("UNSAFE_RECEIPT_CANDIDATE");};
@@ -9,7 +10,7 @@ const str=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.ownerManaged&&!f.
 const integer=(f,min)=>f&&f.type==="int32"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&f.min===min&&Number.isSafeInteger(f.max)&&f.max>=min&&f.max<=2147483647;
 const ref=(f,e)=>str(f)&&f.reference?.target===e.name&&f.reference.onDelete==="restrict";
 const plain=f=>str(f)&&!f.reference;
-export function planReceipt(ir,b){
+export function planReceipt(ir,b,api){
  if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||!Array.isArray(ir.operations)||!b)fail();
  const names=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state"];
  if(Object.keys(b).length!==names.length||names.some(k=>!Object.hasOwn(b,k)))fail();
@@ -40,7 +41,15 @@ export function planReceipt(ir,b){
     find(line,"create").length!==1||!find(line,"create")[0].behavior.audit?.includes(b.lineParent))fail();
  // This limited experiment disallows any other operation targeting stock
  // via an effect annotation and does not pretend to certify arbitrary IR.
+ const priced=ir.operations.filter(o=>o.behavior?.kind==="commitPricedDocument");
+ if(priced.length){
+  const reviewed=runtimePricedDocument(ir,api);
+  if(priced.length!==1||!reviewed||reviewed.cat.name!==stock.name||reviewed.scope?.name!==scope.name||
+    reviewed.config.catalogScope!==b.stockScope||reviewed.config.lookupField!==b.stockProduct||
+    reviewed.config.catalogUnits!==b.stockQuantity||!reviewed.config.expectedPrice)fail();
+ }
  for(const op of ir.operations){
+  if(priced.length&&op===priced[0])continue;
   if(!op.behavior||Object.values(op.behavior).some(v=>v&&typeof v==="object"&&
    (v.stockEntity===stock.name||v.catalogEntity===stock.name)))fail();
  }
