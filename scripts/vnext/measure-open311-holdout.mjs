@@ -12,7 +12,7 @@ assert.equal(diff.status,0,diff.stdout+'\n'+diff.stderr);
 const changes=spawnSync('git',['diff','--name-only',baseline,'HEAD'],{encoding:'utf8'});
 assert.equal(changes.status,0,changes.stderr);
 const changedPaths=changes.stdout.trim().split('\n').filter(Boolean);
-assert.ok(changedPaths.every(p=>p.startsWith('examples/vnext/open311-holdout/')||['scripts/vnext/probe-open311-holdout.mjs','scripts/vnext/run-open311-disposable.mjs','scripts/vnext/measure-open311-holdout.mjs','.github/workflows/open311-holdout.yml'].includes(p)),JSON.stringify(changedPaths));
+assert.ok(changedPaths.every(p=>p.startsWith('examples/vnext/open311-holdout/')||['scripts/vnext/probe-open311-holdout.mjs','scripts/vnext/run-open311-disposable.mjs','scripts/vnext/measure-open311-holdout.mjs','scripts/vnext/package-open311-handoff.mjs','.github/workflows/open311-holdout.yml'].includes(p)),JSON.stringify(changedPaths));
 const seal=verifyApp(root),meta=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8')),ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
 const contract=readFileSync('examples/vnext/open311-holdout/contracts/main.tsp','utf8');
 const lines=s=>s.split(/\r?\n/).filter(l=>l.trim()).length;
