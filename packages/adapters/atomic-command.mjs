@@ -12,7 +12,7 @@ const literal=n=>'('+n.toString()+'::numeric)';
 const min=(a,b)=>a<b?a:b,max=(a,b)=>a>b?a:b;
 function shape(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');}
 function array(x,lo,hi){if(!Array.isArray(x)||x.length<lo||x.length>hi)throw Error('Array bound');}
-const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
+const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409",PROJECTION_INPUT_BOUND:"PZ409",PROJECTION_ROW_COUNT:"PZ409",PROJECTION_OUTPUT_BOUND:"PZ409",PROJECTION_INVARIANT:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
 const unless=(sql,code)=>'IF ('+sql+') IS DISTINCT FROM TRUE THEN '+fail(code)+' END IF;';
 function integerRange(x){
  shape(x,['name','type','min','max']);
@@ -202,7 +202,8 @@ export function compileAtomicCommand(spec){
   const list=[...effects.values()].filter(e=>e.row===r.alias);
   return list.length?[text(r.alias)+',jsonb_build_object('+list.map(e=>text(e.field)+',r_'+r.alias+'.'+q(e.field)+'::text').join(',')+')']:[];
  }).join(',');
- lines.push("outcome:=jsonb_build_object('command',p_command,'actor',p_actor,'effects',jsonb_build_object("+result+"));");
+ const collections=appends.map((a,i)=>text(a.table.slice('pia_append_'.length))+',projected_'+i).join(',');
+ lines.push("outcome:=jsonb_build_object('command',p_command,'actor',p_actor,'effects',jsonb_build_object("+result+")"+(appended?",'collections',jsonb_build_object("+collections+")":"")+");");
  lines.push("INSERT INTO public.pia_atomic_command_outcome(scope_key,command_key,actor_key,operation,payload,result) VALUES(p_scope,p_command,p_actor,"+text(spec.name)+",p_payload,outcome);");
  lines.push('RETURN outcome;');
  const ddl='CREATE FUNCTION public.'+q(fn)+'(p_scope text,p_actor text,p_command text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE\n'+declarations.join(';\n')+';\nBEGIN\n'+lines.join('\n')+'\nEND;\n$pia$;\nREVOKE ALL ON FUNCTION public.'+q(fn)+'(text,text,text,jsonb) FROM PUBLIC;\n';
@@ -360,12 +361,21 @@ export function compileAtomicCommandOperations(ir,api){
   wireScalar(api,req.command,'id');for(const p of b.parameters)wireScalar(api,req[p.name],p.type);
   const response=ep.responses['200'];
   if(Object.keys(response?.content??{}).join(',')!=='application/json')throw Error('Command response content');
-  const result=wireObject(api,response.content['application/json'].schema,['command','actor','effects']);
+  const result=wireObject(api,response.content['application/json'].schema,['command','actor','effects',...(b.plan.appendCollections.length?['collections']:[])]);
   wireScalar(api,result.command,'id');wireScalar(api,result.actor,'id');
   const effects=wireObject(api,result.effects,Object.keys(b.resultRows));
   for(const [alias,fields] of Object.entries(b.resultRows)){
    const row=wireObject(api,effects[alias],fields);
    for(const x of Object.values(row))wireScalar(api,x,'result');
+  }
+  if(b.plan.appendCollections.length){
+   const cs=wireObject(api,result.collections,b.plan.appendCollections.map(a=>a.table.slice('pia_append_'.length)));
+   for(const a of b.plan.appendCollections){
+    const items=derefWire(api,cs[a.table.slice('pia_append_'.length)]);
+    if(items?.type!=='array'||items.minItems!==1||items.maxItems!==a.countMax||items.nullable||items.anyOf||items.oneOf||items.allOf)throw Error('Command collection array wire');
+    const row=wireObject(api,items.items,a.columns.map(c=>c.name));
+    for(const x of Object.values(row))wireScalar(api,x,'int');
+   }
   }
  }
  return bindings;
@@ -381,7 +391,6 @@ export function atomicCommandRuntime(ir,api){
  if(!bindings.size)return null;
  if(bindings.size!==1)throw Error('Runtime supports exactly one command');
  const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
- if(spec.version==='atomic-command/v2')throw Error('Atomic append runtime not enabled');
  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
     e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)))||
     ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
@@ -396,10 +405,11 @@ export function atomicCommandRuntime(ir,api){
   requiredRead.push(read.capability);
  }
  const ddl=[
-  'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key));',
+  'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
   "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
   'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
   'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
+  ...atomicAppendStorage(b.plan),
   b.plan.ddl
  ];
  return {name,capability:op.capability,scopeColumns,parameters:b.parameters,requiredRead:[...new Set(requiredRead)].sort(),functionName:b.plan.functionName,ddl};
