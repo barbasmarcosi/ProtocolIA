@@ -25,13 +25,15 @@ export default function AtomicCommandPanel({resource,resources,auth,capabilities
   if(!validId(payload.command)||!spec.parameters.every(p=>(p.type==="id"?validId:validInt)(payload[p.name]))){
    setError("Revisá los identificadores y valores del comando.");return;
   }
-  setAttempt(payload);setBusy(true);setError("");setUnknown(false);
+  // Uncertainty belongs to the original attempt, not the latest HTTP response.
+  // A retry rejection cannot prove that an earlier request did not commit.
+  setAttempt(payload);setBusy(true);setError("");
   const c=new AbortController();running.current=c;
   try{
    const response=await authenticatedFetch(op.path,{method:"POST",headers:{Authorization:auth,"Content-Type":"application/json"},body:JSON.stringify(payload),signal:AbortSignal.any([c.signal,AbortSignal.timeout(15000)])});
    if([400,401,403,404,409].includes(response.status)){
     const messages={400:"Datos inválidos.",401:"Identidad no verificada.",403:"No tenés autorización.",404:"Registro no disponible.",409:"El comando no cumple las condiciones o entra en conflicto con una operación existente."};
-    setError(messages[response.status]+" Verificá los registros antes de iniciar otro comando.");return;
+    setError(messages[response.status]+(unknown?" El resultado anterior sigue sin confirmarse. Conservá el identificador y reintentá exactamente el mismo comando con una sesión autorizada.":" Verificá los registros antes de iniciar otro comando."));return;
    }
    if(!response.ok)throw Error("Respuesta no confirmada.");
    const value=await response.json(),aliases=[...new Set(spec.effects.map(e=>e.row))];
@@ -51,7 +53,7 @@ export default function AtomicCommandPanel({resource,resources,auth,capabilities
       throw Error("Filas no verificables.");
     }
    }
-   if(!c.signal.aborted){setResult(value);onCommitted?.();}
+   if(!c.signal.aborted){setResult(value);setUnknown(false);onCommitted?.();}
   }catch{
    if(!c.signal.aborted){setUnknown(true);setError("No pudimos confirmar el resultado. Conservá el identificador y los datos. Reintentá exactamente el mismo comando; no generes otro.");}
   }finally{if(running.current===c){running.current=null;setBusy(false);}}

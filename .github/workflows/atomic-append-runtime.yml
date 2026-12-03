@@ -1,7 +1,16 @@
 name: Atomic append generated disbursement acceptance
 on:
   push:
-    branches: [experiment/atomic-append-runtime]
+    branches: [experiment/atomic-append-runtime, fix/atomic-append-retry-uncertainty, main]
+    paths:
+      - '.github/workflows/atomic-append-runtime.yml'
+      - 'examples/vnext/credit-append-boundary/**'
+      - 'packages/adapters/**'
+      - 'packages/compiler/**'
+      - 'packages/cli/**'
+      - 'scripts/vnext/*atomic-append*'
+      - 'package-lock.json'
+      - 'package.json'
   workflow_dispatch:
 permissions:
   contents: read
