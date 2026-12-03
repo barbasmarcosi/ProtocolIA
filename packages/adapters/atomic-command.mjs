@@ -150,3 +150,110 @@ export function compileAtomicCommand(spec){
  if(ddl.length>64000)throw Error('Expanded command bound');
  return Object.freeze({functionName:fn,ddl,lockOrder:Object.freeze(ordered.map(r=>r.table))});
 }
+
+// Lower a closed logical binding to SQL identifiers exclusively from canonical IR.
+// Deliberately excludes mixed ownership, writable registries, alternate mutators,
+// generated columns, state initializers, and non-integer numeric fields.
+export const COMMAND_ID_PATTERN='^[A-Za-z0-9_-]{1,40}$';
+export const COMMAND_INTEGER_PATTERN='^(0|-?[1-9][0-9]*)$';
+const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.readCapability&&
+ f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&
+ !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField&&!f.pattern;
+const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
+const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
+export function bindAtomicCommand(entities,spec,anchor){
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects']);
+ if(spec.version!=='atomic-command/v1'||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
+ const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
+ const get=(e,n)=>e?.fields.find(f=>f.name===n);
+ if(!scope||!identity(get(scope,scope.publicIdentity),true)||get(scope,scope.publicIdentity).reference)throw Error('Invalid scope entity');
+ const parameters=spec.parameters.map(p=>{if(p.name==='command'||p.name==='actor'||p.name==='scope')throw Error('Reserved context parameter');return p;});
+ const rs=new Map(),participants=new Set([scope.name]);
+ for(const x of spec.resources){
+  shape(x,['alias','entity','scope','parameter','fields']);
+  const e=em.get(x.entity),key=get(e,e?.publicIdentity),sf=get(e,x.scope);
+  if(!e||!id(x.alias)||rs.has(x.alias)||participants.has(e.name)||!identity(key,true)||key.reference||
+     !identity(sf,false)||sf.reference?.target!==scope.name||sf.reference?.onDelete!=='restrict'||
+     e.uniqueWhen||e.uniqueTogether||e.overdueAlert||e.recipientIdentity||e.fields.some(f=>!clean(f)))
+    throw Error('Unsupported scoped resource');
+  array(x.fields,1,24);
+  if(new Set(x.fields).size!==x.fields.length)throw Error('Duplicate binding field');
+  const fields=new Map();
+  for(const name of x.fields){
+   const f=get(e,name),column=snake(name);
+   if(!id(column)||!f||f.unique||name===e.publicIdentity||name===x.scope)throw Error('Unsafe bound field');
+   let lowered;
+   if(f.reference&&identity(f,false)&&f.reference.onDelete==='restrict')lowered={name:column,type:'id'};
+   else if(f.type==='decimal'&&f.decimal?.scale===0&&f.decimal.precision<=30&&f.decimal.min!==undefined&&f.decimal.max!==undefined)
+    lowered={name:column,type:'int',min:f.decimal.min,max:f.decimal.max};
+   else if(f.type==='int32'&&Number.isInteger(f.min)&&Number.isInteger(f.max)&&!f.reference)
+    lowered={name:column,type:'int',min:String(f.min),max:String(f.max)};
+   else if(f.type==='string'&&f.choices?.length&&!f.reference)
+    lowered={name:column,type:'enum',values:f.choices.map(c=>c.value)};
+   else throw Error('Unsupported bound field type');
+   fields.set(name,lowered);
+  }
+  if(new Set([...fields.values()].map(f=>f.name)).size!==fields.size)throw Error('Column collision');
+  rs.set(x.alias,{entity:e,fields,parameter:x.parameter,scope:x.scope});
+  participants.add(e.name);
+ }
+ const roots=[...rs.entries()].filter(([,r])=>r.entity.name===anchor);
+ if(roots.length!==1)throw Error('Missing command anchor');
+ const [root,rr]=roots[0],targets=new Set();
+ const linkGuards=spec.links.map(l=>{
+  shape(l,['from','field','to']);
+  const to=rs.get(l.to),f=get(rr.entity,l.field);
+  if(l.from!==root||l.to===root||!to||targets.has(l.to)||!rr.fields.has(l.field)||f.reference?.target!==to.entity.name)throw Error('Unproven resource relationship');
+  targets.add(l.to);
+  return {op:'eq',a:{op:'field',row:root,field:l.field},b:{op:'param',name:to.parameter}};
+ });
+ if(targets.size!==rs.size-1)throw Error('Every secondary resource must be linked from anchor');
+ const resolveField=(row,name)=>{const f=rs.get(row)?.fields.get(name);if(!f)throw Error('Unknown bound field');return f;};
+ function expr(x,depth=0){
+  if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
+  if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
+  if(['param','integer','text'].includes(x.op))return x;
+  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
+ }
+ array(spec.guards,1,24);array(spec.effects,1,24);
+ const effects=spec.effects.map(e=>{
+  shape(e,['row','field','value']);const f=resolveField(e.row,e.field);
+  if(f.type==='id')throw Error('Reference effect forbidden');
+  return {row:e.row,field:f.name,value:expr(e.value)};
+ });
+ // Logical field names must already be portable for result properties. Do not
+ // silently change a client's wire or accept two names for the same field.
+ for(const r of rs.values())for(const [name,f] of r.fields)if(name!==f.name)throw Error('Nonportable result field');
+ const lowered={version:'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+  alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
+ })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects};
+ const plan=compileAtomicCommand(lowered);
+ const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
+ return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
+}
+export function validateAtomicCommandBindings(ir){
+ const commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined);
+ if(commands.length>8)throw Error('Too many commands');
+ const result=new Map(),names=new Set();
+ for(const o of commands){
+  shape(o.behavior,['kind','atomicCommand']);shape(o.behavior.atomicCommand,['profile','spec']);
+  if(o.behavior.kind!=='atomicCommand'||o.behavior.atomicCommand.profile!=='atomic-command-v1'||o.method!=='POST'||
+   !/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)||/\s/.test(o.path)||o.path.startsWith('/api/_protocolia')||o.path.startsWith('/api/auth')||
+   o.statuses.join(',')!=='200,400,401,403,404,409'||typeof o.capability!=='string'||o.capability==='public'||
+   !o.capability.endsWith('.command')||ir.operations.some(x=>x!==o&&(x.name===o.name||(x.path===o.path&&x.method===o.method))))throw Error('Invalid command operation');
+  const b=bindAtomicCommand(ir.entities,o.behavior.atomicCommand.spec,o.entity);
+  if(names.has(b.plan.functionName))throw Error('Duplicate function name');names.add(b.plan.functionName);
+  for(const entity of b.participants){
+   const ops=ir.operations.filter(x=>x.entity===entity&&x.behavior.kind!=='health');
+   if(ops.filter(x=>x.behavior.kind==='get').length!==1||ops.filter(x=>x.behavior.kind==='listPage').length!==1||
+     ops.some(x=>!['get','listPage','atomicCommand'].includes(x.behavior.kind)||x.capability==='public'||
+      (x.behavior.kind!=='atomicCommand'&&(x.capability===o.capability||!x.capability.endsWith('.read')))))throw Error('Unreviewed competing resource mutation or authority');
+  }
+  // A create on another entity with a multi-resource effect may also bypass
+  // the command. This first profile admits only pure read and command operations.
+  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
+  result.set(o.name,b);
+ }
+ return result;
+}
