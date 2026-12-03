@@ -101,3 +101,4 @@ jobs:
           done
           docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
           PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe.mjs
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe-renamed.mjs
