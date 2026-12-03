@@ -46,3 +46,32 @@ jobs:
       - run: npm ci
       - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
       - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
+  exact-table:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-credit-test
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare compiled exact-integer SQL against Python schedule oracle
+        env:
+          PGPASSWORD: disposable-credit-test
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node experiments/fineract-credit-grand-challenge/probe-exact-table.mjs
