@@ -20,7 +20,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     throw Error("Generated application directory required");
   const names=new Set(readdirSync(root));
   if(names.has("passport")||names.has("protocolia-passport-inputs")||
-     names.has("protocolia-passport-verify.mjs")||
+     names.has("protocolia-passport-verify.mjs")||names.has("protocolia-passport-runtime")||
      names.has("protocolia-contract-source")||
      names.has("protocolia-contract-source.lock.json")||
      names.has("protocolia-contract-source-verify.mjs")||
@@ -57,13 +57,23 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   const verified=verifyPassport(ir,dest,reqPath,decisionPath);
   if(generated.irSha256!==verified.irSha256)
     throw Error("Inconsistent Project Passport generated IR");
-  // The verifier has only Node built-in dependencies. Include the exact
-  // implementation used to check the bundle so the consumer can verify docs
-  // without a ProtocolIA checkout; the outer app seal covers this tool too.
+  // Copy only reviewed local verifier dependencies, byte-for-byte. Rewrite
+  // their static import paths, never evaluate or bundle consumer source.
+  // The complete runtime directory is covered by the outer ownership seal.
   const verifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "../../scripts/research/project-passport.mjs");
-  writeFileSync(join(root,"protocolia-passport-verify.mjs"),
-    checkedInput(verifier,"Passport verifier"),{flag:"wx"});
+  const dependencies=[["../../packages/adapters/exact-table.mjs","exact-table.mjs"],["../../packages/adapters/atomic-command.mjs","atomic-command.mjs"]];
+  let verifierSource=checkedInput(verifier,"Passport verifier").toString("utf8");
+  const runtime=join(root,"protocolia-passport-runtime");mkdirSync(runtime);
+  for(const [from,name] of dependencies){
+    const quoted=JSON.stringify(from);
+    if(verifierSource.split(quoted).length!==2)throw Error("Unreviewed Passport dependency import");
+    const dep=checkedInput(resolve(dirname(verifier),from),"Passport dependency");
+    if(/^\s*(?:import\s|export\s.*\sfrom\s)/m.test(dep.toString("utf8"))||/\bimport\s*\(/.test(dep.toString("utf8")))throw Error("Passport dependency must be standalone");
+    writeFileSync(join(runtime,name),dep,{flag:"wx"});
+    verifierSource=verifierSource.replace(quoted,JSON.stringify("./protocolia-passport-runtime/"+name));
+  }
+  writeFileSync(join(root,"protocolia-passport-verify.mjs"),verifierSource,{flag:"wx"});
   const sourceVerifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "contract-source-snapshot.mjs");
   writeFileSync(join(root,"protocolia-contract-source-verify.mjs"),
