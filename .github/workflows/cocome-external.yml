@@ -16,6 +16,7 @@ on:
       - 'examples/vnext/cocome-enterprise-integrated/**'
       - 'scripts/vnext/probe-enterprise-composition-preflight.mjs'
       - 'scripts/vnext/probe-cocome-enterprise-composed.mjs'
+      - 'scripts/vnext/probe-cocome-grouped-stock-browser.mjs'
       - 'scripts/vnext/probe-cocome-enterprise-native.mjs'
       - 'scripts/vnext/probe-grouped-stock-preflight.mjs'
       - 'experiments/cocome-enterprise-report/**'
@@ -348,6 +349,8 @@ jobs:
       - run: node_modules/.bin/tsp compile examples/vnext/cocome-enterprise-native
       - run: node scripts/vnext/probe-grouped-stock-preflight.mjs examples/vnext/cocome-enterprise-native/tsp-output
       - run: npm run app:build -- examples/vnext/cocome-enterprise-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-native-report" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-native-report" enterprise-native
 
   cocome-enterprise-integrated:

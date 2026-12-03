@@ -69,6 +69,8 @@ try {
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
     });
     if(report.error)throw report.error;assert.equal(report.status,0,'CoCoME generated report failed');
+    const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-grouped-stock-browser.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+    if(browser.error)throw browser.error;assert.equal(browser.status,0,'CoCoME enterprise report browser failed');
   }else if(process.argv[3]==='enterprise-report'){
     const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-report.mjs',import.meta.url)),root,project,join(scratch,'env')],{
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000
@@ -104,6 +106,8 @@ try {
   if(process.argv[3]==='enterprise-integrated'){
     const composed=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-enterprise-composed.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:process.argv[3]==='enterprise-integrated'?'yes':'no'},stdio:'inherit',timeout:180000});
     if(composed.error)throw composed.error;assert.equal(composed.status,0,'Enterprise composition failed');
+    const reportBrowser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-grouped-stock-browser.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes',COCOME_ENTERPRISE_INTEGRATED:'yes'},stdio:'inherit',timeout:180000});
+    if(reportBrowser.error)throw reportBrowser.error;assert.equal(reportBrowser.status,0,'Enterprise composed report browser failed');
   }
   if(['cash','integrated','receipt','enterprise-integrated'].includes(process.argv[3])){
     const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{
