@@ -7,7 +7,7 @@ async function req(method,path,body,statuses,credential=manager){
 }
 const create=(p,b,s=[201],c=manager)=>req('POST','/api/'+p,b,s,c);
 const get=(p,c=manager)=>req('GET','/api/'+p,undefined,[200],c);
-const branch={code:'TEST-1',name:'Synthetic branch'},customer={code:'FAKE-1',branchCode:branch.code,alias:'Synthetic customer'},policy={code:'DRAFT-1',name:'Synthetic draft',installments:12,periodDays:30,rateBps:125};
+const branch={code:'TEST-1',name:'Synthetic branch'},customer={code:'FAKE-1',branchCode:branch.code,displayName:'Synthetic customer'},policy={code:'DRAFT-1',name:'Synthetic draft',installments:12,periodDays:30,rateBps:125};
 for(const [p,b] of [['branches',branch],['customers',customer],['loan-policy-drafts',policy]]){
  assert.deepEqual(await create(p,b),b);
  assert.deepEqual(await get(p+'/'+b.code),b);
