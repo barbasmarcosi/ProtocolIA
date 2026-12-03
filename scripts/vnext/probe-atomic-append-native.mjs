@@ -66,7 +66,7 @@ sql([
  'CREATE TABLE pia_atomic_command_outcome(scope_key text NOT NULL,command_key text NOT NULL,actor_key text NOT NULL,operation text NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
  'CREATE TABLE cash_pool(id text PRIMARY KEY,branch text NOT NULL,available numeric(30,0) NOT NULL CHECK(available>=0));',
  "CREATE TABLE credit_case(id text PRIMARY KEY,branch text NOT NULL,pool text NOT NULL REFERENCES cash_pool(id),state text NOT NULL,amount numeric(30,0) NOT NULL,allocated numeric(30,0) NOT NULL,count integer NOT NULL,period integer NOT NULL,rate integer NOT NULL,fee integer NOT NULL,day integer NOT NULL);",
- "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql AS $BEGIN RAISE EXCEPTION 'IMMUTABLE'; END$;",
+ "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql AS $immutable$ BEGIN RAISE EXCEPTION 'IMMUTABLE'; END; $immutable$;",
  ...atomicAppendStorage(plan),
  plan.ddl,
  "INSERT INTO cash_pool VALUES ('P1','B1',100000),('P2','B1',20000);",
