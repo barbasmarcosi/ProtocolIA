@@ -77,3 +77,6 @@ Replace every placeholder before use. Run `docker compose --project-name pia_ope
 
 ### Packaging attempt 1
 Runs 47165023754 and 47165093767 failed at Project Passport creation because RESULTS.md was an unreviewed top-level source project entry. The source snapshot guard behaved as designed; no engine changes or bypass. Results are now kept in the allowed README.md. The acceptance assertions and contract remain unchanged.
+
+### Packaging attempt 2
+Run 47165882689: Spring extracted archive passed all functional tests and uploaded; Nest staging/ownership passed but Dockerfile COPY src/migrations failed because the empty directory was absent from the managed-file list. Packaging now explicitly preserves the required directory (without modifying the generated Dockerfile or engine). Same contract and acceptance tests. Exact final-head verification pending.
