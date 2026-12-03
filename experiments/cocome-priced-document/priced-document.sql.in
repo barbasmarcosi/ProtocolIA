@@ -1,0 +1,92 @@
+-- Experimental, neutral priced-document kernel. Disposable fixture only.
+-- No generated HTTP, authorization, provider, or distributed recovery claim.
+CREATE SCHEMA {{schema}};
+SET search_path = {{schema}}, pg_catalog;
+CREATE TABLE {{catalogTable}} (
+  {{idField}} text PRIMARY KEY,
+  {{scopeField}} text NOT NULL,
+  {{unitsField}} integer NOT NULL CHECK ({{unitsField}} BETWEEN 0 AND 1000000),
+  {{priceField}} bigint NOT NULL CHECK ({{priceField}} BETWEEN 1 AND 100000000)
+);
+CREATE TABLE {{documentTable}} (
+  {{idField}} text PRIMARY KEY,
+  {{scopeField}} text NOT NULL,
+  {{tenderField}} bigint NOT NULL CHECK ({{tenderField}} BETWEEN 0 AND 20000000000000),
+  {{totalField}} bigint NOT NULL CHECK ({{totalField}} BETWEEN 1 AND 20000000000000),
+  {{changeField}} bigint GENERATED ALWAYS AS ({{tenderField}}-{{totalField}}) STORED,
+  CHECK ({{tenderField}} >= {{totalField}})
+);
+CREATE TABLE {{lineTable}} (
+  {{parentField}} text NOT NULL REFERENCES {{documentTable}}({{idField}}),
+  {{referenceField}} text NOT NULL REFERENCES {{catalogTable}}({{idField}}),
+  {{unitsField}} integer NOT NULL CHECK ({{unitsField}} BETWEEN 1 AND 10000),
+  {{priceField}} bigint NOT NULL CHECK ({{priceField}} BETWEEN 1 AND 100000000),
+  {{subtotalField}} bigint GENERATED ALWAYS AS ({{unitsField}}*{{priceField}}) STORED,
+  PRIMARY KEY ({{parentField}},{{referenceField}})
+);
+-- Server-priced, exact minor-unit document. One statement is one transaction.
+-- A duplicate document ID is a conflict, not replay success.
+-- Strictly local sufficient-stock policy: not CoCoME offline/shortage semantics.
+CREATE FUNCTION {{functionName}}(p_id text, p_scope text, p_tender bigint, p_lines jsonb)
+RETURNS TABLE(total_minor bigint, change_minor bigint)
+LANGUAGE plpgsql
+SET search_path = {{schema}}, pg_catalog
+AS $$
+DECLARE
+  r record;
+  c {{catalogTable}}%ROWTYPE;
+  v_total bigint := 0;
+  v_price bigint;
+BEGIN
+  IF p_id IS NULL OR p_scope IS NULL OR length(p_id) NOT BETWEEN 1 AND 80
+      OR length(p_scope) NOT BETWEEN 1 AND 80 OR p_tender IS NULL
+      OR p_tender NOT BETWEEN 0 AND 20000000000000
+      OR p_lines IS NULL OR jsonb_typeof(p_lines) <> 'array' THEN
+    RAISE EXCEPTION 'invalid document' USING ERRCODE='22023';
+  END IF;
+  IF jsonb_array_length(p_lines) NOT BETWEEN 1 AND 20 THEN
+    RAISE EXCEPTION 'invalid line count' USING ERRCODE='22023';
+  END IF;
+  FOR r IN SELECT value AS line FROM jsonb_array_elements(p_lines) LOOP
+    IF jsonb_typeof(r.line) <> 'object' THEN
+      RAISE EXCEPTION 'invalid line' USING ERRCODE='22023';
+    END IF;
+    IF NOT (r.line ? 'catalogId' AND r.line ? 'units')
+       OR (SELECT count(*) FROM jsonb_object_keys(r.line)) <> 2
+       OR jsonb_typeof(r.line->'catalogId') <> 'string'
+       OR length(r.line->>'catalogId') NOT BETWEEN 1 AND 80
+       OR jsonb_typeof(r.line->'units') <> 'number'
+       OR (r.line->>'units') !~ '^([1-9][0-9]{0,3}|10000)$' THEN
+      RAISE EXCEPTION 'invalid line fields' USING ERRCODE='22023';
+    END IF;
+  END LOOP;
+  -- Serialize reuse of document identity before acquiring ordered catalog locks.
+  -- Hash collisions only cause additional serialization, never shared identity.
+  PERFORM pg_advisory_xact_lock(hashtextextended(p_id, 4297));
+  IF EXISTS (SELECT 1 FROM {{documentTable}} d WHERE d.{{idField}}=p_id) THEN
+    RAISE EXCEPTION 'duplicate document' USING ERRCODE='23505';
+  END IF;
+  FOR r IN
+    SELECT (value->>'catalogId') COLLATE "C" AS cid, sum((value->>'units')::integer)::integer AS n
+    FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1
+  LOOP
+    SELECT * INTO c FROM {{catalogTable}} WHERE {{idField}}=r.cid AND {{scopeField}}=p_scope FOR UPDATE;
+    IF NOT FOUND OR r.n > 10000 OR c.{{unitsField}} < r.n THEN
+      RAISE EXCEPTION 'unknown, out-of-scope or insufficient catalog row' USING ERRCODE='23514';
+    END IF;
+    v_total := v_total + c.{{priceField}}*r.n;
+  END LOOP;
+  IF p_tender < v_total THEN
+    RAISE EXCEPTION 'insufficient tender' USING ERRCODE='23514';
+  END IF;
+  INSERT INTO {{documentTable}}({{idField}},{{scopeField}},{{tenderField}},{{totalField}}) VALUES(p_id,p_scope,p_tender,v_total);
+  FOR r IN
+    SELECT (value->>'catalogId') COLLATE "C" AS cid, sum((value->>'units')::integer)::integer AS n
+    FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1
+  LOOP
+    UPDATE {{catalogTable}} SET {{unitsField}}={{unitsField}}-r.n WHERE {{idField}}=r.cid AND {{scopeField}}=p_scope RETURNING {{priceField}} INTO STRICT v_price;
+    INSERT INTO {{lineTable}}({{parentField}},{{referenceField}},{{unitsField}},{{priceField}}) VALUES(p_id,r.cid,r.n,v_price);
+  END LOOP;
+  RETURN QUERY SELECT v_total,p_tender-v_total;
+END;
+$$;
