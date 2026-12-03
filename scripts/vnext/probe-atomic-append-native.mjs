@@ -47,7 +47,10 @@ assert.throws(()=>validateAtomicCommandBindings(altered));
 const invalidApi=structuredClone(api);invalidApi.components.schemas.AllocationInput.properties.case_id.type='number';assert.throws(()=>compileAtomicCommandOperations(ir,invalidApi));
 const out=mkdtempSync(resolve('examples/vnext/.append-denial-'));
 try{
- for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/Atomic append runtime not enabled/);
+ for(const [name,generate] of [['nest',nest],['spring',spring]]){
+  const bad=structuredClone(api);bad.components.schemas.AppendRow0.properties.principal.type='number';assert.throws(()=>generate(ir,bad,join(out,name+'-invalid')));
+  generate(ir,api,join(out,name));
+ }
  assert.throws(()=>diffContracts(ir,ir));
 }finally{rmSync(out,{recursive:true,force:true});}
 const args=['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'];
@@ -87,6 +90,7 @@ const golden=spawnSync('python',['-c','import sys,json;sys.path.insert(0,"experi
 assert.equal(golden.status,0,golden.stderr);
 const persisted=JSON.parse(sql("SELECT jsonb_agg(jsonb_build_object('number',number::text,'day',day::text,'principal',principal::text,'interest',interest::text,'fee',fee::text) ORDER BY ordinal)::text FROM pia_append_installment WHERE command_key='OK';"));
 assert.deepEqual(persisted,JSON.parse(golden.stdout));
+assert.deepEqual(JSON.parse(outcome).collections.installment,persisted);
 assert.equal(sql("SELECT string_agg(signed_amount::text,',' ORDER BY account_code) FROM pia_append_posting WHERE command_key='OK';"),'10001,-10001');
 assert.equal(sql(statement('OK','C1')),outcome);
 assert.equal(sql("SELECT count(*) FROM pia_append_installment WHERE command_key='OK';"),'3');
@@ -104,4 +108,4 @@ assert.equal(sql("SELECT count(*) FROM pia_append_posting;"),'6');
 assert.equal(sql("SELECT count(*) FROM (SELECT command_key FROM pia_append_posting GROUP BY command_key HAVING sum(signed_amount)<>0)t;"),'0');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome;"),'3');
 assert.equal(sql("SELECT sum(principal) FROM pia_append_installment;"),'30001');
-console.log('ATOMIC_APPEND_NATIVE_PASS (real TypeSpec/IR/OpenAPI, 10 compiler rejects, 1 IR and 1 wire reject, mandatory pool link, persisted oracle schedule, balanced signed postings, idempotent retry, generated immutable collection storage, deferred outcome FK, invalid dates, final append failure and corrupted row rollback, 4-way shared cash race; native SQL fixture only; generated HTTP denied)');
+console.log('ATOMIC_APPEND_NATIVE_PASS (real TypeSpec/IR/OpenAPI, 10 compiler rejects, 1 IR and 1 wire reject, mandatory pool link, persisted oracle schedule, balanced signed postings, idempotent retry, generated immutable collection storage, deferred outcome FK, invalid dates, final append failure and corrupted row rollback, 4-way shared cash race; native SQL fixture; both generators emitted; HTTP separate)');
