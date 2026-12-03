@@ -1,4 +1,4 @@
-name: Atomic command composition native boundary
+name: Atomic command composition native and generated runtime
 on:
   push:
     branches: [experiment/atomic-command-composition-native]
@@ -41,3 +41,34 @@ jobs:
           PGPASSWORD: disposable-atomic-native
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: node scripts/vnext/probe-atomic-command-composition.mjs
+  runtime:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-composed-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-composed" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-composed"
+        env:
+          PROTOCOLIA_COMPOSITION_TEST: 'yes'

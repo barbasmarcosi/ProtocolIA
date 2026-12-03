@@ -6,8 +6,8 @@ const validInt=v=>typeof v==="string"&&v.length<=32&&/^(0|-?[1-9][0-9]*)$/.test(
 const exactKeys=(v,names)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).length===names.length&&names.every(n=>Object.hasOwn(v,n));
 const label=n=>n.replaceAll("_"," ").replace(/^./,s=>s.toUpperCase());
 const newId=()=>globalThis.crypto?.randomUUID?.()??"";
-export default function AtomicCommandPanel({resource,resources,auth,capabilities,onCommitted}){
- const op=resource.operations.atomicCommand,spec=op?.behavior?.atomicCommand?.spec;
+export default function AtomicCommandPanel({operation,resource,resources,auth,capabilities,onCommitted}){
+ const op=operation??resource.operations.atomicCommand,spec=op?.behavior?.atomicCommand?.spec;
  const participants=spec?[spec.scopeEntity,...spec.resources.map(r=>r.entity)]:[];
  const permitted=Boolean(["atomic-command/v1","atomic-command/v2"].includes(spec?.version)&&capabilities.includes(op.capability)&&participants.every(name=>{
   const r=resources.find(x=>x.entity.name===name);

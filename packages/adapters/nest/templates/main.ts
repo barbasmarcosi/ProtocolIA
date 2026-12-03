@@ -36,7 +36,7 @@ type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type Operation={exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={atomicCommand?:AtomicCommand;entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
 class Problem extends Error{
@@ -924,8 +924,8 @@ class RuntimeService{
     return response.rows[0];
   }
   private async atomicCommand(op:Operation,body:unknown,query:Record<string,unknown>,session:{username:string;capabilities:string[];tenant?:string}):Promise<unknown>{
-    const p=spec.atomicCommand;
-    if(!p||p.name!==op.name)throw Error("Missing atomic command plan");
+    const p=(spec.atomicCommands??(spec.atomicCommand?[spec.atomicCommand]:[])).find(c=>c.name===op.name);
+    if(!p)throw Error("Missing atomic command plan");
     if(p.requiredRead.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related resource read authority");
     const scope=this.trustedTenant(session.tenant);
     const validId=(v:unknown):v is string=>typeof v==="string"&&v.length>=1&&v.length<=40&&!/[^A-Za-z0-9_-]/.test(v);

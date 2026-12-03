@@ -386,9 +386,7 @@ export function compileAtomicCommandOperations(ir,api){
 // Authenticated subject and organization enter through existing session
 // verification, never through the public DTO. This is application-level
 // scoping, not a database-RLS or production IAM assertion.
-// Native composition only. A shared graph and scoped command namespace are
-// required; adapters must not expose multiple commands until their independent
-// authorization and dispatch are implemented.
+// Compose validated plans over a shared graph and scoped command namespace.
 export function atomicCommandComposition(ir,api){
  const bindings=compileAtomicCommandOperations(ir,api);
  if(!bindings.size)return null;

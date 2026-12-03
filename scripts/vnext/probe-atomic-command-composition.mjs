@@ -32,7 +32,8 @@ const addOp=(src,spec,model='ReviewResult')=>src.replace(' @route("/health")',
  ' op reviewCredit(@body input:AllocationInput):'+model+' | Invalid | Unauthenticated | Forbidden | Missing | Conflict;\n @route("/health")');
 const expanded=source.replace('active:"active"','active:"active", reviewed:"reviewed"');
 assert.notEqual(expanded,source);
-const {ir,api}=compile(addOp(expanded,second));
+const accumulated=readFileSync(resolve("examples/vnext/credit-composed-boundary/contracts/main.tsp"),"utf8");
+const {ir,api}=compile(accumulated);
 validateIr(ir);
 const composition=atomicCommandComposition(ir,api);
 assert.equal(composition.commands.length,2);
@@ -42,7 +43,7 @@ assert.deepEqual(byName.disburseCredit.plan.lockOrder,byName.reviewCredit.plan.l
 assert.equal(composition.ddl.filter(s=>s.startsWith('CREATE TABLE public.pia_atomic_command_outcome')).length,1);
 assert.throws(()=>atomicCommandRuntime(ir,api),/exactly one command/);
 const out=mkdtempSync(resolve('examples/vnext/.composition-denial-'));
-try{for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/exactly one command/);}
+try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,join(out,name));}
 finally{rmSync(out,{recursive:true,force:true});}
 const duplicate=structuredClone(original);duplicate.name='review_credit';
 const collision=compile(addOp(expanded,duplicate,'AllocationResult'));
@@ -107,4 +108,4 @@ assert.equal(sql("SELECT state FROM credit_case WHERE id='C2';"),'active');
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'88999');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='RACE';"),'1');
 assert.equal(sql("SELECT count(*) FROM pia_append_installment WHERE command_key='RACE';"),'3');
-console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; concurrent cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters fail closed)');
+console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; concurrent cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters emit the shared command graph)');
