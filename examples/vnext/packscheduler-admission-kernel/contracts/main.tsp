@@ -2,7 +2,7 @@ import "@typespec/http";
 import "@protocolia/domain";
 using TypeSpec.Http;
 using ProtocolIA.Domain;
-@service(#{title:"PackScheduler admission kernel — database layer only"})
+@service(#{title:"PackScheduler self-service admission"})
 namespace PackSchedulerKernel;
 
 model Health {status:string;}
@@ -63,3 +63,17 @@ op createCourse(@body input:CourseInput): {@statusCode _:201; @body item:Course;
 op getCourse(@path code:string): Course | Missing | Unauthorized | Forbidden;
 @route("/api/courses") @get @behavior("listPage","Course") @capability("catalog.read")
 op listCourse(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0): CoursePage | Invalid | Unauthorized | Forbidden;
+
+// Explicit self-service authority. Operators must bind this capability to users;
+// declaring it grants no production identity provider permissions.
+model CourseSelector {
+  @pattern("^[A-Za-z]{1,4}[0-9]{3}[A-Za-z]?$") name:string;
+  @pattern("^[0-9]{3}$") section:string;
+}
+enum MembershipState { enrolled, waitlisted }
+model Membership { course:CourseSelector; state:MembershipState; }
+@route("/api/me/enrollments") @post @behavior("admitSelf","Course") @capability("enrollment.self")
+op enroll(@body input:CourseSelector): {@statusCode _:201; @body membership:Membership;} | Invalid | Unauthorized | Forbidden | Missing | Conflict;
+@route("/api/me/enrollments/{name}/{section}") @delete @behavior("withdrawSelf","Course") @capability("enrollment.self")
+op withdraw(@path @pattern("^[A-Za-z]{1,4}[0-9]{3}[A-Za-z]?$") name:string,
+  @path @pattern("^[0-9]{3}$") section:string): {@statusCode _:204;} | Invalid | Unauthorized | Forbidden | Missing;

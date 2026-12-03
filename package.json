@@ -8,7 +8,7 @@
     "packages/adapters/jhipster"
   ],
   "scripts": {
-    "check:packscheduler": "npm run build:vnext && node --test tests/vnext/admission-request.test.mjs tests/vnext/admission-policy.test.mjs tests/vnext/inclusive-comparison.test.mjs tests/vnext/packscheduler-review-contract.test.mjs",
+    "check:packscheduler": "npm run build:vnext && node --test tests/vnext/admission-http.test.mjs tests/vnext/admission-request.test.mjs tests/vnext/admission-policy.test.mjs tests/vnext/inclusive-comparison.test.mjs tests/vnext/packscheduler-review-contract.test.mjs",
     "build:vnext": "tsc -p packages/contracts/tsconfig.json && tsc -p packages/adapters/jhipster/tsconfig.json && tsc -p packages/compiler/tsconfig.json",
     "compile:taller": "npm run build:vnext && tsp compile examples/vnext/taller && node tests/vnext/verify-ir.mjs",
     "check:vnext": "npm run build:vnext && node tests/vnext/prepare-fixtures.mjs && node --test tests/vnext/*.test.mjs && npm run compile:gauge",

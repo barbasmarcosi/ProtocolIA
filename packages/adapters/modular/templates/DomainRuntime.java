@@ -342,6 +342,7 @@ public class DomainRuntime {
     Manifest.Op matched = null;
     String publicKey = null;
     String adjustmentKey = null;
+    String admissionSection = null;
     for (var op : Manifest.OPS) {
       if (!op.method().equals(request.getMethod())) continue;
       String pattern = op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}", "([^/]+)");
@@ -349,6 +350,8 @@ public class DomainRuntime {
       if (matcher.matches()) {
         matched = op;
         if (matcher.groupCount() > 0) publicKey = URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8);
+        if (matched.kind().equals("withdrawSelf") && matcher.groupCount() == 2)
+          admissionSection = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
         if (matched.kind().equals("lookupExactAdjustment") && matcher.groupCount() == 2)
           adjustmentKey = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
         break;
@@ -410,6 +413,26 @@ public class DomainRuntime {
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
     switch (matched.kind()) {
+      case "admitSelf", "withdrawSelf" -> {
+        boolean withdraw=matched.kind().equals("withdrawSelf");
+        if(!query.isEmpty()||(withdraw&&body!=null&&!body.isEmpty()))
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"invalid_input");
+        Map<String,Object> selectors=withdraw?Map.of("name",publicKey,"section",admissionSection):body;
+        try {
+          result=AdmissionCommand.execute(user==null?null:user.getName(),
+            user==null?List.of():user.getAuthorities().stream().map(a->a.getAuthority()).toList(),
+            matched.capability(),Manifest.ADMISSION_SQL.get(matched.name()),withdraw,selectors,
+            (sql,actor,name,section)->{
+              try{return jdbc.queryForObject(sql,new MapSqlParameterSource().addValue("actor",actor)
+                .addValue("name",name).addValue("section",section),String.class);}
+              catch(DataAccessException e){
+                for(Throwable cause=e;cause!=null;cause=cause.getCause())
+                  if(cause instanceof SQLException database)throw database;
+                throw new SQLException("internal_error","XX000");
+              }
+            });
+        }catch(AdmissionCommand.Failure e){throw new ResponseStatusException(HttpStatus.valueOf(e.status),e.getMessage());}
+      }
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
       case "sumRelated" -> result = sumRelated(matched,publicKey);
@@ -475,9 +498,9 @@ public class DomainRuntime {
         result=record;
       }
     }
-    int status = Set.of("create","adjustExact").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
+    int status = Set.of("admitSelf","create","adjustExact").contains(matched.kind()) ? 201 : Set.of("withdrawSelf","delete").contains(matched.kind()) ? 204 : 200;
     var response=ResponseEntity.status(status);
-    if(matched.kind().equals("lookupExactAdjustment"))response.header("Cache-Control","no-store");
+    if(Set.of("admitSelf","withdrawSelf","lookupExactAdjustment").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
       response.header("ETag","\""+number.intValue()+"\"");
     return response.body(result);

@@ -30,8 +30,22 @@ export function compileAdmissionPolicy(ir, policy) {
   for(const entity of [resource,participant]) {
     identifier(entity.publicIdentity);
     if(!required(entity,entity.publicIdentity,'string').unique) throw Error('Admission requires unique identity');
-    if(ir.operations.some(op=>op.entity===entity.name&&!['create','get','listPage','health'].includes(op.behavior.kind)))
+    if(ir.operations.some(op=>op.entity===entity.name&&!['create','get','listPage','health',...(entity===resource?['admitSelf','withdrawSelf']:[])].includes(op.behavior.kind)))
       throw Error('Admission resource and participant inputs must be immutable');
+  }
+  if(ir.operations.some(op=>op.behavior.kind==='create'&&op.capability===op.entity.toLowerCase()+'.write.tenant')||
+     [resource,participant].some(e=>e.fields.some(f=>f.ownerManaged)))
+    throw Error('Admission does not support owner-managed or tenant-scoped entities');
+  for(const op of ir.operations.filter(op=>['admitSelf','withdrawSelf'].includes(op.behavior.kind))) {
+    const admit=op.behavior.kind==='admitSelf';
+    if(op.entity!==resource.name || Object.keys(op.behavior).length!==1 ||
+       !op.capability || op.capability==='public' ||
+       !/^[A-Za-z][A-Za-z0-9_.:-]{0,127}$/.test(op.capability) ||
+       op.method!==(admit?'POST':'DELETE') ||
+       op.path!==(admit?'/api/me/enrollments':'/api/me/enrollments/{name}/{section}') ||
+       ![admit?201:204,400,401,403,404,...(admit?[409]:[])].every(s=>op.statuses.includes(s)) ||
+       policy.groupField!=='name'||policy.sectionField!=='section')
+      throw Error('Invalid self-admission operation '+op.name);
   }
   const resourceFields=['groupField','sectionField','capacityField','costField','daysField','startField','endField'];
   if(new Set(resourceFields.map(k=>policy[k])).size!==resourceFields.length || resourceFields.some(k=>policy[k]===resource.publicIdentity))

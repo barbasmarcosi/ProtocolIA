@@ -14,7 +14,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["admitSelf","withdrawSelf","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -1217,6 +1217,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
       (x):x is number => typeof x === "number").sort((a,b)=>a-b);
     if (!statuses.some((x)=>x>=200 && x<300)) {
       reject("http-status",op.name+" is missing a success status",op);continue;
+    }
+    if(kind==="admitSelf"||kind==="withdrawSelf"){
+      const admit=kind==="admitSelf";
+      const body=http.parameters.body;
+      const payload=body?.type;
+      const selectors=admit&&payload?.kind==="Model"?payload.properties:op.parameters.properties;
+      if(!entity.admissionPolicy || f!==undefined || input!==undefined || auditFields ||
+         http.verb!==(admit?"post":"delete") ||
+         http.path!==(admit?"/api/me/enrollments":"/api/me/enrollments/{name}/{section}") ||
+         (admit?(body?.bodyKind!=="single"||op.parameters.properties.size!==1):body!==undefined) ||
+         selectors.size!==2 || ["name","section"].some(key=>{
+           const prop=selectors.get(key);return !prop||prop.optional||typeOfField(prop)?.type!=="string";
+         }) || ![admit?201:204,400,401,403,404,...(admit?[409]:[])].every(s=>statuses.includes(s))){
+        reject("admission-http",op.name+" requires self-only selectors and an admission policy",op);continue;
+      }
     }
     if(kind==="lookupExactAdjustment"){
       const writers=relevant.filter(candidate=>

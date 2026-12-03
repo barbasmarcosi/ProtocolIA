@@ -1,9 +1,9 @@
 # PackScheduler admission transaction kernel
 
-This is a **database-layer increment**, not a complete PackScheduler application.
-The source emits the same admission functions through NestJS and modular Spring.
-The generated catalog/student endpoints do not expose enrollment or withdrawal.
-Do not present their generated CRUD UI as the finished product.
+This is a **bounded self-service admission increment**, not a complete PackScheduler
+application. The source emits admission SQL plus authenticated enrollment and
+withdrawal handlers through NestJS and modular Spring. The generated CRUD UI does
+not yet expose enrollment controls; it is not the finished product.
 
 The policy implements admission, bounded FIFO waiting, reserved credit totals,
 weekly time conflicts, withdrawal and promotion. Both enrolled and waiting rows
@@ -15,8 +15,7 @@ Membership changes and event records commit or roll back together.
 
 ```sh
 npm ci
-npm run build:vnext
-node --test tests/vnext/admission-policy.test.mjs
+npm run check:packscheduler
 ```
 
 The test compiles TypeSpec, generates both targets, and executes each target's
@@ -37,12 +36,13 @@ when promotion's event insert fails. The policy validation/evolution test passed
   additive evolution refuses adding/removing/changing the policy.
 - A policy-wide database row lock serializes enrollment changes. This intentionally
   favors correctness over throughput. Only READ COMMITTED is supported.
-- Actor identity is a function argument for the future authenticated adapter to
-  supply. The SQL kernel is **not** an authentication boundary. No HTTP ownership
-  or role-enforcement claim is made by these tests. Functions use SECURITY INVOKER
+- Actor identity is supplied by the generated authenticated handler, never the
+  body. The SQL kernel by itself is **not** an authentication boundary. The SQL
+  tests alone do not establish HTTP ownership or role enforcement. Functions use SECURITY INVOKER
   and revoke PUBLIC execution; runtime grants are not introduced here.
 - Course `code` is a technical row identity; admission looks up the unique
-  `name,section` pair. Actor IDs must eventually be bound to trusted identities.
+  `name,section` pair. Student IDs must match the trusted authentication subject. Provisioning identities
+  and assigning provider capabilities remain operator responsibilities.
 - Days use a bitmask (Monday=1 through Friday=16); zero means arranged. Times are
   minutes since midnight; arranged rows use zero for both times. Import/export
   conversion from the original specification is not implemented.
@@ -52,15 +52,38 @@ when promotion's event insert fails. The policy validation/evolution test passed
 - Direct privileged SQL modification of catalog, quotas or memberships is outside
   the kernel's guarantees. The generated API forbids their mutation paths.
 
-Next: authenticated HTTP commands using these generated functions, independent
-PostgreSQL connections for last-seat/cross-course races, then generated enrollment
-UI and end-to-end acceptance. Preserve the unresolved requirements in
-`../packscheduler-context/README.md`.
+## Self-service HTTP commands
 
-The transport helper in `packages/adapters/admission-request.mjs` now validates
-the two course selectors, accepts actor identity only as a separate trusted
-argument, rejects extra payload fields, and maps recognized SQL failures to
-public error codes. Both generated-SQL tests use its argument binding. Separate
-tests check spoofed identity fields and error redaction. **The generated HTTP
-controllers are not wired to this helper yet**; these checks do not establish
-HTTP authentication or authorization. Spring still needs an equivalent binding.
+- `POST /api/me/enrollments`: exact JSON `{ "name": "CSC217", "section": "001" }`;
+  returns 201 with `{course: {name, section}, state: "enrolled" | "waitlisted"}`.
+- `DELETE /api/me/enrollments/{name}/{section}`: no body or query; returns 204
+  without exposing the promoted participant. Missing membership returns 404.
+- Both declare `enrollment.self`. They take the actor from the existing verified
+  server session, reject supplied actor fields and check capability before SQL.
+  The fixture declares authority but does not provision users or alter production
+  identity-provider grants. The existing opt-in demo manager has all declared
+  capabilities; the scoped demo user can be limited to `enrollment.self`.
+- Known business conflicts return 409; unknown database errors are redacted.
+  This executable slice uses the existing adapters' `message` error envelope;
+  the review-only proposal's separate `code` field is not yet implemented.
+- Both adapters reject request/response drift before generation. This bounded
+  transport profile uses the PackScheduler name/section syntax. Owner-managed
+  and tenant-scoped admission profiles are rejected, not silently combined.
+
+Reproduce actual HTTP/PostgreSQL acceptance (requires Docker):
+
+```sh
+npm run app:build -- examples/vnext/packscheduler-admission-kernel --target nestjs --out /tmp/packscheduler-nest
+node scripts/vnext/probe-packscheduler.mjs /tmp/packscheduler-nest
+```
+
+Repeat with `--target modular-spring` and a fresh directory. The probe creates a
+random isolated Compose project with fictitious users and removes its volumes
+in `finally`. It checks actual authentication/capability rejection, actor spoofing,
+last-seat races, credit races, self-withdrawal and FIFO promotion. It uses explicit
+demo Basic authentication; it does not certify production OIDC configuration.
+The recovery workflow runs this probe on both targets after the focused checks.
+
+Next: generated enrollment UI and full UC0–UC25 acceptance. Preserve unresolved
+requirements in `../packscheduler-context/README.md`. See the PR's exact CI runs
+for observed HTTP results; adding a workflow is not evidence that it passed.
