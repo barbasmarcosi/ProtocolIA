@@ -1,3 +1,5 @@
+import {assertAdmissionOpenApi} from "../admission-http.mjs";
+import {compileAdmissionPolicy} from "../admission-policy.mjs";
 import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
@@ -113,6 +115,9 @@ export function generate(ir, openapi, outDir) {
       assertComputedProduct(f,e);
       assertComputedRoundedProduct(f,e);
       assertComputedDiscountedTotal(f,e);
+      if(f.comparisonInclusive!==undefined&&
+         (typeof f.comparisonInclusive!=="boolean"||f.greaterThanField===undefined))
+        throw Error("Invalid inclusive comparison "+e.name+"."+f.name);
       if(f.greaterThanField!==undefined){
         const source=e.fields.find(x=>x.name===f.greaterThanField);
         if(!source||source===f||!source.required||source.nullable||
@@ -141,10 +146,17 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["admitSelf","withdrawSelf","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {admitSelf:"POST",withdrawSelf:"DELETE",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {admitSelf:201,withdrawSelf:204,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
+  const admissionEntities=ir.entities.filter(e=>e.admissionPolicy);
+  if(admissionEntities.length>1)throw Error("Only one admission policy is supported");
+  for(const op of ir.operations)assertAdmissionOpenApi(ir,openapi,op);
+  const admissions=admissionEntities.map(e=>{
+    if(e.admissionPolicy.resourceEntity!==e.name)throw Error("Misbound admission policy");
+    return compileAdmissionPolicy(ir,e.admissionPolicy);
+  });
   const inboxes=compileRecipientInboxes(ir);
   const relatedSums=compileRelatedSums(ir);
   const detailSums=compileDetailSums(ir);
@@ -178,7 +190,7 @@ export function generate(ir, openapi, outDir) {
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):
-        !requiresKey && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
+        !requiresKey && placeholders.length!==0 && op.behavior.kind!=="ackNotification" && op.behavior.kind!=="withdrawSelf")
       throw Error("Unexpected route placeholders in " + op.name);
     const routeKey=op.method+" "+op.path;
     if(routes.has(routeKey))throw Error("Duplicate HTTP route: "+routeKey);
@@ -317,6 +329,8 @@ export function generate(ir, openapi, outDir) {
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
       const expected=["create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
+      const admission=["admitSelf","withdrawSelf"].includes(op.behavior.kind);
+      if(admission&&!writeCaps.includes(op.capability))writeCaps.push(op.capability);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
         if(op.behavior.kind==="adjustExact")assertExactAdjustment(ir,openapi,op,exactReconciliations);
@@ -334,7 +348,7 @@ export function generate(ir, openapi, outDir) {
         if(!writeCaps.includes(op.capability))writeCaps.push(op.capability);
       }else if(op.behavior.kind==="transition"&&transitionAuthority?.allowed.get(op.name)===op.capability){
         // Per-operation CAS authority is allowed only for the approved DAG.
-      }else if(!reviewedAdjustment&&op.capability!==expected)throw Error("Inconsistent capability on "+op.name);
+      }else if(!reviewedAdjustment&&!admission&&op.capability!==expected)throw Error("Inconsistent capability on "+op.name);
     }
   }
   readCaps.push(...new Set(inboxes.map(r=>r.readCapability)));
@@ -366,7 +380,7 @@ export function generate(ir, openapi, outDir) {
     "  private Manifest() {}",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
-    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability) {}",
+    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,boolean comparisonInclusive,String readCapability) {}",
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
     "  public record Reserve(String stockTable,String stockKeyColumn,String availableColumn,String referenceField,String amountField,String stockWriteCapability) {}",
@@ -400,6 +414,14 @@ export function generate(ir, openapi, outDir) {
         ].join(",")+")").join(",")+")"].join(",")+
       "))").join(",\n"),
     "  );",
+    "  public static final java.util.Map<String,String> ADMISSION_SQL=java.util.Map.ofEntries(",
+    ops.filter(op=>["admitSelf","withdrawSelf"].includes(op.behavior.kind)).map(op=>{
+      const plan=compileAdmissionPolicy(ir,entityMap.get(op.entity).admissionPolicy);
+      const sql=(op.behavior.kind==="admitSelf"?plan.admitSql:plan.withdrawSql)
+        .replace("$1",":actor").replace("$2",":name").replace("$3",":section");
+      return "    java.util.Map.entry("+j(op.name)+","+j(sql)+")";
+    }).join(",\n"),
+    "  );",
     "  public record Op(String name,String method,String path,String entity,String kind,String capability,String field,String input,int inputMin,int inputMax,int limitDefault,int limitMin,int limitMax,int offsetDefault,int offsetMax,String fromState,String toState,Reserve reserve,Reserve release,ExactDebit exactDebit,ExactReverse exactReverse,MoveUnits moveUnits,ReverseUnits reverseUnits,MoveBatch moveBatch,MoveBatch reverseBatch,CreateDetails createDetails,List<String> audit) {}",
     "  public static final List<String> READ_CAPABILITIES=List.of("+readCaps.map(j).join(",")+");",
     "  public static final List<String> WRITE_CAPABILITIES=List.of("+writeCaps.map(j).join(",")+");",
@@ -417,6 +439,7 @@ export function generate(ir, openapi, outDir) {
         n(f.decimal?.precision),n(f.decimal?.scale),f.decimal?.min!==undefined?j(f.decimal.min):"null",f.decimal?.max!==undefined?j(f.decimal.max):"null",
         f.afterField!==undefined?j(f.afterField):"null",
         f.greaterThanField!==undefined?j(f.greaterThanField):"null",
+        Boolean(f.comparisonInclusive),
         f.readCapability!==undefined?j(f.readCapability):"null"
       ].join(",")+")").join(",\n");
       const owned=ownerScopes.get(e.name);
@@ -530,7 +553,7 @@ export function generate(ir, openapi, outDir) {
   });
   classes.push(mapped.join(",\n"),"  );","}");
   write(base+"Manifest.java",classes.join("\n")+"\n");
-  for(const filename of ["ContractApplication.java","SecurityConfig.java","DomainRuntime.java","TenantSqlRouting.java","HumanSqlRouting.java","BffSession.java","BffKeyring.java","BffHttpSessionConfig.java","ProviderWebhookVerifier.java"]) copy(base+filename,filename);
+  for(const filename of ["AdmissionCommand.java","ContractApplication.java","SecurityConfig.java","DomainRuntime.java","TenantSqlRouting.java","HumanSqlRouting.java","BffSession.java","BffKeyring.java","BffHttpSessionConfig.java","ProviderWebhookVerifier.java"]) copy(base+filename,filename);
   copy("pom.xml","pom.xml");
   copy("src/main/resources/application.properties","application.properties");
   copy("src/main/resources/db/migration/V2__protocolia_bff_http_session.sql","BffHttpSessionSchema.sql");
@@ -629,7 +652,7 @@ export function generate(ir, openapi, outDir) {
     const compared=e.fields.filter(f=>f.greaterThanField!==undefined).map(f=>{
       const col=snake(f.name),source=snake(f.greaterThanField);
       return "  CONSTRAINT ck_gt_"+table+"_"+col+" CHECK ("+
-        col+" IS NULL OR "+col+" > "+source+")";
+        col+" IS NULL OR "+col+(f.comparisonInclusive?" >= ":" > ")+source+")";
     });
     const versioned=ops.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
     const checked=auditedTransitionAuthority(ir,e,
@@ -657,7 +680,7 @@ export function generate(ir, openapi, outDir) {
     "CREATE INDEX idx_protocolia_audit_resource ON protocolia_audit_event (entity_name,resource_id,id);");
   const queryIndexDdl=new Set(queryPlans.flatMap(x=>x.plan.ddl));
   sql.push(...queryIndexDdl);
-  sql.push(...overdueSchemaSql(overdueRules),...recipientInboxSql(inboxes),
+  sql.push(...admissions.map(p=>p.ddl),...overdueSchemaSql(overdueRules),...recipientInboxSql(inboxes),
     ...exactAdjustmentJournalSql(exactReconciliations),
     ...exactAdjustmentWriteSql(ir,exactReconciliations),
     ...providerEnvelopeInboxSql(exactReconciliations));

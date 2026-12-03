@@ -1,0 +1,54 @@
+name: PackScheduler recovery
+on:
+  push:
+    branches: [recovery/packscheduler-remote]
+  pull_request:
+    paths:
+      - 'packages/**'
+      - 'examples/vnext/packscheduler-*/**'
+      - 'tests/vnext/admission-*.test.mjs'
+      - 'tests/vnext/inclusive-comparison.test.mjs'
+      - 'tests/vnext/packscheduler-review-contract.test.mjs'
+      - 'scripts/vnext/probe-packscheduler.mjs'
+      - 'package*.json'
+      - '.github/workflows/packscheduler-recovery.yml'
+permissions:
+  contents: read
+jobs:
+  kernel:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: npm run check:packscheduler
+
+  http-postgres:
+    needs: kernel
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: npm run app:build -- examples/vnext/packscheduler-admission-kernel --target ${{ matrix.target }} --out "${{ runner.temp }}/packscheduler"
+      - run: node scripts/vnext/probe-packscheduler.mjs "${{ runner.temp }}/packscheduler"

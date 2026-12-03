@@ -5,6 +5,7 @@ export const $lib = createTypeSpecLibrary({
   name:"@protocolia/domain",
   diagnostics:{},
   state:{
+    admissionPolicy: {description:"Immutable resource admission with reserved limits, weekly slots and FIFO waiting"},
     entity: {description:"ProtocolIA entity contract metadata"},
     publicIdentity: {description:"ProtocolIA publicIdentity contract metadata"},
     unique: {description:"ProtocolIA unique contract metadata"},
@@ -58,6 +59,9 @@ export const $lib = createTypeSpecLibrary({
 
 function entity(context: DecoratorContext, target: Model): void {
   context.program.stateMap($lib.stateKeys.entity).set(target, {});
+}
+function admissionPolicy(context: DecoratorContext, target: Model, policy: Record<string,unknown>): void {
+  context.program.stateMap($lib.stateKeys.admissionPolicy).set(target,{...policy,resourceEntity:target.name});
 }
 
 function publicIdentity(context: DecoratorContext, target: ModelProperty): void {
@@ -134,7 +138,12 @@ function afterField(context: DecoratorContext, target: ModelProperty, field: str
   context.program.stateMap($lib.stateKeys.afterField).set(target,{field});
 }
 function greaterThanField(context: DecoratorContext, target: ModelProperty, field: string): void {
-  context.program.stateMap($lib.stateKeys.greaterThanField).set(target,{field});
+  const state=context.program.stateMap($lib.stateKeys.greaterThanField);
+  state.set(target,{field,conflict:state.has(target)});
+}
+function atLeastField(context: DecoratorContext, target: ModelProperty, field: string): void {
+  const state=context.program.stateMap($lib.stateKeys.greaterThanField);
+  state.set(target,{field,inclusive:true,conflict:state.has(target)});
 }
 
 function requiredWhen(context: DecoratorContext, target: ModelProperty, field: string, equals: string): void {
@@ -273,6 +282,7 @@ function overdueAlert(context: DecoratorContext, target: Model, dueField: string
 export const $decorators = {
   "ProtocolIA.Domain": {
     entity,
+    admissionPolicy,
     publicIdentity,
     ownerIdentity,
     readCapability,
@@ -297,6 +307,7 @@ export const $decorators = {
     forbidWhen,
     afterField,
     greaterThanField,
+    atLeastField,
     exactDecimal,
     transition,
     reserve,

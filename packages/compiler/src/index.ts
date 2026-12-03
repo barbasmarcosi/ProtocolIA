@@ -6,6 +6,7 @@ import {
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
 import { readDomainDecorator } from "@protocolia/domain";
+import {compileAdmissionPolicy} from "../../adapters/admission-policy.mjs";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
   type IrOperation } from "@protocolia/jhipster";
 
@@ -13,7 +14,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["admitSelf","withdrawSelf","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -66,6 +67,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
       ...(spec.max!==undefined?{max:String(spec.max)}:{})}}:{}),
     ...(metadata(p,"afterField",prop)?{afterField:String(metadata(p,"afterField",prop)?.field)}:{}),
     ...(metadata(p,"greaterThanField",prop)?{greaterThanField:String(metadata(p,"greaterThanField",prop)?.field)}:{}),
+    ...(metadata(p,"greaterThanField",prop)?.inclusive===true?{comparisonInclusive:true}:{}),
     ...(metadata(p,"requiredWhen",prop)?{requiredWhen:{
       field:String(metadata(p,"requiredWhen",prop)?.field),
       equals:String(metadata(p,"requiredWhen",prop)?.equals)
@@ -224,10 +226,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-after-field",m.name+"."+end.name+
           " must be a UTC date-time after a required, nonnullable sibling UTC date-time",m);
     }
-    // Strict comparison remains typed and fail-closed, never an expression string.
+    // Numeric comparison remains typed and fail-closed, never an expression string.
     for(const greater of fields.filter(f=>f.greaterThanField!==undefined)){
       const source=fields.find(f=>f.name===greater.greaterThanField);
-      if(!greater.greaterThanField||!/^[A-Za-z][A-Za-z0-9_]*$/.test(greater.greaterThanField)||
+      if(metadata(p,"greaterThanField",m.properties.get(greater.name)!)?.conflict||
+        !greater.greaterThanField||!/^[A-Za-z][A-Za-z0-9_]*$/.test(greater.greaterThanField)||
         !source||source===greater||!source.required||source.nullable||
         source.greaterThanField||source.computedSum||source.reference||
         !((source.type==="int32"&&greater.type==="int32")||
@@ -236,7 +239,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         greater.initial!==undefined||greater.computedSum||greater.requiredWhen||
         metadata(p,"publicIdentity",m.properties.get(greater.name)!))
         reject("invalid-greater-than-field",m.name+"."+greater.name+
-          " must be an int32 or exact decimal strictly greater than a required sibling of the same type",m);
+          " requires one numeric comparison against a required sibling of the same type",m);
     }
     // A multiplication is exact only when the output scale and precision are
     // statically sufficient. PostgreSQL computes the value, not React/JS floats.
@@ -445,6 +448,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(metadata(p,"admissionPolicy",m)?{admissionPolicy:metadata(p,"admissionPolicy",m) as unknown as NonNullable<IrEntity["admissionPolicy"]>}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
@@ -1213,6 +1217,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
       (x):x is number => typeof x === "number").sort((a,b)=>a-b);
     if (!statuses.some((x)=>x>=200 && x<300)) {
       reject("http-status",op.name+" is missing a success status",op);continue;
+    }
+    if(kind==="admitSelf"||kind==="withdrawSelf"){
+      const admit=kind==="admitSelf";
+      const body=http.parameters.body;
+      const payload=body?.type;
+      const selectors=admit&&payload?.kind==="Model"?payload.properties:op.parameters.properties;
+      if(!entity.admissionPolicy || f!==undefined || input!==undefined || auditFields ||
+         http.verb!==(admit?"post":"delete") ||
+         http.path!==(admit?"/api/me/enrollments":"/api/me/enrollments/{name}/{section}") ||
+         (admit?(body?.bodyKind!=="single"||op.parameters.properties.size!==1):body!==undefined) ||
+         selectors.size!==2 || ["name","section"].some(key=>{
+           const prop=selectors.get(key);return !prop||prop.optional||typeOfField(prop)?.type!=="string";
+         }) || ![admit?201:204,400,401,403,404,...(admit?[409]:[])].every(s=>statuses.includes(s))){
+        reject("admission-http",op.name+" requires self-only selectors and an admission policy",op);continue;
+      }
     }
     if(kind==="lookupExactAdjustment"){
       const writers=relevant.filter(candidate=>
@@ -2130,6 +2149,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("overdue-terminal",e.name+" overdue terminal state must be declared by a transition",
         models.find(m=>m.name===e.name)!);
     }
+  }
+  const admissionEntities=entities.filter(e=>e.admissionPolicy);
+  if(admissionEntities.length>1)
+    reject("admission-policy-count","Only one admission policy per application is supported",models[0]);
+  for(const e of admissionEntities){
+    try{compileAdmissionPolicy({irVersion:"vnext-a0.1",namespace:"validation",entities,operations},e.admissionPolicy!);}
+    catch(error){reject("invalid-admission-policy",String(error),models.find(m=>m.name===e.name)!);}
   }
   if (invalid) return undefined;
   return {

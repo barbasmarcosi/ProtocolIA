@@ -1,3 +1,4 @@
+import {executeAdmission,AdmissionFailure} from "./admission";
 import {Controller,Get,Post,Inject,Injectable,Module,NestModule,RequestMapping,RequestMethod,Req,Res} from "@nestjs/common";
 import {NestFactory} from "@nestjs/core";
 import {NestExpressApplication} from "@nestjs/platform-express";
@@ -12,7 +13,7 @@ import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhook
 import "reflect-metadata";
 import contract from "./manifest.json";
 
-type Field={name:string;column:string;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+type Field={name:string;column:string;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string;comparisonInclusive?:boolean};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
 type Reserve={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceField:string;quantityField:string;stockWriteCapability:string};
@@ -28,7 +29,7 @@ type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
-type Operation={query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={admissionSql?:string;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -150,10 +151,10 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
       const scale=Math.max(f.decimal!.scale,start.decimal!.scale);
       const end=decimalUnits(endValue,f.decimal!.scale)*10n**BigInt(scale-f.decimal!.scale);
       const begin=decimalUnits(startValue,start.decimal!.scale)*10n**BigInt(scale-start.decimal!.scale);
-      if(end<=begin)throw invalidField(f,"invalid_comparison");
+      if(f.comparisonInclusive?end<begin:end<=begin)throw invalidField(f,"invalid_comparison");
     }else{
       if(typeof source!=="number"||!Number.isInteger(source))throw invalidField(start,"invalid_type");
-      if((body[f.name] as number)<=source)throw invalidField(f,"invalid_comparison");
+      if(f.comparisonInclusive?(body[f.name] as number)<source:(body[f.name] as number)<=source)throw invalidField(f,"invalid_comparison");
     }
   }
   return body;
@@ -2032,6 +2033,18 @@ class RuntimeService{
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){
+        case "admitSelf":case "withdrawSelf":{
+          if(Object.keys(req.query??{}).length || (op.kind==="withdrawSelf"&&req.body!==undefined&&
+             (!isRecord(req.body)||Object.keys(req.body).length)))throw new Problem(400,"invalid_input");
+          if(!op.admissionSql)throw new Error("Missing admission SQL");
+          try{data=await executeAdmission(session.username,session.capabilities,op.capability,
+            op.admissionSql,op.kind==="withdrawSelf",op.kind==="admitSelf"?req.body:req.params,
+            (sql,args)=>this.sqlPool().query(sql,args));}
+          catch(error){if(error instanceof AdmissionFailure)throw new Problem(error.status,error.message);throw error;}
+          res.setHeader("Cache-Control","no-store");
+          if(op.kind==="withdrawSelf"){res.status(204).send();return;}
+          break;
+        }
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
         case "sumRelated":data=await this.sumRelated(op,identity);break;
@@ -2070,7 +2083,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(op.kind==="lookupExactAdjustment")res.setHeader("Cache-Control","no-store");
-      res.status(["create","adjustExact"].includes(op.kind)?201:200).json(data);
+      res.status(["admitSelf","create","adjustExact"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
