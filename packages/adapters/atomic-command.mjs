@@ -312,7 +312,8 @@ export function bindAtomicCommand(entities,spec,anchor){
 // to a single validated atomic append command. It does NOT enable that runtime.
 // Every identifier is logical contract metadata; no caller SQL or arbitrary
 // mutator path. A more expressive workflow must introduce a new profile.
-const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const canonicalShape=x=>Array.isArray(x)?x.map(canonicalShape):x&&typeof x==='object'?Object.fromEntries(Object.keys(x).sort().map(k=>[k,canonicalShape(x[k])])):x;
+const same=(a,b)=>JSON.stringify(canonicalShape(a))===JSON.stringify(canonicalShape(b));
 const fieldExpr=(row,field)=>({op:'field',row,field});
 const integerExpr=value=>({op:'integer',value:String(value)});
 const textExpr=value=>({op:'text',value});

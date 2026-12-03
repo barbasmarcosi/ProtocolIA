@@ -67,7 +67,7 @@ export interface IrOperation {
   method: string;
   path: string;
   behavior: {
-    kind: "atomicCommand" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "atomicCommand" | "streamPayment" | "streamReversal" | "streamClose" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     from?: string;
@@ -172,6 +172,9 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
     const detail: Record<IrOperation["behavior"]["kind"], string> = {
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
+      streamPayment: "Requires checked unified stream runtime",
+      streamReversal: "Requires checked unified stream runtime",
+      streamClose: "Requires checked unified stream runtime",
       atomicCommand: "Guarded multi-resource command requires independently verified transaction runtime",
       exactTablePreview: "Exact integer projection requires checked ProtocolIA runtime",
       completedOrderDurationPage: "Completed-order duration requires ProtocolIA checked report runtime",

@@ -6,7 +6,7 @@ import {
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
-import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
+import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN,STREAM_KINDS,streamWire} from "../../adapters/atomic-command.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
   type IrOperation } from "@protocolia/jhipster";
@@ -15,7 +15,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","streamPayment","streamReversal","streamClose","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -509,6 +509,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
     // This intentionally accepts only an explicit, bounded string-integer wire contract.
+    if(STREAM_KINDS.includes(kind)){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type,wire=streamWire(kind);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const matches=(m:Type|undefined,fields:Record<string,string>)=>m?.kind==="Model"&&m.properties.size===Object.keys(fields).length&&Object.entries(fields).every(([name,k])=>{
+        const f=m.properties.get(name);
+        return !!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&getPattern(p,f)===(k==="id"?COMMAND_ID_PATTERN:COMMAND_INTEGER_PATTERN)&&getMinLength(p,f)===1&&getMaxLength(p,f)===(k==="id"?40:32);
+      });
+      const extras=["atomicCommand","exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(!matches(dto,wire.input)||!variants.some(v=>matches(v,wire.output))||dto?.kind!=="Model"||diagnostics.length||http.verb!=="post"||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||statuses.join(",")!=="200,400,401,403,404,409"||!cap.name.endsWith(".command")||behavior.field!==undefined||behavior.input!==undefined||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-stream-command",op.name+" requires closed stream command wire and distinct authority",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:kind as Kind},capability:cap.name,statuses,request:dto.name});continue;
+    }
     const atomic=metadata(p,"atomicCommand",op);
     if(kind==="atomicCommand"||atomic){
       const [http,diagnostics]=getHttpOperation(p,op);
