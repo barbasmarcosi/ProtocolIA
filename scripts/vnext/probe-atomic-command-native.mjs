@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {readFileSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
-import {validateAtomicCommandBindings,compileAtomicCommandOperations} from '../../packages/adapters/atomic-command.mjs';
+import {validateAtomicCommandBindings,compileAtomicCommandOperations,atomicCommandRuntime} from '../../packages/adapters/atomic-command.mjs';
 import {validateIr} from '../research/project-passport.mjs';
 import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
 import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
@@ -66,7 +66,14 @@ badAPI(x=>x.components.schemas.PoolEffects.properties.available.type='integer');
 badAPI(x=>x.paths[op.path].post.responses['201']={description:'invalid'});
 const out=mkdtempSync(resolve('examples/vnext/.atomic-no-runtime-'));
 try{
- for(const [name,generate] of [['nest',nest],['spring',spring]])assert.throws(()=>generate(ir,api,join(out,name)),/Atomic command runtime not enabled/);
+ const runtime=atomicCommandRuntime(ir,api);
+ assert.deepEqual(runtime.scopeColumns,{Branch:'id',CreditCase:'branch',CashPool:'branch'});
+ assert.deepEqual(runtime.requiredRead,['branches.read','cases.read','pools.read']);
+ for(const [name,generate] of [['nest',nest],['spring',spring]]){
+  const invalid=structuredClone(api);invalid.components.schemas.AllocationInput.properties.command.maxLength=41;
+  assert.throws(()=>generate(ir,invalid,join(out,name+'-invalid')));
+  generate(ir,api,join(out,name));
+ }
  assert.throws(()=>diffContracts(ir,ir));
 }finally{rmSync(out,{recursive:true,force:true});}
 const args=['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'];
@@ -94,4 +101,4 @@ assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome;"),'1');
 run('OK','P2','B1','CLERK','IDEMPOTENCY_CONFLICT');
 run('OK','P1','B1','OTHER','IDEMPOTENCY_CONFLICT');
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='P2';"),'100000');
-console.log('ATOMIC_NATIVE_BOUNDARY_PASS (real TypeSpec/IR, 12 compiler rejects, 5 IR rejects, 6 OpenAPI rejects, mandatory FK binding, wrong same-scope pool denied, idempotent command, no generator/HTTP/evolution enabled)');
+console.log('ATOMIC_NATIVE_BOUNDARY_PASS (real TypeSpec/IR, 12 compiler rejects, 5 IR rejects, 6 OpenAPI rejects, mandatory FK binding, wrong same-scope pool denied, idempotent command, both generators emitted; unsupported evolution rejected; HTTP separate)');
