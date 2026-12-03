@@ -404,3 +404,24 @@ export function atomicCommandRuntime(ir,api){
  ];
  return {name,capability:op.capability,scopeColumns,parameters:b.parameters,requiredRead:[...new Set(requiredRead)].sort(),functionName:b.plan.functionName,ddl};
 }
+
+// Storage for private derived collections. Only the command may append;
+// a deferrable FK ties each row to the immutable outcome created at commit.
+// No public write/read route, no independent lifecycle, no domain entity.
+export function atomicAppendStorage(plan){
+ if(!Array.isArray(plan?.appendCollections)||plan.appendCollections.length>4)throw Error('Invalid append storage');
+ return plan.appendCollections.flatMap(a=>{
+  if(!id(a.table)||!a.table.startsWith('pia_append_')||!Number.isInteger(a.countMax)||a.countMax<1||a.countMax>256)throw Error('Invalid append storage name/count');
+  const cols=a.columns.map(c=>{
+   const lo=num(c.min),hi=num(c.max);
+   if(lo>hi||['scope_key','command_key','actor_key','ordinal'].includes(c.name))throw Error('Invalid append storage column');
+   return q(c.name)+' numeric NOT NULL CHECK (trunc('+q(c.name)+')='+q(c.name)+' AND '+q(c.name)+' BETWEEN '+literal(lo)+' AND '+literal(hi)+')';
+  });
+  const table='public.'+q(a.table);
+  return [
+   'CREATE TABLE '+table+' (scope_key VARCHAR(40) NOT NULL,command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 1 AND '+a.countMax+'),'+cols.join(',')+',PRIMARY KEY(scope_key,command_key,ordinal),FOREIGN KEY(scope_key,command_key,actor_key) REFERENCES public.pia_atomic_command_outcome(scope_key,command_key,actor_key) DEFERRABLE INITIALLY DEFERRED);',
+   'CREATE TRIGGER pia_append_immutable BEFORE UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
+   'CREATE TRIGGER pia_append_truncate BEFORE TRUNCATE ON '+table+' FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();'
+  ];
+ });
+}
