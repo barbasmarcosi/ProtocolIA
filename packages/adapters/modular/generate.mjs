@@ -1,3 +1,4 @@
+import {compileGroupedStock} from "../grouped-stock.mjs";
 import {runtimePricedDocument} from "../priced-document-candidate.mjs";
 import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
@@ -143,11 +144,12 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const inboxes=compileRecipientInboxes(ir);
+  const groupedStock=compileGroupedStock(ir,openapi);
   const relatedSums=compileRelatedSums(ir);
   const detailSums=compileDetailSums(ir);
   const exactDebits=compileExactDebits(ir);
@@ -175,7 +177,7 @@ export function generate(ir, openapi, outDir) {
     }
     const key=bound.publicIdentity;
     const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]);
-    const requiresKey=["get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","replaceDetails","delete"].includes(op.behavior.kind);
+    const requiresKey=["groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","replaceDetails","delete"].includes(op.behavior.kind);
     if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="lookupExactAdjustment"?
@@ -382,6 +384,10 @@ export function generate(ir, openapi, outDir) {
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
     "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern) {}",
     "  public record QuerySpec(String projection,String source,String order,List<QueryFilter> filters) {}",
+    "  public record GroupedStock(String sql,List<String> requiredRead) {}",
+    "  public static final java.util.Map<String,GroupedStock> GROUPED_STOCK=java.util.Map.ofEntries(",
+    [...groupedStock.entries()].map(([name,p])=>"    java.util.Map.entry("+j(name)+",new GroupedStock("+j(p.sqlSpring)+",List.of("+p.requiredRead.map(j).join(",")+")))").join(",\\n"),
+    "  );",
     "  public record RelatedSum(String sql,String childReadCapability) {}",
     "  public record ExactReconciliation(String parentEntity,String sql,String childReadCapability,String openingField,String availableField,List<String> chargeSources,boolean serverOnly) {}",
     "  public static final java.util.Map<String,ExactReconciliation> EXACT_RECONCILIATIONS=java.util.Map.ofEntries(",
@@ -441,7 +447,7 @@ export function generate(ir, openapi, outDir) {
     if(b.kind==="atomicIncrement"){
       const range=inputBounds(openapi,op);mn=range.minimum;mx=range.maximum;
     }
-    if(["listPage","queryPage","auditPage","inboxPage"].includes(b.kind)){
+    if(["groupedStockPage","listPage","queryPage","auditPage","inboxPage"].includes(b.kind)){
       const l=queryParameter(openapi,op,"limit");
       const o=queryParameter(openapi,op,"offset");
       ld=l.default;lmin=l.minimum;lmax=l.maximum;od=o.default;om=o.maximum;

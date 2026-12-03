@@ -95,6 +95,7 @@ namespace ProtocolIA.Domain {
   // Candidate typed local priced-document semantics; runtime support is gated separately.
   extern dec pricedDocument(target: Operation, catalogEntity: valueof string, childEntity: valueof string,
     bindings: valueof string);
+  extern dec groupedStock(target: Operation, bindings: valueof string);
   extern dec frozenReceipt(target: Operation, bindings: valueof string);
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,

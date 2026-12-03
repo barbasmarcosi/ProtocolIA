@@ -13,7 +13,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -505,6 +505,43 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    const groupedStock=metadata(p,"groupedStock",op);
+    if(kind==="groupedStockPage"||groupedStock){
+      const keys=["enterprise","store","stock","enterpriseRef","storeRef","group","quantity"] as const;
+      const values=typeof groupedStock?.bindings==="string"?groupedStock.bindings.split(","):[];
+      const c=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const store=declared.get(c.store),stock=declared.get(c.stock);
+      const get=(e:IrEntity|undefined,n:string)=>e?.fields.find(f=>f.name===n);
+      const clean=(f:IrField|undefined)=>!!f&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.initial&&!f.choices&&!f.pattern;
+      const fk=(f:IrField|undefined,e:IrEntity|undefined)=>!!e&&clean(f)&&f?.type==="string"&&!f.unique&&f.reference?.target===e.name&&f.reference.onDelete==="restrict";
+      const amount=get(stock,c.quantity),group=get(stock,c.group);
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const params=op.parameters.properties;
+      const bounded=(n:string,min:number,max:number)=>{const f=params.get(n);return !!f&&f.optional&&typeOfField(f)?.type==="int32"&&getMinValue(p,f)===min&&getMaxValue(p,f)===max;};
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>{
+        if(v.kind!=="Model"||v.properties.size!==4)return false;
+        const items=v.properties.get("items"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
+        const required=(m:typeof v,k:string,t:string)=>{const f=m.properties.get(k);return !!f&&!f.optional&&typeOfField(f)?.type===t;};
+        return !!items&&!items.optional&&row?.kind==="Model"&&row.properties.size===2&&required(row,"product","string")&&required(row,"units","string")&&
+          required(v,"total","string")&&required(v,"limit","int32")&&required(v,"offset","int32");
+      });
+      const other=["frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="groupedStockPage"||!groupedStock||values.length!==keys.length||values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
+        c.enterprise!==entity.name||!store||!stock||new Set([entity.name,store.name,stock.name]).size!==3||
+        [entity,store,stock].some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||
+        !fk(get(store,c.enterpriseRef),entity)||!fk(get(stock,c.storeRef),store)||!clean(group)||group?.type!=="string"||group.unique||group.reference||
+        !clean(amount)||amount?.type!=="int32"||amount.min!==0||!Number.isInteger(amount.max)||amount.unique||amount.reference||
+        stock.uniqueTogether?.join(",")!==[c.storeRef,c.group].join(",")||
+        diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||
+        [...http.path.matchAll(/\\{([^}]+)\\}/g)].map(x=>x[1]).join(",")!==entity.publicIdentity||
+        params.size!==3||!params.has(entity.publicIdentity)||!bounded("limit",1,50)||!bounded("offset",0,1000000)||
+        statuses.join(",")!=="200,400,401,403,404"||!success||cap.name==="public"||behavior.field!==undefined||behavior.input!==undefined||other.some(k=>!!metadata(p,k,op))){
+        reject("invalid-grouped-stock",op.name+" requires a scoped two-FK grouped stock report with exact string totals",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"groupedStockPage",groupedStock:{...c,profile:"grouped-stock-local-v0"}},capability:cap.name,statuses});continue;
+    }
     const receipt=metadata(p,"frozenReceipt",op);
     if(kind==="receiveFrozenOrder"||receipt){
       const keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"] as const;

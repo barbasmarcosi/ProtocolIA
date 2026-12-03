@@ -414,6 +414,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
+      case "groupedStockPage" -> result = groupedStockPage(matched,publicKey,query,user);
       case "sumRelated" -> result = sumRelated(matched,publicKey);
       case "sumDetails" -> result = sumDetails(matched,publicKey);
       case "reconcileExact" -> result = reconcileExact(matched,publicKey);
@@ -678,6 +679,17 @@ public class DomainRuntime {
     return Map.of("totalUnits",String.valueOf(rows.get(0).get("totalUnits")));
   }
 
+  private Map<String,Object> groupedStockPage(Manifest.Op op,String id,Map<String,String> query,Authentication user){
+    var p=Manifest.GROUPED_STOCK.get(op.name());
+    if(p==null||user==null||p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(id==null||id.isBlank()||id.length()>40||!Set.of("limit","offset").containsAll(query.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    int limit,offset;try{limit=Integer.parseInt(query.getOrDefault("limit","25"));offset=Integer.parseInt(query.getOrDefault("offset","0"));}catch(NumberFormatException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
+    if(limit<1||limit>50||offset<0||offset>1000000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var args=new MapSqlParameterSource().addValue("identity",id).addValue("limit",limit).addValue("offset",offset);
+    String json=jdbc.queryForObject("SELECT ("+p.sql()+")::text",args,String.class);
+    if(json==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    return new tools.jackson.databind.json.JsonMapper().readValue(json,Map.class);
+  }
   private Map<String,Object> sumRelated(Manifest.Op op,String id){
     if(id==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     var plan=Manifest.RELATED_SUMS.get(op.name());

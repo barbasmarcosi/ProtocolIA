@@ -30,7 +30,8 @@ type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;c
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
 type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
 type FrozenReceipt={functionName:string;order:string;version:string;confirmation:string;required:string[]};
-type Operation={frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type GroupedStock={sqlNest:string;requiredRead:string[]};
+type Operation={groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -916,6 +917,16 @@ class RuntimeService{
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
+  }
+  private async groupedStockPage(op:Operation,id:string,query:Record<string,unknown>,caps:string[]):Promise<unknown>{
+    const p=op.groupedStock;if(!p)throw Error("Missing grouped stock plan");
+    if(!p.requiredRead.every(c=>caps.includes(c)))throw new Problem(403,"Insufficient report authority");
+    if(typeof id!=="string"||!id.trim()||id.length>40||Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Invalid report input");
+    const integer=(v:unknown,def:number)=>{if(v===undefined)return def;if(typeof v!=="string"||!/^[-]?[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v)))throw new Problem(400,"Invalid report bounds");return Number(v);};
+    const limit=integer(query.limit,25),offset=integer(query.offset,0);
+    if(limit<1||limit>50||offset<0||offset>1000000)throw new Problem(400,"Invalid report bounds");
+    const r=await this.sqlPool().query(p.sqlNest,[id,limit,offset]);
+    const value=Object.values(r.rows[0]??{})[0];if(value==null)throw new Problem(404,"Enterprise not found");return value;
   }
   private async sumDetails(op:Operation,id:string):Promise<{totalUnits:string}>{
     const plan=op.detailSum;
@@ -2081,6 +2092,7 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "groupedStockPage":data=await this.groupedStockPage(op,identity,req.query??{},session.capabilities);break;
         case "sumRelated":data=await this.sumRelated(op,identity);break;
         case "sumDetails":data=await this.sumDetails(op,identity);break;
         case "reconcileExact":data=await this.reconcileExact(op,identity);break;

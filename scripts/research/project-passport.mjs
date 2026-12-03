@@ -6,7 +6,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} f
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -38,6 +38,12 @@ export function validateIr(ir){
   check(["GET","POST","PUT","PATCH","DELETE"].includes(op.method),"invalid method");
   check(typeof op.path==="string"&&/^\/[A-Za-z0-9_{}\/.-]*$/.test(op.path),"unsafe path");
   check(typeof op.capability==="string"&&/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(op.capability),"invalid capability");
+  if(op.behavior.kind==="groupedStockPage"){
+   const c=op.behavior.groupedStock,keys=["enterprise","store","stock","enterpriseRef","storeRef","group","quantity"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="grouped-stock-local-v0"&&op.method==="GET"&&op.capability!=="public","invalid grouped stock metadata");
+   for(const k of keys)id(c[k],"grouped stock binding");
+   check(c.enterprise===op.entity&&[c.enterprise,c.store,c.stock].every(n=>names.has(n)),"unresolved grouped stock resources");
+  }else check(op.behavior.groupedStock===undefined,"unexpected grouped stock metadata");
   if(op.behavior.kind==="receiveFrozenOrder"){
    const c=op.behavior.frozenReceipt,keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"];
    check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="local-frozen-v1"&&op.method==="POST"&&op.capability!=="public","invalid frozen receipt metadata");
