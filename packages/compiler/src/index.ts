@@ -525,7 +525,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
-      const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!):undefined;
+      const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!)??undefined:undefined;
       const confirmation=props?.get(c.confirmation);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
       const model=models.find(m=>m.name===entity.name);
