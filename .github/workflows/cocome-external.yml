@@ -116,4 +116,16 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run build:vnext
-      - run: node scripts/vnext/probe-priced-contract.mjs
+      - name: Check compiled contract and execute candidate SQL in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node scripts/vnext/probe-priced-contract.mjs
