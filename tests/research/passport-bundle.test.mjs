@@ -168,3 +168,23 @@ test("root agent guidance is protected and existing instructions are preserved",
   writeFileSync(join(app,"AGENTS.md"),"changed");
   assert.throws(()=>verifyApp(app),/Managed files modified/);
 }));
+
+test("portable exact-table verifier includes checked dependency and rejects drift",()=>fixture(({app,options})=>{
+ const contract=ir();
+ contract.operations.push({name:"getProduct",entity:"Product",method:"GET",path:"/api/products/{sku}",behavior:{kind:"get"},capability:"product.read",statuses:[200,401,403,404]});
+ contract.operations.push({name:"preview",entity:"Product",method:"POST",path:"/api/preview",capability:"product.read",statuses:[200,400,401,403],
+  behavior:{kind:"exactTablePreview",exactTable:{profile:"exact-table-v1",spec:{version:"exact-table/v1",parameters:[{name:"count",min:"1",max:"4"}],count:"count",guards:[],columns:[{name:"index",min:"0",max:"3",expression:{op:"index"}}]}}}});
+ const irPath=join(app,"protocolia-contract-ir.json");writeFileSync(irPath,JSON.stringify(contract));
+ bundlePassport(app,options);const seal=sealApp(app);verifyApp(app);
+ const dependency="protocolia-passport-runtime/exact-table.mjs";
+ assert.ok(seal.files[dependency]);
+ assert.deepEqual(readFileSync(join(app,dependency)),readFileSync(resolve("packages/adapters/exact-table.mjs")));
+ const args=["protocolia-passport-verify.mjs","verify","--ir","protocolia-contract-ir.json","--out","passport"];
+ const run=()=>spawnSync(process.execPath,args,{cwd:app,encoding:"utf8"});
+ const result=run();assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+ contract.operations.at(-1).behavior.exactTable.spec.parameters[0].min="0";
+ writeFileSync(irPath,JSON.stringify(contract));
+ const bad=run();assert.notEqual(bad.status,0);assert.match(bad.stderr,/Unbounded rows/);
+ writeFileSync(join(app,dependency),readFileSync(join(app,dependency),"utf8")+"\n// drift\n");
+ assert.throws(()=>verifyApp(app),/Managed files modified/);
+}));
