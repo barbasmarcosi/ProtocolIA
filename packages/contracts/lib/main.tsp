@@ -1,6 +1,20 @@
 import "../dist/index.js";
 using TypeSpec.Reflection;
 namespace ProtocolIA.Domain {
+  model AdmissionPolicy {
+    participantEntity: string;
+    groupField: string;
+    sectionField: string;
+    capacityField: string;
+    costField: string;
+    limitField: string;
+    daysField: string;
+    startField: string;
+    endField: string;
+    waitlistCapacity: int32;
+  }
+  // Database transaction policy; does not itself expose HTTP operations.
+  extern dec admissionPolicy(target: Model, policy: valueof AdmissionPolicy);
   extern dec recipientIdentity(target: Model);
   extern dec entity(target: Model);
   extern dec publicIdentity(target: ModelProperty);
@@ -44,6 +58,8 @@ namespace ProtocolIA.Domain {
   extern dec afterField(target: ModelProperty, field: valueof string);
   // Strict exact decimal or int32 comparison against a required sibling of the same scalar family.
   extern dec greaterThanField(target: ModelProperty, field: valueof string);
+  // Inclusive numeric order; preserves equality at a domain boundary.
+  extern dec atLeastField(target: ModelProperty, field: valueof string);
   // Exact decimal, encoded as JSON string; bounds are strings to avoid JS rounding.
   extern dec exactDecimal(target: ModelProperty, precision: valueof int32, scale: valueof int32,
     min?: valueof string, max?: valueof string);

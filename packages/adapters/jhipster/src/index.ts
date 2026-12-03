@@ -27,6 +27,8 @@ export interface IrField {
   afterField?: string;
   /** Strict ordering against a required sibling int32 or exact decimal; scales may differ. */
   greaterThanField?: string;
+  /** Opt-in inclusive numeric comparison; absence preserves strict ordering. */
+  comparisonInclusive?: boolean;
   reference?: {target: string; onDelete: "restrict"};
   initial?: string;
   /** Immutable, server-only string constant; checked in SQL and both HTTP adapters. */
@@ -48,6 +50,11 @@ export interface IrField {
   uiPlaceholder?: string;
 }
 export interface IrEntity {
+  admissionPolicy?: {
+    resourceEntity:string;participantEntity:string;groupField:string;sectionField:string;
+    capacityField:string;costField:string;limitField:string;daysField:string;
+    startField:string;endField:string;waitlistCapacity:number;
+  };
   name: string;
   /** Compound business identity invariant enforced atomically by PostgreSQL. */
   uniqueTogether?: string[];

@@ -4,18 +4,28 @@ on:
     branches: [recovery/packscheduler-remote]
   pull_request:
     paths:
-      - 'packages/adapters/admission-request.mjs'
-      - 'tests/vnext/admission-request.test.mjs'
+      - 'packages/**'
+      - 'examples/vnext/packscheduler-*/**'
+      - 'tests/vnext/admission-*.test.mjs'
+      - 'tests/vnext/inclusive-comparison.test.mjs'
+      - 'tests/vnext/packscheduler-review-contract.test.mjs'
+      - 'package*.json'
       - '.github/workflows/packscheduler-recovery.yml'
 permissions:
   contents: read
 jobs:
-  transport:
+  kernel:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - run: node --test tests/vnext/admission-request.test.mjs
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - run: npm run check:packscheduler

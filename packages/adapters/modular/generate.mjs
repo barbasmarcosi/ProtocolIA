@@ -1,3 +1,4 @@
+import {compileAdmissionPolicy} from "../admission-policy.mjs";
 import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
@@ -113,6 +114,9 @@ export function generate(ir, openapi, outDir) {
       assertComputedProduct(f,e);
       assertComputedRoundedProduct(f,e);
       assertComputedDiscountedTotal(f,e);
+      if(f.comparisonInclusive!==undefined&&
+         (typeof f.comparisonInclusive!=="boolean"||f.greaterThanField===undefined))
+        throw Error("Invalid inclusive comparison "+e.name+"."+f.name);
       if(f.greaterThanField!==undefined){
         const source=e.fields.find(x=>x.name===f.greaterThanField);
         if(!source||source===f||!source.required||source.nullable||
@@ -145,6 +149,12 @@ export function generate(ir, openapi, outDir) {
   const methods = {lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
   const success = {lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
+  const admissionEntities=ir.entities.filter(e=>e.admissionPolicy);
+  if(admissionEntities.length>1)throw Error("Only one admission policy is supported");
+  const admissions=admissionEntities.map(e=>{
+    if(e.admissionPolicy.resourceEntity!==e.name)throw Error("Misbound admission policy");
+    return compileAdmissionPolicy(ir,e.admissionPolicy);
+  });
   const inboxes=compileRecipientInboxes(ir);
   const relatedSums=compileRelatedSums(ir);
   const detailSums=compileDetailSums(ir);
@@ -366,7 +376,7 @@ export function generate(ir, openapi, outDir) {
     "  private Manifest() {}",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
-    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability) {}",
+    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,boolean comparisonInclusive,String readCapability) {}",
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
     "  public record Reserve(String stockTable,String stockKeyColumn,String availableColumn,String referenceField,String amountField,String stockWriteCapability) {}",
@@ -417,6 +427,7 @@ export function generate(ir, openapi, outDir) {
         n(f.decimal?.precision),n(f.decimal?.scale),f.decimal?.min!==undefined?j(f.decimal.min):"null",f.decimal?.max!==undefined?j(f.decimal.max):"null",
         f.afterField!==undefined?j(f.afterField):"null",
         f.greaterThanField!==undefined?j(f.greaterThanField):"null",
+        Boolean(f.comparisonInclusive),
         f.readCapability!==undefined?j(f.readCapability):"null"
       ].join(",")+")").join(",\n");
       const owned=ownerScopes.get(e.name);
@@ -629,7 +640,7 @@ export function generate(ir, openapi, outDir) {
     const compared=e.fields.filter(f=>f.greaterThanField!==undefined).map(f=>{
       const col=snake(f.name),source=snake(f.greaterThanField);
       return "  CONSTRAINT ck_gt_"+table+"_"+col+" CHECK ("+
-        col+" IS NULL OR "+col+" > "+source+")";
+        col+" IS NULL OR "+col+(f.comparisonInclusive?" >= ":" > ")+source+")";
     });
     const versioned=ops.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
     const checked=auditedTransitionAuthority(ir,e,
@@ -657,7 +668,7 @@ export function generate(ir, openapi, outDir) {
     "CREATE INDEX idx_protocolia_audit_resource ON protocolia_audit_event (entity_name,resource_id,id);");
   const queryIndexDdl=new Set(queryPlans.flatMap(x=>x.plan.ddl));
   sql.push(...queryIndexDdl);
-  sql.push(...overdueSchemaSql(overdueRules),...recipientInboxSql(inboxes),
+  sql.push(...admissions.map(p=>p.ddl),...overdueSchemaSql(overdueRules),...recipientInboxSql(inboxes),
     ...exactAdjustmentJournalSql(exactReconciliations),
     ...exactAdjustmentWriteSql(ir,exactReconciliations),
     ...providerEnvelopeInboxSql(exactReconciliations));

@@ -38,6 +38,8 @@ export function diffContracts(oldIr,nextIr){
     if(!next){blockers.push("Removed entity "+previous.name);continue;}
     if(previous.publicIdentity!==next.publicIdentity)
       blockers.push("Public identity changed on "+previous.name);
+    if(!same(previous.admissionPolicy??null,next.admissionPolicy??null))
+      blockers.push("Admission policy requires a dedicated migration profile: "+previous.name);
     // First-time notification installation only; remove/alter remains fail-closed.
     if(!same(previous.recipientIdentity??null,next.recipientIdentity??null)){
       if(!previous.recipientIdentity&&next.recipientIdentity===true)

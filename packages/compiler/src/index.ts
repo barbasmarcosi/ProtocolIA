@@ -6,6 +6,7 @@ import {
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
 import { readDomainDecorator } from "@protocolia/domain";
+import {compileAdmissionPolicy} from "../../adapters/admission-policy.mjs";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
   type IrOperation } from "@protocolia/jhipster";
 
@@ -66,6 +67,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
       ...(spec.max!==undefined?{max:String(spec.max)}:{})}}:{}),
     ...(metadata(p,"afterField",prop)?{afterField:String(metadata(p,"afterField",prop)?.field)}:{}),
     ...(metadata(p,"greaterThanField",prop)?{greaterThanField:String(metadata(p,"greaterThanField",prop)?.field)}:{}),
+    ...(metadata(p,"greaterThanField",prop)?.inclusive===true?{comparisonInclusive:true}:{}),
     ...(metadata(p,"requiredWhen",prop)?{requiredWhen:{
       field:String(metadata(p,"requiredWhen",prop)?.field),
       equals:String(metadata(p,"requiredWhen",prop)?.equals)
@@ -224,10 +226,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-after-field",m.name+"."+end.name+
           " must be a UTC date-time after a required, nonnullable sibling UTC date-time",m);
     }
-    // Strict comparison remains typed and fail-closed, never an expression string.
+    // Numeric comparison remains typed and fail-closed, never an expression string.
     for(const greater of fields.filter(f=>f.greaterThanField!==undefined)){
       const source=fields.find(f=>f.name===greater.greaterThanField);
-      if(!greater.greaterThanField||!/^[A-Za-z][A-Za-z0-9_]*$/.test(greater.greaterThanField)||
+      if(metadata(p,"greaterThanField",m.properties.get(greater.name)!)?.conflict||
+        !greater.greaterThanField||!/^[A-Za-z][A-Za-z0-9_]*$/.test(greater.greaterThanField)||
         !source||source===greater||!source.required||source.nullable||
         source.greaterThanField||source.computedSum||source.reference||
         !((source.type==="int32"&&greater.type==="int32")||
@@ -236,7 +239,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         greater.initial!==undefined||greater.computedSum||greater.requiredWhen||
         metadata(p,"publicIdentity",m.properties.get(greater.name)!))
         reject("invalid-greater-than-field",m.name+"."+greater.name+
-          " must be an int32 or exact decimal strictly greater than a required sibling of the same type",m);
+          " requires one numeric comparison against a required sibling of the same type",m);
     }
     // A multiplication is exact only when the output scale and precision are
     // statically sufficient. PostgreSQL computes the value, not React/JS floats.
@@ -445,6 +448,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(metadata(p,"admissionPolicy",m)?{admissionPolicy:metadata(p,"admissionPolicy",m) as unknown as NonNullable<IrEntity["admissionPolicy"]>}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
@@ -2130,6 +2134,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("overdue-terminal",e.name+" overdue terminal state must be declared by a transition",
         models.find(m=>m.name===e.name)!);
     }
+  }
+  const admissionEntities=entities.filter(e=>e.admissionPolicy);
+  if(admissionEntities.length>1)
+    reject("admission-policy-count","Only one admission policy per application is supported",models[0]);
+  for(const e of admissionEntities){
+    try{compileAdmissionPolicy({irVersion:"vnext-a0.1",namespace:"validation",entities,operations},e.admissionPolicy!);}
+    catch(error){reject("invalid-admission-policy",String(error),models.find(m=>m.name===e.name)!);}
   }
   if (invalid) return undefined;
   return {

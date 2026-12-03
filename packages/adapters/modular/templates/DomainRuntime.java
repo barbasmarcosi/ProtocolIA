@@ -790,12 +790,12 @@ public class DomainRuntime {
       if(field.type().equals("decimal")){
         if(!(source instanceof String left)||!(target instanceof String right))
           throw new InvalidInputField(field.name(),"invalid_type");
-        if(new BigDecimal(right).compareTo(new BigDecimal(left))<=0)
+        if(new BigDecimal(right).compareTo(new BigDecimal(left))<(field.comparisonInclusive()?0:1))
           throw new InvalidInputField(field.name(),"invalid_comparison");
       }else{
         if(!(source instanceof Integer start))
           throw new InvalidInputField(field.greaterThanField(),"invalid_type");
-        if(!(target instanceof Integer end)||end<=start)
+        if(!(target instanceof Integer end)||(field.comparisonInclusive()?end<start:end<=start))
           throw new InvalidInputField(field.name(),"invalid_comparison");
       }
     }

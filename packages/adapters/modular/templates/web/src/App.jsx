@@ -168,14 +168,15 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
           return BigInt((negative?"-":"")+whole+part.padEnd(precision,"0"));
         };
         const scale=Math.max(field.decimal.scale,source.decimal.scale);
-        invalidComparison=units(input,field.decimal.scale)*10n**BigInt(scale-field.decimal.scale)<=
-          units(sourceRaw,source.decimal.scale)*10n**BigInt(scale-source.decimal.scale);
+        const end=units(input,field.decimal.scale)*10n**BigInt(scale-field.decimal.scale);
+        const start=units(sourceRaw,source.decimal.scale)*10n**BigInt(scale-source.decimal.scale);
+        invalidComparison=field.comparisonInclusive?end<start:end<=start;
       }
     }else if(field.type==="int32"&&source.type==="int32"&&
       /^[-+]?\d+$/.test(input)&&/^[-+]?\d+$/.test(sourceRaw)){
-      invalidComparison=Number(input)<=Number(sourceRaw);
+      invalidComparison=field.comparisonInclusive?Number(input)<Number(sourceRaw):Number(input)<=Number(sourceRaw);
     }
-    if(invalidComparison)errors[field.name]="El valor debe ser mayor que "+fieldLabel(source)+".";
+    if(invalidComparison)errors[field.name]="El valor debe ser mayor "+(field.comparisonInclusive?"o igual que ":"que ")+fieldLabel(source)+".";
   }
   if(reconciliation&&!reconciliation.serverOnly){
     const opening=fields.find(f=>f.name===reconciliation.openingField);

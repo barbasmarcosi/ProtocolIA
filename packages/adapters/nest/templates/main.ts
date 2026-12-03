@@ -12,7 +12,7 @@ import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhook
 import "reflect-metadata";
 import contract from "./manifest.json";
 
-type Field={name:string;column:string;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+type Field={name:string;column:string;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string;comparisonInclusive?:boolean};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
 type Reserve={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceField:string;quantityField:string;stockWriteCapability:string};
@@ -150,10 +150,10 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
       const scale=Math.max(f.decimal!.scale,start.decimal!.scale);
       const end=decimalUnits(endValue,f.decimal!.scale)*10n**BigInt(scale-f.decimal!.scale);
       const begin=decimalUnits(startValue,start.decimal!.scale)*10n**BigInt(scale-start.decimal!.scale);
-      if(end<=begin)throw invalidField(f,"invalid_comparison");
+      if(f.comparisonInclusive?end<begin:end<=begin)throw invalidField(f,"invalid_comparison");
     }else{
       if(typeof source!=="number"||!Number.isInteger(source))throw invalidField(start,"invalid_type");
-      if((body[f.name] as number)<=source)throw invalidField(f,"invalid_comparison");
+      if(f.comparisonInclusive?(body[f.name] as number)<source:(body[f.name] as number)<=source)throw invalidField(f,"invalid_comparison");
     }
   }
   return body;
