@@ -24,10 +24,15 @@ try{
  await t('atomic-input-case_id').fill('UI-C');await t('atomic-input-pool_id').fill('UI-P');
  // Execute a real command and drop ONLY its response in the browser.
  // No fake successful HTTP payload; PostgreSQL must already contain the result.
- let lost=false;
+ let lost=false,deniedRetry=false;
  await p.route('**/api/disburse-credit',async route=>{
   if(!lost){lost=true;const response=await route.fetch();assert.equal(response.status(),200);await route.abort('failed');}
-  else await route.continue();
+  else if(!deniedRetry){
+   // The real backend rejects the replay with reader authority. That is not
+   // evidence that the original manager operation failed to commit.
+   deniedRetry=true;const response=await route.fetch({headers:{...route.request().headers(),authorization:reader}});
+   assert.equal(response.status(),403);await route.fulfill({response});
+  }else await route.continue();
  });
  await t('atomic-execute').click();
  await t('atomic-error').waitFor();
@@ -36,6 +41,13 @@ try{
  assert.ok(await t('atomic-command-id').isDisabled());
  assert.ok(await t('atomic-input-case_id').isDisabled());
  assert.equal(sql("SELECT state||':'||allocated::text FROM credit_case WHERE id='UI-C';"),'active:4321');
+ assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI-P';"),'5679');
+ await t('atomic-execute').click();
+ await p.getByText(/El resultado anterior sigue sin confirmarse/).waitFor();
+ assert.ok(deniedRetry);assert.equal(await t('atomic-new').count(),0);
+ assert.ok(await t('atomic-command-id').isDisabled());
+ assert.ok(await t('atomic-input-case_id').isDisabled());
+ assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='UI-RETRY' AND scope_key='b1';"),'1');
  assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI-P';"),'5679');
  await t('atomic-execute').click();await t('atomic-result').waitFor();
  assert.equal(await t('atomic-result-credit-allocated').innerText(),'4321');
@@ -66,5 +78,5 @@ try{
  assert.match(await bp.getByTestId('atomic-error').innerText(),/Registro no disponible/);
  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='UI-BETA-CROSS';"),'0');
  assert.deepEqual(errors,[]);
- console.log('ATOMIC_APPEND_BROWSER_PASS (mobile generated form, actual committed response lost, identical retry recovered, unchanged balance and persisted schedules/postings, scoped denial and reader gate)');
+ console.log('ATOMIC_APPEND_BROWSER_PASS (mobile generated form, actual committed response lost, authorized replay temporarily denied by real backend, identical retry recovered, unchanged balance and persisted schedules/postings, scoped denial and reader gate)');
 }finally{await browser.close();}
