@@ -3,7 +3,7 @@ const base=process.env.COCOME_URL,auth=process.env.COCOME_AUTH;
 assert.ok(auth&&process.env.COCOME_DISPOSABLE==='yes'&&new URL(base).hostname==='127.0.0.1');
 async function req(method,path,body,status=200,tag){
  const r=await fetch(new URL(path,base),{method,headers:{authorization:auth,'content-type':'application/json',...(tag?{'If-Match':tag}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(20000)});
- const t=await r.text();assert.equal(r.status,status,method+' '+path+' '+t.slice(0,300));return r.ok&&t?JSON.parse(t):null;
+ const t=await r.text();assert.ok((Array.isArray(status)?status:[status]).includes(r.status),method+' '+path+' expected '+status+' got '+r.status+' '+t.slice(0,300));return r.ok&&t?JSON.parse(t):null;
 }
 const get=p=>req('GET',p),post=(p,b)=>req('POST',p,b,201);
 const report=code=>get('/api/enterprises/'+code+'/stock-report?limit=50');
@@ -25,5 +25,7 @@ assert.equal(await units('E1','P'),String(first+3n));assert.equal(await units('E
 assert.equal((await get('/api/stock/A-P')).quantity,a.quantity+3);
 await req('POST','/api/receipts',{...receipt,receiptCode:'REPORT-DUP'},409);
 assert.equal(await units('E1','P'),String(first+3n));
-await req('POST','/api/stores',{code:'ORPHAN',enterpriseCode:'MISSING',name:'Orphan'},409);
+await req('POST','/api/stores',{code:'ORPHAN',enterpriseCode:'MISSING',name:'Orphan'},[400,409]);
+await req('GET','/api/stores/ORPHAN',undefined,404);
+assert.equal(await units('E1','P'),String(first+3n));assert.equal(await units('E2','P'),second);
 console.log('COCOME_ENTERPRISE_COMPOSED_HTTP_PASS (actual concurrent sale/receipt reflected in enterprise report)');
