@@ -30,13 +30,26 @@ export function planPricedDocument(ir,api,operationName){
   const ops=ir.operations.filter(o=>o.name===operationName);
   if(ops.length!==1)fail();
   const op=ops[0],b=op.behavior,c=b?.pricedDocument;
-  if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,keys)||c.profile!=="local-int32-v0"||c.maxRows!==20||keys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
+  const scoped=c?.profile==="local-int32-scoped-v1",expectedKeys=scoped?[...keys,"scopeEntity","lookupField"]:keys;
+  if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,expectedKeys)||!["local-int32-v0","local-int32-scoped-v1"].includes(c.profile)||c.maxRows!==20||expectedKeys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
   const get=n=>{const es=ir.entities.filter(e=>e.name===n);if(es.length!==1)fail();return es[0];};
   const doc=get(op.entity),cat=get(c.catalogEntity),line=get(c.childEntity);
   if(new Set([doc.name,cat.name,line.name].map(snake)).size!==3||[doc,cat,line].some(e=>!ident(e.publicIdentity)||!str(fields(e,e.publicIdentity),true)))fail();
   const dn=[doc.publicIdentity,c.documentScope,c.tender,c.total,c.change],cn=[cat.publicIdentity,c.catalogScope,c.catalogUnits,c.catalogPrice],ln=[line.publicIdentity,c.parentRef,c.catalogRef,c.lineUnits,c.linePrice,c.subtotal];
-  if(!shape(doc,dn)||!shape(cat,cn)||!shape(line,ln)||doc.uniqueTogether||cat.uniqueTogether||line.uniqueTogether?.join(",")!==[c.parentRef,c.catalogRef].join(",")||
-    !str(fields(doc,c.documentScope))||!str(fields(cat,c.catalogScope))||!int(fields(cat,c.catalogUnits),0,1000000)||!int(fields(cat,c.catalogPrice),1,100000)||
+  const scope=scoped?get(c.scopeEntity):null;
+  const description=f=>clean(f)&&f.type==="string"&&!f.unique&&!f.reference&&f.minLength===1&&Number.isInteger(f.maxLength)&&f.maxLength>=1&&f.maxLength<=120;
+  const extra=cat.fields.filter(f=>!cn.includes(f.name)&&f.name!==c.lookupField);
+  const catalogShape=scoped?(
+    scope&&new Set([scope.name,cat.name,doc.name,line.name].map(snake)).size===4&&
+    ident(scope.publicIdentity)&&shape(scope,scope.fields.map(f=>f.name))&&!scope.uniqueTogether&&
+    str(fields(scope,scope.publicIdentity),true)&&scope.fields.length>=1&&scope.fields.length<=4&&
+    scope.fields.filter(f=>f.name!==scope.publicIdentity).every(description)&&
+    str(fields(cat,c.catalogScope),false,scope.name)&&str(fields(doc,c.documentScope),false,scope.name)&&
+    cat.uniqueTogether?.join(",")===[c.catalogScope,c.lookupField].join(",")&&!cn.includes(c.lookupField)&&
+    str(fields(cat,c.lookupField))&&cat.fields.length>=5&&cat.fields.length<=8&&extra.every(description)&&
+    shape(cat,[...cn,c.lookupField,...extra.map(f=>f.name)])
+  ):(!cat.uniqueTogether&&shape(cat,cn)&&str(fields(doc,c.documentScope))&&str(fields(cat,c.catalogScope)));
+  if(!shape(doc,dn)||!catalogShape||!shape(line,ln)||doc.uniqueTogether||line.uniqueTogether?.join(",")!==[c.parentRef,c.catalogRef].join(",")||!int(fields(cat,c.catalogUnits),0,1000000)||!int(fields(cat,c.catalogPrice),1,100000)||
     !int(fields(doc,c.tender),0,2000000000)||!int(fields(doc,c.total),1,2000000000)||!int(fields(doc,c.change),0,2000000000)||
     !str(fields(line,c.parentRef),false,doc.name)||!str(fields(line,c.catalogRef),false,cat.name)||!int(fields(line,c.lineUnits),1,1000)||!int(fields(line,c.linePrice),1,100000)||!int(fields(line,c.subtotal),1,100000000))fail();
   // No alternate mutation surface on document/line, nor hidden stock effects
@@ -62,7 +75,7 @@ export function planPricedDocument(ir,api,operationName){
   const response=deref(api,ep.responses["201"]);
   const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
-  return {operation:op.name,capability:op.capability,doc,cat,line,config:{...c}};
+  return {operation:op.name,capability:op.capability,doc,cat,line,scope,config:{...c}};
 }
 export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
   if(!['priced_candidate','public'].includes(schema))fail();
@@ -113,8 +126,9 @@ export function runtimePricedDocument(ir,api){
  if(!candidates.length)return null;
  const op=candidates[0],c=op.behavior.pricedDocument;
  const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
- if(candidates.length!==1||!c||ir.entities.length!==3||
-   kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields"||
+ const scoped=c?.profile==="local-int32-scoped-v1";
+ if(candidates.length!==1||!c||ir.entities.length!==(scoped?4:3)||
+   (scoped?kinds(c.scopeEntity)!=="create,get,health,listPage"||kinds(c.catalogEntity)!=="create,get,listPage,patchFields,queryPage":kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields")||
    kinds(op.entity)!=="commitPricedDocument,get,listPage"||
    kinds(c.childEntity)!=="get,listPage")
    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
@@ -126,6 +140,15 @@ export function runtimePricedDocument(ir,api){
  if(ir.operations.some(o=>typeof o.capability!=="string"||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))fail();
  const patch=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="patchFields");
  if(patch.behavior.field!==c.catalogPrice||patch.behavior.input!==c.catalogPrice||patch.capability!==catalogWrite||patch.behavior.audit?.join(",")!==c.catalogPrice)fail();
+ const requiredRead=scoped?[...new Set([plan.scope.name,plan.cat.name].map(name=>ir.operations.find(o=>o.entity===name&&o.behavior.kind==="get").capability))]:[];
+ if(scoped){
+   const query=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="queryPage");
+   const filters=query.behavior.filters;
+   if(query.capability!==ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="get").capability||
+     !Array.isArray(filters)||filters.length!==2||
+     ![c.catalogScope,c.lookupField].every(field=>filters.some(f=>f.field===field&&f.parameter===field&&f.operator==="eq"&&f.type==="string"&&!f.via))||
+     query.behavior.sort?.field!==plan.cat.publicIdentity||query.behavior.sort?.direction!=="asc")fail();
+ }
  const emitted=pricedDocumentCandidateSql(plan,"public");
- return {...plan,...emitted,catalogWrite,wire:{functionName:emitted.functionName,scope:c.documentScope,tender:c.tender,rows:c.rows,catalogRef:c.catalogRef,units:c.lineUnits,catalogWrite}};
+ return {...plan,...emitted,catalogWrite,wire:{functionName:emitted.functionName,scope:c.documentScope,tender:c.tender,rows:c.rows,catalogRef:c.catalogRef,units:c.lineUnits,catalogWrite,requiredRead}};
 }

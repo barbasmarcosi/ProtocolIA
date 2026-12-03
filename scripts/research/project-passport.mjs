@@ -41,12 +41,16 @@ export function validateIr(ir){
   if(op.behavior.kind==="commitPricedDocument"){
    const c=op.behavior.pricedDocument;
    const keys=["catalogEntity","childEntity","catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change","parentRef","catalogRef","lineUnits","linePrice","subtotal","rows","maxRows","profile"];
-   check(obj(c)&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="local-int32-v0"&&c.maxRows===20&&op.method==="POST"&&op.capability!=="public","invalid priced document metadata");
+   if(c?.profile==="local-int32-scoped-v1")keys.push("scopeEntity","lookupField");
+   check(obj(c)&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&["local-int32-v0","local-int32-scoped-v1"].includes(c.profile)&&c.maxRows===20&&op.method==="POST"&&op.capability!=="public","invalid priced document metadata");
    for(const k of keys.filter(k=>!["maxRows","profile"].includes(k)))id(c[k],"priced document binding");
    const parent=ir.entities.find(e=>e.name===op.entity),catalog=ir.entities.find(e=>e.name===c.catalogEntity),child=ir.entities.find(e=>e.name===c.childEntity);
    check(catalog&&child&&new Set([parent.name,catalog.name,child.name]).size===3,"unresolved priced document entities");
    for(const [entity,bindings] of [[parent,["documentScope","tender","total","change"]],[catalog,["catalogScope","catalogUnits","catalogPrice"]],[child,["parentRef","catalogRef","lineUnits","linePrice","subtotal"]]])
      check(bindings.every(k=>entity.fields.some(f=>f.name===c[k])),"unresolved priced document field");
+   if(c.profile==="local-int32-scoped-v1")check(names.has(c.scopeEntity)&&catalog.fields.some(f=>f.name===c.lookupField)&&
+     catalog.fields.find(f=>f.name===c.catalogScope)?.reference?.target===c.scopeEntity&&
+     parent.fields.find(f=>f.name===c.documentScope)?.reference?.target===c.scopeEntity,"unresolved priced document scope");
   }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }

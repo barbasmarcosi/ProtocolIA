@@ -28,7 +28,7 @@ type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
-type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string};
+type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[]};
 type Operation={pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2002,7 +2002,7 @@ class RuntimeService{
   private async commitPricedDocument(e:Entity,op:Operation,body:unknown,capabilities:string[]):Promise<unknown>{
     const p=op.pricedDocument;
     if(!p||!/^public\."protocolia_commit_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound priced document");
-    if(!capabilities.includes(p.catalogWrite))throw new Problem(403,"Insufficient catalog write capability");
+    if(!capabilities.includes(p.catalogWrite)||!p.requiredRead.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient catalog or scope authority");
     const keys=[e.publicIdentity,p.scope,p.tender,p.rows];
     if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))
       throw new Problem(400,"Invalid priced document fields");

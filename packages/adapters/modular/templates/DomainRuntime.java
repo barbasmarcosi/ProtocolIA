@@ -812,7 +812,7 @@ public class DomainRuntime {
     var p=Manifest.PRICED_DOCUMENT;
     if(p==null||!p.functionName().matches("public[.]\"protocolia_commit_[a-z0-9_]+\""))
       throw new IllegalStateException("Unbound priced document");
-    if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(p.catalogWrite())))
+    if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(p.catalogWrite()))||p.requiredRead().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     var keys=Set.of(entity.identity(),p.scope(),p.tender(),p.rows());
     if(body==null||!body.keySet().equals(keys))

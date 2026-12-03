@@ -528,6 +528,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const exactNames=(e:IrEntity|undefined,ns:string[])=>!!e&&new Set(ns).size===ns.length&&
         e.fields.length===ns.length&&ns.every(n=>!!lookup(e,n));
       const cleanEntity=(e:IrEntity|undefined)=>!!e&&!e.uniqueWhen&&!e.overdueAlert&&!e.recipientIdentity;
+      const catalogScopeField=lookup(catalog,cfg.catalogScope);
+      const documentScopeField=lookup(entity,cfg.documentScope);
+      const scope=declared.get(catalogScopeField?.reference?.target??"");
+      const lookupName=catalog?.uniqueTogether?.[1]??"";
+      const plainDescription=(f:IrField)=>simple(f)&&f.type==="string"&&!f.unique&&!f.reference&&
+        f.minLength===1&&Number.isInteger(f.maxLength)&&f.maxLength!>=1&&f.maxLength!<=120;
+      const baseCatalog=[catalog?.publicIdentity??"",cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice];
+      const scoped=!!catalog&&!!child&&!!scope&&new Set([catalog.name,child.name,entity.name,scope.name]).size===4&&
+        cleanEntity(scope)&&!scope.uniqueTogether&&scope.fields.length>=1&&scope.fields.length<=4&&
+        plain(identity(scope),true)&&scope.fields.filter(f=>f.name!==scope.publicIdentity).every(plainDescription)&&
+        reference(catalogScopeField,scope)&&reference(documentScopeField,scope)&&
+        catalog.uniqueTogether?.join(",")===[cfg.catalogScope,lookupName].join(",")&&
+        !baseCatalog.includes(lookupName)&&plain(lookup(catalog,lookupName))&&
+        new Set(baseCatalog).size===4&&baseCatalog.every(n=>!!lookup(catalog,n))&&
+        catalog.fields.length>=5&&catalog.fields.length<=8&&
+        catalog.fields.filter(f=>!baseCatalog.includes(f.name)&&f.name!==lookupName).every(plainDescription);
+      const flat=!!catalog&&!catalog.uniqueTogether&&exactNames(catalog,baseCatalog)&&
+        plain(catalogScopeField)&&plain(documentScopeField);
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const dto=op.parameters.properties.get("input")?.type;
@@ -557,12 +575,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(kind!=="commitPricedDocument"||!priced||values.length!==keys.length||
         values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
         !catalog||!child||new Set([catalog.name,child.name,entity.name]).size!==3||
-        ![catalog,child,entity].every(cleanEntity)||catalog.uniqueTogether||entity.uniqueTogether||
-        !exactNames(catalog,[catalog.publicIdentity,cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice])||
+        ![catalog,child,entity].every(cleanEntity)||entity.uniqueTogether||(!flat&&!scoped)||
         !exactNames(entity,[entity.publicIdentity,cfg.documentScope,cfg.tender,cfg.total,cfg.change])||
         !exactNames(child,[child.publicIdentity,cfg.parentRef,cfg.catalogRef,cfg.lineUnits,cfg.linePrice,cfg.subtotal])||
         ![catalog,child,entity].every(e=>plain(identity(e),true))||
-        !plain(lookup(catalog,cfg.catalogScope))||!plain(lookup(entity,cfg.documentScope))||
         !integer(lookup(catalog,cfg.catalogUnits),0,1000000)||!integer(lookup(catalog,cfg.catalogPrice),1,100000)||
         !integer(lookup(entity,cfg.tender),0,2000000000)||!integer(lookup(entity,cfg.total),1,2000000000)||
         !integer(lookup(entity,cfg.change),0,2000000000)||
@@ -586,7 +602,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
         behavior:{kind:"commitPricedDocument",pricedDocument:{catalogEntity:catalog.name,childEntity:child.name,
-          ...cfg,maxRows:20,profile:"local-int32-v0"}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
+          ...cfg,maxRows:20,profile:scoped?"local-int32-scoped-v1":"local-int32-v0",...(scoped?{scopeEntity:scope!.name,lookupField:lookupName}:{})}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
       continue;
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;

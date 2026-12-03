@@ -7,6 +7,8 @@ on:
       - 'examples/vnext/cocome-pilot/**'
       - 'examples/vnext/priced-document-candidate/**'
       - 'examples/vnext/priced-document-runtime/**'
+      - 'examples/vnext/cocome-cash-local/**'
+      - 'scripts/vnext/probe-cocome-cash.mjs'
       - 'scripts/vnext/probe-priced-http.mjs'
       - 'scripts/vnext/probe-priced-contract.mjs'
       - 'experiments/cocome-priced-document/**'
@@ -174,3 +176,26 @@ jobs:
           JS
       - run: npm run app:build -- examples/vnext/priced-document-runtime --target ${{ matrix.target }} --out "${{ runner.temp }}/priced-runtime" --passport
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/priced-runtime" priced
+
+  cocome-scoped-cash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-cash-local --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-cash" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-cash" cash

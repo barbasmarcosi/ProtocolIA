@@ -74,7 +74,7 @@ export interface IrOperation {
     to?: string;
     pricedDocument?: {catalogEntity:string;childEntity:string;catalogScope:string;catalogUnits:string;catalogPrice:string;
       documentScope:string;tender:string;total:string;change:string;parentRef:string;catalogRef:string;
-      lineUnits:string;linePrice:string;subtotal:string;rows:string;maxRows:20;profile:"local-int32-v0"};
+      lineUnits:string;linePrice:string;subtotal:string;rows:string;maxRows:20;profile:"local-int32-v0"|"local-int32-scoped-v1";scopeEntity?:string;lookupField?:string};
     reserve?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
     moveUnits?: {stockEntity:string;availableField:string;sourceField:string;targetField:string;quantityField:string};
     moveBatch?: {stockEntity:string;availableField:string;legs:{sourceField:string;targetField:string;quantityField:string}[]};
