@@ -1,0 +1,68 @@
+{
+  "schemaVersion": "protocolia-requirements/v1",
+  "requirements": [
+    {
+      "id": "C08",
+      "text": "Show all products and low-stock products; complete generated low-stock view not yet established.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C09",
+      "text": "Manager selects products and quantities; choose supplier, place one order per supplier and present generated order identifiers.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C09-LOCAL-PLACEMENT",
+      "text": "For selected quantities in a local store, resolve eligible catalog suppliers, atomically persist one order per supplier and return generated order identities.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": [
+        "placeOrders",
+        "getPlacedOrder",
+        "searchPlacedOrders",
+        "searchPlacedLines"
+      ]
+    },
+    {
+      "id": "C09-LOCAL-SUPPLIER-MODEL",
+      "text": "Model product supplier and enterprise/supplier membership as explicit restricted foreign keys.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=19"
+      ],
+      "operations": [
+        "createProduct",
+        "createSupplierEnrollment",
+        "createSupplier"
+      ]
+    },
+    {
+      "id": "C09-LOCAL-RECEIPT",
+      "text": "Register physically correct and complete deliveries of these placed orders. Not connected in this fixture.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C11",
+      "text": "Calculate mean delivery duration for each supplier in a selected enterprise. Not implemented.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=8"
+      ],
+      "operations": []
+    }
+  ]
+}

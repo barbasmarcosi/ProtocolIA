@@ -24,6 +24,8 @@ const snake=value=>safeName(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLower
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function describe(field){return field.name+":"+field.type;}
 export function diffContracts(oldIr,nextIr){
+  if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>o.behavior?.kind==="completedOrderDurationPage"||o.behavior?.durationReport||o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument||o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt||o.behavior?.kind==="placeGroupedDocument"||o.behavior?.groupedPlacement)))
+    throw Error("UNSUPPORTED_PRICED_DOCUMENT_EVOLUTION: fresh disposable build only");
   const blockers=[],changes=[];
   if(oldIr?.irVersion!=="vnext-a0.1"||nextIr?.irVersion!==oldIr.irVersion)
     blockers.push("Canonical IR version changed");

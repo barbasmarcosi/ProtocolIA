@@ -1,0 +1,37 @@
+name: CoCoME duration browser experiment
+on:
+  push:
+    branches: [experiment/cocome-duration-browser]
+permissions:
+  contents: read
+concurrency:
+  group: cocome-duration-browser-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  duration-browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-cocome-duration-typespec.mjs
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-duration-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-duration-native" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-duration-native" duration-native

@@ -1,0 +1,38 @@
+name: CoCoME placed receipt focused experiment
+on:
+  push:
+    branches: [experiment/cocome-placed-receipt]
+permissions:
+  contents: read
+concurrency:
+  group: cocome-placed-receipt-experiment
+  cancel-in-progress: true
+jobs:
+
+  placed-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: node scripts/vnext/probe-placed-receipt-preflight.mjs examples/vnext/cocome-placed-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-placed-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placed-receipt" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placed-receipt" placed-receipt

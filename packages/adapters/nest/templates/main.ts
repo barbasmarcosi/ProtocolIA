@@ -28,7 +28,11 @@ type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
-type Operation={query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
+type FrozenReceipt={functionName:string;order:string;version:string|null;confirmation:string;required:string[]};
+type GroupedStock={sqlNest:string;requiredRead:string[]};
+type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
+type Operation={durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 type FieldIssue={field:string;code:string};
@@ -914,6 +918,31 @@ class RuntimeService{
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
+  }
+  private async completedOrderDurationPage(op:Operation,id:string,query:Record<string,unknown>,caps:string[]):Promise<unknown>{
+    const p=op.durationReport;if(!p)throw Error("Missing duration report plan");
+    if(!p.requiredRead.every(c=>caps.includes(c)))throw new Problem(403,"Insufficient report authority");
+    if(typeof id!=="string"||!id.trim()||id.length>40||Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Invalid report input");
+    const integer=(v:unknown,def:number)=>{if(v===undefined)return def;if(typeof v!=="string"||!/^[-]?[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v)))throw new Problem(400,"Invalid report bounds");return Number(v);};
+    const limit=integer(query.limit,25),offset=integer(query.offset,0);
+    if(limit<1||limit>50||offset<0||offset>1000000)throw new Problem(400,"Invalid report bounds");
+    const r=await this.sqlPool().query(p.sqlNest,[id,limit,offset]);
+    const value=Object.values(r.rows[0]??{})[0];
+    if(value==null)throw new Problem(404,"Enterprise not found");
+    if(!isRecord(value))throw Error("Invalid duration result");
+    if(value.status==="invalid-chronology")throw new Problem(409,"Invalid chronology");
+    if(value.status!=="ready")throw Error("Invalid duration report status");
+    const {status,...page}=value;return page;
+  }
+  private async groupedStockPage(op:Operation,id:string,query:Record<string,unknown>,caps:string[]):Promise<unknown>{
+    const p=op.groupedStock;if(!p)throw Error("Missing grouped stock plan");
+    if(!p.requiredRead.every(c=>caps.includes(c)))throw new Problem(403,"Insufficient report authority");
+    if(typeof id!=="string"||!id.trim()||id.length>40||Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Invalid report input");
+    const integer=(v:unknown,def:number)=>{if(v===undefined)return def;if(typeof v!=="string"||!/^[-]?[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v)))throw new Problem(400,"Invalid report bounds");return Number(v);};
+    const limit=integer(query.limit,25),offset=integer(query.offset,0);
+    if(limit<1||limit>50||offset<0||offset>1000000)throw new Problem(400,"Invalid report bounds");
+    const r=await this.sqlPool().query(p.sqlNest,[id,limit,offset]);
+    const value=Object.values(r.rows[0]??{})[0];if(value==null)throw new Problem(404,"Enterprise not found");return value;
   }
   private async sumDetails(op:Operation,id:string):Promise<{totalUnits:string}>{
     const plan=op.detailSum;
@@ -1998,6 +2027,60 @@ class RuntimeService{
       else sendProblem(res,error);
     }
   }
+  private async commitPricedDocument(e:Entity,op:Operation,body:unknown,capabilities:string[]):Promise<unknown>{
+    const p=op.pricedDocument;
+    if(!p||!/^public\."protocolia_commit_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound priced document");
+    if(!capabilities.includes(p.catalogWrite)||!p.requiredRead.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient catalog or scope authority");
+    const keys=[e.publicIdentity,p.scope,p.tender,p.rows];
+    if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))
+      throw new Problem(400,"Invalid priced document fields");
+    const id=body[e.publicIdentity],scope=body[p.scope],tender=body[p.tender],rows=body[p.rows];
+    const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
+    if(!text(id)||!text(scope)||typeof tender!=="number"||!Number.isInteger(tender)||tender<0||tender>2000000000||
+      !Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==(p.expectedPrice?3:2)||!text(r[p.catalogRef])||typeof r[p.units]!=="number"||!Number.isInteger(Number(r[p.units]))||Number(r[p.units])<1||Number(r[p.units])>1000||(p.expectedPrice&&(typeof r[p.expectedPrice]!=="number"||!Number.isInteger(Number(r[p.expectedPrice]))||Number(r[p.expectedPrice])<1||Number(r[p.expectedPrice])>100000))))
+      throw new Problem(400,"Invalid priced document input");
+    try{
+      const result=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4::jsonb) AS document",[id,scope,tender,JSON.stringify(rows)]);
+      return result.rows[0].document;
+    }catch(error){
+      const code=(error as {code?:string})?.code;
+      if(code==="23505"||code==="23514")throw new Problem(409,"Priced document conflict");
+      if(code==="22023")throw new Problem(400,"Invalid priced document");
+      if(code==="42501")throw new Problem(403,"Priced document database authority required");
+      throw error;
+    }
+  }
+  private async placeGroupedDocument(op:Operation,body:unknown,capabilities:string[],actor:string):Promise<unknown>{
+    const p=op.groupedPlacement;
+    if(!p||!/^public\."protocolia_place_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound grouped placement");
+    if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient placement authority");
+    if(!isRecord(body)||Object.keys(body).length!==3||![p.batch,p.store,"lines"].every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid placement fields");
+    const batch=body[p.batch],store=body[p.store],rows=body.lines;
+    const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
+    if(!text(batch)||!text(store)||!Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==2||!text(r.product)||typeof r.units!=="number"||!Number.isInteger(r.units)||Number(r.units)<1||Number(r.units)>100))throw new Problem(400,"Invalid placement lines");
+    try{const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3::jsonb,$4) AS result",[batch,store,JSON.stringify(rows),actor]);return r.rows[0].result;}
+    catch(error){const code=(error as {code?:string})?.code;if(code==="23505"||code==="23514")throw new Problem(409,"Placement conflict");if(code==="22023")throw new Problem(400,"Invalid placement");if(code==="42501")throw new Problem(403,"Placement database authority required");throw error;}
+  }
+  private async receiveFrozenOrder(e:Entity,op:Operation,body:unknown,capabilities:string[],actor:string):Promise<unknown>{
+    const p=op.frozenReceipt;
+    if(!p||!/^public\."protocolia_receive_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound frozen receipt");
+    if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient receipt authority");
+    const keys=[e.publicIdentity,p.order,...(p.version?[p.version]:[]),p.confirmation];
+    if(!isRecord(body)||Object.keys(body).length!==keys.length||!keys.every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid receipt fields");
+    const id=body[e.publicIdentity],order=body[p.order],version=p.version?body[p.version]:null,confirmation=body[p.confirmation];
+    const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
+    if(!text(id)||!text(order)||(p.version&&(typeof version!=="number"||!Number.isInteger(version)||version<1||version>2147483647))||confirmation!=="complete")
+      throw new Problem(400,"Invalid receipt confirmation");
+    try{
+      const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4,$5) AS receipt",[id,order,version,confirmation,actor]);return r.rows[0].receipt;
+    }catch(error){
+      const code=(error as {code?:string})?.code;
+      if(code==="23505"||code==="23514")throw new Problem(409,"Receipt conflict");
+      if(code==="22023")throw new Problem(400,"Invalid receipt");
+      if(code==="42501")throw new Problem(403,"Receipt database authority required");
+      throw error;
+    }
+  }
   async dispatch(op:Operation,req:any,res:any):Promise<void>{
     try{
       const session=await this.login(req);
@@ -2032,8 +2115,13 @@ class RuntimeService{
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){
+        case "placeGroupedDocument":data=await this.placeGroupedDocument(op,req.body,session.capabilities,session.username);break;
+        case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities,session.username);break;
+        case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "completedOrderDurationPage":data=await this.completedOrderDurationPage(op,identity,req.query??{},session.capabilities);break;
+        case "groupedStockPage":data=await this.groupedStockPage(op,identity,req.query??{},session.capabilities);break;
         case "sumRelated":data=await this.sumRelated(op,identity);break;
         case "sumDetails":data=await this.sumDetails(op,identity);break;
         case "reconcileExact":data=await this.reconcileExact(op,identity);break;
@@ -2070,7 +2158,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(op.kind==="lookupExactAdjustment")res.setHeader("Cache-Control","no-store");
-      res.status(["create","adjustExact"].includes(op.kind)?201:200).json(data);
+      res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(data);
       },session.username);
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){

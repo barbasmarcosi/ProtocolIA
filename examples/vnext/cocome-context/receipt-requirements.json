@@ -1,0 +1,241 @@
+{
+  "schemaVersion": "protocolia-requirements/v1",
+  "requirements": [
+    {
+      "id": "C01",
+      "text": "Full cash checkout with running total, payment, receipt and inventory posting. Full scenario not established.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C01-LOCAL",
+      "text": "Bounded local cash posting creates sale and line snapshots and updates the selected inventory.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ],
+      "operations": [
+        "commitSale",
+        "getSale",
+        "listSaleLines",
+        "getStock"
+      ]
+    },
+    {
+      "id": "C02",
+      "text": "Concurrent checkout at separate desks preserves all completed sales. Full desk lifecycle not established.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C02-LOCAL",
+      "text": "Local concurrent committed documents preserve distinct records and stock changes.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": [
+        "commitSale",
+        "getSale",
+        "getStock"
+      ]
+    },
+    {
+      "id": "C03",
+      "text": "Card authorization and completion via a simulated external bank.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C04",
+      "text": "Invalid scanned identifier is rejected and a valid manual entry recovers the checkout.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C04-LOOKUP",
+      "text": "Lookup by store and product code returns the product or an empty result.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": [
+        "searchStock"
+      ]
+    },
+    {
+      "id": "C05",
+      "text": "Rejected card authorization can be retried or replaced with cash.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C06",
+      "text": "Persist completed sales during inventory outage and deliver after recovery.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C07",
+      "text": "Automatically activate express checkout under the historical cash/small-sale condition; permit manual disable.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C08",
+      "text": "List products and products requiring replenishment.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C09",
+      "text": "Group procurement by supplier and post only physically confirmed complete orders.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C10",
+      "text": "Display inventory report for selected store and related benchmark aggregate report.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C10-LOCAL",
+      "text": "Query available inventory records by store.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": [
+        "searchStock",
+        "listStock"
+      ]
+    },
+    {
+      "id": "C11",
+      "text": "Report mean delivery durations by supplier and enterprise.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=8"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C12",
+      "text": "Change the store price and use it in subsequent sales.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=8"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C12-LOCAL",
+      "text": "Persist store-specific optimistic price change; use current server price for a later local sale.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=8"
+      ],
+      "operations": [
+        "changePrice",
+        "searchStock",
+        "commitSale"
+      ]
+    },
+    {
+      "id": "C13",
+      "text": "Coordinate shortage resolution using fresh supplier-store data and selected transfer allocation.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=9"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C14",
+      "text": "Queue unavailable enterprise/store requests and exclude a store after the specified timeout.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=10"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C15",
+      "text": "Reconcile arriving transfer amounts without accepting quantities above outstanding inbound.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=10"
+      ],
+      "operations": []
+    },
+    {
+      "id": "C08-LOCAL",
+      "text": "List selected store products at or below an explicit operator-supplied stock threshold. No automatic replenishment threshold policy claimed.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": [
+        "searchStock",
+        "listStock"
+      ]
+    },
+    {
+      "id": "C09-LOCAL-DRAFT",
+      "text": "Prepare and freeze a versioned local order for a manually selected supplier.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": [
+        "createPurchaseOrder",
+        "closePurchaseOrder",
+        "queryOrderLines"
+      ]
+    },
+    {
+      "id": "C09-LOCAL-RECEIPT",
+      "text": "After explicit complete-delivery confirmation, post a frozen order once to selected-store stock and persist its receipt.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ],
+      "operations": [
+        "receiveGoods",
+        "getReceipt",
+        "getStock"
+      ]
+    }
+  ]
+}

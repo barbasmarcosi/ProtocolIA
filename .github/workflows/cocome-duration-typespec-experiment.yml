@@ -1,0 +1,22 @@
+name: CoCoME duration TypeSpec contract experiment
+on:
+  push:
+    branches: [experiment/cocome-duration-typespec]
+permissions:
+  contents: read
+concurrency:
+  group: cocome-duration-typespec-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  native-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-cocome-duration-typespec.mjs

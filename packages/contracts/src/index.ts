@@ -35,6 +35,11 @@ export const $lib = createTypeSpecLibrary({
     reserve: {description:"Atomic checked stock debit and referenced reservation insert"},
     moveUnits: {description:"Atomic two-record inventory transfer and durable movement creation"},
     moveBatch: {description:"Atomic 2–4-leg movement net settlement over shared parent balances and durable journal row"},
+    groupedPlacement: {description:"Atomic local placement of immutable documents grouped by source relationship"},
+    groupedStock: {description:"Scoped grouped stock report, exact totals before paging"},
+    completedOrderDuration: {description:"Exact elapsed duration over immutable placement and unique receipt"},
+    frozenReceipt: {description:"Bounded receipt of a frozen versioned document"},
+    pricedDocument: {description:"Candidate bounded server-priced atomic document with catalog effects"},
     createDetails: {description:"Atomic parent and dynamic typed child collection insert (1–20 rows)"},
     versionedDetails: {description:"Opt-in document-wide optimistic version for bounded detail append and audited child patches"},
     replaceDetails: {description:"Atomically replace all child rows of a versioned bounded document"},
@@ -187,6 +192,22 @@ function detailSum(context: DecoratorContext, target: Operation, childEntity: st
   context.program.stateMap($lib.stateKeys.detailSum).set(target,
     {childEntity,parentField,quantityField});
 }
+function groupedPlacement(context: DecoratorContext,target: Operation,bindings:string):void {
+  context.program.stateMap($lib.stateKeys.groupedPlacement).set(target,{bindings});
+}
+function completedOrderDuration(context: DecoratorContext,target: Operation,placement:string,receipt:string):void {
+  context.program.stateMap($lib.stateKeys.completedOrderDuration).set(target,{placement,receipt});
+}
+function groupedStock(context: DecoratorContext,target: Operation,bindings:string):void {
+  context.program.stateMap($lib.stateKeys.groupedStock).set(target,{bindings});
+}
+function frozenReceipt(context: DecoratorContext,target: Operation,bindings:string):void {
+  context.program.stateMap($lib.stateKeys.frozenReceipt).set(target,{bindings});
+}
+function pricedDocument(context: DecoratorContext, target: Operation, catalogEntity: string,
+    childEntity: string, bindings: string): void {
+  context.program.stateMap($lib.stateKeys.pricedDocument).set(target,{catalogEntity,childEntity,bindings});
+}
 function createDetails(context: DecoratorContext, target: Operation, childEntity: string,
     parentField: string, rowsField: string, chargeAmountField?: string,
     chargeTotalField?: string): void {
@@ -303,6 +324,11 @@ export const $decorators = {
     moveUnits,
     moveBatch,
     createDetails,
+    groupedPlacement,
+    groupedStock,
+    completedOrderDuration,
+    frozenReceipt,
+    pricedDocument,
     versionedDetails,
     replaceDetails,
     detailSum,

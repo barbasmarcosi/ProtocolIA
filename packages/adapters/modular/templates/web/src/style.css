@@ -484,3 +484,5 @@ button.discard-button:hover:not(:disabled){background:#79262a}
   .exact-adjustment-actions{flex-direction:column}
   .exact-adjustment-actions button{width:100%}
 }
+
+.priced-panel .priced-scan{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:14px}.priced-scan .field{margin:0;min-width:170px}.priced-lines{display:grid;gap:8px}.priced-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px;border-bottom:1px solid #e1e7ef;overflow-wrap:anywhere}.priced-total{font-size:1.2rem;text-align:right}.priced-receipt{border:1px solid #d5deeb;border-radius:12px;padding:16px;margin-top:14px}.priced-panel button{min-height:44px}.priced-panel .toolbar{margin-top:12px}.priced-panel [data-testid="priced-id"]{overflow-wrap:anywhere}

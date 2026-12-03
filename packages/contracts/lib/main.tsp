@@ -92,6 +92,14 @@ namespace ProtocolIA.Domain {
   // Single-statement SUM over active child rows; requires both parent/child read authority.
   extern dec relatedSum(target: Operation, childEntity: valueof string, referenceField: valueof string,
     quantityField: valueof string, stateField: valueof string, activeState: valueof string);
+  // Candidate typed local priced-document semantics; runtime support is gated separately.
+  extern dec pricedDocument(target: Operation, catalogEntity: valueof string, childEntity: valueof string,
+    bindings: valueof string);
+  extern dec groupedPlacement(target: Operation, bindings: valueof string);
+  extern dec groupedStock(target: Operation, bindings: valueof string);
+  // Read-only duration from a declared immutable placement and receipt pair.
+  extern dec completedOrderDuration(target: Operation, placement: valueof string, receipt: valueof string);
+  extern dec frozenReceipt(target: Operation, bindings: valueof string);
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,
     entity: valueof string, field?: valueof string, input?: valueof string);

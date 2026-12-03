@@ -1,0 +1,542 @@
+name: CoCoME external acceptance
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/**'
+      - 'examples/vnext/cocome-pilot/**'
+      - 'examples/vnext/priced-document-candidate/**'
+      - 'examples/vnext/priced-document-runtime/**'
+      - 'examples/vnext/cocome-cash-local/**'
+      - 'examples/vnext/cocome-procurement-draft/**'
+      - 'examples/vnext/cocome-local-integrated/**'
+      - 'examples/vnext/cocome-local-receipt/**'
+      - 'examples/vnext/cocome-enterprise-report/**'
+      - 'examples/vnext/cocome-enterprise-native/**'
+      - 'examples/vnext/cocome-enterprise-integrated/**'
+      - 'examples/vnext/cocome-replenishment/**'
+      - 'examples/vnext/cocome-grouped-placement/**'
+      - 'examples/vnext/cocome-placed-receipt/**'
+      - 'examples/vnext/cocome-duration-native/**'
+      - 'examples/vnext/cocome-normalized-composition/**'
+      - 'scripts/vnext/probe-cocome-normalized-composition.mjs'
+      - 'scripts/vnext/probe-cocome-normalized-http.mjs'
+      - 'scripts/vnext/probe-cocome-normalized-browser.mjs'
+      - 'scripts/vnext/probe-cocome-reproducibility.mjs'
+      - 'scripts/vnext/probe-cocome-duration-typespec.mjs'
+      - 'scripts/vnext/probe-cocome-duration-browser.mjs'
+      - 'scripts/vnext/probe-placed-receipt-preflight.mjs'
+      - 'scripts/vnext/probe-cocome-placed-receipt.mjs'
+      - 'scripts/vnext/probe-cocome-placed-receipt-browser.mjs'
+      - 'experiments/cocome-delivery-report/**'
+      - 'scripts/vnext/probe-cocome-delivery-report.mjs'
+      - 'scripts/vnext/probe-grouped-placement-preflight.mjs'
+      - 'scripts/vnext/probe-cocome-grouped-placement.mjs'
+      - 'experiments/cocome-replenishment/**'
+      - 'scripts/vnext/probe-cocome-replenishment.mjs'
+      - 'scripts/vnext/probe-enterprise-composition-preflight.mjs'
+      - 'scripts/vnext/probe-cocome-enterprise-composed.mjs'
+      - 'scripts/vnext/probe-cocome-grouped-stock-browser.mjs'
+      - 'scripts/vnext/probe-cocome-enterprise-native.mjs'
+      - 'scripts/vnext/probe-grouped-stock-preflight.mjs'
+      - 'experiments/cocome-enterprise-report/**'
+      - 'scripts/vnext/probe-cocome-enterprise-report.mjs'
+      - 'scripts/vnext/probe-cocome-native-receipt.mjs'
+      - 'scripts/vnext/probe-cocome-receipt-browser.mjs'
+      - 'scripts/vnext/probe-cocome-cash-browser.mjs'
+      - 'scripts/vnext/probe-frozen-receipt-preflight.mjs'
+      - 'experiments/cocome-order-receipt/**'
+      - 'scripts/vnext/probe-cocome-receipt-candidate.mjs'
+      - 'scripts/vnext/probe-cocome-composition.mjs'
+      - 'scripts/vnext/probe-cocome-procurement.mjs'
+      - 'scripts/vnext/probe-cocome-cash.mjs'
+      - 'scripts/vnext/probe-priced-http.mjs'
+      - 'scripts/vnext/probe-priced-contract.mjs'
+      - 'experiments/cocome-priced-document/**'
+      - 'scripts/vnext/probe-cocome.mjs'
+      - 'scripts/vnext/run-cocome-disposable.mjs'
+      - '.github/workflows/cocome-external.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: cocome-external-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: node --check scripts/vnext/probe-cocome.mjs && node --check scripts/vnext/run-cocome-disposable.mjs
+      - run: npm run app:build -- examples/vnext/cocome-pilot --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome" --passport
+      - run: npm run app:test -- "${{ runner.temp }}/cocome"
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome"
+  upstream-source-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve and fingerprint upstream files (no execution or extraction)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cocome-source" "$RUNNER_TEMP/cocome-manifest"
+          cd "$RUNNER_TEMP/cocome-source"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome.pdf https://www.cocome.org/downloads/documentation/cocome.pdf
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome-systests.zip https://www.cocome.org/downloads/implementation/cocome-systests.zip
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome-testdriver.zip https://www.cocome.org/downloads/implementation/cocome-testdriver.zip
+          python3 - <<'PY'
+          import pathlib, zipfile, json, os
+          assert pathlib.Path("cocome.pdf").read_bytes().startswith(b"%PDF-")
+          manifest = {}
+          for name in ("cocome-systests.zip", "cocome-testdriver.zip"):
+              with zipfile.ZipFile(name) as z:
+                  manifest[name] = [{"name": i.filename, "size": i.file_size} for i in z.infolist()]
+          pathlib.Path(os.environ["RUNNER_TEMP"],"cocome-manifest","archive-inventory.json").write_text(json.dumps(manifest, indent=2))
+          # Inventory only: do not extract/execute upstream code. Escape untrusted filenames.
+          for name, entries in manifest.items():
+              print("ARCHIVE", name)
+              for entry in entries:
+                  filename = entry["name"]
+                  leaf = filename.rsplit("/", 1)[-1].lower()
+                  if ("test" in leaf and leaf.endswith(".java")) or any(t in leaf for t in ("license","licence","copying","notice","readme")):
+                      print("SOURCE_ENTRY", json.dumps(filename, ensure_ascii=True))
+          PY
+          cat > "$RUNNER_TEMP/cocome-manifest/SHA256SUMS" <<'SUMS'
+          80ed06c57db5f547213ade7d3608cc3a319aaf12e2f4e0feb1e6b61bfac72aeb  cocome.pdf
+          7ee1be9d801aaaa49b7197fe6b3e7fecd853f58731293f18b1affa54470c172e  cocome-systests.zip
+          eafebb1218fdcb242c62d74041e7284a08e078a6ee9eac02c1a2b910d7c58330  cocome-testdriver.zip
+          SUMS
+          sha256sum --check "$RUNNER_TEMP/cocome-manifest/SHA256SUMS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cocome-upstream-source-inventory
+          path: ${{ runner.temp }}/cocome-manifest
+          if-no-files-found: error
+          retention-days: 30
+
+  priced-document-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exercise candidate transactional primitive in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe.mjs
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe-renamed.mjs
+
+  priced-document-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Check compiled contract and execute candidate SQL in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node scripts/vnext/probe-priced-contract.mjs
+
+  priced-document-generated-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Fast generator and Passport preflight
+        shell: bash
+        run: |
+          npm run build:vnext
+          node_modules/.bin/tsp compile examples/vnext/priced-document-runtime
+          node --input-type=module - <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {validateIr} from './scripts/research/project-passport.mjs';
+          import {generate as nest} from './packages/adapters/nest/generate.mjs';
+          import {generate as spring} from './packages/adapters/modular/generate.mjs';
+          const root='examples/vnext/priced-document-runtime/tsp-output';
+          const ir=JSON.parse(readFileSync(root+'/@protocolia/compiler/ir.json','utf8'));
+          const api=JSON.parse(readFileSync(root+'/@typespec/openapi3/openapi.json','utf8'));
+          validateIr(ir);
+          for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,process.env.RUNNER_TEMP+'/priced-preflight-'+name);
+          console.log('PRICED_DOCUMENT_GENERATOR_PREFLIGHT_PASS');
+          JS
+      - run: npm run app:build -- examples/vnext/priced-document-runtime --target ${{ matrix.target }} --out "${{ runner.temp }}/priced-runtime" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/priced-runtime" priced
+
+  cocome-scoped-cash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-cash-local --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-cash" --passport --passport-requirements examples/vnext/cocome-context/requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-cash" cash
+
+  cocome-procurement-draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-procurement-draft --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-procurement" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-procurement" procurement
+
+  cocome-local-integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-local-integrated
+      - run: node scripts/vnext/probe-cocome-composition.mjs examples/vnext/cocome-local-integrated/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-local-integrated --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-integrated" --passport --passport-requirements examples/vnext/cocome-context/requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-integrated" integrated
+
+  cocome-native-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-local-receipt
+      - run: node scripts/vnext/probe-frozen-receipt-preflight.mjs examples/vnext/cocome-local-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-local-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-receipt" --passport --passport-requirements examples/vnext/cocome-context/receipt-requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-receipt" receipt
+
+  cocome-enterprise-report-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-report --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-enterprise" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-enterprise" enterprise-report
+
+  cocome-enterprise-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-enterprise-native
+      - run: node scripts/vnext/probe-grouped-stock-preflight.mjs examples/vnext/cocome-enterprise-native/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-native-report" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-native-report" enterprise-native
+
+  cocome-enterprise-integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-enterprise-integrated
+      - run: node scripts/vnext/probe-enterprise-composition-preflight.mjs examples/vnext/cocome-enterprise-integrated/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-integrated --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-enterprise-integrated" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-enterprise-integrated" enterprise-integrated
+
+  cocome-replenishment-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-replenishment --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-replenishment" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-replenishment" replenishment
+
+  grouped-placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-grouped-placement
+      - run: node scripts/vnext/probe-grouped-placement-preflight.mjs examples/vnext/cocome-grouped-placement/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-grouped-placement --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placement" --passport --passport-requirements examples/vnext/cocome-context/placement-requirements.json --passport-decisions examples/vnext/cocome-context/placement-decisions.json
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placement" grouped-placement
+
+  placed-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: node scripts/vnext/probe-placed-receipt-preflight.mjs examples/vnext/cocome-placed-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-placed-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placed-receipt" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placed-receipt" placed-receipt
+
+  completed-order-duration-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-cocome-duration-typespec.mjs
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-duration-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-duration-native" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-duration-native" duration-native
+
+  normalized-reproducible:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-normalized-composition
+      - run: node scripts/vnext/probe-cocome-normalized-composition.mjs examples/vnext/cocome-normalized-composition/tsp-output
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-normalized-composition --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-normalized-composition" --passport
+      - run: node scripts/vnext/probe-cocome-reproducibility.mjs "${{ runner.temp }}/cocome-normalized-composition" ${{ matrix.target }} "${{ runner.temp }}/reproducibility.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cocome-reproducibility-${{ matrix.target }}
+          path: ${{ runner.temp }}/reproducibility.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-normalized-composition" normalized-composition

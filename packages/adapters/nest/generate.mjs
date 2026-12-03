@@ -1,3 +1,7 @@
+import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
+import {compileCompletedOrderDuration} from "../completed-order-duration.mjs";
+import {compileGroupedStock} from "../grouped-stock.mjs";
+import {runtimePricedDocument} from "../priced-document-candidate.mjs";
 import {orderRoutes} from "../route-order.mjs";
 import {auditedTransitionAuthority} from "../transition-authority.mjs";
 import {auditedTenantStatePolicy,tenantStateSchemaDdl} from "../tenant-state-policy.mjs";
@@ -51,8 +55,18 @@ function numberSchema(spec,op,query){
 }
 export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
-    ir.entities.length<1||ir.entities.length>8||!Array.isArray(ir.operations))
+    ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  const priced=runtimePricedDocument(ir,spec);
+  const normalized=priced?.config.profile==="local-int32-normalized-v2";
+  if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
+  const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
+  const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
+  const durationReports=compileCompletedOrderDuration(procurement,spec);
+  const placement=runtimeGroupedPlacement({...procurement,operations:procurement.operations.filter(o=>!durationReports.has(o.name))},spec);
+  if(placement&&priced&&(!normalized||!priced.placement?.receipt||!placement.receipt))throw Error("Unsupported grouped placement and priced document composition");
+  const receiptPlan=priced?.receipt??placement?.receipt;
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
@@ -139,6 +153,7 @@ export function generate(ir,spec,out){
       throw Error("Unsupported FK: "+e.name+"."+f.name);
   }
   const inboxes=compileRecipientInboxes(ir);
+  const groupedStock=compileGroupedStock(ir,spec);
   const relatedSums=compileRelatedSums(ir);
   const detailSums=compileDetailSums(ir);
   const exactDebits=compileExactDebits(ir);
@@ -147,16 +162,17 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
   for(const e of ir.entities){
+    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
-      if(of(kind,e.name).length!==1)throw Error("Missing "+kind+" on "+e.name);
+      if(of(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
@@ -165,11 +181,11 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=of("get",e.name)[0].capability,write=of("create",e.name)[0].capability;
-    if(!read||!write||read===write||read==="public"||write==="public")
+    const read=of("get",e.name)[0].capability,write=serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
     if(!reads.includes(read))reads.push(read);
-    if(!writes.includes(write))writes.push(write);
+    if(write&&!writes.includes(write))writes.push(write);
     const transitionAuthority=auditedTransitionAuthority(ir,e,read,write);
     auditedTenantStatePolicy(ir,e); // Reject mixed/unreviewed tenant operator grants.
     if(transitionAuthority){
@@ -201,13 +217,17 @@ export function generate(ir,spec,out){
           throw Error("Unsafe compound-key PATCH "+op.name);
       }
       const cap=kind==="health"?"public":
-        ["create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
+        ["placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
       if(reviewedAdjustment){
         if(kind==="adjustExact")assertExactAdjustment(ir,spec,op,exactReconciliations);
         else assertExactAdjustmentLookup(ir,spec,op,exactReconciliations);
         if(!writes.includes(op.capability))writes.push(op.capability);
+      }
+      if(kind==="completedOrderDurationPage"){
+        if(!durationReports.has(op.name))throw Error("Missing checked duration plan");
+        if(!reads.includes(op.capability))reads.push(op.capability);
       }
       if(ownerPatch){
         if(!op.capability||op.capability==="public"||op.capability===read||op.capability===write)
@@ -221,12 +241,12 @@ export function generate(ir,spec,out){
       }else if(kind==="transition"&&transitionAuthority?.allowed.get(op.name)===op.capability){
         // The reviewed source-bound submit/decide authority profile is the only
         // exception to per-entity writer capabilities for transition operations.
-      }else if(!ownerPatch&&!reviewedAdjustment&&kind!=="auditPage"&&kind!=="reassignReference"&&kind!=="inboxPage"&&kind!=="ackNotification"&&op.capability!==cap)throw Error("Wrong capability "+op.name);
+      }else if(!ownerPatch&&!reviewedAdjustment&&kind!=="completedOrderDurationPage"&&kind!=="auditPage"&&kind!=="reassignReference"&&kind!=="inboxPage"&&kind!=="ackNotification"&&op.capability!==cap)throw Error("Wrong capability "+op.name);
       if(!/^\/[A-Za-z0-9_/{}/-]+$/.test(op.path)||routeKeys.has(op.method+" "+op.path))
         throw Error("Duplicate/invalid route "+op.name);
       routeKeys.add(op.method+" "+op.path);
       const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]);
-      const keyed=["get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","replaceDetails","delete"].includes(kind);
+      const keyed=["completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","replaceDetails","delete"].includes(kind);
       if(kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           keyed?(tokens.length!==1||tokens[0]!==e.publicIdentity):tokens.length>0&&kind!=="ackNotification")
@@ -313,6 +333,9 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
+      if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
+      if(kind==="receiveFrozenOrder")item.frozenReceipt=receiptPlan.wire;
+      if(kind==="commitPricedDocument")item.pricedDocument=priced.wire;
       if(b.reverseUnits){
         const plan=assertReverseUnits(ir,e,op);
         item.reverseUnits={
@@ -401,12 +424,14 @@ export function generate(ir,spec,out){
           stockWriteCapability:write.capability
         };
       }
-      if(["listPage","queryPage","auditPage","inboxPage"].includes(kind)){
+      if(["completedOrderDurationPage","groupedStockPage","listPage","queryPage","auditPage","inboxPage"].includes(kind)){
         const l=numberSchema(spec,op,"limit"),o=numberSchema(spec,op,"offset");
         Object.assign(item,{limitMin:l.minimum,limitMax:l.maximum,limitDefault:l.default,
           offsetDefault:o.default,offsetMax:o.maximum});
       }
       if(kind==="queryPage")item.query=buildQueryPlan(ir,op);
+      if(kind==="groupedStockPage")item.groupedStock=groupedStock.get(op.name);
+      if(kind==="completedOrderDurationPage")item.durationReport=durationReports.get(op.name);
       if(kind==="sumRelated")item.relatedSum=relatedSums.get(op.name);
       if(kind==="sumDetails")item.detailSum=detailSums.get(op.name);
       if(kind==="reconcileExact")item.exactReconciliation=exactReconciliations.get(op.name);
@@ -496,11 +521,12 @@ export function generate(ir,spec,out){
     // Persist the maker identity server-side, never exposed as a TypeSpec field.
     // The only permitted writer is the guarded submit transition.
     const checked=auditedTransitionAuthority(ir,e,
-      of("get",e.name)[0].capability,of("create",e.name)[0].capability)?.makerChecker;
+      of("get",e.name)[0].capability,of("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     schema.push("CREATE TABLE "+snake(e.name)+" (\n"+[...fields,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
-    schema.push(...checkedMakerGuardDdl(ir,e));
+    // Only the independently preflighted, transition-free priced document resources lack create routes.
+    if((!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
@@ -515,7 +541,7 @@ export function generate(ir,spec,out){
     for(const ddl of buildQueryPlan(ir,op).ddl)queryIndexDdl.add(ddl);
   schema.push(...queryIndexDdl);
   schema.push(...overdueSchemaSql(overdueRules));
-  if(ir.operations.some(op=>op.behavior.audit))schema.push(
+  if(placement||priced?.receipt||ir.operations.some(op=>op.behavior.audit))schema.push(
     "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY, "+
     "actor VARCHAR(255) NOT NULL, entity_name VARCHAR(128) NOT NULL, "+
     "resource_id VARCHAR(255) NOT NULL, operation_name VARCHAR(128) NOT NULL, "+
@@ -525,6 +551,9 @@ export function generate(ir,spec,out){
   schema.push(...exactAdjustmentJournalSql(exactReconciliations),
     ...exactAdjustmentWriteSql(ir,exactReconciliations));
   schema.push(...recipientInboxSql(inboxes),...providerEnvelopeInboxSql(exactReconciliations));
+  if(priced)schema.push(priced.sql);
+  if(receiptPlan)schema.push(receiptPlan.sql);
+  if(placement)schema.push(placement.sql);
   const manifest={entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
@@ -566,7 +595,7 @@ export function generate(ir,spec,out){
     strict:false,esModuleInterop:true,experimentalDecorators:true,
     emitDecoratorMetadata:true,resolveJsonModule:true,skipLibCheck:true},
     include:["src/**/*.ts"]},null,2)+"\n");
-  for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/style.css"])
+  for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/style.css"])
     copy("web/"+f,join(uiRoot,f));
   write("web/vite.config.mjs",'import {defineConfig} from "vite";\n'+
     'export default defineConfig({base:"/",build:{outDir:"../dist/static",emptyOutDir:false}});\n');
@@ -590,7 +619,7 @@ export function generate(ir,spec,out){
     operations:Object.fromEntries(ir.operations.filter(op=>
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
-        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior}
+        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
       ]))};
   });
   write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources},null,2)+"\n");

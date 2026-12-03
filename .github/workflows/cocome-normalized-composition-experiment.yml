@@ -1,0 +1,23 @@
+name: CoCoME normalized composition preflight
+on:
+  push:
+    branches: [experiment/cocome-procurement-sales-composition]
+permissions:
+  contents: read
+concurrency:
+  group: cocome-normalized-composition-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  composition-preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-normalized-composition
+      - run: node scripts/vnext/probe-cocome-normalized-composition.mjs examples/vnext/cocome-normalized-composition/tsp-output

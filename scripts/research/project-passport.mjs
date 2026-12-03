@@ -6,7 +6,7 @@ import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} f
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -38,6 +38,44 @@ export function validateIr(ir){
   check(["GET","POST","PUT","PATCH","DELETE"].includes(op.method),"invalid method");
   check(typeof op.path==="string"&&/^\/[A-Za-z0-9_{}\/.-]*$/.test(op.path),"unsafe path");
   check(typeof op.capability==="string"&&/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(op.capability),"invalid capability");
+  if(op.behavior.kind==="placeGroupedDocument"){
+   const c=op.behavior.groupedPlacement,keys=["enterprise","store","supplier","product","enrollment","stock","storeEnterprise","productSupplier","enrollmentEnterprise","enrollmentSupplier","stockStore","stockProduct","quantity","minimum","maximum","line","batch","orderStore","orderSupplier","orderedAt","lineParent","lineProduct","lineUnits"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="local-grouped-placement-v0"&&op.method==="POST"&&op.capability!=="public","invalid grouped placement metadata");
+   for(const k of keys)id(c[k],"grouped placement binding");
+   check([c.enterprise,c.store,c.supplier,c.product,c.enrollment,c.stock,c.line].every(n=>names.has(n)),"unresolved grouped placement resources");
+  }else check(op.behavior.groupedPlacement===undefined,"unexpected grouped placement metadata");
+  if(op.behavior.kind==="completedOrderDurationPage"){
+   const c=op.behavior.durationReport;
+   check(obj(c)&&Object.keys(c).sort().join(",")==="placement,profile,receipt"&&c.profile==="local-completed-order-duration-v0"&&op.method==="GET"&&op.capability!=="public","invalid duration report metadata");
+   id(c.placement,"placement operation");id(c.receipt,"receipt operation");
+   check(ir.operations.some(o=>o.name===c.placement&&o.behavior.kind==="placeGroupedDocument"&&o.behavior.groupedPlacement?.enterprise===op.entity)&&ir.operations.some(o=>o.name===c.receipt&&o.behavior.kind==="receiveFrozenOrder"&&o.behavior.frozenReceipt?.profile==="local-placed-v1"),"unresolved duration sources");
+  }else check(op.behavior.durationReport===undefined,"unexpected duration report metadata");
+  if(op.behavior.kind==="groupedStockPage"){
+   const c=op.behavior.groupedStock,keys=["enterprise","store","stock","enterpriseRef","storeRef","group","quantity"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="grouped-stock-local-v0"&&op.method==="GET"&&op.capability!=="public","invalid grouped stock metadata");
+   for(const k of keys)id(c[k],"grouped stock binding");
+   check(c.enterprise===op.entity&&[c.enterprise,c.store,c.stock].every(n=>names.has(n)),"unresolved grouped stock resources");
+  }else check(op.behavior.groupedStock===undefined,"unexpected grouped stock metadata");
+  if(op.behavior.kind==="receiveFrozenOrder"){
+   const c=op.behavior.frozenReceipt,keys=c?.profile==="local-placed-v1"?["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","orderedAt","receiptOrder","receivedAt","confirmation"]:["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&["local-frozen-v1","local-placed-v1"].includes(c.profile)&&op.method==="POST"&&op.capability!=="public","invalid frozen receipt metadata");
+   for(const k of keys)id(c[k],"frozen receipt binding");
+   check([c.order,c.line,c.stock,c.scope].every(n=>names.has(n)),"unresolved frozen receipt resources");
+  }else check(op.behavior.frozenReceipt===undefined,"unexpected frozen receipt metadata");
+  if(op.behavior.kind==="commitPricedDocument"){
+   const c=op.behavior.pricedDocument;
+   const keys=["catalogEntity","childEntity","catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change","parentRef","catalogRef","lineUnits","linePrice","subtotal","rows","maxRows","profile"];
+   if(["local-int32-scoped-v1","local-int32-normalized-v2"].includes(c?.profile)){keys.push("scopeEntity","lookupField");if(c.expectedPrice!==undefined)keys.push("expectedPrice");}
+   check(obj(c)&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&["local-int32-v0","local-int32-scoped-v1","local-int32-normalized-v2"].includes(c.profile)&&c.maxRows===20&&op.method==="POST"&&op.capability!=="public","invalid priced document metadata");
+   for(const k of keys.filter(k=>!["maxRows","profile"].includes(k)))id(c[k],"priced document binding");
+   const parent=ir.entities.find(e=>e.name===op.entity),catalog=ir.entities.find(e=>e.name===c.catalogEntity),child=ir.entities.find(e=>e.name===c.childEntity);
+   check(catalog&&child&&new Set([parent.name,catalog.name,child.name]).size===3,"unresolved priced document entities");
+   for(const [entity,bindings] of [[parent,["documentScope","tender","total","change"]],[catalog,["catalogScope","catalogUnits","catalogPrice"]],[child,["parentRef","catalogRef","lineUnits","linePrice","subtotal"]]])
+     check(bindings.every(k=>entity.fields.some(f=>f.name===c[k])),"unresolved priced document field");
+   if(["local-int32-scoped-v1","local-int32-normalized-v2"].includes(c.profile))check(names.has(c.scopeEntity)&&catalog.fields.some(f=>f.name===c.lookupField)&&
+     catalog.fields.find(f=>f.name===c.catalogScope)?.reference?.target===c.scopeEntity&&
+     parent.fields.find(f=>f.name===c.documentScope)?.reference?.target===c.scopeEntity,"unresolved priced document scope");
+  }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
  unique(ir.operations.map(op=>op.name),"operations");return ir;
@@ -117,6 +155,10 @@ function filesFor(ir,h,rs,rh,ds,dh){
  const operationDoc=["# Operations","","Declared routes and capabilities, not verified HTTP results.","",
   "| Name | Route | Entity | Behavior | Capability |","|---|---|---|---|---|"];
  for(const op of ops)operationDoc.push("| "+op.name+" | "+op.method+" "+op.path+" | "+op.entity+" | "+op.behavior.kind+(op.behavior.kind==="transition"?" ("+op.behavior.from+" → "+op.behavior.to+")":"")+" | "+op.capability+" |");
+ for(const op of ops.filter(op=>op.behavior.kind==="commitPricedDocument")){
+  const c=op.behavior.pricedDocument;
+  operationDoc.push("","### "+op.name+" — bounded local priced document","","- Profile: "+c.profile+"; maximum input rows: "+c.maxRows+".","- Catalog: "+c.catalogEntity+"; document: "+op.entity+"; lines: "+c.childEntity+".","- Server values: "+[c.total,c.change,c.linePrice,c.subtotal].join(", ")+".","- Atomicity, authorization, migration safety and runtime acceptance require independent verification.");
+ }
  operationDoc.push("");
  const decisionsDoc=["# Domain decisions and unresolved questions","","Candidate-supplied assertions; NOT authenticated owner intent or automatically implemented features.",""];
  if(!dh)decisionsDoc.push("No decision ledger supplied. Business rationale remains UNKNOWN.","");

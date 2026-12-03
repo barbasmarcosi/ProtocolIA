@@ -1,0 +1,167 @@
+{
+  "schemaVersion": "protocolia-decision-ledger/v0.1",
+  "authority": "SELF_DECLARED_UNVERIFIED",
+  "sourceSha256": "80ed06c57db5f547213ade7d3608cc3a319aaf12e2f4e0feb1e6b61bfac72aeb",
+  "decisions": [
+    {
+      "id": "D-MONEY",
+      "question": "What currency, scale, legal rounding and limits must apply?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Local fixture uses bounded positive integer minor units; not a currency policy.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ]
+    },
+    {
+      "id": "D-QUOTE",
+      "question": "When is the price offered to a customer binding during checkout?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Current local commit uses locked current catalog prices; quote consistency needs explicit policy.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4",
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=8"
+      ]
+    },
+    {
+      "id": "D-STOCK",
+      "question": "Should already-paid sales be retained even if stock is unavailable or insufficient?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Local atomic profile requires sufficient stock; offline retention is not implemented.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ]
+    },
+    {
+      "id": "D-AUTH",
+      "question": "How are cashier, stock manager and enterprise access scoped to specific desks and stores?",
+      "classification": "security_privilege",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Current demo capabilities are operation-level, not user-bound store or tenant grants.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=3"
+      ]
+    },
+    {
+      "id": "D-REPLAY",
+      "question": "How are lost responses and repeated delivery reconciled?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Duplicate document identity currently conflicts; no replay outcome protocol.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ]
+    },
+    {
+      "id": "D-BANK",
+      "question": "What simulated payment authorization, correlation, retry and finalization semantics apply?",
+      "classification": "external_effect",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Only simulated bank ports are allowed; no actual payment data or charge.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=4"
+      ]
+    },
+    {
+      "id": "D-EXPRESS",
+      "question": "What set of sales is the denominator, and what is the exact boundary/crossing rule?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "The source specifies 50 percent over 60 minutes, but aggregation scope and boundary details remain unapproved.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=5"
+      ]
+    },
+    {
+      "id": "D-SUPPLIER",
+      "question": "How are reorder thresholds, supplier choice and delivery completeness defined?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "No final procurement policy selected.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6",
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=7"
+      ]
+    },
+    {
+      "id": "D-TRANSFER",
+      "question": "Which geographic radius, demand heuristic and cost objective select transfers?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Do not treat example distance as a mandated threshold.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=9"
+      ]
+    },
+    {
+      "id": "D-DEPLOY",
+      "question": "How are separately administered stores, durable delivery and timeout recovery deployed?",
+      "classification": "external_effect",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Single disposable PostgreSQL cannot establish distributed acceptance.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=9",
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=10"
+      ]
+    },
+    {
+      "id": "D-EVOLUTION",
+      "question": "How are existing data and transaction functions migrated and recovered?",
+      "classification": "destructive_change",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Evolution is explicitly rejected for this candidate until separately verified.",
+      "evidenceRefs": [
+        "examples/vnext/cocome-pilot/README.md"
+      ]
+    },
+    {
+      "id": "D-PLACEMENT-LOCAL",
+      "question": "What constitutes supplier placement versus external acceptance, how are supplier acknowledgements and retries handled?",
+      "classification": "external_effect",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Candidate persists local immutable placed orders with server timestamps and stable batch conflict semantics. No transport, acknowledgement or guaranteed delivery; do not call local placement external dispatch.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ]
+    },
+    {
+      "id": "D-MINSTOCK-BOUNDARY",
+      "question": "Is low stock strictly below minimum or inclusive, and may min and max be equal?",
+      "classification": "material_business",
+      "state": "unresolved",
+      "affectsSupported": true,
+      "origin": "agent_assumption",
+      "decision": "Fixture uses quantity < minStock and maxStock > minStock. Manager chooses quantities, never automatically fills to maxStock.",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6",
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=19"
+      ]
+    }
+  ]
+}
