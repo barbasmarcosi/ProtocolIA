@@ -25,6 +25,36 @@ function concurrent(statement){return new Promise((resolve,reject)=>{
  const c=spawn('psql',[...baseArgs,'-d',db],{stdio:['pipe','pipe','pipe']});let out='',err='';const timer=setTimeout(()=>{c.kill('SIGKILL');reject(Error('timeout'));},30000);
  c.stdout.on('data',x=>out+=x);c.stderr.on('data',x=>err+=x);c.on('error',e=>{clearTimeout(timer);reject(e);});c.on('close',code=>{clearTimeout(timer);resolve({code,out:out.trim(),err});});c.stdin.end(statement+'\n');
 });}
+// Hold a real committed-command transaction open until the second session
+// is observed waiting on its lock. Test BOTH orders, not a lucky race.
+async function orderedRace(first,second){
+ const winner=spawn('psql',[...baseArgs,'-d',db],{stdio:['pipe','pipe','pipe']});
+ let out='',err='',ready=false;
+ const finished=new Promise((resolve,reject)=>{
+  winner.stdout.on('data',x=>{out+=x;if(out.includes('\nREADY\n'))ready=true;});
+  winner.stderr.on('data',x=>err+=x);
+  winner.on('error',reject);winner.on('close',code=>resolve({code,out,err}));
+ });
+ const deadline=Date.now()+15000;
+ let loser;
+ try{
+  winner.stdin.write("BEGIN;\n"+first+"\nSELECT 'READY';\n");
+  while(!ready&&Date.now()<deadline){if(winner.exitCode!==null)throw Error(err);await new Promise(r=>setTimeout(r,50));}
+  assert.ok(ready,'first session did not acquire lock '+err);
+  loser=concurrent("SET application_name='pia_witness_waiter';\n"+second);
+  let blocked=false;
+  while(Date.now()<deadline){
+   blocked=sql("SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND application_name='pia_witness_waiter' AND wait_event_type='Lock';")==='1';
+   if(blocked)break;
+   await new Promise(r=>setTimeout(r,50));
+  }
+  assert.ok(blocked,'second session never observed waiting');
+  winner.stdin.end("COMMIT;\n");
+  const w=await finished,l=await loser;
+  assert.equal(w.code,0,w.err);
+  return [JSON.parse(w.out.split('\n').find(x=>x.startsWith('{'))),l];
+ }finally{if(winner.exitCode===null)winner.kill('SIGKILL');if(loser)await loser.catch(()=>{});}
+}
 try{
  // Real TypeSpec emission; use exact current compiler and both schema generators.
  const c=spawnSync(resolve('node_modules/.bin/tsp'),['compile',fixture,'--output-dir',join(out,'emit')],{encoding:'utf8',timeout:60000});
@@ -37,7 +67,7 @@ try{
   sql(readFileSync(join(path,schema),'utf8'));
   sql(replay.ddl);
   sql(readFileSync('experiments/fineract-credit-grand-challenge/unified-ledger-witness.sql','utf8'));
-  sql("INSERT INTO branch(id,name) VALUES ('B1','Alpha'),('B2','Beta'),('RACE','Race'); INSERT INTO cash_pool(id,branch,available) VALUES ('P1','B1',11000),('P2','B2',10000),('PR','RACE',20000); INSERT INTO witness_opening VALUES ('B1','P1',11000),('B2','P2',10000),('RACE','PR',20000); INSERT INTO pia_replay_clock VALUES ('B1',100,-1),('B2',100,-1),('RACE',100,-1); INSERT INTO credit_case(id,branch,pool,state,amount,allocated,count,period,rate,fee,day) VALUES ('L1','B1','P1','approved',10001,0,3,30,100,50,100),('L2','B1','P1','approved',1200,0,1,30,100,0,100),('L3','B1','P1','approved',2000,0,1,30,0,0,100),('OTHER','B2','P2','approved',1000,0,1,30,0,0,100),('LR','RACE','PR','approved',1000,0,1,30,0,0,100);");
+  sql("INSERT INTO branch(id,name) VALUES ('B1','Alpha'),('B2','Beta'),('RACE','Race'),('FIRST','First'),('LAST','Last'); INSERT INTO cash_pool(id,branch,available) VALUES ('P1','B1',11000),('P2','B2',10000),('PR','RACE',20000),('PF','FIRST',20000),('PL','LAST',20000); INSERT INTO witness_opening VALUES ('B1','P1',11000),('B2','P2',10000),('RACE','PR',20000),('FIRST','PF',20000),('LAST','PL',20000); INSERT INTO pia_replay_clock VALUES ('B1',100,-1),('B2',100,-1),('RACE',100,-1),('FIRST',100,-1),('LAST',100,-1); INSERT INTO credit_case(id,branch,pool,state,amount,allocated,count,period,rate,fee,day) VALUES ('L1','B1','P1','approved',10001,0,3,30,100,50,100),('L2','B1','P1','approved',1200,0,1,30,100,0,100),('L3','B1','P1','approved',2000,0,1,30,0,0,100),('OTHER','B2','P2','approved',1000,0,1,30,0,0,100),('LR','RACE','PR','approved',1000,0,1,30,0,0,100),('LF','FIRST','PF','approved',1000,0,1,30,0,0,100),('LL','LAST','PL','approved',1000,0,1,30,0,0,100);");
   const initial=snapshot();sql(stmt('X',pay('L1',100,'1')),'NOT_FOUND');sql(stmt('X',disburse('OTHER')),'NOT_FOUND');assert.equal(snapshot(),initial);
   const first=run('D1',disburse('L1'));assert.equal(first.ledger.CASH,'999');assert.equal(first.result.collections.installment.length,3);
   assert.deepEqual(run('D1',disburse('L1')),first);
@@ -62,6 +92,20 @@ try{
   const raceClose=JSON.parse(race[0].out);
   if(race[1].code===0){assert.equal(raceClose.ledger.CASH,'19000');assert.ok(raceClose.result.streams.LR);}
   else{assert.match(race[1].err,/STALE_OR_WRONG_POOL/);assert.equal(raceClose.ledger.CASH,'20000');assert.equal(raceClose.result.streams.LR,undefined);}
+  const [firstDisburse,secondClose]=await orderedRace(stmt('FD',disburse('LF'),'FIRST'),stmt('FC',close(100),'FIRST','APPROVER'));
+  assert.equal(firstDisburse.ledger.CASH,'19000');assert.equal(secondClose.code,0,secondClose.err);
+  const closeAfter=JSON.parse(secondClose.out);assert.equal(closeAfter.ledger.CASH,'19000');assert.ok(closeAfter.result.streams.LF);
+  const [firstClose,secondDisburse]=await orderedRace(stmt('LC',close(100),'LAST','APPROVER'),stmt('LD',disburse('LL'),'LAST'));
+  assert.equal(firstClose.ledger.CASH,'20000');assert.notEqual(secondDisburse.code,0);assert.match(secondDisburse.err,/STALE_OR_WRONG_POOL/);
+  assert.equal(sql("SELECT state FROM credit_case WHERE id='LL';"),'approved');
+  assert.equal(sql("SELECT count(*) FROM witness_stream WHERE scope_key='LAST';"),'0');
+  // Witness only: the original emitted operation still bypasses the bridge.
+  // Calling it directly must be detected by reconciliation. Entire transaction
+  // rolls back on the expected error; no unsafe endpoint is deployed.
+  const beforeBypass=snapshot();
+  sql("BEGIN; SELECT pia_cmd_disburse_credit('LAST','CLERK','BYPASS','{\"case_id\":\"LL\",\"pool_id\":\"PL\"}'::jsonb); SELECT witness_reconcile('LAST'); COMMIT;",'CASH_MISMATCH|UNLINKED_DISBURSEMENT');
+  assert.equal(snapshot(),beforeBypass);
+  console.log('UNIFIED_LEDGER_ORDERED_LOCKS_PASS '+target+' (observed lock waiter in both orders; direct bypass detected and rolled back)');
   // Failure after replay and cash updates must revert both.
   sql("CREATE FUNCTION witness_fail() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN IF NEW.command_key='INJECT' THEN RAISE EXCEPTION 'INJECTED_FINAL_FAILURE'; END IF; RETURN NEW; END$$; CREATE TRIGGER fail_witness BEFORE INSERT ON witness_command FOR EACH ROW EXECUTE FUNCTION witness_fail();");
   const failed=snapshot();sql(stmt('INJECT',pay('L1',101,'1')),'INJECTED_FINAL_FAILURE');assert.equal(snapshot(),failed);
