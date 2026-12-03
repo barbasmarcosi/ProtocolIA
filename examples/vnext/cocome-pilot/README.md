@@ -166,3 +166,24 @@ B4e adds a generic generated receipt panel based on frozenReceipt metadata: load
 ## B5a enterprise stock report candidate (staged)
 
 Rechecked original CoCoME PDF UC5/UC6 pp7–8, data model Fig. 8 p19, and Table 2 p40: the informal stock acceptance includes enterprise-wide cumulative quantities, whereas delivery reporting groups average order-to-delivery durations by supplier for a selected enterprise. Existing sumRelated is explicitly restricted to reservation/release state, and sumDetails to header/detail documents; do not misuse either or aggregate a single API page. The separate three-resource report fixture adds an explicit Enterprise FK to Store. A reviewed read-only SQL planner groups by product over stock joined to stores in one enterprise and one MVCC statement, computes exact numeric sum before paging, and records required read capabilities. Test seeds two enterprises and an empty one via generated HTTP, then synthetic overflow/page-boundary data via SQL in the disposable generated schema; expects unknown enterprise distinct from empty, no cross-enterprise leakage, >50 groups and total > int32 without truncation, and six negative binding/IR cases. This is NOT a generated endpoint and the read capabilities are a plan requirement, not runtime authorization. Future integration requires extending reviewed resource limits and scope-master FK support, not weakening tenancy. UC6 needs explicit ordering/dispatch timestamp (not draft creation or closure assumed to mean dispatch), immutable server receipt date, defined duration units and zero-sample behavior; no mean delivery report claimed yet.
+
+### Native acceptance crosswalk (source evidence, not execution)
+
+Original Table 2 pp39–40 identifies 12 scenarios: 8 Java tests and 4 informal checks. The pinned ZIP inventory in [CI 47117053052 / job 144290782543](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47117053052/job/144290782543) confirms the exact eight scenario filenames under cocome-systests/src/org/cocome/tradingsystem/systests/scenarios/. No native Java scenario was executed or copied into ProtocolIA. The source download page does not state a license, and the filename inventory did not show a license/notice; archive headers and permission remain to be reviewed. Do not assume permissive licensing.
+
+| Table 2 scenario | Exact archive file (if Java) | Independent ProtocolIA evidence at 977bef2 |
+|---|---|---|
+| ProcessSaleCash | ProcessSaleCashTest.java | Local cash HTTP/browser verified; hardware, original event flow not tested |
+| ProcessSaleConcurrent | ProcessSaleConcurrentTest.java | Concurrent local HTTP and stock race verified; desk identity/event flow absent |
+| ProcessSaleCreditCard | ProcessSaleCreditCardTest.java | Not implemented |
+| ProcessSaleInvalidItemId | ProcessSaleInvalidItemIdTest.java | Local invalid code and recovery verified in Chromium |
+| ProcessSaleCreditCardFailed | ProcessSaleCreditCardFailTest.java | Not implemented |
+| ManageExpressCheckout | ManageExpressCheckoutTest.java | Not implemented |
+| ShowProductsForOrdering | informal | Local configurable stock threshold verified; source per-item minStock not implemented |
+| OrderAndReceiveProducts | OrderAndReceiveProductsTest.java | Manual supplier draft + confirmed native HTTP receipt verified; automatic supplier routing/dispatch absent |
+| ShowStockReports | informal | Local selected-store report verified; enterprise aggregate experiment staged |
+| ShowDeliveryReports | informal | Not implemented; requires dispatch/ordering date and enterprise membership |
+| ChangePrice | informal | Local store-specific price update and later sale verified |
+| ProductExchangeAmongStores | ProductExchangeAmongStoresTest.java | Not implemented as CoCoME distributed transfer |
+ 
+Fig. 8 p19 also includes per-stock minStock/maxStock, product-to-supplier association, enterprise-to-store relation, and ordering/delivery timestamps. Keep those as source facts and model gaps; do not count manual threshold, free-text order product, draft closure or an unscoped store list as equivalent to the full original behavior.
