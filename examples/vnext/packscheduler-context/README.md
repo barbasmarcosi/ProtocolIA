@@ -1,5 +1,16 @@
 # PackScheduler: external specification pilot
 
+## Current increment — 2026-12-03 UTC
+
+The executable sibling `../packscheduler-admission-kernel` now generates
+self-enrollment and withdrawal handlers for both targets. Actual HTTP/PostgreSQL
+acceptance passed for authentication, actor binding, last-seat and credit races,
+withdrawal and FIFO promotion. See
+[exact evidence](../../../docs/vnext/evidence/PACKSCHEDULER_HTTP_20261203.md).
+This does not complete UC14/15 end-to-end: their UI and remaining workflows are
+still pending. The dated review inventory below records the earlier state.
+
+
 Status: SELECTED; contract draft, not a generated application.
 Baseline: ProtocolIA `7ef1b54`; inspected 2026-12-02.
 

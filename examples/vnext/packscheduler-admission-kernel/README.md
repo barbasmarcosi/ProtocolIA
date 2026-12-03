@@ -52,6 +52,9 @@ when promotion's event insert fails. The policy validation/evolution test passed
 - Direct privileged SQL modification of catalog, quotas or memberships is outside
   the kernel's guarantees. The generated API forbids their mutation paths.
 
+Current HTTP status: **PASS for both targets**, exact commit `0d68e28f`,
+[CI and bounded evidence](../../../docs/vnext/evidence/PACKSCHEDULER_HTTP_20261203.md).
+
 ## Self-service HTTP commands
 
 - `POST /api/me/enrollments`: exact JSON `{ "name": "CSC217", "section": "001" }`;
