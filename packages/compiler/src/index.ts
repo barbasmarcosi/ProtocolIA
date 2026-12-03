@@ -548,8 +548,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const unsafe=relevant.some(other=>{
         if(other===op)return false;
         const b=metadata(p,"behavior",other);
-        if(b?.entity===entity.name||b?.entity===child?.name)return !readOnly.includes(String(b.kind));
-        if(b?.entity===catalog?.name)return ![...readOnly,"create"].includes(String(b.kind))&&
+        if(!b)return true;
+        if(b.entity===entity.name||b.entity===child?.name)return !readOnly.includes(String(b.kind));
+        if(b.entity===catalog?.name)return ![...readOnly,"create"].includes(String(b.kind))&&
           !(b.kind==="patchFields"&&b.field===cfg.catalogPrice&&b.input===cfg.catalogPrice);
         return false;
       });
@@ -585,7 +586,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
         behavior:{kind:"commitPricedDocument",pricedDocument:{catalogEntity:catalog.name,childEntity:child.name,
-          ...cfg,maxRows:20,profile:"local-int32-v0"}},capability:cap.name,statuses,request:dto.kind==="Model"?dto.name:undefined});
+          ...cfg,maxRows:20,profile:"local-int32-v0"}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
       continue;
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;
