@@ -126,3 +126,7 @@ B1g optional fourteenth pricedDocument binding declares a reviewed unit price as
 ## B3a low-stock/report candidate (staged)
 
 Reuse the existing typed queryPage lte filter; no new compiler primitive. The scoped catalog preflight allows one additional local integer upper bound on the available quantity. The fresh CoCoME contract accepts maxQuantity alongside the store and product filters, and the generated catalog grid displays its bounded fields, including quantity. Supplemental HTTP and Chromium checks validate store filtering, threshold boundary, invalid threshold, quantity display and non-leakage from other stores. The user-supplied threshold is a fixture input, not an approved automated reorder policy. UC5 enterprise aggregate and UC3 supplier ordering remain open. No PASS until exact CI evidence.
+
+### B1g observed acceptance
+
+Commit `65ac6d66819b1afbe4bfdd1ae443d69ba4127068`: [CI 47101805779](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47101805779), nine of nine jobs passed. Both generated adapters passed real PostgreSQL/HTTP and Chromium local cash acceptance (NestJS job 144237214078; Spring job 144237214005). Same contract, IR and OpenAPI digests; Passport contains requirements and decisions, portable integrity only. Reviewed-price mismatch rejects without writes; browser explicitly checks prior outcome before price review and retry. Browser draft is not durable. Does not certify card, hardware, distributed or original native tests.
