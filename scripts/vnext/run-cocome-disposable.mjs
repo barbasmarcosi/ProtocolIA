@@ -60,6 +60,14 @@ try {
   });
   if(child.error)throw child.error;
   assert.equal(child.status,0,'CoCoME HTTP acceptance failed');
+  if(process.argv[3]==='cash'){
+    const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
+      stdio:'inherit',timeout:180000
+    });
+    if(browser.error)throw browser.error;
+    assert.equal(browser.status,0,'CoCoME browser acceptance failed');
+  }
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
