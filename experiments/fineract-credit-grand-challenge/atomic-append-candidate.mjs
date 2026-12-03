@@ -22,7 +22,7 @@ function integerRange(x){
 }
 function type(x,allowId){
  if(x.type==='int')return integerRange(x);
- if(x.type==='id'&&allowId){shape(x,['name','type']);return {type:'text',id:true};}
+ if(x.type==='id'){shape(x,['name','type']);return {type:'text',id:true};}
  if(x.type==='enum'&&!allowId){
   shape(x,['name','type','values']);array(x.values,2,16);
   if(new Set(x.values).size!==x.values.length||!x.values.every(symbol))throw Error('Invalid enum');
@@ -90,7 +90,7 @@ export function compileAtomicAppend(spec){
   shape(e,['row','field','value']);
   const f=resources.get(e.row)?.fields.get(e.field);
   const key=e.row+'.'+e.field;
-  if(!f||effects.has(key))throw Error('Invalid or repeated effect');
+  if(!f||f.id||effects.has(key))throw Error('Invalid or repeated effect');
   const x=expression(e.value);
   if(x.type!==f.type)throw Error('Effect type');
   effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size});
@@ -192,6 +192,10 @@ export function compileAtomicAppend(spec){
   lines.push('INSERT INTO public.'+q(a.table)+' (scope_key,command_key,actor_key,ordinal,'+cols.map(q).join(',')+') SELECT p_scope,p_command,p_actor,idx,'+cols.map(c=>'(r->>'+text(c)+')::numeric').join(',')+' FROM jsonb_array_elements('+rows+') WITH ORDINALITY AS data(r,idx);');
   lines.push('GET DIAGNOSTICS inserted_'+i+'=ROW_COUNT;');
   lines.push(unless('inserted_'+i+'=jsonb_array_length('+rows+')','APPEND_COUNT'));
+  // Verify stored values, including scope, actor and canonical row ordinal.
+  const actual="(SELECT COALESCE(jsonb_agg(jsonb_build_object("+cols.map(c=>text(c)+","+q(c)+"::text").join(",")+") ORDER BY ordinal),'[]'::jsonb) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor)";
+  lines.push(unless(actual+"="+rows,'APPEND_MISMATCH'));
+  lines.push(unless("(SELECT count(*) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor AND ordinal BETWEEN 1 AND jsonb_array_length("+rows+"))=jsonb_array_length("+rows+")",'APPEND_ORDINAL'));
  }
  const result=ordered.flatMap(r=>{
   const list=[...effects.values()].filter(e=>e.row===r.alias);
