@@ -67,6 +67,8 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
+  if(ir.operations?.some(o=>o.behavior?.kind==="exactTablePreview"||o.behavior?.exactTable!==undefined))
+    throw Error("Exact table preview runtime not enabled");
   const priced=runtimePricedDocument(ir,openapi);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
   if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
