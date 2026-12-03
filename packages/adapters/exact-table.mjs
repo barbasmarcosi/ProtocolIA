@@ -2,14 +2,14 @@
 // Closed expression grammar. Numeric operations use PostgreSQL numeric, not JS Number.
 // Identifier validation, structural bounds and nonzero denominators are checked before SQL.
 const LIMIT=10n**30n, MAX_ROWS=256, MAX_NODES=512, MAX_DEPTH=32;
-const identifier=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(x)&&!['i','args','rows','__proto__','constructor','prototype'].includes(x);
+const identifier=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,31}$/.test(x)&&!/[^a-z0-9_]/.test(x)&&!['i','args','rows','__proto__','constructor','prototype'].includes(x);
 function object(x,keys){
  if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||
     Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');
 }
 function integer(s){
  if(typeof s!=='string'||s.length>32||!/^(0|-?[1-9][0-9]*)$/.test(s))throw Error('Noncanonical integer');
- const n=BigInt(s);if(n>LIMIT||n< -LIMIT)throw Error('Integer bound');return n;
+ const n=BigInt(s);if(n.toString()!==s||n>LIMIT||n< -LIMIT)throw Error('Integer bound');return n;
 }
 const lit=n=>'('+n.toString()+'::numeric)';
 const min=(...x)=>x.reduce((a,b)=>a<b?a:b);
@@ -95,7 +95,7 @@ export function compileExactTable(spec){
  ' FROM args CROSS JOIN rows) SELECT '+
  [...columns].map(([name,x])=>'CASE WHEN '+quoted(name)+' BETWEEN '+lit(x.min)+' AND '+lit(x.max)+' THEN '+quoted(name)+'::text ELSE NULL END AS '+quoted(name)).join(', ')+
  ' FROM computed ORDER BY i';
- if(sql.length>250000)throw Error('Expanded plan bound');
+ if(sql.length>32000)throw Error('Expanded plan bound');
  const parameters=Object.freeze(names.map(name=>Object.freeze({name,min:params.get(name).lo.toString(),max:params.get(name).hi.toString()})));
  const output=Object.freeze([...columns].map(([name,c])=>Object.freeze({name,min:c.min.toString(),max:c.max.toString()})));
  // Copy scalar bounds into closure; caller mutation of source cannot change plan.
@@ -140,7 +140,7 @@ export function compileExactTableOperations(ir,api){
   const b=op.behavior;
   object(b,['kind','exactTable']);object(b.exactTable,['profile','spec']);
   if(b.kind!=='exactTablePreview'||b.exactTable.profile!=='exact-table-v1'||op.method!=='POST'||
-     !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(op.name)||!/^\/[A-Za-z0-9_/-]+$/.test(op.path)||
+     !/^[A-Za-z][A-Za-z0-9_]{0,79}$/.test(op.name)||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||/\s/.test(op.path)||op.path.startsWith('/api/_protocolia')||op.path.startsWith('/api/auth')||op.path==='/api/session'||
      op.statuses?.join(',')!=='200,400,401,403'||typeof op.capability!=='string'||op.capability==='public'||
      op.capability.endsWith('.tenant')||op.capability.endsWith('.decide.checked')||
      ir.operations.some(o=>o!==op&&(o.name===op.name||(o.method===op.method&&o.path===op.path))))throw Error('Invalid exact table operation');
