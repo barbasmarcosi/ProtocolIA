@@ -257,3 +257,44 @@ export function validateAtomicCommandBindings(ir){
  }
  return result;
 }
+
+// Independent HTTP contract check. The command planner accepts no transport
+// metadata or SQL from OpenAPI; the schema must match the already-bound plan.
+function derefWire(api,x){
+ if(!x?.$ref)return x;
+ if(typeof x.$ref!=='string'||!/^#\/components\/schemas\/[A-Za-z0-9_.-]+$/.test(x.$ref))throw Error('Unsafe command wire reference');
+ const name=x.$ref.split('/').at(-1),y=api?.components?.schemas?.[name];
+ if(!y||y.$ref)throw Error('Unresolved command wire reference');return y;
+}
+function wireObject(api,x,names){
+ const y=derefWire(api,x);
+ if(y?.type!=='object'||!y.properties||!Array.isArray(y.required)||y.required.length!==names.length||
+    Object.keys(y.properties).length!==names.length||names.some(n=>!Object.hasOwn(y.properties,n)||!y.required.includes(n))||
+    y.additionalProperties===true||y.anyOf||y.oneOf||y.allOf)throw Error('Command wire object');
+ return y.properties;
+}
+function wireScalar(api,x,kind){
+ const y=derefWire(api,x),pattern=kind==='id'?COMMAND_ID_PATTERN:kind==='int'?COMMAND_INTEGER_PATTERN:undefined;
+ if(y?.type!=='string'||y.minLength!==1||y.maxLength!==(kind==='int'?32:40)||y.pattern!==pattern||
+    y.nullable||y.anyOf||y.oneOf||y.allOf||y.enum||y.default!==undefined)throw Error('Command wire scalar');
+}
+export function compileAtomicCommandOperations(ir,api){
+ const bindings=validateAtomicCommandBindings(ir);
+ for(const [name,b] of bindings){
+  const op=ir.operations.find(x=>x.name===name),ep=api?.paths?.[op.path]?.post;
+  if(!ep||ep.parameters?.length||!ep.requestBody?.required||Object.keys(ep.requestBody.content??{}).join(',')!=='application/json'||
+   Object.keys(ep.responses??{}).sort().join(',')!=='200,400,401,403,404,409')throw Error('Command HTTP wire');
+  const req=wireObject(api,ep.requestBody.content['application/json'].schema,['command',...b.parameters.map(x=>x.name)]);
+  wireScalar(api,req.command,'id');for(const p of b.parameters)wireScalar(api,req[p.name],p.type);
+  const response=ep.responses['200'];
+  if(Object.keys(response?.content??{}).join(',')!=='application/json')throw Error('Command response content');
+  const result=wireObject(api,response.content['application/json'].schema,['command','actor','effects']);
+  wireScalar(api,result.command,'id');wireScalar(api,result.actor,'id');
+  const effects=wireObject(api,result.effects,Object.keys(b.resultRows));
+  for(const [alias,fields] of Object.entries(b.resultRows)){
+   const row=wireObject(api,effects[alias],fields);
+   for(const x of Object.values(row))wireScalar(api,x,'result');
+  }
+ }
+ return bindings;
+}
