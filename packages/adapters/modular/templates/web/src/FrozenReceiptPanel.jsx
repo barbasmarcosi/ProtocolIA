@@ -11,7 +11,9 @@ export default function FrozenReceiptPanel({resource,resources,auth,capabilities
  const query=line?.operations.queryPage;
  const filter=query?.behavior?.filters?.find(f=>f.field===p?.lineParent&&f.operator==="eq"&&!f.via);
  const permits=[op,resource.operations.get,order?.operations.get,line?.operations.get,query,stock?.operations.get,stock?.operations.create,scope?.operations.get];
- const allowed=Boolean(p&&filter&&permits.every(o=>o&&capabilities.includes(o.capability)));
+ const placement=placed?order?.operations.placeGroupedDocument?.behavior?.groupedPlacement:null;
+ const extra=placement?[placement.enterprise,placement.supplier,placement.product,placement.enrollment].map(n=>getResource(n)?.operations.get):[];
+ const allowed=Boolean(p&&filter&&(!placed||placement)&&[...permits,...extra].every(o=>o&&capabilities.includes(o.capability)));
  const [code,setCode]=useState(""),[review,setReview]=useState(null),[confirmed,setConfirmed]=useState(false),[busy,setBusy]=useState(false);
  const [phase,setPhase]=useState("idle"),[message,setMessage]=useState(""),[receipt,setReceipt]=useState(null);
  const running=useRef(false);
