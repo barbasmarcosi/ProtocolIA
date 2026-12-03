@@ -5,6 +5,8 @@ on:
     paths:
       - 'packages/**'
       - 'examples/vnext/cocome-pilot/**'
+      - 'scripts/vnext/probe-cocome.mjs'
+      - 'scripts/vnext/run-cocome-disposable.mjs'
       - '.github/workflows/cocome-external.yml'
   workflow_dispatch:
 permissions:
@@ -30,10 +32,10 @@ jobs:
           java-version: '21'
           cache: maven
       - run: npm ci
-      - run: node --check examples/vnext/cocome-pilot/probe.mjs && node --check examples/vnext/cocome-pilot/run-disposable.mjs
+      - run: node --check scripts/vnext/probe-cocome.mjs && node --check scripts/vnext/run-cocome-disposable.mjs
       - run: npm run app:build -- examples/vnext/cocome-pilot --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome" --passport
       - run: npm run app:test -- "${{ runner.temp }}/cocome"
-      - run: node examples/vnext/cocome-pilot/run-disposable.mjs "${{ runner.temp }}/cocome"
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome"
   upstream-source-inventory:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -56,7 +58,12 @@ jobs:
                   manifest[name] = [{"name": i.filename, "size": i.file_size} for i in z.infolist()]
           pathlib.Path(os.environ["RUNNER_TEMP"],"cocome-manifest","archive-inventory.json").write_text(json.dumps(manifest, indent=2))
           PY
-          sha256sum cocome.pdf cocome-systests.zip cocome-testdriver.zip | tee "$RUNNER_TEMP/cocome-manifest/SHA256SUMS"
+          cat > "$RUNNER_TEMP/cocome-manifest/SHA256SUMS" <<'SUMS'
+          80ed06c57db5f547213ade7d3608cc3a319aaf12e2f4e0feb1e6b61bfac72aeb  cocome.pdf
+          7ee1be9d801aaaa49b7197fe6b3e7fecd853f58731293f18b1affa54470c172e  cocome-systests.zip
+          eafebb1218fdcb242c62d74041e7284a08e078a6ee9eac02c1a2b910d7c58330  cocome-testdriver.zip
+          SUMS
+          sha256sum --check "$RUNNER_TEMP/cocome-manifest/SHA256SUMS"
       - uses: actions/upload-artifact@v4
         with:
           name: cocome-upstream-source-inventory
