@@ -504,7 +504,8 @@ export function generate(ir,spec,out){
     schema.push("CREATE TABLE "+snake(e.name)+" (\n"+[...fields,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
-    schema.push(...checkedMakerGuardDdl(ir,e));
+    // Only the independently preflighted, transition-free priced document resources lack create routes.
+    if(!priced||![priced.doc.name,priced.line.name].includes(e.name))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));

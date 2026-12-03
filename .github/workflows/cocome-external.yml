@@ -155,5 +155,22 @@ jobs:
           java-version: '21'
           cache: maven
       - run: npm ci
+      - name: Fast generator and Passport preflight
+        shell: bash
+        run: |
+          npm run build:vnext
+          node_modules/.bin/tsp compile examples/vnext/priced-document-runtime
+          node --input-type=module - <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {validateIr} from './scripts/research/project-passport.mjs';
+          import {generate as nest} from './packages/adapters/nest/generate.mjs';
+          import {generate as spring} from './packages/adapters/modular/generate.mjs';
+          const root='examples/vnext/priced-document-runtime/tsp-output';
+          const ir=JSON.parse(readFileSync(root+'/@protocolia/compiler/ir.json','utf8'));
+          const api=JSON.parse(readFileSync(root+'/@typespec/openapi3/openapi.json','utf8'));
+          validateIr(ir);
+          for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,process.env.RUNNER_TEMP+'/priced-preflight-'+name);
+          console.log('PRICED_DOCUMENT_GENERATOR_PREFLIGHT_PASS');
+          JS
       - run: npm run app:build -- examples/vnext/priced-document-runtime --target ${{ matrix.target }} --out "${{ runner.temp }}/priced-runtime" --passport
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/priced-runtime" priced
