@@ -4,6 +4,7 @@ import PricedDocumentPanel from "./PricedDocumentPanel.jsx";
 import FrozenReceiptPanel from "./FrozenReceiptPanel.jsx";
 import GroupedStockPanel from "./GroupedStockPanel.jsx";
 import CompletedOrderDurationPanel from "./CompletedOrderDurationPanel.jsx";
+import GroupedPlacementPanel from "./GroupedPlacementPanel.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
@@ -1750,7 +1751,8 @@ export default function App(){
       {notice&&!selected&&!creating&&<p className="message" role="status">{notice}</p>}
       {operations.completedOrderDurationPage?.behavior?.durationReport&&<CompletedOrderDurationPanel key={auth+":"+active.entity.name} resource={active} auth={auth} capabilities={capabilities}/>}
        {operations.groupedStockPage?.behavior?.groupedStock&&<GroupedStockPanel key={auth+":"+active.entity.name} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities}/>}
-      {operations.receiveFrozenOrder?.behavior?.frozenReceipt&&<FrozenReceiptPanel key={auth+":"+active.entity.name} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities} onCommitted={refresh}/>}
+      {operations.placeGroupedDocument?.behavior?.groupedPlacement&&<GroupedPlacementPanel key={"placement:"+auth+":"+active.entity.name} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities} onCommitted={refresh}/>}
+       {operations.receiveFrozenOrder?.behavior?.frozenReceipt&&<FrozenReceiptPanel key={auth+":"+active.entity.name} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities} onCommitted={refresh}/>}
       {operations.commitPricedDocument?.behavior?.pricedDocument?.expectedPrice&&<PricedDocumentPanel key={auth+":"+active.entity.name} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities} onCommitted={refresh}/>}
       {can("queryPage")&&<details className="panel filters-panel" data-testid="query-filters">
         <summary className="filters-summary"><span className="filters-summary-title">Buscar y filtrar
