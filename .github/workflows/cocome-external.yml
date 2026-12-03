@@ -5,6 +5,8 @@ on:
     paths:
       - 'packages/**'
       - 'examples/vnext/cocome-pilot/**'
+      - 'examples/vnext/priced-document-candidate/**'
+      - 'scripts/vnext/probe-priced-contract.mjs'
       - 'experiments/cocome-priced-document/**'
       - 'scripts/vnext/probe-cocome.mjs'
       - 'scripts/vnext/run-cocome-disposable.mjs'
@@ -102,3 +104,16 @@ jobs:
           docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
           PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe.mjs
           PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe-renamed.mjs
+
+  priced-document-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-priced-contract.mjs
