@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {spawnSync} from 'node:child_process';
 import {join} from 'node:path';
-import {planDeliveryReport} from '../../experiments/cocome-delivery-report/plan.mjs';
+import {planDeliveryReport,compileCompletedOrderDuration} from '../../packages/adapters/completed-order-duration.mjs';
 const [root,project,envFile,compiled]=process.argv.slice(2);
 assert.ok(root&&/^pia_cocome_[a-f0-9]{16}$/.test(project)&&envFile&&compiled&&process.env.COCOME_DISPOSABLE==='yes');
 const ir=JSON.parse(readFileSync(join(compiled,'@protocolia/compiler/ir.json'),'utf8')),api=JSON.parse(readFileSync(join(compiled,'@typespec/openapi3/openapi.json'),'utf8'));
@@ -13,6 +13,60 @@ for(const change of [
  x=>{x.operations.find(o=>o.name==='placeOrders').behavior.groupedPlacement.orderedAt='batchCode';},
  x=>{x.operations.find(o=>o.name==='getSupplier').capability='public';}
 ]){const c=structuredClone(ir);change(c);assert.throws(()=>planDeliveryReport(c,api));}
+
+ // Future declarative wire shape: assembled independently of the planner.
+ // Not emitted by TypeSpec yet; this exercises the candidate adapter boundary.
+ const enterprise=ir.entities.find(e=>e.name==='Enterprise');
+ const candidate=structuredClone(ir),spec=structuredClone(api);
+ const route='/api/enterprises/{'+enterprise.publicIdentity+'}/completed-order-duration';
+ const reportOp={name:'completedDuration',entity:enterprise.name,method:'GET',path:route,
+  behavior:{kind:'completedOrderDurationPage',durationReport:{profile:'local-completed-order-duration-v0',placement:'placeOrders',receipt:'receiveGoods'}},
+  capability:'reports.read',statuses:[200,400,401,403,404,409]};
+ candidate.operations.push(reportOp);
+ const str={type:'string'},int={type:'integer',format:'int32'};
+ const obj=properties=>({type:'object',properties,required:Object.keys(properties)});
+ const row=obj({supplier:str,sampleCount:str,elapsedMicroseconds:str,averageSeconds:str});
+ const body=obj({items:{type:'array',items:row},total:str,limit:int,offset:int});
+ spec.paths[route]={get:{parameters:[
+  {in:'path',name:enterprise.publicIdentity,required:true,schema:str},
+  {in:'query',name:'limit',schema:{...int,minimum:1,maximum:50,default:25}},
+  {in:'query',name:'offset',schema:{...int,minimum:0,maximum:1000000,default:0}}
+ ],responses:Object.fromEntries(reportOp.statuses.map(n=>[String(n),n===200?{content:{'application/json':{schema:body}}}:{description:'error'}]))}};
+ assert.equal(compileCompletedOrderDuration(ir,api).size,0);
+ const compiledPlan=compileCompletedOrderDuration(candidate,spec).get(reportOp.name);
+ assert.equal(compiledPlan.sqlNest,plan.sql.replace(/;$/,''));
+ assert.equal(compiledPlan.sqlSpring,compiledPlan.sqlNest.replaceAll('$1',':identity').replaceAll('$2',':limit').replaceAll('$3',':offset'));
+ assert.deepEqual(compiledPlan.requiredRead,plan.requiredRead);
+ assert.equal(compiledPlan.capability,'reports.read');
+ assert.equal(compiledPlan.invalidChronologyStatus,409);
+ // Different report operation name and route, unchanged semantic source.
+ const renamed=structuredClone(candidate),renamedSpec=structuredClone(spec);
+ const newRoute=route.replace('completed-order-duration','elapsed');
+ renamed.operations.at(-1).name='elapsedBySupplier';
+ renamed.operations.at(-1).path=newRoute;
+ renamedSpec.paths[newRoute]=renamedSpec.paths[route];delete renamedSpec.paths[route];
+ assert.equal(compileCompletedOrderDuration(renamed,renamedSpec).get('elapsedBySupplier').sqlNest,compiledPlan.sqlNest);
+ for(const mutate of [
+  (x,y)=>{x.operations.at(-1).behavior.durationReport.receipt='getReceipt';},
+  (x,y)=>{x.operations.at(-1).behavior.durationReport.placement='getPlacedOrder';},
+  (x,y)=>{x.operations.at(-1).behavior.durationReport.extra=true;},
+  (x,y)=>{x.operations.at(-1).capability='public';},
+  (x,y)=>{x.operations.at(-1).capability='reports.tenant';},
+  (x,y)=>{x.operations.at(-1).entity='Store';},
+  (x,y)=>{x.operations.at(-1).statuses.pop();},
+  (x,y)=>{x.operations.push(structuredClone(x.operations.at(-1)));},
+  (x,y)=>{x.operations.find(o=>o.name==='getSupplier').capability='public';},
+  (x,y)=>{y.paths[route].get.parameters[1].schema.maximum=100;},
+  (x,y)=>{y.paths[route].get.parameters[0].required=false;},
+  (x,y)=>{delete y.paths[route].get.responses['409'];},
+  (x,y)=>{y.paths[route].get.responses['200'].content['application/json'].schema.properties.items.items.properties.elapsedMicroseconds={type:'number'};},
+  (x,y)=>{y.paths[route].get.requestBody={required:true};}
+ ]){
+  const x=structuredClone(candidate),y=structuredClone(spec);mutate(x,y);
+  assert.throws(()=>compileCompletedOrderDuration(x,y));
+ }
+ console.log('COMPLETED_ORDER_DURATION_ADAPTER_PREFLIGHT_PASS (synthetic IR/OpenAPI, exact wire, source bindings, grants, 14 negative mutations)');
+
 function sql(command){const r=spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,'exec','-T','db','psql','-X','-q','-U','protocolia','-d','protocolia','-At','-v','ON_ERROR_STOP=1'],{cwd:root,input:command,encoding:'utf8',timeout:30000});assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
 function report(code,limit=25,offset=0){
  assert.match(code,/^[A-Z0-9-]+$/);assert.ok(Number.isInteger(limit)&&limit>=1&&limit<=50&&Number.isInteger(offset)&&offset>=0);
