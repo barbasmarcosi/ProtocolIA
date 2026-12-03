@@ -234,15 +234,15 @@ export function runtimePricedDocument(ir,api){
  if(!candidates.length){if(ir.operations?.some(o=>(o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt)&&o.behavior?.frozenReceipt?.profile!=="local-placed-v1"))fail();return null;}
  const op=candidates[0],c=op.behavior.pricedDocument;
  const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
- const scoped=c?.profile==="local-int32-scoped-v1";
+ const normalized=c?.profile==="local-int32-normalized-v2",scoped=normalized||c?.profile==="local-int32-scoped-v1";
  if(candidates.length!==1||!c||ir.entities.length<(scoped?4:3)||(!scoped&&ir.entities.length!==3)||
    (scoped?kinds(c.scopeEntity)!=="create,get,health,listPage"||kinds(c.catalogEntity)!=="create,get,listPage,patchFields,queryPage":kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields")||
    kinds(op.entity)!=="commitPricedDocument,get,listPage"||
    kinds(c.childEntity)!==(c.expectedPrice?"get,listPage,queryPage":"get,listPage"))
    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
- if(c.profile==="local-int32-normalized-v2")throw Error("UNSUPPORTED_NORMALIZED_COMPOSITION_RUNTIME: candidate only");
  const plan=planPricedDocument(ir,api,op.name);
- assertIndependentResources(ir,plan);
+ if(!normalized)assertIndependentResources(ir,plan);
+ else if(!plan.placement?.receipt)fail();
  const catalogWrite=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="create").capability;
  if(!catalogWrite||catalogWrite==="public"||catalogWrite===op.capability)fail();
  const readers=ir.operations.filter(o=>["get","listPage"].includes(o.behavior.kind));
