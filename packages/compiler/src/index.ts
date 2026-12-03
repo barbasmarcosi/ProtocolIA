@@ -5,6 +5,7 @@ import {
   type Program,
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
+import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
   type IrOperation } from "@protocolia/jhipster";
@@ -13,7 +14,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -505,6 +506,40 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    // The pure preview is not a CRUD mutation and cannot bind persisted values.
+    // This intentionally accepts only an explicit, bounded string-integer wire contract.
+    const exactTable=metadata(p,"exactTable",op);
+    if(kind==="exactTablePreview"||exactTable){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const scalar=(f:ModelProperty|undefined)=>!!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&
+        getPattern(p,f)===INTEGER_WIRE_PATTERN&&getMinLength(p,f)===1&&getMaxLength(p,f)===INTEGER_WIRE_MAX;
+      const matches=(m:Model,names:readonly string[])=>m.properties.size===names.length&&names.every(n=>scalar(m.properties.get(n)));
+      let spec:unknown,plan:ReturnType<typeof compileExactTable>|undefined;
+      try {
+        if(typeof exactTable?.plan!=="string"||exactTable.plan.length>65536)throw Error("plan size");
+        spec=JSON.parse(exactTable.plan);
+        plan=compileExactTable(spec);
+      }catch{ /* report diagnostic below */ }
+      const success=plan&&variants.some(v=>{
+        if(v.kind!=="Model"||v.properties.size!==1)return false;
+        const items=v.properties.get("items"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
+        return !!items&&!items.optional&&getMinItems(p,items)===1&&getMaxItems(p,items)===256&&row?.kind==="Model"&&matches(row,plan!.columns.map(c=>c.name));
+      });
+      const extras=["completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      const reads=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="get"&&metadata(p,"behavior",o)?.entity===entity.name);
+      if(kind!=="exactTablePreview"||!plan||!success||dto?.kind!=="Model"||!matches(dto,plan.parameterNames)||
+        diagnostics.length||http.verb!=="post"||!/^\/[A-Za-z0-9_/-]+$/.test(http.path)||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+        op.parameters.properties.size!==1||statuses.join(",")!=="200,400,401,403"||
+        reads.length!==1||metadata(p,"capability",reads[0])?.name!==cap.name||cap.name==="public"||
+        entity.fields.some(f=>f.ownerManaged||f.readCapability)||behavior.field!==undefined||behavior.input!==undefined||
+        extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-exact-table",op.name+" requires a checked bounded exact integer plan, exact body/row wire, and entity read authority",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"exactTablePreview",exactTable:{profile:"exact-table-v1",spec}},capability:cap.name,statuses,request:dto.name});continue;
+    }
     const duration=metadata(p,"completedOrderDuration",op);
     if(kind==="completedOrderDurationPage"||duration){
       const placementName=String(duration?.placement??""),receiptName=String(duration?.receipt??"");
