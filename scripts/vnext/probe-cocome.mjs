@@ -25,10 +25,23 @@ await request('POST','/api/stores',{code:a,name:'Store A'},[201]);
 await request('POST','/api/stores',{code:b,name:'Store B'},[201]);
 await request('POST','/api/stock',stock(x,a),[201]);
 await request('POST','/api/stock',stock(y,b),[201]);
+// Same product in a different store is legal, but a second row in the same
+// store with a different synthetic ID must not bypass composite uniqueness.
+await request('POST','/api/stock',stock('D-'+tag,a),[409]);
+await request('POST','/api/stock',stock('M-'+tag,'missing-'+tag),[400,409]);
+const z='Z-'+tag;
+await request('POST','/api/stock',{...stock(z,a),productCode:'OTHER-'+tag},[201]);
+const lookup = (store,product) => get('/api/stock/search?storeCode='+encodeURIComponent(store)+'&productCode='+encodeURIComponent(product));
+for(const [store,entry] of [[a,x],[b,y]]) {
+  const found=await lookup(store,'P-'+tag);
+  assert.equal(found.total,1);
+  assert.deepEqual(found.items.map(i=>i.entryCode),[entry]);
+}
+assert.equal((await lookup(a,'unknown-'+tag)).total,0);
 const path = '/api/stock/'+x, price = path+'/price';
 const list = await get('/api/stock/search?storeCode='+encodeURIComponent(a));
-assert.equal(list.total,1);
-assert.deepEqual(list.items.map(i=>i.entryCode),[x]);
+assert.equal(list.total,2);
+assert.deepEqual(list.items.map(i=>i.entryCode).sort(),[x,z].sort());
 const updated = await request('PATCH',price,{expected:125,priceMinor:175},[200]);
 assert.equal(updated.priceMinor,175);
 assert.equal((await get(path)).priceMinor,175);
@@ -53,4 +66,5 @@ assert.deepEqual(races.map(r=>r.status).sort(),[200,409]);
 assert.equal((await get(path)).priceMinor,races.find(r=>r.status===200).next);
 assert.equal((await get('/api/stock/'+y)).priceMinor,125);
 assert.equal((await get(path)).quantity,10);
+console.log('COCOME_B1_CATALOG_LOOKUP_HTTP_PASS (partial C04; not a complete scan flow)');
 console.log('COCOME_B0_STOCK_PRICE_HTTP_PASS (partial C10/C12 only; not native CoCoME tests)');
