@@ -197,7 +197,7 @@ function assertIndependentResources(ir,plan){
 /** Executable opt-in: reviewed local priced document plus independently bounded resources. */
 export function runtimePricedDocument(ir,api){
  const candidates=ir.operations?.filter(o=>o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument)??[];
- if(!candidates.length){if(ir.operations?.some(o=>o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt))fail();return null;}
+ if(!candidates.length){if(ir.operations?.some(o=>(o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt)&&o.behavior?.frozenReceipt?.profile!=="local-placed-v1"))fail();return null;}
  const op=candidates[0],c=op.behavior.pricedDocument;
  const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
  const scoped=c?.profile==="local-int32-scoped-v1";

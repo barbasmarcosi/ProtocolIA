@@ -29,7 +29,7 @@ type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
 type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
-type FrozenReceipt={functionName:string;order:string;version:string;confirmation:string;required:string[]};
+type FrozenReceipt={functionName:string;order:string;version:string|null;confirmation:string;required:string[]};
 type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type Operation={groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
@@ -2017,7 +2017,7 @@ class RuntimeService{
     if(!p||!/^public\."protocolia_commit_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound priced document");
     if(!capabilities.includes(p.catalogWrite)||!p.requiredRead.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient catalog or scope authority");
     const keys=[e.publicIdentity,p.scope,p.tender,p.rows];
-    if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))
+    if(!isRecord(body)||Object.keys(body).length!==keys.length||!keys.every(k=>Object.hasOwn(body,k)))
       throw new Problem(400,"Invalid priced document fields");
     const id=body[e.publicIdentity],scope=body[p.scope],tender=body[p.tender],rows=body[p.rows];
     const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
@@ -2050,11 +2050,11 @@ class RuntimeService{
     const p=op.frozenReceipt;
     if(!p||!/^public\."protocolia_receive_[a-z0-9_]+"$/.test(p.functionName))throw Error("Unbound frozen receipt");
     if(!p.required.every(cap=>capabilities.includes(cap)))throw new Problem(403,"Insufficient receipt authority");
-    const keys=[e.publicIdentity,p.order,p.version,p.confirmation];
+    const keys=[e.publicIdentity,p.order,...(p.version?[p.version]:[]),p.confirmation];
     if(!isRecord(body)||Object.keys(body).length!==4||!keys.every(k=>Object.hasOwn(body,k)))throw new Problem(400,"Invalid receipt fields");
-    const id=body[e.publicIdentity],order=body[p.order],version=body[p.version],confirmation=body[p.confirmation];
+    const id=body[e.publicIdentity],order=body[p.order],version=p.version?body[p.version]:null,confirmation=body[p.confirmation];
     const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
-    if(!text(id)||!text(order)||typeof version!=="number"||!Number.isInteger(version)||version<1||version>2147483647||confirmation!=="complete")
+    if(!text(id)||!text(order)||(p.version&&(typeof version!=="number"||!Number.isInteger(version)||version<1||version>2147483647))||confirmation!=="complete")
       throw new Problem(400,"Invalid receipt confirmation");
     try{
       const r=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4,$5) AS receipt",[id,order,version,confirmation,actor]);return r.rows[0].receipt;

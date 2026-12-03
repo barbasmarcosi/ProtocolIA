@@ -589,6 +589,40 @@ export function compileDomain(p: Program): IrDocument | undefined {
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"groupedStockPage",groupedStock:{...c,profile:"grouped-stock-local-v0"}},capability:cap.name,statuses});continue;
     }
     const receipt=metadata(p,"frozenReceipt",op);
+    if(kind==="receiveFrozenOrder"&&typeof receipt?.bindings==="string"&&receipt.bindings.split(",").length===15){
+      const keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","orderedAt","receiptOrder","receivedAt","confirmation"] as const;
+      const values=receipt.bindings.split(",");
+      const c=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const order=declared.get(c.order),line=declared.get(c.line),stock=declared.get(c.stock),scope=declared.get(c.scope);
+      const get=(e:IrEntity|undefined,n:string)=>e?.fields.find(f=>f.name===n);
+      const simple=(f:IrField|undefined)=>!!f&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.choices&&!f.pattern&&f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+      const text=(f:IrField|undefined,unique=false)=>simple(f)&&f?.type==="string"&&f.unique===unique&&f.minLength===1&&f.maxLength===40;
+      const plain=(f:IrField|undefined,unique=false)=>text(f,unique)&&!f?.reference;
+      const fk=(f:IrField|undefined,e:IrEntity|undefined,unique=false)=>!!e&&text(f,unique)&&f?.reference?.target===e.name&&f.reference.onDelete==="restrict";
+      const placements=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="placeGroupedDocument");
+      const placement=placements.length===1?metadata(p,"groupedPlacement",placements[0]):undefined;
+      const pv=typeof placement?.bindings==="string"?placement.bindings.split(","):[];
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!)??undefined:undefined;
+      const confirmation=props?.get(c.confirmation);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const model=models.find(m=>m.name===entity.name);
+      const success=variants.some(v=>v.kind==="Model"&&v.properties.size===2&&[...v.properties.values()].some(prop=>prop.type===model&&!prop.optional)&&[...v.properties.values()].some(prop=>prop.type.kind==="Number"&&prop.type.value===201&&!prop.optional));
+      const other=["groupedPlacement","groupedStock","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||!order||!line||!stock||!scope||new Set([entity.name,order.name,line.name,stock.name,scope.name]).size!==5||
+        pv.length!==23||metadata(p,"behavior",placements[0])?.entity!==order.name||
+        [pv[15],pv[5],pv[1],pv[17],pv[10],pv[19],pv[20],pv[11],pv[21],pv[12],pv[18]].join(",")!==[c.line,c.stock,c.scope,c.orderScope,c.stockScope,c.lineParent,c.lineProduct,c.stockProduct,c.lineQuantity,c.stockQuantity,c.orderedAt].join(",")||
+        !plain(get(entity,entity.publicIdentity),true)||entity.fields.length!==3||new Set([entity.publicIdentity,c.receiptOrder,c.receivedAt]).size!==3||!fk(get(entity,c.receiptOrder),order,true)||!simple(get(entity,c.receivedAt))||get(entity,c.receivedAt)?.type!=="utcDateTime"||get(entity,c.receivedAt)?.unique||get(entity,c.receivedAt)?.reference||
+        entity.uniqueTogether||entity.uniqueWhen||entity.overdueAlert||entity.recipientIdentity||
+        !props||props.size!==3||!plain(dtoField(entity.publicIdentity))||!plain(dtoField(c.receiptOrder))||!confirmation||confirmation.optional||confirmation.type.kind!=="String"||confirmation.type.value!=="complete"||
+        diagnostics.length||http.verb!=="post"||http.path.includes("{")||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||statuses.join(",")!=="201,400,401,403,409"||!success||cap.name==="public"||behavior.field!==undefined||behavior.input!==undefined||other.some(k=>!!metadata(p,k,op))||
+        relevant.some(o=>o!==op&&metadata(p,"behavior",o)?.entity===entity.name&&!["get","listPage"].includes(String(metadata(p,"behavior",o)?.kind)))){
+        reject("invalid-placed-receipt",op.name+" requires immutable grouped placement and unique complete receipt",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"receiveFrozenOrder",frozenReceipt:{...c,profile:"local-placed-v1"}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});continue;
+    }
     if(kind==="receiveFrozenOrder"||receipt){
       const keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"] as const;
       const values=typeof receipt?.bindings==="string"?receipt.bindings.split(","):[];

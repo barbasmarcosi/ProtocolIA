@@ -59,7 +59,8 @@ export function generate(ir,spec,out){
   const priced=runtimePricedDocument(ir,spec);
   const placement=runtimeGroupedPlacement(ir,spec);
   if(placement&&priced)throw Error("Grouped placement cannot yet compose with priced document");
-  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt))throw Error("Nine resources require reviewed hierarchical receipt composition");
+  const receiptPlan=priced?.receipt??placement?.receipt;
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
@@ -163,7 +164,7 @@ export function generate(ir,spec,out){
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
   for(const e of ir.entities){
-    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name);
+    const serverOwned=priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
       if(of(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
@@ -174,7 +175,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=of("get",e.name)[0].capability,write=serverOwned?(placement?(placement.order.name===e.name?placement.op.capability:undefined):priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    const read=of("get",e.name)[0].capability,write=serverOwned?(placement?(placement.order.name===e.name?placement.op.capability:placement.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):of("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
     if(!reads.includes(read))reads.push(read);
@@ -323,7 +324,7 @@ export function generate(ir,spec,out){
         kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
-      if(kind==="receiveFrozenOrder")item.frozenReceipt=priced.receipt.wire;
+      if(kind==="receiveFrozenOrder")item.frozenReceipt=receiptPlan.wire;
       if(kind==="commitPricedDocument")item.pricedDocument=priced.wire;
       if(b.reverseUnits){
         const plan=assertReverseUnits(ir,e,op);
@@ -514,7 +515,7 @@ export function generate(ir,spec,out){
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
     // Only the independently preflighted, transition-free priced document resources lack create routes.
-    if((!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
+    if((!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
@@ -540,7 +541,7 @@ export function generate(ir,spec,out){
     ...exactAdjustmentWriteSql(ir,exactReconciliations));
   schema.push(...recipientInboxSql(inboxes),...providerEnvelopeInboxSql(exactReconciliations));
   if(priced)schema.push(priced.sql);
-  if(priced?.receipt)schema.push(priced.receipt.sql);
+  if(receiptPlan)schema.push(receiptPlan.sql);
   if(placement)schema.push(placement.sql);
   const manifest={entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),

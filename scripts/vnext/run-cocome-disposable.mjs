@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated','replenishment','grouped-placement'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
+if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated','replenishment','grouped-placement','placed-receipt'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -32,10 +32,10 @@ if(process.argv[3]==='enterprise-native'){
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
   env.PROTOCOLIA_SCOPED_CAPABILITIES='enterprises.read,stores.read';
 }
-if(process.argv[3]==='grouped-placement'){
+if(['grouped-placement','placed-receipt'].includes(process.argv[3])){
   env.PROTOCOLIA_SCOPED_USERNAME='cocome_placement_only';
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
-  env.PROTOCOLIA_SCOPED_CAPABILITIES='placements.write,placements.read,placement-lines.read';
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='placements.write,placements.read,placement-lines.read'+(process.argv[3]==='placed-receipt'?',receipts.write,receipts.read':'');
 }
 function docker(...args) {
   const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
@@ -69,9 +69,13 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
-  if(process.argv[3]==='grouped-placement'){
+  if(['grouped-placement','placed-receipt'].includes(process.argv[3])){
     const placement=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-grouped-placement.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
     if(placement.error)throw placement.error;assert.equal(placement.status,0,'CoCoME grouped placement failed');
+    if(process.argv[3]==='placed-receipt'){
+      const receipt=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-placed-receipt.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+      if(receipt.error)throw receipt.error;assert.equal(receipt.status,0,'Placed receipt failed');
+    }
   }else if(process.argv[3]==='replenishment'){
     const replenishment=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-replenishment.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
     if(replenishment.error)throw replenishment.error;assert.equal(replenishment.status,0,'CoCoME replenishment candidate failed');

@@ -873,10 +873,10 @@ public class DomainRuntime {
     var p=Manifest.FROZEN_RECEIPT;
     if(p==null||!p.functionName().matches("public[.]\"protocolia_receive_[a-z0-9_]+\""))throw new IllegalStateException("Unbound frozen receipt");
     if(user==null||p.required().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-    if(body==null||!body.keySet().equals(Set.of(entity.identity(),p.order(),p.version(),p.confirmation())))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    Object id=body.get(entity.identity()),order=body.get(p.order()),version=body.get(p.version()),confirmation=body.get(p.confirmation());
-    if(!pricedText(id)||!pricedText(order)||!(version instanceof Integer reviewed)||reviewed<1||!"complete".equals(confirmation))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    var args=new MapSqlParameterSource().addValue("id",id).addValue("order",order).addValue("version",reviewed).addValue("confirmation",confirmation).addValue("actor",user.getName());
+    if(body==null||!body.keySet().equals(p.version()==null?Set.of(entity.identity(),p.order(),p.confirmation()):Set.of(entity.identity(),p.order(),p.version(),p.confirmation())))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    Object id=body.get(entity.identity()),order=body.get(p.order()),version=p.version()==null?null:body.get(p.version()),confirmation=body.get(p.confirmation());
+    if(!pricedText(id)||!pricedText(order)||(p.version()!=null&&(!(version instanceof Integer reviewed)||reviewed<1))||!"complete".equals(confirmation))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var args=new MapSqlParameterSource().addValue("id",id).addValue("order",order).addValue("version",version,java.sql.Types.INTEGER).addValue("confirmation",confirmation).addValue("actor",user.getName());
     try{
       String json=jdbc.queryForObject("SELECT "+p.functionName()+"(:id,:order,:version,:confirmation,:actor)::text",args,String.class);
       return new tools.jackson.databind.json.JsonMapper().readValue(json,Map.class);

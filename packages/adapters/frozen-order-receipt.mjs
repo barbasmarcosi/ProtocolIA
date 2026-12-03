@@ -102,20 +102,66 @@ export function runtimeFrozenReceipt(ir,api,pricedOp){
  const sql=emitRuntimeReceipt({...plan,receipt,config:c,operation:op.name});
  return {entity:receipt,op,sql:sql.sql,wire:{functionName:sql.functionName,order:c.receiptOrder,version:c.reviewedVersion,confirmation:c.confirmation,required:[...new Set(grants)]}};
 }
+// Placement has already independently verified all master and immutable order/line
+// surfaces. Reuse the same stock lock/update/audit emitter, not a second transaction.
+export function runtimePlacedReceipt(ir,api,placement){
+ const ops=ir.operations.filter(o=>o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt);
+ if(!ops.length)return null;
+ const op=ops[0],c=op.behavior.frozenReceipt,k=placement.op.behavior.groupedPlacement;
+ const keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","orderedAt","receiptOrder","receivedAt","confirmation"];
+ if(ops.length!==1||!c||op.behavior.kind!=="receiveFrozenOrder"||Object.keys(op.behavior).sort().join(",")!=="frozenReceipt,kind"||
+  Object.keys(c).sort().join(",")!==[...keys,"profile"].sort().join(",")||c.profile!=="local-placed-v1"||
+  op.method!=="POST"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!op.capability||op.capability==="public")fail();
+ keys.forEach(x=>name(c[x]));
+ if([c.order,c.line,c.stock,c.scope,c.orderScope,c.stockScope,c.lineParent,c.lineProduct,c.stockProduct,c.lineQuantity,c.stockQuantity,c.orderedAt].join(",")!==
+ [placement.order.name,placement.line.name,k.stock,k.store,k.orderStore,k.stockStore,k.lineParent,k.lineProduct,k.stockProduct,k.lineUnits,k.quantity,k.orderedAt].join(","))fail();
+ const receipt=ir.entities.find(e=>e.name===op.entity),stock=ir.entities.find(e=>e.name===c.stock),scope=ir.entities.find(e=>e.name===c.scope);
+ const id=receipt?.publicIdentity,fields=[id,c.receiptOrder,c.receivedAt];
+ if(!receipt||!stock||!scope||ir.entities.length!==9||new Set(ir.entities.map(e=>q(e.name))).size!==9||[placement.order.name,placement.line.name,k.enterprise,k.store,k.stock,k.supplier,k.product,k.enrollment].includes(receipt.name)||
+  receipt.fields.length!==3||new Set(fields.map(q)).size!==3||fields.some(x=>!field(receipt,x))||receipt.uniqueTogether||receipt.uniqueWhen||receipt.overdueAlert||receipt.recipientIdentity||
+  receipt.fields.some(f=>f.ownerManaged||f.readCapability||f.initial!==undefined||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||f.requiredWhen||f.forbidWhen||f.pattern||f.choices||f.afterField||f.greaterThanField)||
+  !plain(field(receipt,id))||!field(receipt,id).unique||field(receipt,id).minLength!==1||field(receipt,id).maxLength!==40||
+  !ref(field(receipt,c.receiptOrder),placement.order)||!field(receipt,c.receiptOrder).unique||field(receipt,c.receiptOrder).minLength!==1||field(receipt,c.receiptOrder).maxLength!==40||
+  field(receipt,c.receivedAt)?.type!=="utcDateTime"||!field(receipt,c.receivedAt).required||field(receipt,c.receivedAt).nullable||field(receipt,c.receivedAt).unique||field(receipt,c.receivedAt).reference)fail();
+ const own=ir.operations.filter(o=>o.entity===receipt.name);
+ if(own.map(o=>o.behavior.kind).sort().join(",")!=="get,listPage,receiveFrozenOrder"||
+  own.some(o=>o!==op&&(Object.keys(o.behavior).join(",")!=="kind"||o.capability==="public"||o.capability===op.capability))||
+  ir.entities.some(e=>e!==receipt&&e.fields.some(f=>f.reference?.target===receipt.name)))fail();
+ const ep=api?.paths?.[op.path]?.post;
+ if(!ep||Object.keys(ep.responses??{}).sort().join(",")!=="201,400,401,403,409")fail();
+ const request=deref(api,ep.requestBody);if(request?.required!==true)fail();
+ const input=shape(api,request.content?.["application/json"]?.schema,[id,c.receiptOrder,c.confirmation]);
+ wireString(api,input[id]);wireString(api,input[c.receiptOrder]);
+ const confirm=deref(api,input[c.confirmation]);if(confirm?.type!=="string"||!(confirm.const==="complete"||Array.isArray(confirm.enum)&&confirm.enum.length===1&&confirm.enum[0]==="complete"))fail();
+ const output=shape(api,deref(api,ep.responses["201"])?.content?.["application/json"]?.schema,fields);
+ wireString(api,output[id]);wireString(api,output[c.receiptOrder]);
+ const date=deref(api,output[c.receivedAt]);if(date?.type!=="string"||date.format!=="date-time")fail();
+ const stockWriter=ir.operations.find(o=>o.entity===stock.name&&o.behavior.kind==="create")?.capability;
+ const grants=[...new Set([...placement.wire.required,stockWriter])];
+ if(!stockWriter||stockWriter==="public"||grants.includes(op.capability)||op.capability===placement.op.capability)fail();
+ const sql=emitRuntimeReceipt({order:placement.order,line:placement.line,stock,scope,b:c,max:field(stock,c.stockQuantity).max,receipt,config:c,operation:op.name});
+ return {entity:receipt,op,sql:sql.sql,wire:{functionName:sql.functionName,order:c.receiptOrder,version:null,confirmation:c.confirmation,required:grants}};
+}
 function emitRuntimeReceipt(p){
  const {order,line,stock,b,max,receipt,config:c}=p,o=table(order),l=table(line),s=table(stock),journal=table(receipt);
- const oid=q(order.publicIdentity),sid=q(stock.publicIdentity),scope=q(b.orderScope),stScope=q(b.stockScope),product=q(b.stockProduct),quantity=q(b.stockQuantity),lineProduct=q(b.lineProduct),lineQuantity=q(b.lineQuantity),parent=q(b.lineParent),state=q(b.state);
- const receiptId=q(receipt.publicIdentity),receiptOrder=q(c.receiptOrder),version=q(c.reviewedVersion),at=q(c.receivedAt);
+ const placed=c.profile==="local-placed-v1";
+ const oid=q(order.publicIdentity),sid=q(stock.publicIdentity),scope=q(b.orderScope),stScope=q(b.stockScope),product=q(b.stockProduct),quantity=q(b.stockQuantity),lineProduct=q(b.lineProduct),lineQuantity=q(b.lineQuantity),parent=q(b.lineParent),state=placed?null:q(b.state);
+ const receiptId=q(receipt.publicIdentity),receiptOrder=q(c.receiptOrder),version=placed?null:q(c.reviewedVersion),at=q(c.receivedAt);
  const grouped="SELECT "+lineProduct+" AS product, sum("+lineQuantity+")::bigint AS units FROM "+l+" WHERE "+parent+"=p_order GROUP BY "+lineProduct;
  const fn='public."protocolia_receive_'+name(p.operation).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';
  if(fn.length>71)fail();
  const sql=[
  'CREATE FUNCTION '+fn+'(p_id text,p_order text,p_version integer,p_confirmation text,p_actor text) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog AS $$',
- 'DECLARE current_scope text; current_state text; current_version integer; expected_rows integer; matched integer:=0; r record; received_time timestamptz;',
+ 'DECLARE current_scope text; current_state text; current_version integer; order_time timestamptz; expected_rows integer; matched integer:=0; r record; received_time timestamptz;',
  'BEGIN',
- " IF p_id IS NULL OR length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_order IS NULL OR length(p_order) NOT BETWEEN 1 AND 40 OR btrim(p_order)='' OR p_version IS NULL OR p_version<1 OR p_confirmation IS DISTINCT FROM 'complete' OR p_actor IS NULL OR length(p_actor) NOT BETWEEN 1 AND 255 OR btrim(p_actor)='' THEN RAISE EXCEPTION 'invalid confirmation' USING ERRCODE='22023'; END IF;",
+ " IF p_id IS NULL OR length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_order IS NULL OR length(p_order) NOT BETWEEN 1 AND 40 OR btrim(p_order)='' OR "+(placed?"p_version IS NOT NULL":"p_version IS NULL OR p_version<1")+" OR p_confirmation IS DISTINCT FROM 'complete' OR p_actor IS NULL OR length(p_actor) NOT BETWEEN 1 AND 255 OR btrim(p_actor)='' THEN RAISE EXCEPTION 'invalid confirmation' USING ERRCODE='22023'; END IF;",
+ ...(placed?[
+ ' SELECT '+scope+','+q(c.orderedAt)+' INTO current_scope,order_time FROM '+o+' WHERE '+oid+'=p_order FOR UPDATE;',
+ " IF NOT FOUND OR order_time>clock_timestamp() THEN RAISE EXCEPTION 'unknown or future placed order' USING ERRCODE='23514'; END IF;"
+ ]:[
  ' SELECT '+scope+','+state+',document_version INTO current_scope,current_state,current_version FROM '+o+' WHERE '+oid+'=p_order FOR UPDATE;',
- " IF NOT FOUND OR current_state<>'closed' OR current_version<>p_version THEN RAISE EXCEPTION 'order not frozen at reviewed version' USING ERRCODE='23514'; END IF;",
+ " IF NOT FOUND OR current_state<>'closed' OR current_version<>p_version THEN RAISE EXCEPTION 'order not frozen at reviewed version' USING ERRCODE='23514'; END IF;"
+ ]),
  ' IF EXISTS(SELECT 1 FROM '+journal+' WHERE '+receiptOrder+'=p_order OR '+receiptId+'=p_id) THEN RAISE EXCEPTION \'already received\' USING ERRCODE=\'23505\'; END IF;',
  ' SELECT count(*) INTO expected_rows FROM ('+grouped+') g;',
  " IF expected_rows<1 OR expected_rows>20 THEN RAISE EXCEPTION 'invalid order lines' USING ERRCODE='23514'; END IF;",
@@ -125,9 +171,9 @@ function emitRuntimeReceipt(p){
  ' END LOOP;',
  " IF matched<>expected_rows THEN RAISE EXCEPTION 'unresolved scoped product' USING ERRCODE='23514'; END IF;",
  ' UPDATE '+s+' s SET '+quantity+'=(s.'+quantity+'::bigint+g.units)::integer FROM ('+grouped+') g WHERE s.'+stScope+'=current_scope AND s.'+product+'=g.product;',
- ' INSERT INTO '+journal+'('+receiptId+','+receiptOrder+','+version+','+at+') VALUES(p_id,p_order,p_version,clock_timestamp()) RETURNING '+at+' INTO received_time;',
+ ' INSERT INTO '+journal+'('+receiptId+','+receiptOrder+','+(placed?'':version+',')+at+') VALUES(p_id,p_order,'+(placed?'': 'p_version,')+'clock_timestamp()) RETURNING '+at+' INTO received_time;',
  " INSERT INTO public.protocolia_audit_event(actor,entity_name,resource_id,operation_name,field_name,before_value,after_value) VALUES(p_actor,'"+receipt.name+"',p_id,'"+p.operation+"','"+c.receiptOrder+"',NULL,p_order);",
- " RETURN jsonb_build_object('"+receipt.publicIdentity+"',p_id,'"+c.receiptOrder+"',p_order,'"+c.reviewedVersion+"',p_version,'"+c.receivedAt+"',received_time);",
+ " RETURN jsonb_build_object('"+receipt.publicIdentity+"',p_id,'"+c.receiptOrder+"',p_order,"+(placed?"":"'"+c.reviewedVersion+"',p_version,")+"'"+c.receivedAt+"',received_time);",
  'END; $$;',
  'REVOKE ALL ON FUNCTION '+fn+'(text,text,integer,text,text) FROM PUBLIC;'
  ].join("\n");

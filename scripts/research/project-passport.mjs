@@ -51,8 +51,8 @@ export function validateIr(ir){
    check(c.enterprise===op.entity&&[c.enterprise,c.store,c.stock].every(n=>names.has(n)),"unresolved grouped stock resources");
   }else check(op.behavior.groupedStock===undefined,"unexpected grouped stock metadata");
   if(op.behavior.kind==="receiveFrozenOrder"){
-   const c=op.behavior.frozenReceipt,keys=["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"];
-   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&c.profile==="local-frozen-v1"&&op.method==="POST"&&op.capability!=="public","invalid frozen receipt metadata");
+   const c=op.behavior.frozenReceipt,keys=c?.profile==="local-placed-v1"?["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","orderedAt","receiptOrder","receivedAt","confirmation"]:["order","line","stock","scope","orderScope","stockScope","lineParent","lineProduct","stockProduct","lineQuantity","stockQuantity","state","receiptOrder","reviewedVersion","receivedAt","confirmation"];
+   check(obj(c)&&Object.keys(c).length===keys.length+1&&keys.every(k=>Object.hasOwn(c,k))&&["local-frozen-v1","local-placed-v1"].includes(c.profile)&&op.method==="POST"&&op.capability!=="public","invalid frozen receipt metadata");
    for(const k of keys)id(c[k],"frozen receipt binding");
    check([c.order,c.line,c.stock,c.scope].every(n=>names.has(n)),"unresolved frozen receipt resources");
   }else check(op.behavior.frozenReceipt===undefined,"unexpected frozen receipt metadata");

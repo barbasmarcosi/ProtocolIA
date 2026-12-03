@@ -1,3 +1,4 @@
+import {runtimePlacedReceipt} from "./frozen-order-receipt.mjs";
 import {planReplenishment} from "./replenishment-plan.mjs";
 const fail=()=>{throw Error("UNSAFE_GROUPED_PLACEMENT");};
 const ident=n=>typeof n==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n);
@@ -14,11 +15,11 @@ const shape=(api,s,keys)=>{const x=deref(api,s);if(x?.type!=="object"||Object.ke
 const wireText=(api,s)=>{const x=deref(api,s);if(x?.type!=="string"||x.minLength!==1||x.maxLength!==40)fail();};
 export function runtimeGroupedPlacement(ir,api){
  const ops=ir.operations.filter(o=>o.behavior?.kind==="placeGroupedDocument"||o.behavior?.groupedPlacement);
- if(!ops.length)return null;
+ if(!ops.length){if(ir.operations.some(o=>o.behavior?.frozenReceipt?.profile==="local-placed-v1"))fail();return null;}
  const op=ops[0],c=op.behavior.groupedPlacement;
  const baseKeys=["enterprise","store","supplier","product","enrollment","stock","storeEnterprise","productSupplier","enrollmentEnterprise","enrollmentSupplier","stockStore","stockProduct","quantity","minimum","maximum"];
  const keys=[...baseKeys,"line","batch","orderStore","orderSupplier","orderedAt","lineParent","lineProduct","lineUnits"];
- if(ops.length!==1||ir.entities.length!==8||!c||op.behavior.kind!=="placeGroupedDocument"||Object.keys(op.behavior).sort().join(",")!=="groupedPlacement,kind"||
+ if(ops.length!==1||![8,9].includes(ir.entities.length)||!c||op.behavior.kind!=="placeGroupedDocument"||Object.keys(op.behavior).sort().join(",")!=="groupedPlacement,kind"||
   Object.keys(c).sort().join(",")!==[...keys,"profile"].sort().join(",")||c.profile!=="local-grouped-placement-v0"||!keys.every(k=>ident(c[k]))||
   op.method!=="POST"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!op.capability||op.capability==="public"||
   ir.operations.some(o=>typeof o.capability!=="string"||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))fail();
@@ -95,5 +96,8 @@ export function runtimeGroupedPlacement(ir,api){
  "END; $$;",
  "REVOKE ALL ON FUNCTION "+fn+"(text,text,jsonb,text) FROM PUBLIC;"
  ].join("\n");
- return {order,line,op,sql,wire:{functionName:fn,batch:c.batch,store:c.orderStore,required}};
+ const placement={order,line,op,sql,wire:{functionName:fn,batch:c.batch,store:c.orderStore,required}};
+ const receipt=runtimePlacedReceipt(ir,api,placement);
+ if(ir.entities.length!==(receipt?9:8))fail();
+ return {...placement,receipt};
 }
