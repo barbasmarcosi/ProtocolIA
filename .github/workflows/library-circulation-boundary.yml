@@ -1,0 +1,46 @@
+name: Library circulation frozen-core boundary
+on:
+  push:
+    branches: [experiment/library-circulation-boundary]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: library-boundary-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  boundary:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-boundary-test
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: git diff --exit-code 59e5d59c38cf003a87d3432fed6f2789e8cfd296 HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-library-circulation-boundary.mjs "${{ runner.temp }}/witness.sql"
+      - name: Execute actual generated index against isolated PostgreSQL
+        env:
+          PGPASSWORD: disposable-boundary-test
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          psql -X -h 127.0.0.1 -U postgres -d boundary -v ON_ERROR_STOP=1 -f "${{ runner.temp }}/witness.sql"
+          echo 'LIBRARY_POSTGRES_COMPOUND_KEY_WITNESS_PASS (two members can hold active rows for one copy; not a valid checkout implementation)'
