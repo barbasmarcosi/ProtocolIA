@@ -687,7 +687,7 @@ public class DomainRuntime {
     if(!(value instanceof String text)||text.length()>32||!text.matches("^(0|-?[1-9][0-9]*)$"))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid exact integer");
     BigInteger n=new BigInteger(text);
-    if(n.compareTo(new BigInteger(bound.min()))<0||n.compareTo(new BigInteger(bound.max()))>0)
+    if(!n.toString().equals(text)||n.compareTo(new BigInteger(bound.min()))<0||n.compareTo(new BigInteger(bound.max()))>0)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Projection bound");
     return text;
   }
