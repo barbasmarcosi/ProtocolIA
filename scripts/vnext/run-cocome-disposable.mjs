@@ -7,7 +7,7 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated','replenishment','grouped-placement','placed-receipt','delivery-report'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
+if (process.argv.length < 3 || process.argv.length > 4 || (process.argv[3] && !['priced','cash','procurement','integrated','receipt','enterprise-report','enterprise-native','enterprise-integrated','replenishment','grouped-placement','placed-receipt','delivery-report','duration-native'].includes(process.argv[3]))) throw new Error('Usage: node run-disposable.mjs GENERATED_APP [priced]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -32,11 +32,12 @@ if(process.argv[3]==='enterprise-native'){
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
   env.PROTOCOLIA_SCOPED_CAPABILITIES='enterprises.read,stores.read';
 }
-if(['grouped-placement','placed-receipt','delivery-report'].includes(process.argv[3])){
+if(['grouped-placement','placed-receipt','delivery-report','duration-native'].includes(process.argv[3])){
   env.PROTOCOLIA_SCOPED_USERNAME='cocome_placement_only';
   env.PROTOCOLIA_SCOPED_PASSWORD=randomBytes(18).toString('hex');
-  env.PROTOCOLIA_SCOPED_CAPABILITIES='placements.write,placements.read,placement-lines.read'+(['placed-receipt','delivery-report'].includes(process.argv[3])?',receipts.write,receipts.read':'');
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='placements.write,placements.read,placement-lines.read'+(['placed-receipt','delivery-report','duration-native'].includes(process.argv[3])?',receipts.write,receipts.read':'');
 }
+if(process.argv[3]==='duration-native')env.PROTOCOLIA_SCOPED_CAPABILITIES+=',reports.read';
 function docker(...args) {
   const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
     cwd:root, env:{...process.env,...env}, encoding:'utf8', timeout:600000,maxBuffer:4*1024*1024
@@ -69,16 +70,16 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
-  if(['grouped-placement','placed-receipt','delivery-report'].includes(process.argv[3])){
+  if(['grouped-placement','placed-receipt','delivery-report','duration-native'].includes(process.argv[3])){
     const placement=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-grouped-placement.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
     if(placement.error)throw placement.error;assert.equal(placement.status,0,'CoCoME grouped placement failed');
-    if(['placed-receipt','delivery-report'].includes(process.argv[3])){
+    if(['placed-receipt','delivery-report','duration-native'].includes(process.argv[3])){
       const receipt=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-placed-receipt.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
       if(receipt.error)throw receipt.error;assert.equal(receipt.status,0,'Placed receipt failed');
       const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-placed-receipt-browser.mjs',import.meta.url))],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
       if(browser.error)throw browser.error;assert.equal(browser.status,0,'Placed receipt browser failed');
-      if(process.argv[3]==='delivery-report'){
-        const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-delivery-report.mjs',import.meta.url)),root,project,join(scratch,'env'),fileURLToPath(new URL('../../examples/vnext/cocome-placed-receipt/tsp-output',import.meta.url))],{env:{...process.env,COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+      if(['delivery-report','duration-native'].includes(process.argv[3])){
+        const report=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-delivery-report.mjs',import.meta.url)),root,project,join(scratch,'env'),fileURLToPath(new URL('../../examples/vnext/cocome-placed-receipt/tsp-output',import.meta.url))],{env:{...process.env,COCOME_DISPOSABLE:'yes',...(process.argv[3]==='duration-native'?{COCOME_DURATION_HTTP:'yes',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED')}: {})},stdio:'inherit',timeout:180000});
         if(report.error)throw report.error;assert.equal(report.status,0,'Delivery report candidate failed');
       }
     }
