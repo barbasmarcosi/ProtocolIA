@@ -15,13 +15,16 @@ function parallel(sql){
     const p=spawn('docker',args,{stdio:['pipe','pipe','pipe']});
     let out='',err='';p.stdout.on('data',d=>out+=d);p.stderr.on('data',d=>err+=d);
     p.on('error',reject);p.on('close',status=>resolve({status,out:out.trim(),err}));
+    const timeout=setTimeout(()=>{p.kill('SIGKILL');reject(Error('Concurrent psql timeout'));},20000);
+    p.once('close',()=>clearTimeout(timeout));
+    p.once('error',()=>clearTimeout(timeout));
     p.stdin.end(sql);
   });
 }
 const q=s=>"'"+s.replaceAll("'","''")+"'";
 const commit=(id,scope,tender,lines)=>`SELECT * FROM priced_probe.commit_priced_document(${q(id)},${q(scope)},${tender},${q(JSON.stringify(lines))}::jsonb);`;
 const line=(catalogId,units)=>({catalogId,units});
-const counts=()=>run("SELECT (SELECT count(*) FROM priced_probe.document),(SELECT count(*) FROM priced_probe.document_line), (SELECT string_agg(id||':'||units,',' ORDER BY id) FROM priced_probe.catalog);");
+const counts=()=>run("SELECT jsonb_build_array((SELECT jsonb_agg(to_jsonb(d) ORDER BY id) FROM priced_probe.document d),(SELECT jsonb_agg(to_jsonb(l) ORDER BY document_id,catalog_id) FROM priced_probe.document_line l),(SELECT jsonb_agg(to_jsonb(c) ORDER BY id) FROM priced_probe.catalog c));");
 run(readFileSync(new URL('./priced-document.sql',import.meta.url),'utf8'));
 run("INSERT INTO priced_probe.catalog VALUES ('A-P','A',10,125),('A-Q','A',8,230),('B-P','B',10,150),('R-P','R',10,125),('R-Q','R',10,230),('L-P','L',1,125);");
 assert.equal(run(commit('SALE-1','A',500,[line('A-P',1),line('A-P',1),line('A-Q',1)])),'480|20');
@@ -36,6 +39,11 @@ for(const [id,scope,tender,lines] of [
  ['BAD-UNKNOWN','A',500,[line('A-P',1),line('unknown',1)]],
  ['BAD-TENDER','A',100,[line('A-P',1)]],
  ['BAD-UNITS','A',500,[line('A-P',0)]],
+ ['BAD-NEGATIVE','A',500,[line('A-P',-1)]],
+ ['BAD-LIMIT','A',500,[line('A-P',10001)]],
+ ['BAD-ROW-COUNT','A',500,Array.from({length:21},()=>line('A-P',1))],
+ ['BAD-NULL','A',500,[line(null,1)]],
+ ['BAD-NEGATIVE-TENDER','A',-1,[line('A-P',1)]],
  ['BAD-FRACTION','A',500,[line('A-P',1.5)]],
  ['BAD-STRING','A',500,[line('A-P','1')]],
  ['BAD-EMPTY','A',500,[]],
@@ -44,7 +52,7 @@ for(const [id,scope,tender,lines] of [
 ]){
   run(commit(id,scope,tender,lines),false);assert.equal(counts(),prior,id+' changed persistent state');
 }
-console.log('PRICED_DOCUMENT_NEGATIVE_ATOMICITY_PASS 11 cases');
+console.log('PRICED_DOCUMENT_NEGATIVE_ATOMICITY_PASS 16 cases');
 run("UPDATE priced_probe.catalog SET unit_price=175 WHERE id='A-P';");
 assert.equal(run(commit('SALE-2','A',200,[line('A-P',1)])),'175|25');
 assert.equal(run("SELECT unit_price FROM priced_probe.document_line WHERE document_id='SALE-1' AND catalog_id='A-P';"),'125');
