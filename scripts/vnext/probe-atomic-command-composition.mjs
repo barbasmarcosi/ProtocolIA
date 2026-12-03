@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import {spawnSync,spawn} from 'node:child_process';
 import {readFileSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
-import {validateAtomicCommandBindings,compileAtomicCommandOperations,atomicCommandRuntime,atomicCommandComposition} from '../../packages/adapters/atomic-command.mjs';
+import {atomicCommandRuntime,atomicCommandComposition} from '../../packages/adapters/atomic-command.mjs';
 import {validateIr} from '../research/project-passport.mjs';
 import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
 import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
-import {diffContracts} from '../../packages/cli/regeneration.mjs';
 const fixture=resolve('examples/vnext/credit-append-boundary');
 const source=readFileSync(join(fixture,'contracts/main.tsp'),'utf8'),cfg=readFileSync(join(fixture,'tspconfig.yaml'),'utf8');
 function compile(src,diagnostic){
@@ -28,7 +27,7 @@ second.version='atomic-command/v1';second.name='review_credit';delete second.app
 second.guards=[{op:'eq',a:{op:'field',row:'credit',field:'state'},b:{op:'text',value:'active'}}];
 second.effects=[{row:'credit',field:'state',value:{op:'text',value:'reviewed'}}];
 const addOp=(src,spec,model='ReviewResult')=>src.replace(' @route("/health")',
- ' model ReviewResult { @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string; @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) actor:string; effects:{credit:{@minLength(1) @maxLength(40) state:string;};}; }\n'+
+ ' model ReviewCreditEffects { @minLength(1) @maxLength(40) state:string; } model ReviewEffects { credit:ReviewCreditEffects; } model ReviewResult { @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string; @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) actor:string; effects:ReviewEffects; }\n'+
  ' @route("/api/review-credit") @post @behavior("atomicCommand","CreditCase") @capability("review.command") @atomicCommand('+JSON.stringify(JSON.stringify(spec))+')\n'+
  ' op reviewCredit(@body input:AllocationInput):'+model+' | Invalid | Unauthenticated | Forbidden | Missing | Conflict;\n @route("/health")');
 const expanded=source.replace('active:"active"','active:"active", reviewed:"reviewed"');
@@ -86,4 +85,26 @@ assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'89999');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome;"),'2');
 assert.equal(sql("SELECT count(*) FROM pia_append_installment;"),'3');
 assert.equal(sql("SELECT sum(signed_amount) FROM pia_append_posting;"),'0');
-console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters fail closed)');
+// Compete across DIFFERENT operations with the same scope and command key.
+// Review may observe the old state or the committed outcome, but it must never
+// win this race or mutate the loan after a conflicting command identity.
+sql("INSERT INTO credit_case VALUES ('C2','B1','P1','approved',1000,0,3,30,100,50,100);");
+function concurrent(name){
+ return new Promise((resolve,reject)=>{
+  const child=spawn('psql',args,{stdio:['pipe','pipe','pipe']});
+  let out='',err='';
+  const timer=setTimeout(()=>{child.kill('SIGKILL');reject(Error('concurrent command timeout'));},30000);
+  child.stdout.on('data',x=>out+=x);child.stderr.on('data',x=>err+=x);
+  child.on('error',e=>{clearTimeout(timer);reject(e);});
+  child.on('close',code=>{clearTimeout(timer);resolve({code,out:out.trim(),err});});
+  child.stdin.end("SELECT public."+byName[name].functionName+"('B1','CLERK','RACE','{\"case_id\":\"C2\",\"pool_id\":\"P1\"}'::jsonb);\n");
+ });
+}
+const [disburseRace,reviewRace]=await Promise.all([concurrent('disburseCredit'),concurrent('reviewCredit')]);
+assert.equal(disburseRace.code,0,disburseRace.err);
+assert.notEqual(reviewRace.code,0);assert.match(reviewRace.err,/GUARD_FAILED|IDEMPOTENCY_CONFLICT/);
+assert.equal(sql("SELECT state FROM credit_case WHERE id='C2';"),'active');
+assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'88999');
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='RACE';"),'1');
+assert.equal(sql("SELECT count(*) FROM pia_append_installment WHERE command_key='RACE';"),'3');
+console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; concurrent cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters fail closed)');
