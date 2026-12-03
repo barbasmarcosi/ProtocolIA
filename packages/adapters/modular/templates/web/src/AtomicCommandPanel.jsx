@@ -9,7 +9,7 @@ const newId=()=>globalThis.crypto?.randomUUID?.()??"";
 export default function AtomicCommandPanel({resource,resources,auth,capabilities,onCommitted}){
  const op=resource.operations.atomicCommand,spec=op?.behavior?.atomicCommand?.spec;
  const participants=spec?[spec.scopeEntity,...spec.resources.map(r=>r.entity)]:[];
- const permitted=Boolean(spec?.version==="atomic-command/v1"&&capabilities.includes(op.capability)&&participants.every(name=>{
+ const permitted=Boolean(["atomic-command/v1","atomic-command/v2"].includes(spec?.version)&&capabilities.includes(op.capability)&&participants.every(name=>{
   const r=resources.find(x=>x.entity.name===name);
   return r?.operations.get&&capabilities.includes(r.operations.get.capability)&&r.operations.listPage&&capabilities.includes(r.operations.listPage.capability);
  }));
@@ -35,12 +35,21 @@ export default function AtomicCommandPanel({resource,resources,auth,capabilities
    }
    if(!response.ok)throw Error("Respuesta no confirmada.");
    const value=await response.json(),aliases=[...new Set(spec.effects.map(e=>e.row))];
-   if(!exactKeys(value,["command","actor","effects"])||value.command!==payload.command||!validId(value.actor)||!exactKeys(value.effects,aliases))
+   if(!exactKeys(value,["command","actor","effects",...(spec.appends?["collections"]:[])])||value.command!==payload.command||!validId(value.actor)||!exactKeys(value.effects,aliases))
     throw Error("Resultado no verificable.");
    for(const alias of aliases){
     const fields=spec.effects.filter(e=>e.row===alias).map(e=>e.field);
     if(!exactKeys(value.effects[alias],fields)||fields.some(f=>typeof value.effects[alias][f]!=="string"||value.effects[alias][f].length<1||value.effects[alias][f].length>40))
      throw Error("Resultado no verificable.");
+   }
+   if(spec.appends){
+    if(!exactKeys(value.collections,spec.appends.map(a=>a.collection)))throw Error("Colecciones no verificables.");
+    for(const a of spec.appends){
+     const rows=value.collections[a.collection],max=Number(a.projection.parameters.find(p=>p.name===a.projection.count).max);
+     if(!Array.isArray(rows)||rows.length<1||rows.length>max||rows.some(row=>!exactKeys(row,a.projection.columns.map(c=>c.name))||
+        a.projection.columns.some(c=>!validInt(row[c.name])||BigInt(row[c.name])<BigInt(c.min)||BigInt(row[c.name])>BigInt(c.max))))
+      throw Error("Filas no verificables.");
+    }
    }
    if(!c.signal.aborted){setResult(value);onCommitted?.();}
   }catch{
@@ -67,6 +76,12 @@ export default function AtomicCommandPanel({resource,resources,auth,capabilities
       <p>Identificador: {result.command} · Actor: {result.actor}</p>
       {Object.entries(result.effects).map(([alias,fields])=><div key={alias}><h4>{label(alias)}</h4>
        <dl>{Object.entries(fields).map(([name,value])=><React.Fragment key={name}><dt>{label(name)}</dt><dd data-testid={"atomic-result-"+alias+"-"+name}>{value}</dd></React.Fragment>)}</dl>
+      </div>)}
+      {(spec.appends??[]).map(a=><div key={a.collection} className="scroll" tabIndex={0} role="region" aria-label={label(a.collection)} data-testid={"atomic-collection-"+a.collection}>
+       <h4>{label(a.collection)}</h4>
+       <table><thead><tr>{a.projection.columns.map(c=><th key={c.name} scope="col">{label(c.name)}</th>)}</tr></thead>
+        <tbody>{result.collections[a.collection].map((row,i)=><tr key={i}>{a.projection.columns.map(c=><td key={c.name} data-testid={"atomic-collection-"+a.collection+"-"+i+"-"+c.name}>{row[c.name]}</td>)}</tr>)}</tbody>
+       </table>
       </div>)}
    </section>}
  </section>;

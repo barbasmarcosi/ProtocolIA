@@ -69,7 +69,14 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     const quoted=JSON.stringify(from);
     if(verifierSource.split(quoted).length!==2)throw Error("Unreviewed Passport dependency import");
     const dep=checkedInput(resolve(dirname(verifier),from),"Passport dependency");
-    if(/^\s*(?:import\s|export\s.*\sfrom\s)/m.test(dep.toString("utf8"))||/\bimport\s*\(/.test(dep.toString("utf8")))throw Error("Passport dependency must be standalone");
+    let inspected=dep.toString("utf8");
+    // Exact, reviewed edge within the same sealed runtime directory.
+    if(name==="atomic-command.mjs"){
+      const edge='import {compileExactTable} from "./exact-table.mjs";';
+      if(inspected.split(edge).length!==2||!dependencies.some(([,n])=>n==="exact-table.mjs"))throw Error("Missing reviewed Passport planner dependency");
+      inspected=inspected.replace(edge,"");
+    }
+    if(/^\s*(?:import\s|export\s.*\sfrom\s)/m.test(inspected)||/\bimport\s*\(/.test(inspected))throw Error("Unreviewed Passport dependency edge");
     writeFileSync(join(runtime,name),dep,{flag:"wx"});
     verifierSource=verifierSource.replace(quoted,JSON.stringify("./protocolia-passport-runtime/"+name));
   }
