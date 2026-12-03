@@ -1,4 +1,6 @@
 import {compileGroupedStock} from "./grouped-stock.mjs";
+import {runtimeGroupedPlacement} from "./grouped-placement.mjs";
+import {compileCompletedOrderDuration} from "./completed-order-duration.mjs";
 import {runtimeFrozenReceipt} from "./frozen-order-receipt.mjs";
 import {assertCreateDetails} from "./create-details.mjs";
 // Experimental shared planner for local-int32-v0. It is deliberately NOT activated
@@ -33,8 +35,8 @@ export function planPricedDocument(ir,api,operationName){
   const ops=ir.operations.filter(o=>o.name===operationName);
   if(ops.length!==1)fail();
   const op=ops[0],b=op.behavior,c=b?.pricedDocument;
-  const scoped=c?.profile==="local-int32-scoped-v1",expectedKeys=scoped?[...keys,"scopeEntity","lookupField",...(c.expectedPrice!==undefined?["expectedPrice"]:[])]:keys;
-  if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,expectedKeys)||!["local-int32-v0","local-int32-scoped-v1"].includes(c.profile)||c.maxRows!==20||expectedKeys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
+  const normalized=c?.profile==="local-int32-normalized-v2",scoped=normalized||c?.profile==="local-int32-scoped-v1",expectedKeys=scoped?[...keys,"scopeEntity","lookupField",...(c.expectedPrice!==undefined?["expectedPrice"]:[])]:keys;
+  if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,expectedKeys)||!["local-int32-v0","local-int32-scoped-v1","local-int32-normalized-v2"].includes(c.profile)||c.maxRows!==20||expectedKeys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
   const get=n=>{const es=ir.entities.filter(e=>e.name===n);if(es.length!==1)fail();return es[0];};
   const doc=get(op.entity),cat=get(c.catalogEntity),line=get(c.childEntity);
   if(new Set([doc.name,cat.name,line.name].map(snake)).size!==3||[doc,cat,line].some(e=>!ident(e.publicIdentity)||!str(fields(e,e.publicIdentity),true)))fail();
@@ -44,6 +46,38 @@ export function planPricedDocument(ir,api,operationName){
   const reportOps=ir.operations.filter(o=>o.behavior?.kind==="groupedStockPage"||o.behavior?.groupedStock);
   const reports=compileGroupedStock(ir,api);
   const scopeRefs=scope?.fields.filter(f=>f.reference)??[];
+  let placement=null;
+  if(normalized){
+    if(!c.expectedPrice||ir.entities.length!==11||reportOps.length)fail();
+    const saleNames=new Set([doc.name,line.name]);
+    const source={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
+    if(source.entities.some(e=>e.fields.some(f=>saleNames.has(f.reference?.target))))fail();
+    if(new Set(ir.entities.map(e=>snake(e.name))).size!==11||new Set(ir.operations.map(o=>o.name)).size!==ir.operations.length||
+      new Set(ir.operations.map(o=>o.method+" "+o.path)).size!==ir.operations.length)fail();
+    const duration=compileCompletedOrderDuration(source,api);
+    if(duration.size!==1)fail();
+    placement=runtimeGroupedPlacement({...source,operations:source.operations.filter(o=>!duration.has(o.name))},api);
+    const b=placement?.op.behavior.groupedPlacement;
+    if(!placement?.receipt||!b||b.stock!==cat.name||b.store!==scope?.name||b.stockStore!==c.catalogScope||b.stockProduct!==c.lookupField||b.quantity!==c.catalogUnits||scopeRefs.length!==1||scopeRefs[0].name!==b.storeEnterprise||
+      !str(fields(cat,c.lookupField),false,b.product)||!str(scopeRefs[0],false,b.enterprise)||
+      !int(fields(cat,b.minimum),0,999999)||fields(cat,b.maximum)?.greaterThanField!==b.minimum||
+      new Set([cat.publicIdentity,c.catalogScope,c.catalogUnits,c.catalogPrice,c.lookupField,b.minimum,b.maximum]).size!==7)fail();
+    const saleOps=ir.operations.filter(o=>saleNames.has(o.entity));
+    const own=e=>saleOps.filter(o=>o.entity===e.name);
+    if(own(doc).map(o=>o.behavior.kind).sort().join(",")!=="commitPricedDocument,get,listPage"||
+      own(line).map(o=>o.behavior.kind).sort().join(",")!=="get,listPage,queryPage")fail();
+    for(const e of [doc,line]){
+      const read=own(e).find(o=>o.behavior.kind==="get").capability;
+      if(!read||read==="public"||read===op.capability||own(e).some(o=>o!==op&&(o.capability!==read||
+        Object.keys(o.behavior).some(k=>!(o.behavior.kind==="queryPage"?["kind","filters","sort"]:["kind"]).includes(k)))))fail();
+    }
+    const query=own(line).find(o=>o.behavior.kind==="queryPage"),filter=query.behavior.filters?.[0];
+    if(query.behavior.filters?.length!==1||filter?.field!==c.parentRef||filter.parameter!==c.parentRef||filter.operator!=="eq"||filter.type!=="string"||filter.via||
+      query.behavior.sort?.field!==line.publicIdentity||query.behavior.sort?.direction!=="asc")fail();
+    if(source.operations.some(o=>o.capability===op.capability)||ir.operations.some(o=>typeof o.capability!=="string"||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))fail();
+    const patch=source.operations.find(o=>o.entity===cat.name&&o.behavior.kind==="patchFields");
+    if(patch?.behavior.field!==c.catalogPrice||patch.behavior.input!==c.catalogPrice||patch.behavior.audit?.join(",")!==c.catalogPrice)fail();
+  }
   const reportOp=reportOps.length===1?reportOps[0]:null,rc=reportOp?.behavior.groupedStock;
   const parent=rc?get(rc.enterprise):null;
   const hierarchy=!!scope&&!!parent&&!!rc&&reports.size===1&&reports.has(reportOp.name)&&
@@ -61,21 +95,21 @@ export function planPricedDocument(ir,api,operationName){
     scope&&new Set([scope.name,cat.name,doc.name,line.name].map(snake)).size===4&&
     ident(scope.publicIdentity)&&shape(scope,scope.fields.map(f=>f.name))&&!scope.uniqueTogether&&
     str(fields(scope,scope.publicIdentity),true)&&scope.fields.length>=1&&scope.fields.length<=4&&
-    scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>description(f)||(hierarchy&&f===scopeRefs[0]))&&
+    scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>description(f)||((hierarchy||normalized)&&f===scopeRefs[0]))&&
     str(fields(cat,c.catalogScope),false,scope.name)&&str(fields(doc,c.documentScope),false,scope.name)&&
     cat.uniqueTogether?.join(",")===[c.catalogScope,c.lookupField].join(",")&&!cn.includes(c.lookupField)&&
-    str(fields(cat,c.lookupField))&&cat.fields.length>=5&&cat.fields.length<=8&&extra.every(description)&&
+    (normalized?!!placement:str(fields(cat,c.lookupField)))&&cat.fields.length>=5&&cat.fields.length<=8&&extra.every(f=>description(f)||(normalized&&[placement.op.behavior.groupedPlacement.minimum,placement.op.behavior.groupedPlacement.maximum].includes(f.name)))&&
     shape(cat,[...cn,c.lookupField,...extra.map(f=>f.name)])
   ):(!cat.uniqueTogether&&shape(cat,cn)&&str(fields(doc,c.documentScope))&&str(fields(cat,c.catalogScope)));
   if(!shape(doc,dn)||!catalogShape||!shape(line,ln)||doc.uniqueTogether||line.uniqueTogether?.join(",")!==[c.parentRef,c.catalogRef].join(",")||!int(fields(cat,c.catalogUnits),0,1000000)||!int(fields(cat,c.catalogPrice),1,100000)||
     !int(fields(doc,c.tender),0,2000000000)||!int(fields(doc,c.total),1,2000000000)||!int(fields(doc,c.change),0,2000000000)||
     !str(fields(line,c.parentRef),false,doc.name)||!str(fields(line,c.catalogRef),false,cat.name)||!int(fields(line,c.lineUnits),1,1000)||!int(fields(line,c.linePrice),1,100000)||!int(fields(line,c.subtotal),1,100000000))fail();
-  const receipt=runtimeFrozenReceipt(ir,api,op);
+  const receipt=normalized?null:runtimeFrozenReceipt(ir,api,op);
   // No alternate mutation surface on document/line, nor hidden stock effects
   // from other operation metadata. This deliberately rejects broad composition.
   const read=["get","listPage","queryPage","health","auditPage"];
   for(const other of ir.operations){
-    if(other===op||other===receipt?.op)continue;
+    if(other===op||other===receipt?.op||other===placement?.receipt?.op||other===placement?.op)continue;
     const ob=other.behavior;
     if(!ob)fail();
     if(Object.values(ob).some(v=>v&&typeof v==="object"&&(v.stockEntity===cat.name||v.childEntity===line.name||v.childEntity===doc.name||v.catalogEntity===cat.name)))fail();
@@ -97,7 +131,7 @@ export function planPricedDocument(ir,api,operationName){
   const response=deref(api,ep.responses["201"]);
   const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
-  return {operation:op.name,capability:op.capability,doc,cat,line,scope,receipt,hierarchy:hierarchy?{parent,reportOp}:null,config:{...c}};
+  return {operation:op.name,capability:op.capability,doc,cat,line,scope,receipt,placement,hierarchy:hierarchy?{parent,reportOp}:null,config:{...c}};
 }
 export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
   if(!['priced_candidate','public'].includes(schema))fail();
@@ -206,6 +240,7 @@ export function runtimePricedDocument(ir,api){
    kinds(op.entity)!=="commitPricedDocument,get,listPage"||
    kinds(c.childEntity)!==(c.expectedPrice?"get,listPage,queryPage":"get,listPage"))
    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
+ if(c.profile==="local-int32-normalized-v2")throw Error("UNSUPPORTED_NORMALIZED_COMPOSITION_RUNTIME: candidate only");
  const plan=planPricedDocument(ir,api,op.name);
  assertIndependentResources(ir,plan);
  const catalogWrite=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="create").capability;
