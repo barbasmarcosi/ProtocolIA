@@ -748,6 +748,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const hierarchyValues=typeof hierarchy?.bindings==="string"?hierarchy.bindings.split(","):[];
       const enterprise=declared.get(hierarchyValues[0]??"");
       const scopeRefs=scope?.fields.filter(f=>f.reference)??[];
+      // Normalized sale is a separate bounded candidate, not a relaxation of the old profile.
+      const groupedOps=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="placeGroupedDocument");
+      const grouped=groupedOps.length===1?metadata(p,"groupedPlacement",groupedOps[0]):undefined;
+      const gv=typeof grouped?.bindings==="string"?grouped.bindings.split(","):[];
+      const groupedParent=declared.get(gv[0]??""),groupedProduct=declared.get(gv[3]??"");
+      const normalized=gv.length===23&&!!catalog&&!!scope&&!!groupedParent&&!!groupedProduct&&
+        gv[1]===scope.name&&gv[5]===catalog.name&&gv[10]===cfg.catalogScope&&gv[11]===lookupName&&gv[12]===cfg.catalogUnits&&
+        scopeRefs.length===1&&scopeRefs[0].name===gv[6]&&reference(scopeRefs[0],groupedParent)&&
+        reference(lookup(catalog,lookupName),groupedProduct)&&plain(identity(groupedParent),true)&&
+        integer(lookup(catalog,gv[13]),0,999999)&&lookup(catalog,gv[14])?.greaterThanField===gv[13]&&
+        lookup(catalog,gv[14])?.type==="int32"&&lookup(catalog,gv[14])?.min===1&&lookup(catalog,gv[14])?.max===1000000&&
+        new Set([lookupName,cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice,gv[13],gv[14],catalog.publicIdentity]).size===7;
       const parentBinding=scopeRefs.length===1&&!!enterprise&&!!scope&&!!catalog&&
         new Set([enterprise.name,scope.name,catalog.name,entity.name,child?.name]).size===5&&
         hierarchyValues.join(",")===[enterprise.name,scope.name,catalog.name,scopeRefs[0].name,cfg.catalogScope,lookupName,cfg.catalogUnits].join(",")&&
@@ -755,13 +767,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const baseCatalog=[catalog?.publicIdentity??"",cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice];
       const scoped=!!catalog&&!!child&&!!scope&&new Set([catalog.name,child.name,entity.name,scope.name]).size===4&&
         cleanEntity(scope)&&!scope.uniqueTogether&&scope.fields.length>=1&&scope.fields.length<=4&&
-        plain(identity(scope),true)&&scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>plainDescription(f)||(parentBinding&&f===scopeRefs[0]))&&
+        plain(identity(scope),true)&&scope.fields.filter(f=>f.name!==scope.publicIdentity).every(f=>plainDescription(f)||((parentBinding||normalized)&&f===scopeRefs[0]))&&
         reference(catalogScopeField,scope)&&reference(documentScopeField,scope)&&
         catalog.uniqueTogether?.join(",")===[cfg.catalogScope,lookupName].join(",")&&
-        !baseCatalog.includes(lookupName)&&plain(lookup(catalog,lookupName))&&
+        !baseCatalog.includes(lookupName)&&(plain(lookup(catalog,lookupName))||normalized)&&
         new Set(baseCatalog).size===4&&baseCatalog.every(n=>!!lookup(catalog,n))&&
         catalog.fields.length>=5&&catalog.fields.length<=8&&
-        catalog.fields.filter(f=>!baseCatalog.includes(f.name)&&f.name!==lookupName).every(plainDescription);
+        catalog.fields.filter(f=>!baseCatalog.includes(f.name)&&f.name!==lookupName).every(f=>plainDescription(f)||(normalized&&[gv[13],gv[14]].includes(f.name)));
       const flat=!!catalog&&!catalog.uniqueTogether&&exactNames(catalog,baseCatalog)&&
         plain(catalogScopeField)&&plain(documentScopeField);
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -792,7 +804,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       });
       if(kind!=="commitPricedDocument"||!priced||(values.length!==keys.length&&!(values.length===14&&scoped))||
         values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
-        !catalog||!child||new Set([catalog.name,child.name,entity.name]).size!==3||
+        !catalog||!child||(normalized&&!expectedPrice)||new Set([catalog.name,child.name,entity.name]).size!==3||
         ![catalog,child,entity].every(cleanEntity)||entity.uniqueTogether||(!flat&&!scoped)||
         !exactNames(entity,[entity.publicIdentity,cfg.documentScope,cfg.tender,cfg.total,cfg.change])||
         !exactNames(child,[child.publicIdentity,cfg.parentRef,cfg.catalogRef,cfg.lineUnits,cfg.linePrice,cfg.subtotal])||
@@ -821,7 +833,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
         behavior:{kind:"commitPricedDocument",pricedDocument:{catalogEntity:catalog.name,childEntity:child.name,
-          ...cfg,maxRows:20,profile:scoped?"local-int32-scoped-v1":"local-int32-v0",...(scoped?{scopeEntity:scope!.name,lookupField:lookupName}:{ }),...(expectedPrice?{expectedPrice}:{})}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
+          ...cfg,maxRows:20,profile:normalized?"local-int32-normalized-v2":scoped?"local-int32-scoped-v1":"local-int32-v0",...(scoped?{scopeEntity:scope!.name,lookupField:lookupName}:{ }),...(expectedPrice?{expectedPrice}:{})}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
       continue;
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;
