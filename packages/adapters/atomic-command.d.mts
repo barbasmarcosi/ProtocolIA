@@ -3,3 +3,4 @@ export function bindAtomicCommand(entities:unknown,spec:unknown,anchor:string):A
 export function validateAtomicCommandBindings(ir:unknown):Map<string,AtomicBinding>;
 export const COMMAND_ID_PATTERN:string;
 export const COMMAND_INTEGER_PATTERN:string;
+export function compileAtomicCommandOperations(ir:unknown,api:unknown):Map<string,AtomicBinding>;
