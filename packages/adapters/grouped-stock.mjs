@@ -59,6 +59,7 @@ export function compileGroupedStock(ir,api){
   if(items?.type!=="array"||[row.product,row.units,output.total].some(s=>deref(api,s)?.type!=="string")||
    [output.limit,output.offset].some(s=>deref(api,s)?.type!=="integer"||deref(api,s)?.format!=="int32"))fail();
   const sql=plan.sql.replace(/;$/,"");
+  if(result.has(op.name))fail();
   result.set(op.name,{sqlNest:sql,sqlSpring:sql.replaceAll("$1",":identity").replaceAll("$2",":limit").replaceAll("$3",":offset"),requiredRead:plan.requiredRead});
  }
  return result;

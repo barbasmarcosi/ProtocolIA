@@ -535,7 +535,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         !clean(amount)||amount?.type!=="int32"||amount.min!==0||!Number.isInteger(amount.max)||amount.unique||amount.reference||
         stock.uniqueTogether?.join(",")!==[c.storeRef,c.group].join(",")||
         diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||
-        [...http.path.matchAll(/\\{([^}]+)\\}/g)].map(x=>x[1]).join(",")!==entity.publicIdentity||
+        [...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join(",")!==entity.publicIdentity||
         params.size!==3||!params.has(entity.publicIdentity)||!bounded("limit",1,50)||!bounded("offset",0,1000000)||
         statuses.join(",")!=="200,400,401,403,404"||!success||cap.name==="public"||behavior.field!==undefined||behavior.input!==undefined||other.some(k=>!!metadata(p,k,op))){
         reject("invalid-grouped-stock",op.name+" requires a scoped two-FK grouped stock report with exact string totals",op);continue;
