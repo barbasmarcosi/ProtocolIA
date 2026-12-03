@@ -39,6 +39,14 @@ let alternative=source;
 for(const [from,to] of Object.entries({Branch:'Depot',CashPool:'CapacityPool',CreditCase:'WorkCase',credit:'work',branch:'depot',pool:'bin',principal:'units',interest:'overhead',fee:'setup',installment:'quota',posting:'movement',CASH:'CAPACITY',RECEIVABLE:'ASSIGNED',INTEREST:'OVERHEAD',FEES:'SETUP',EQUITY:'RESERVE',disburseCredit:'allocateWork',recordPayment:'recordReturn',reversePayment:'reverseReturn'})){
  alternative=alternative.replace(new RegExp('\\b'+from+'\\b','g'),()=>to);
 }
+// The renamed component is a value of two fixed schema keys, not a
+// rename of the composition vocabulary itself.
+const altDecorator=alternative.match(/@atomicCommand\(("(?:[^"\\]|\\.)*")\)/);
+const altSpec=JSON.parse(JSON.parse(altDecorator[1]));
+for(const section of [altSpec.composition.stream,altSpec.composition.demand]){
+ section.principal=section.units;delete section.units;
+}
+alternative=alternative.replace(altDecorator[0],()=> '@atomicCommand('+JSON.stringify(JSON.stringify(altSpec))+')');
 const alt=compile(alternative);
 const ab=compileAtomicCommandOperations(alt.ir,alt.api).get('allocateWork');
 assert.equal(ab.composition.physical.scope.table,'depot');
