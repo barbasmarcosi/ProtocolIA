@@ -18,6 +18,10 @@ on:
       - 'examples/vnext/cocome-grouped-placement/**'
       - 'examples/vnext/cocome-placed-receipt/**'
       - 'examples/vnext/cocome-duration-native/**'
+      - 'examples/vnext/cocome-normalized-composition/**'
+      - 'scripts/vnext/probe-cocome-normalized-composition.mjs'
+      - 'scripts/vnext/probe-cocome-normalized-http.mjs'
+      - 'scripts/vnext/probe-cocome-reproducibility.mjs'
       - 'scripts/vnext/probe-cocome-duration-typespec.mjs'
       - 'scripts/vnext/probe-cocome-duration-browser.mjs'
       - 'scripts/vnext/probe-placed-receipt-preflight.mjs'
@@ -500,3 +504,38 @@ jobs:
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-duration-native" duration-native
+
+  normalized-reproducible:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-normalized-composition
+      - run: node scripts/vnext/probe-cocome-normalized-composition.mjs examples/vnext/cocome-normalized-composition/tsp-output
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-normalized-composition --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-normalized-composition" --passport
+      - run: node scripts/vnext/probe-cocome-reproducibility.mjs "${{ runner.temp }}/cocome-normalized-composition" ${{ matrix.target }} "${{ runner.temp }}/reproducibility.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cocome-reproducibility-${{ matrix.target }}
+          path: ${{ runner.temp }}/reproducibility.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-normalized-composition" normalized-composition
