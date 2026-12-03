@@ -198,6 +198,18 @@
         "https://www.cocome.org/downloads/documentation/cocome.pdf#page=10"
       ],
       "operations": []
+    },
+    {
+      "id": "C08-LOCAL",
+      "text": "List selected store products at or below an explicit operator-supplied stock threshold. No automatic replenishment threshold policy claimed.",
+      "origin": "source_brief_unverified",
+      "evidenceRefs": [
+        "https://www.cocome.org/downloads/documentation/cocome.pdf#page=6"
+      ],
+      "operations": [
+        "searchStock",
+        "listStock"
+      ]
     }
   ]
 }

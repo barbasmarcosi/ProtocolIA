@@ -149,7 +149,8 @@ export function runtimePricedDocument(ir,api){
    const query=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="queryPage");
    const filters=query.behavior.filters;
    if(query.capability!==ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="get").capability||
-     !Array.isArray(filters)||filters.length!==2||
+     !Array.isArray(filters)||![2,3].includes(filters.length)||
+     (filters.length===3&&!filters.some(f=>f.field===c.catalogUnits&&f.operator==="lte"&&f.type==="int32"&&!f.via))||
      ![c.catalogScope,c.lookupField].every(field=>filters.some(f=>f.field===field&&f.parameter===field&&f.operator==="eq"&&f.type==="string"&&!f.via))||
      query.behavior.sort?.field!==plan.cat.publicIdentity||query.behavior.sort?.direction!=="asc")fail();
  }

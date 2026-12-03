@@ -20,11 +20,11 @@ namespace CocomeCashLocal {
   @entity @view("Stock") @uniqueTogether("storeCode,productCode")
   model StockEntry {
     @publicIdentity @unique @minLength(1) @maxLength(40) entryCode: string;
-    @reference("Store","restrict") @minLength(1) @maxLength(40) storeCode: string;
-    @minLength(1) @maxLength(40) productCode: string;
-    @minLength(1) @maxLength(120) description: string;
-    @minValue(0) @maxValue(1000000) quantity: int32;
-    @minValue(1) @maxValue(100000) priceMinor: int32;
+    @uiLabel("Sucursal") @reference("Store","restrict") @minLength(1) @maxLength(40) storeCode: string;
+    @uiLabel("Producto") @minLength(1) @maxLength(40) productCode: string;
+    @uiLabel("Descripción") @minLength(1) @maxLength(120) description: string;
+    @uiLabel("Existencias") @minValue(0) @maxValue(1000000) quantity: int32;
+    @uiLabel("Precio (unidad mínima)") @minValue(1) @maxValue(100000) priceMinor: int32;
   }
   model StockInput {
     @minLength(1) @maxLength(40) entryCode: string;
@@ -60,7 +60,7 @@ namespace CocomeCashLocal {
   @route("/api/stock") @get @behavior("listPage","StockEntry") @capability("stock.read")
   op listStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0): StockPage | BadRequest | Unauthorized | Forbidden;
   @route("/api/stock/search") @get @behavior("queryPage","StockEntry") @queryOrder("entryCode","asc") @capability("stock.read")
-  op searchStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0, @query @queryFilter("storeCode","eq") storeCode?: string, @query @queryFilter("productCode","eq") productCode?: string): StockPage | BadRequest | Unauthorized | Forbidden;
+  op searchStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0, @query @queryFilter("storeCode","eq") storeCode?: string, @query @queryFilter("productCode","eq") productCode?: string, @query @queryFilter("quantity","lte") @minValue(0) @maxValue(1000000) maxQuantity?: int32): StockPage | BadRequest | Unauthorized | Forbidden;
   @route("/api/stock/{entryCode}/price") @patch @behavior("patchFields","StockEntry","priceMinor","priceMinor") @audit("priceMinor") @capability("stock.write")
   op changePrice(@path entryCode: string,@body input: PriceChange): StockEntry | NotFound | BadRequest | Conflict | Unauthorized | Forbidden;
   @route("/health") @get @behavior("health","Store") @capability("public")

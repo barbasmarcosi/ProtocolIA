@@ -46,6 +46,18 @@ try{
  await test('priced-finish').click();await test('priced-tender').fill('200');await test('priced-commit').click();await expectText('priced-receipt-total','175');await expectText('priced-receipt-change','25');
  assert.equal((await api('GET','/api/stock/WEB-P')).quantity,7);
  assert.equal((await api('GET','/api/sales/'+stale)).totalMinor,175);
+ await page.getByRole('button',{name:'Stock',exact:true}).click();
+ const filters=page.getByTestId('query-filters');
+ await filters.locator('summary').click();
+ await filters.getByLabel('Sucursal',{exact:true}).fill('WEB');
+ await filters.getByLabel('Existencias',{exact:true}).fill('7');
+ const filtered=page.waitForResponse(r=>r.url().includes('/api/stock/search?')&&new URL(r.url()).searchParams.get('maxQuantity')==='7');
+ await filters.getByRole('button',{name:'Filtrar',exact:true}).click();assert.equal((await filtered).status(),200);
+ await page.getByRole('row').filter({hasText:'WEB-P'}).waitFor();
+ assert.equal(await page.getByRole('row').filter({hasText:'WEB-Q'}).count(),0);
+ assert.equal(await page.getByRole('columnheader',{name:'Existencias',exact:true}).count(),1);
+ assert.match(await page.getByRole('row').filter({hasText:'WEB-P'}).innerText(),/\b7\b/);
+ console.log('COCOME_STOCK_REPORT_BROWSER_PASS (selected store, threshold filter; no enterprise aggregate)');
  const readPage=await browser.newPage();await login(readPage,reader);
  await readPage.getByRole('heading',{name:/Registros/}).waitFor();
  assert.equal(await readPage.getByTestId('priced-panel').count(),0);

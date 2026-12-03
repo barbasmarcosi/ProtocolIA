@@ -1305,9 +1305,15 @@ export default function App(){
   const canReadDetails=Boolean(detailPlan&&detailResource&&detailQuery&&detailFilter&&
     capabilities.includes(detailQuery.capability)&&
     capabilities.includes(detailResource.operations.get?.capability));
-  const tableColumns=useMemo(()=>active?.entity?visibleColumns({...active.entity,
-    fields:active.entity.fields.filter(f=>!f.readCapability||capabilities.includes(f.readCapability))}):[],
-    [active?.entity,capabilities]);
+  const tableColumns=useMemo(()=>{
+    if(!active?.entity)return [];
+    const fields=active.entity.fields.filter(f=>!f.readCapability||capabilities.includes(f.readCapability));
+    const catalogPlan=config?.resources?.map(r=>r.operations?.commitPricedDocument?.behavior?.pricedDocument)
+      .find(p=>p?.profile==="local-int32-scoped-v1"&&p.catalogEntity===active.entity.name);
+    // The reviewed scoped catalog is itself a bounded stock report; include
+    // all of its visible contract fields rather than hiding its quantities.
+    return catalogPlan?fields:visibleColumns({...active.entity,fields});
+  },[active?.entity,capabilities,config]);
   const ledgerReconciliation=operations.reconcileExact;
   const ledgerChild=ledgerReconciliation?.behavior?.reconcileExact?
     config?.resources?.find(r=>r.entity.name===ledgerReconciliation.behavior.reconcileExact.childEntity):null;

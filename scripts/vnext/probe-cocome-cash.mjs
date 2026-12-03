@@ -27,6 +27,10 @@ const receipt=(await post(sale('S1','A',500,[line(p.entryCode,1),line(p.entryCod
 assert.deepEqual(receipt,{saleCode:'S1',storeCode:'A',tenderMinor:500,totalMinor:480,changeMinor:20});
 assert.deepEqual(await get('/api/sales/S1'),receipt);
 assert.equal((await get('/api/stock/A-P')).quantity,8);assert.equal((await get('/api/stock/A-Q')).quantity,7);assert.equal((await get('/api/stock/B-P')).quantity,10);
+const report=await get('/api/stock/search?storeCode=A&limit=50');assert.equal(report.total,2);assert.deepEqual(report.items.map(x=>[x.entryCode,x.quantity]),[['A-P',8],['A-Q',7]]);
+const low=await get('/api/stock/search?storeCode=A&maxQuantity=7');assert.deepEqual(low.items.map(x=>x.entryCode),['A-Q']);
+assert.equal((await get('/api/stock/search?storeCode=A&maxQuantity=6')).total,0);
+await req('GET','/api/stock/search?storeCode=A&maxQuantity=-1',undefined,[400]);
 const lines=(await get('/api/sale-lines/search?saleCode=S1&limit=50')).items.sort((a,b)=>a.entryCode.localeCompare(b.entryCode));
 assert.deepEqual(lines.map(({entryCode,units,snapshotPrice,subtotalMinor})=>({entryCode,units,snapshotPrice,subtotalMinor})),[{entryCode:'A-P',units:2,snapshotPrice:125,subtotalMinor:250},{entryCode:'A-Q',units:1,snapshotPrice:230,subtotalMinor:230}]);
 const before=await snapshot();
