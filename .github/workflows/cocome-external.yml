@@ -5,6 +5,7 @@ on:
     paths:
       - 'packages/**'
       - 'examples/vnext/cocome-pilot/**'
+      - 'experiments/cocome-priced-document/**'
       - 'scripts/vnext/probe-cocome.mjs'
       - 'scripts/vnext/run-cocome-disposable.mjs'
       - '.github/workflows/cocome-external.yml'
@@ -78,3 +79,25 @@ jobs:
           path: ${{ runner.temp }}/cocome-manifest
           if-no-files-found: error
           retention-days: 30
+
+  priced-document-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exercise candidate transactional primitive in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe.mjs
