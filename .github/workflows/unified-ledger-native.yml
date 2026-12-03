@@ -40,4 +40,6 @@ jobs:
         env:
           PGPASSWORD: disposable-atomic-native
           PGPORT: ${{ job.services.postgres.ports[5432] }}
-        run: node scripts/vnext/probe-unified-ledger-native.mjs
+        run: |
+          node scripts/vnext/probe-unified-ledger-native.mjs
+          node scripts/vnext/probe-unified-stream-sql.mjs
