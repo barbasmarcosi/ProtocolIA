@@ -64,19 +64,20 @@ export function planPricedDocument(ir,api,operationName){
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
   return {operation:op.name,capability:op.capability,doc,cat,line,config:{...c}};
 }
-export function pricedDocumentCandidateSql(plan){
+export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
+  if(!['priced_candidate','public'].includes(schema))fail();
   // Fixed laboratory schema. Never accept arbitrary SQL, names or schema from HTTP.
   const {doc,cat,line,config:c}=plan;
-  const q=quote,L=lit,table=e=>'priced_candidate.'+q(e.name);
+  const q=quote,L=lit,table=e=>schema+'.'+q(e.name);
   const d=table(doc),a=table(cat),l=table(line),id=q(doc.publicIdentity),cid=q(cat.publicIdentity),lid=q(line.publicIdentity);
-  const name='commit_'+snake(plan.operation);
+  const name=(schema==='public'?'protocolia_commit_':'commit_')+snake(plan.operation);
   if(!/^[a-z][a-z0-9_]{0,62}$/.test(name))fail();
-  const fn='priced_candidate."'+name+'"';
+  const fn=schema+'."'+name+'"';
   // Use actual IR names and existing adapter snake-case naming convention.
   // All values passed as parameters; identifiers restricted and quoted.
   const grouped=`SELECT (value->>${L(c.catalogRef)}) COLLATE "C" AS cid, sum((value->>${L(c.lineUnits)})::integer)::integer AS n FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1`;
   const sql=`CREATE FUNCTION ${fn}(p_id text,p_scope text,p_tender integer,p_lines jsonb)
-RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,priced_candidate AS $$
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,${schema} AS $$
 DECLARE r record; item jsonb; stock_count integer; stock_price integer; total_value bigint:=0;
 BEGIN
  IF p_id IS NULL OR char_length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_scope IS NULL OR char_length(p_scope) NOT BETWEEN 1 AND 40 OR btrim(p_scope)='' OR p_tender IS NULL OR p_tender NOT BETWEEN 0 AND 2000000000 OR p_lines IS NULL OR jsonb_typeof(p_lines)<>'array' THEN RAISE EXCEPTION 'invalid document' USING ERRCODE='22023'; END IF;
@@ -104,4 +105,27 @@ $$;
 REVOKE ALL ON FUNCTION ${fn}(text,text,integer,jsonb) FROM PUBLIC;
 `;
   return {functionName:fn,sql};
+}
+
+/** Executable opt-in limited to a complete three-resource local demo profile. */
+export function runtimePricedDocument(ir,api){
+ const candidates=ir.operations?.filter(o=>o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument)??[];
+ if(!candidates.length)return null;
+ const op=candidates[0],c=op.behavior.pricedDocument;
+ const kinds=(entity)=>ir.operations.filter(o=>o.entity===entity).map(o=>o.behavior.kind).sort().join(",");
+ if(candidates.length!==1||!c||ir.entities.length!==3||
+   kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields"||
+   kinds(op.entity)!=="commitPricedDocument,get,listPage"||
+   kinds(c.childEntity)!=="get,listPage")
+   throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
+ const plan=planPricedDocument(ir,api,op.name);
+ const catalogWrite=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="create").capability;
+ if(!catalogWrite||catalogWrite==="public"||catalogWrite===op.capability)fail();
+ const readers=ir.operations.filter(o=>["get","listPage"].includes(o.behavior.kind));
+ if(readers.some(o=>[catalogWrite,op.capability,"public"].includes(o.capability)))fail();
+ if(ir.operations.some(o=>typeof o.capability!=="string"||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))fail();
+ const patch=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="patchFields");
+ if(patch.behavior.field!==c.catalogPrice||patch.behavior.input!==c.catalogPrice||patch.capability!==catalogWrite||patch.behavior.audit?.join(",")!==c.catalogPrice)fail();
+ const emitted=pricedDocumentCandidateSql(plan,"public");
+ return {...plan,...emitted,catalogWrite,wire:{functionName:emitted.functionName,scope:c.documentScope,tender:c.tender,rows:c.rows,catalogRef:c.catalogRef,units:c.lineUnits,catalogWrite}};
 }
