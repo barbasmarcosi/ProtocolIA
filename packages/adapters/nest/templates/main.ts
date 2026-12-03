@@ -928,7 +928,7 @@ class RuntimeService{
     const checked=(value:unknown,bound:ExactBound):string=>{
       if(typeof value!=="string"||value.length>32||!/^(0|-?[1-9][0-9]*)$/.test(value))throw new Problem(400,"Invalid exact integer");
       const n=BigInt(value);
-      if(n<BigInt(bound.min)||n>BigInt(bound.max))throw new Problem(400,"Projection bound");
+      if(n.toString()!==value||n<BigInt(bound.min)||n>BigInt(bound.max))throw new Problem(400,"Projection bound");
       return value;
     };
     const args=p.parameters.map(x=>checked(body[x.name],x));
