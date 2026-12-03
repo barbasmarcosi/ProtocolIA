@@ -1,0 +1,107 @@
+// Experimental shared planner for local-int32-v0. It is deliberately NOT activated
+// in either HTTP adapter. IR and OpenAPI are independently checked before SQL emission.
+const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
+const snake=x=>x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+const quote=x=>{if(!ident(x)||snake(x).length>63)throw Error("Invalid SQL identifier");return '"'+snake(x)+'"';};
+const lit=x=>{if(!ident(x))throw Error("Invalid wire identifier");return "'"+x+"'";};
+const fail=()=>{throw Error("Invalid priced-document candidate IR/OpenAPI");};
+const keys=["catalogEntity","childEntity","catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change","parentRef","catalogRef","lineUnits","linePrice","subtotal","rows","maxRows","profile"];
+const sameKeys=(obj,expected)=>!!obj&&typeof obj==="object"&&!Array.isArray(obj)&&Object.keys(obj).sort().join(",")===[...expected].sort().join(",");
+const deref=(api,s)=>{
+  if(!s?.$ref)return s;
+  const path=s.$ref;
+  if(typeof path!=="string"||!path.startsWith("#/components/schemas/")&&!path.startsWith("#/components/requestBodies/")&&!path.startsWith("#/components/responses/"))fail();
+  return path.slice(2).split("/").reduce((a,k)=>Object.hasOwn(a??{},k)?a[k]:undefined,api);
+};
+const fields=(e,n)=>e?.fields?.find(f=>f.name===n);
+const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.readCapability&&f.initial===undefined&&!f.fixedInitial&&!f.choices&&!f.pattern&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+const str=(f,unique=false,ref)=>clean(f)&&f.type==="string"&&f.unique===unique&&f.minLength===1&&f.maxLength===40&&(ref?f.reference?.target===ref&&f.reference?.onDelete==="restrict":!f.reference);
+const int=(f,min,max)=>clean(f)&&f.type==="int32"&&f.unique===false&&!f.reference&&f.min===min&&f.max===max;
+const shape=(e,names)=>e&&Array.isArray(e.fields)&&e.fields.length===names.length&&new Set(names).size===names.length&&names.every(n=>fields(e,n))&&new Set(names.map(snake)).size===names.length&&!e.uniqueWhen&&!e.overdueAlert&&!e.recipientIdentity;
+const wireObject=(api,s,expected)=>{
+  const m=deref(api,s);
+  if(m?.type!=="object"||!sameKeys(m.properties,expected)||!Array.isArray(m.required)||m.required.length!==expected.length||!expected.every(k=>m.required.includes(k)))fail();
+  return m.properties;
+};
+const wireString=(api,s)=>{const m=deref(api,s);if(m?.type!=="string"||m.minLength!==1||m.maxLength!==40)fail();};
+const wireInt=(api,s,min,max)=>{const m=deref(api,s);if(m?.type!=="integer"||m.format!=="int32"||m.minimum!==min||m.maximum!==max)fail();};
+export function planPricedDocument(ir,api,operationName){
+  if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||!Array.isArray(ir.operations))fail();
+  const ops=ir.operations.filter(o=>o.name===operationName);
+  if(ops.length!==1)fail();
+  const op=ops[0],b=op.behavior,c=b?.pricedDocument;
+  if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,keys)||c.profile!=="local-int32-v0"||c.maxRows!==20||keys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
+  const get=n=>{const es=ir.entities.filter(e=>e.name===n);if(es.length!==1)fail();return es[0];};
+  const doc=get(op.entity),cat=get(c.catalogEntity),line=get(c.childEntity);
+  if(new Set([doc.name,cat.name,line.name].map(snake)).size!==3||[doc,cat,line].some(e=>!ident(e.publicIdentity)||!str(fields(e,e.publicIdentity),true)))fail();
+  const dn=[doc.publicIdentity,c.documentScope,c.tender,c.total,c.change],cn=[cat.publicIdentity,c.catalogScope,c.catalogUnits,c.catalogPrice],ln=[line.publicIdentity,c.parentRef,c.catalogRef,c.lineUnits,c.linePrice,c.subtotal];
+  if(!shape(doc,dn)||!shape(cat,cn)||!shape(line,ln)||doc.uniqueTogether||cat.uniqueTogether||line.uniqueTogether?.join(",")!==[c.parentRef,c.catalogRef].join(",")||
+    !str(fields(doc,c.documentScope))||!str(fields(cat,c.catalogScope))||!int(fields(cat,c.catalogUnits),0,1000000)||!int(fields(cat,c.catalogPrice),1,100000)||
+    !int(fields(doc,c.tender),0,2000000000)||!int(fields(doc,c.total),1,2000000000)||!int(fields(doc,c.change),0,2000000000)||
+    !str(fields(line,c.parentRef),false,doc.name)||!str(fields(line,c.catalogRef),false,cat.name)||!int(fields(line,c.lineUnits),1,1000)||!int(fields(line,c.linePrice),1,100000)||!int(fields(line,c.subtotal),1,100000000))fail();
+  // No alternate mutation surface on document/line, nor hidden stock effects
+  // from other operation metadata. This deliberately rejects broad composition.
+  const read=["get","listPage","queryPage","health","auditPage"];
+  for(const other of ir.operations){
+    if(other===op)continue;
+    const ob=other.behavior;
+    if(!ob)fail();
+    if(Object.values(ob).some(v=>v&&typeof v==="object"&&(v.stockEntity===cat.name||v.childEntity===line.name||v.childEntity===doc.name||v.catalogEntity===cat.name)))fail();
+    if([doc.name,line.name].includes(other.entity)&&!read.includes(ob.kind))fail();
+    if(other.entity===cat.name&&![...read,"create"].includes(ob.kind)&&!(ob.kind==="patchFields"&&ob.field===c.catalogPrice&&ob.input===c.catalogPrice))fail();
+  }
+  const ep=api?.paths?.[op.path]?.post;
+  if(!ep||!sameKeys(ep.responses,["201","400","401","403","409"]))fail();
+  const req=deref(api,ep.requestBody);
+  if(req?.required!==true)fail();
+  const input=wireObject(api,req.content?.["application/json"]?.schema,[doc.publicIdentity,c.documentScope,c.tender,c.rows]);
+  wireString(api,input[doc.publicIdentity]);wireString(api,input[c.documentScope]);wireInt(api,input[c.tender],0,2000000000);
+  const arr=deref(api,input[c.rows]);
+  if(arr?.type!=="array"||arr.minItems!==1||arr.maxItems!==20)fail();
+  const row=wireObject(api,arr.items,[c.catalogRef,c.lineUnits]);wireString(api,row[c.catalogRef]);wireInt(api,row[c.lineUnits],1,1000);
+  const response=deref(api,ep.responses["201"]);
+  const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
+  wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
+  return {operation:op.name,capability:op.capability,doc,cat,line,config:{...c}};
+}
+export function pricedDocumentCandidateSql(plan){
+  // Fixed laboratory schema. Never accept arbitrary SQL, names or schema from HTTP.
+  const {doc,cat,line,config:c}=plan;
+  const q=quote,L=lit,table=e=>'priced_candidate.'+q(e.name);
+  const d=table(doc),a=table(cat),l=table(line),id=q(doc.publicIdentity),cid=q(cat.publicIdentity),lid=q(line.publicIdentity);
+  const name='commit_'+snake(plan.operation);
+  if(!/^[a-z][a-z0-9_]{0,62}$/.test(name))fail();
+  const fn='priced_candidate."'+name+'"';
+  // Use actual IR names and existing adapter snake-case naming convention.
+  // All values passed as parameters; identifiers restricted and quoted.
+  const grouped=`SELECT (value->>${L(c.catalogRef)}) COLLATE "C" AS cid, sum((value->>${L(c.lineUnits)})::integer)::integer AS n FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1`;
+  const sql=`CREATE FUNCTION ${fn}(p_id text,p_scope text,p_tender integer,p_lines jsonb)
+RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,priced_candidate AS $$
+DECLARE r record; item jsonb; stock_count integer; stock_price integer; total_value bigint:=0;
+BEGIN
+ IF p_id IS NULL OR char_length(p_id) NOT BETWEEN 1 AND 40 OR btrim(p_id)='' OR p_scope IS NULL OR char_length(p_scope) NOT BETWEEN 1 AND 40 OR btrim(p_scope)='' OR p_tender IS NULL OR p_tender NOT BETWEEN 0 AND 2000000000 OR p_lines IS NULL OR jsonb_typeof(p_lines)<>'array' THEN RAISE EXCEPTION 'invalid document' USING ERRCODE='22023'; END IF;
+ IF jsonb_array_length(p_lines) NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'invalid lines' USING ERRCODE='22023'; END IF;
+ FOR item IN SELECT value FROM jsonb_array_elements(p_lines) LOOP
+   IF jsonb_typeof(item)<>'object' THEN RAISE EXCEPTION 'invalid line' USING ERRCODE='22023'; END IF;
+   IF NOT (item ? ${L(c.catalogRef)} AND item ? ${L(c.lineUnits)}) OR (SELECT count(*) FROM jsonb_object_keys(item))<>2 OR jsonb_typeof(item->${L(c.catalogRef)})<>'string' OR char_length(item->>${L(c.catalogRef)}) NOT BETWEEN 1 AND 40 OR btrim(item->>${L(c.catalogRef)})='' OR jsonb_typeof(item->${L(c.lineUnits)})<>'number' OR (item->>${L(c.lineUnits)}) !~ '^([1-9][0-9]{0,2}|1000)$' THEN RAISE EXCEPTION 'invalid line' USING ERRCODE='22023'; END IF;
+ END LOOP;
+ PERFORM pg_advisory_xact_lock(hashtextextended(p_id,4297));
+ IF EXISTS(SELECT 1 FROM ${d} WHERE ${id}=p_id) THEN RAISE EXCEPTION 'duplicate document' USING ERRCODE='23505'; END IF;
+ FOR r IN ${grouped} LOOP
+   SELECT ${q(c.catalogUnits)},${q(c.catalogPrice)} INTO stock_count,stock_price FROM ${a} WHERE ${cid}=r.cid AND ${q(c.catalogScope)}=p_scope FOR UPDATE;
+   IF NOT FOUND OR r.n>1000 OR stock_count<r.n THEN RAISE EXCEPTION 'catalog conflict' USING ERRCODE='23514'; END IF;
+   total_value:=total_value+stock_price::bigint*r.n;
+ END LOOP;
+ IF total_value NOT BETWEEN 1 AND 2000000000 OR p_tender<total_value THEN RAISE EXCEPTION 'tender conflict' USING ERRCODE='23514'; END IF;
+ INSERT INTO ${d}(${id},${q(c.documentScope)},${q(c.tender)},${q(c.total)},${q(c.change)}) VALUES(p_id,p_scope,p_tender,total_value::integer,(p_tender-total_value)::integer);
+ FOR r IN ${grouped} LOOP
+   UPDATE ${a} SET ${q(c.catalogUnits)}=${q(c.catalogUnits)}-r.n WHERE ${cid}=r.cid AND ${q(c.catalogScope)}=p_scope RETURNING ${q(c.catalogPrice)} INTO STRICT stock_price;
+   INSERT INTO ${l}(${lid},${q(c.parentRef)},${q(c.catalogRef)},${q(c.lineUnits)},${q(c.linePrice)},${q(c.subtotal)}) VALUES(gen_random_uuid()::text,p_id,r.cid,r.n,stock_price,stock_price*r.n);
+ END LOOP;
+ RETURN jsonb_build_object(${L(doc.publicIdentity)},p_id,${L(c.documentScope)},p_scope,${L(c.tender)},p_tender,${L(c.total)},total_value::integer,${L(c.change)},(p_tender-total_value)::integer);
+END;
+$$;
+REVOKE ALL ON FUNCTION ${fn}(text,text,integer,jsonb) FROM PUBLIC;
+`;
+  return {functionName:fn,sql};
+}
