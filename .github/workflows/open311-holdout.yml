@@ -1,0 +1,82 @@
+name: Open311 frozen-toolchain holdout
+on:
+  push:
+    branches: [experiment/open311-frozen-toolchain]
+  pull_request:
+    branches: [main]
+    paths:
+      - 'packages/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'examples/vnext/open311-holdout/**'
+      - 'scripts/vnext/*open311*.mjs'
+      - '.github/workflows/open311-holdout.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: open311-holdout-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  holdout:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - if: github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain'
+        run: git diff --exit-code 59e5d59c38cf003a87d3432fed6f2789e8cfd296 HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - name: Build from contract
+        env:
+          FROZEN_HOLDOUT: ${{ github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain' }}
+        shell: bash
+        run: |
+          start=$(date +%s)
+          npm run app:build -- examples/vnext/open311-holdout --target ${{ matrix.target }} --out "${{ runner.temp }}/open311" --passport
+          elapsed=$(($(date +%s)-start))
+          if [ "$FROZEN_HOLDOUT" = true ]; then
+            node scripts/vnext/measure-open311-holdout.mjs "${{ runner.temp }}/open311" "${{ runner.temp }}/metrics.json" "$elapsed"
+          fi
+      - if: github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain'
+        uses: actions/upload-artifact@v4
+        with:
+          name: open311-metrics-${{ matrix.target }}
+          path: ${{ runner.temp }}/metrics.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Stage and archive runnable app
+        shell: bash
+        run: |
+          node scripts/vnext/package-open311-handoff.mjs "${{ runner.temp }}/open311" "${{ runner.temp }}/handoff/app"
+          tar -C "${{ runner.temp }}/handoff" -czf "${{ runner.temp }}/open311-${{ matrix.target }}.tar.gz" app
+          cd "${{ runner.temp }}"
+          sha256sum "open311-${{ matrix.target }}.tar.gz" > "open311-${{ matrix.target }}.sha256"
+          sha256sum --check "open311-${{ matrix.target }}.sha256"
+          mkdir unpacked
+          tar -C unpacked -xzf "open311-${{ matrix.target }}.tar.gz"
+      - run: node scripts/vnext/run-open311-disposable.mjs "${{ runner.temp }}/unpacked/app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open311-demo-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/open311-${{ matrix.target }}.tar.gz
+            ${{ runner.temp }}/open311-${{ matrix.target }}.sha256
+          if-no-files-found: error
+          retention-days: 30
