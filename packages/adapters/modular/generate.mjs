@@ -1,5 +1,5 @@
 import {compileExactTableOperations} from "../exact-table.mjs";
-import {atomicCommandRuntime} from "../atomic-command.mjs";
+import {checkedCommandRuntime as atomicCommandRuntime} from "../checked-command-runtime.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
 import {compileCompletedOrderDuration} from "../completed-order-duration.mjs";
 import {compileGroupedStock} from "../grouped-stock.mjs";
@@ -160,9 +160,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["atomicCommand","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["atomicCommand","streamPayment","streamReversal","streamClose","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {atomicCommand:"POST",streamPayment:"POST",streamReversal:"POST",streamClose:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {atomicCommand:200,streamPayment:200,streamReversal:200,streamClose:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const inboxes=compileRecipientInboxes(ir);
   const groupedStock=compileGroupedStock(ir,openapi);
@@ -341,6 +341,7 @@ export function generate(ir, openapi, outDir) {
         continue;
       }
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
+      if(atomic?.routes?.[op.name]){if(atomic.routes[op.name].capability!==op.capability)throw Error("Stream authority mismatch");if(!writeCaps.includes(op.capability))writeCaps.push(op.capability);continue;}
       const expected=["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
@@ -408,6 +409,7 @@ export function generate(ir, openapi, outDir) {
     "  public record AtomicParameter(String name,String type) {}",
     "  public record AtomicCommand(String name,String functionName,List<AtomicParameter> parameters,java.util.Map<String,String> scopeColumns,List<String> requiredRead) {}",
     "  public static final AtomicCommand ATOMIC_COMMAND="+(atomic?"new AtomicCommand("+[j(atomic.name),j(atomic.functionName),"List.of("+atomic.parameters.map(p=>"new AtomicParameter("+j(p.name)+","+j(p.type)+")").join(",")+")","java.util.Map.ofEntries("+Object.entries(atomic.scopeColumns).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+")","List.of("+atomic.requiredRead.map(j).join(",")+")"].join(",")+")":"null")+";",
+    "  public static final java.util.Map<String,AtomicCommand> STREAM_COMMANDS=java.util.Map.ofEntries("+Object.entries(atomic?.routes??{}).map(([name,p])=>"java.util.Map.entry("+j(name)+",new AtomicCommand("+[j(p.name),j(p.functionName),"List.of("+p.parameters.map(x=>"new AtomicParameter("+j(x.name)+","+j(x.type)+")").join(",")+")","java.util.Map.of()","List.of("+p.requiredRead.map(j).join(",")+")"].join(",")+"))").join(",")+");",
     "  public record ExactBound(String name,String min,String max) {}",
     "  public record ExactTable(String sql,List<ExactBound> parameters,List<ExactBound> columns,String count) {}",
     "  public static final java.util.Map<String,ExactTable> EXACT_TABLES=java.util.Map.ofEntries(",

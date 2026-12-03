@@ -30,7 +30,7 @@ type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;c
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
 type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
 type FrozenReceipt={functionName:string;order:string;version:string|null;confirmation:string;required:string[]};
-type GroupedStock={sqlNest:string;requiredRead:string[]};
+type GroupedStock={sqlNest:string;requiredRead:string[];routes?:Record<string,AtomicCommand>};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
@@ -924,7 +924,8 @@ class RuntimeService{
     return response.rows[0];
   }
   private async atomicCommand(op:Operation,body:unknown,query:Record<string,unknown>,session:{username:string;capabilities:string[];tenant?:string}):Promise<unknown>{
-    const p=spec.atomicCommand;
+    const base=spec.atomicCommand;
+    const p=base?.name===op.name?base:base?.routes?.[op.name];
     if(!p||p.name!==op.name)throw Error("Missing atomic command plan");
     if(p.requiredRead.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related resource read authority");
     const scope=this.trustedTenant(session.tenant);
@@ -2174,7 +2175,7 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
-        case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
+        case "streamPayment":case "streamReversal":case "streamClose":case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
         case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
         case "completedOrderDurationPage":data=await this.completedOrderDurationPage(op,identity,req.query??{},session.capabilities);break;
         case "groupedStockPage":data=await this.groupedStockPage(op,identity,req.query??{},session.capabilities);break;

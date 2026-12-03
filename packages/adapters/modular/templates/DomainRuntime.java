@@ -420,7 +420,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
-      case "atomicCommand" -> result = atomicCommand(matched,body,request,user);
+      case "streamPayment","streamReversal","streamClose","atomicCommand" -> result = atomicCommand(matched,body,request,user);
       case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
       case "completedOrderDurationPage" -> result = completedOrderDurationPage(matched,publicKey,query,user,request);
       case "groupedStockPage" -> result = groupedStockPage(matched,publicKey,query,user);
@@ -692,7 +692,8 @@ public class DomainRuntime {
     return x instanceof String text&&text.matches("[A-Za-z0-9_-]{1,40}");
   }
   private Object atomicCommand(Manifest.Op op,Map<String,Object> body,HttpServletRequest request,Authentication user){
-    var p=Manifest.ATOMIC_COMMAND;
+    var base=Manifest.ATOMIC_COMMAND;
+    var p=base!=null&&base.name().equals(op.name())?base:Manifest.STREAM_COMMANDS.get(op.name());
     if(p==null||!p.name().equals(op.name()))throw new IllegalStateException("Missing atomic command plan");
     if(p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Insufficient related resource read authority");

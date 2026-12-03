@@ -503,10 +503,10 @@ export function compileAtomicCommandOperations(ir,api){
 // Authenticated subject and organization enter through existing session
 // verification, never through the public DTO. This is application-level
 // scoping, not a database-RLS or production IAM assertion.
-export function atomicCommandRuntime(ir,api){
+export function atomicCommandRuntime(ir,api,enableComposition=false){
  const bindings=compileAtomicCommandOperations(ir,api);
  if(!bindings.size)return null;
- if([...bindings.values()].some(b=>b.composition))throw Error('Stream composition runtime not enabled');
+ if(!enableComposition&&[...bindings.values()].some(b=>b.composition))throw Error('Stream composition runtime not enabled');
  if(bindings.size!==1)throw Error('Runtime supports exactly one command');
  const [name,b]=[...bindings][0],op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)||
