@@ -46,7 +46,7 @@ const py=spawnSync('python',['-c',[
 assert.equal(py.status,0,py.stderr);const cases=JSON.parse(py.stdout);
 // PREPARE and EXECUTE in a single session, bound canonical numeric literals
 // only. Production drivers must use the positional bind array directly.
-const sql='PREPARE exact_table('+plan.parameterNames.map(()=> 'numeric').join(',')+') AS SELECT json_agg(t) FROM ('+plan.sql+') AS t;\n'+cases.map(c=>{
+const sql='PREPARE exact_table('+plan.parameterNames.map(()=> 'numeric').join(',')+') AS SELECT jsonb_agg(t)::text FROM ('+plan.sql+') AS t;\n'+cases.map(c=>{
  const args=plan.bind(Object.fromEntries(plan.parameterNames.map((n,i)=>[n,c.args[i]])));
  return 'EXECUTE exact_table('+args.join(',')+');';
 }).join('\n')+'\n';
