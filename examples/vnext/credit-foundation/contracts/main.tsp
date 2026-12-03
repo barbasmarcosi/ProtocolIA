@@ -32,12 +32,12 @@ namespace CreditFoundation {
  model SyntheticCustomer {
    @publicIdentity @unique @minLength(1) @maxLength(40) code:string;
    @reference("Branch","restrict") @minLength(1) @maxLength(40) branchCode:string;
-   @minLength(1) @maxLength(120) alias:string;
+   @minLength(1) @maxLength(120) displayName:string;
  }
  model SyntheticCustomerInput {
    @minLength(1) @maxLength(40) code:string;
    @minLength(1) @maxLength(40) branchCode:string;
-   @minLength(1) @maxLength(120) alias:string;
+   @minLength(1) @maxLength(120) displayName:string;
  }
  model SyntheticCustomerPage {items:SyntheticCustomer[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/customers") @post @behavior("create","SyntheticCustomer") @capability("customers.write")
