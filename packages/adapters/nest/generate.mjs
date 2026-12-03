@@ -591,7 +591,7 @@ export function generate(ir,spec,out){
     strict:false,esModuleInterop:true,experimentalDecorators:true,
     emitDecoratorMetadata:true,resolveJsonModule:true,skipLibCheck:true},
     include:["src/**/*.ts"]},null,2)+"\n");
-  for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/style.css"])
+  for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/style.css"])
     copy("web/"+f,join(uiRoot,f));
   write("web/vite.config.mjs",'import {defineConfig} from "vite";\n'+
     'export default defineConfig({base:"/",build:{outDir:"../dist/static",emptyOutDir:false}});\n');
@@ -615,7 +615,7 @@ export function generate(ir,spec,out){
     operations:Object.fromEntries(ir.operations.filter(op=>
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
-        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior}
+        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
       ]))};
   });
   write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources},null,2)+"\n");
