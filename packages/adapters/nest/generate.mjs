@@ -55,12 +55,16 @@ function numberSchema(spec,op,query){
 }
 export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
-    ir.entities.length<1||ir.entities.length>9||!Array.isArray(ir.operations))
+    ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
   const priced=runtimePricedDocument(ir,spec);
-  const durationReports=compileCompletedOrderDuration(ir,spec);
-  const placement=runtimeGroupedPlacement({...ir,operations:ir.operations.filter(o=>!durationReports.has(o.name))},spec);
-  if(placement&&priced)throw Error("Grouped placement cannot yet compose with priced document");
+  const normalized=priced?.config.profile==="local-int32-normalized-v2";
+  if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
+  const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
+  const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
+  const durationReports=compileCompletedOrderDuration(procurement,spec);
+  const placement=runtimeGroupedPlacement({...procurement,operations:procurement.operations.filter(o=>!durationReports.has(o.name))},spec);
+  if(placement&&priced&&(!normalized||!priced.placement?.receipt||!placement.receipt))throw Error("Unsupported grouped placement and priced document composition");
   const receiptPlan=priced?.receipt??placement?.receipt;
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
@@ -177,7 +181,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=of("get",e.name)[0].capability,write=serverOwned?(placement?(placement.order.name===e.name?placement.op.capability:placement.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):priced.doc.name===e.name?priced.capability:priced.receipt?.entity.name===e.name?priced.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    const read=of("get",e.name)[0].capability,write=serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid read/write capabilities");
     if(!reads.includes(read))reads.push(read);
