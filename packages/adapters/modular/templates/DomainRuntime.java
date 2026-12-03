@@ -715,16 +715,9 @@ public class DomainRuntime {
       String result=jdbc.queryForObject("SELECT public."+p.functionName()+"(:scope,:actor,:command,CAST(:payload AS jsonb))::text",args,String.class);
       return json.readValue(result,Map.class);
     }catch(DataAccessException error){
-      Throwable cause=error;
-      while(cause!=null){
-        if(cause instanceof org.postgresql.util.PSQLException pg&&"P0001".equals(pg.getSQLState())&&pg.getServerErrorMessage()!=null){
-          String code=pg.getServerErrorMessage().getMessage();
-          if("ROW_NOT_FOUND".equals(code))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-          if(Set.of("GUARD_FAILED","IDEMPOTENCY_CONFLICT","EFFECT_BOUND").contains(code))throw new ResponseStatusException(HttpStatus.CONFLICT,"Command conflict");
-          if("INVALID_INPUT".equals(code))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
-        }
-        cause=cause.getCause();
-      }
+      if(constraintSqlState(error,"PZ404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(constraintSqlState(error,"PZ409"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Command conflict");
+      if(constraintSqlState(error,"PZ400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
       throw error;
     }
   }
