@@ -30,7 +30,7 @@ export function planPricedDocument(ir,api,operationName){
   const ops=ir.operations.filter(o=>o.name===operationName);
   if(ops.length!==1)fail();
   const op=ops[0],b=op.behavior,c=b?.pricedDocument;
-  const scoped=c?.profile==="local-int32-scoped-v1",expectedKeys=scoped?[...keys,"scopeEntity","lookupField"]:keys;
+  const scoped=c?.profile==="local-int32-scoped-v1",expectedKeys=scoped?[...keys,"scopeEntity","lookupField",...(c.expectedPrice!==undefined?["expectedPrice"]:[])]:keys;
   if(b?.kind!=="commitPricedDocument"||!sameKeys(b,["kind","pricedDocument"])||!sameKeys(c,expectedKeys)||!["local-int32-v0","local-int32-scoped-v1"].includes(c.profile)||c.maxRows!==20||expectedKeys.filter(k=>!["profile","maxRows"].includes(k)).some(k=>!ident(c[k]))||!ident(op.name)||!ident(op.entity)||op.method!=="POST"||typeof op.path!=="string"||op.path.includes("{")||op.statuses?.join(",")!=="201,400,401,403,409"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(op.capability??"")||op.capability==="public")fail();
   const get=n=>{const es=ir.entities.filter(e=>e.name===n);if(es.length!==1)fail();return es[0];};
   const doc=get(op.entity),cat=get(c.catalogEntity),line=get(c.childEntity);
@@ -71,7 +71,10 @@ export function planPricedDocument(ir,api,operationName){
   wireString(api,input[doc.publicIdentity]);wireString(api,input[c.documentScope]);wireInt(api,input[c.tender],0,2000000000);
   const arr=deref(api,input[c.rows]);
   if(arr?.type!=="array"||arr.minItems!==1||arr.maxItems!==20)fail();
-  const row=wireObject(api,arr.items,[c.catalogRef,c.lineUnits]);wireString(api,row[c.catalogRef]);wireInt(api,row[c.lineUnits],1,1000);
+  const rowKeys=[c.catalogRef,c.lineUnits,...(c.expectedPrice?[c.expectedPrice]:[])];
+  if(new Set(rowKeys).size!==rowKeys.length)fail();
+  const row=wireObject(api,arr.items,rowKeys);wireString(api,row[c.catalogRef]);wireInt(api,row[c.lineUnits],1,1000);
+  if(c.expectedPrice)wireInt(api,row[c.expectedPrice],1,100000);
   const response=deref(api,ep.responses["201"]);
   const out=wireObject(api,response?.content?.["application/json"]?.schema,dn);
   wireString(api,out[doc.publicIdentity]);wireString(api,out[c.documentScope]);wireInt(api,out[c.tender],0,2000000000);wireInt(api,out[c.total],1,2000000000);wireInt(api,out[c.change],0,2000000000);
@@ -88,7 +91,7 @@ export function pricedDocumentCandidateSql(plan, schema='priced_candidate'){
   const fn=schema+'."'+name+'"';
   // Use actual IR names and existing adapter snake-case naming convention.
   // All values passed as parameters; identifiers restricted and quoted.
-  const grouped=`SELECT (value->>${L(c.catalogRef)}) COLLATE "C" AS cid, sum((value->>${L(c.lineUnits)})::integer)::integer AS n FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1`;
+  const grouped=`SELECT (value->>${L(c.catalogRef)}) COLLATE "C" AS cid, sum((value->>${L(c.lineUnits)})::integer)::integer AS n${c.expectedPrice?`,min((value->>${L(c.expectedPrice)})::integer) AS low_price,max((value->>${L(c.expectedPrice)})::integer) AS high_price`:""} FROM jsonb_array_elements(p_lines) GROUP BY 1 ORDER BY 1`;
   const sql=`CREATE FUNCTION ${fn}(p_id text,p_scope text,p_tender integer,p_lines jsonb)
 RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,${schema} AS $$
 DECLARE r record; item jsonb; stock_count integer; stock_price integer; total_value bigint:=0;
@@ -97,13 +100,14 @@ BEGIN
  IF jsonb_array_length(p_lines) NOT BETWEEN 1 AND 20 THEN RAISE EXCEPTION 'invalid lines' USING ERRCODE='22023'; END IF;
  FOR item IN SELECT value FROM jsonb_array_elements(p_lines) LOOP
    IF jsonb_typeof(item)<>'object' THEN RAISE EXCEPTION 'invalid line' USING ERRCODE='22023'; END IF;
-   IF NOT (item ? ${L(c.catalogRef)} AND item ? ${L(c.lineUnits)}) OR (SELECT count(*) FROM jsonb_object_keys(item))<>2 OR jsonb_typeof(item->${L(c.catalogRef)})<>'string' OR char_length(item->>${L(c.catalogRef)}) NOT BETWEEN 1 AND 40 OR btrim(item->>${L(c.catalogRef)})='' OR jsonb_typeof(item->${L(c.lineUnits)})<>'number' OR (item->>${L(c.lineUnits)}) !~ '^([1-9][0-9]{0,2}|1000)$' THEN RAISE EXCEPTION 'invalid line' USING ERRCODE='22023'; END IF;
+   IF NOT (item ? ${L(c.catalogRef)} AND item ? ${L(c.lineUnits)}) OR (SELECT count(*) FROM jsonb_object_keys(item))<>${c.expectedPrice?3:2} OR jsonb_typeof(item->${L(c.catalogRef)})<>'string' OR char_length(item->>${L(c.catalogRef)}) NOT BETWEEN 1 AND 40 OR btrim(item->>${L(c.catalogRef)})='' OR jsonb_typeof(item->${L(c.lineUnits)})<>'number' OR (item->>${L(c.lineUnits)}) !~ '^([1-9][0-9]{0,2}|1000)$'${c.expectedPrice?` OR NOT (item ? ${L(c.expectedPrice)}) OR jsonb_typeof(item->${L(c.expectedPrice)})<>'number' OR (item->>${L(c.expectedPrice)}) !~ '^([1-9][0-9]{0,4}|100000)$'`:''} THEN RAISE EXCEPTION 'invalid line' USING ERRCODE='22023'; END IF;
  END LOOP;
  PERFORM pg_advisory_xact_lock(hashtextextended(p_id,4297));
  IF EXISTS(SELECT 1 FROM ${d} WHERE ${id}=p_id) THEN RAISE EXCEPTION 'duplicate document' USING ERRCODE='23505'; END IF;
  FOR r IN ${grouped} LOOP
    SELECT ${q(c.catalogUnits)},${q(c.catalogPrice)} INTO stock_count,stock_price FROM ${a} WHERE ${cid}=r.cid AND ${q(c.catalogScope)}=p_scope FOR UPDATE;
    IF NOT FOUND OR r.n>1000 OR stock_count<r.n THEN RAISE EXCEPTION 'catalog conflict' USING ERRCODE='23514'; END IF;
+   ${c.expectedPrice?"IF r.low_price<>stock_price OR r.high_price<>stock_price THEN RAISE EXCEPTION 'reviewed price conflict' USING ERRCODE='23514'; END IF;":""}
    total_value:=total_value+stock_price::bigint*r.n;
  END LOOP;
  IF total_value NOT BETWEEN 1 AND 2000000000 OR p_tender<total_value THEN RAISE EXCEPTION 'tender conflict' USING ERRCODE='23514'; END IF;
@@ -130,7 +134,7 @@ export function runtimePricedDocument(ir,api){
  if(candidates.length!==1||!c||ir.entities.length!==(scoped?4:3)||
    (scoped?kinds(c.scopeEntity)!=="create,get,health,listPage"||kinds(c.catalogEntity)!=="create,get,listPage,patchFields,queryPage":kinds(c.catalogEntity)!=="create,get,health,listPage,patchFields")||
    kinds(op.entity)!=="commitPricedDocument,get,listPage"||
-   kinds(c.childEntity)!=="get,listPage")
+   kinds(c.childEntity)!==(c.expectedPrice?"get,listPage,queryPage":"get,listPage"))
    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: incomplete local demo profile");
  const plan=planPricedDocument(ir,api,op.name);
  const catalogWrite=ir.operations.find(o=>o.entity===plan.cat.name&&o.behavior.kind==="create").capability;
@@ -149,6 +153,13 @@ export function runtimePricedDocument(ir,api){
      ![c.catalogScope,c.lookupField].every(field=>filters.some(f=>f.field===field&&f.parameter===field&&f.operator==="eq"&&f.type==="string"&&!f.via))||
      query.behavior.sort?.field!==plan.cat.publicIdentity||query.behavior.sort?.direction!=="asc")fail();
  }
+ if(c.expectedPrice){
+   const query=ir.operations.find(o=>o.entity===plan.line.name&&o.behavior.kind==="queryPage");
+   const f=query?.behavior.filters?.[0];
+   if(!scoped||query?.capability!==ir.operations.find(o=>o.entity===plan.line.name&&o.behavior.kind==="get").capability||
+     query.behavior.filters?.length!==1||f?.field!==c.parentRef||f.parameter!==c.parentRef||f.operator!=="eq"||f.type!=="string"||f.via||
+     query.behavior.sort?.field!==plan.line.publicIdentity||query.behavior.sort?.direction!=="asc")fail();
+ }
  const emitted=pricedDocumentCandidateSql(plan,"public");
- return {...plan,...emitted,catalogWrite,wire:{functionName:emitted.functionName,scope:c.documentScope,tender:c.tender,rows:c.rows,catalogRef:c.catalogRef,units:c.lineUnits,catalogWrite,requiredRead}};
+ return {...plan,...emitted,catalogWrite,wire:{functionName:emitted.functionName,scope:c.documentScope,tender:c.tender,rows:c.rows,catalogRef:c.catalogRef,units:c.lineUnits,catalogWrite,requiredRead,expectedPrice:c.expectedPrice??""}};
 }

@@ -86,6 +86,7 @@ namespace CocomeCashLocal {
   model SaleInputLine {
     @minLength(1) @maxLength(40) entryCode:string;
     @minValue(1) @maxValue(1000) units:int32;
+    @minValue(1) @maxValue(100000) expectedPriceMinor:int32;
   }
   model SaleInput {
     @minLength(1) @maxLength(40) saleCode:string;
@@ -96,7 +97,7 @@ namespace CocomeCashLocal {
   model SalePage { items:Sale[]; @minValue(1) @maxValue(50) limit:int32; @minValue(0) offset:int32; @minValue(0) total:int32; }
   model SaleLinePage { items:SaleLine[]; @minValue(1) @maxValue(50) limit:int32; @minValue(0) offset:int32; @minValue(0) total:int32; }
   @route("/api/sales") @post @behavior("commitPricedDocument","Sale")
-  @pricedDocument("StockEntry","SaleLine","storeCode,quantity,priceMinor,storeCode,tenderMinor,totalMinor,changeMinor,saleCode,entryCode,units,snapshotPrice,subtotalMinor,lines")
+  @pricedDocument("StockEntry","SaleLine","storeCode,quantity,priceMinor,storeCode,tenderMinor,totalMinor,changeMinor,saleCode,entryCode,units,snapshotPrice,subtotalMinor,lines,expectedPriceMinor")
   @capability("sales.commit")
   op commitSale(@body input:SaleInput): { @statusCode _:201; @body item:Sale; } | BadRequest | Unauthorized | Forbidden | Conflict;
   @route("/api/sales/{saleCode}") @get @behavior("get","Sale") @capability("sales.read")
@@ -107,4 +108,6 @@ namespace CocomeCashLocal {
   op getSaleLine(@path lineCode:string): SaleLine | NotFound | Unauthorized | Forbidden;
   @route("/api/sale-lines") @get @behavior("listPage","SaleLine") @capability("sale-lines.read")
   op listSaleLines(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0): SaleLinePage | BadRequest | Unauthorized | Forbidden;
+  @route("/api/sale-lines/search") @get @behavior("queryPage","SaleLine") @queryOrder("lineCode","asc") @capability("sale-lines.read")
+  op searchSaleLines(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0,@query @queryFilter("saleCode","eq") saleCode?:string): SaleLinePage | BadRequest | Unauthorized | Forbidden;
 }

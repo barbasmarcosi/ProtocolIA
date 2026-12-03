@@ -511,6 +511,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         "parentRef","catalogRef","lineUnits","linePrice","subtotal","rows"] as const;
       const values=typeof priced?.bindings==="string"?priced.bindings.split(","):[];
       const cfg=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const expectedPrice=values.length===14?values[13]:undefined;
       const catalog=declared.get(String(priced?.catalogEntity));
       const child=declared.get(String(priced?.childEntity));
       const lookup=(e:IrEntity|undefined,n:string)=>e?.fields.find(x=>x.name===n);
@@ -572,7 +573,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           !(b.kind==="patchFields"&&b.field===cfg.catalogPrice&&b.input===cfg.catalogPrice);
         return false;
       });
-      if(kind!=="commitPricedDocument"||!priced||values.length!==keys.length||
+      if(kind!=="commitPricedDocument"||!priced||(values.length!==keys.length&&!(values.length===14&&scoped))||
         values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
         !catalog||!child||new Set([catalog.name,child.name,entity.name]).size!==3||
         ![catalog,child,entity].every(cleanEntity)||entity.uniqueTogether||(!flat&&!scoped)||
@@ -589,8 +590,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
         !props||props.size!==4||!dtoString(props.get(entity.publicIdentity))||
         !dtoString(props.get(cfg.documentScope))||!dtoInt(props.get(cfg.tender),0,2000000000)||
         !row||row.optional||getMinItems(p,row)!==1||getMaxItems(p,row)!==20||
-        !item||item.properties.size!==2||!dtoString(item.properties.get(cfg.catalogRef))||
+        !item||item.properties.size!==(expectedPrice?3:2)||!dtoString(item.properties.get(cfg.catalogRef))||
         !dtoInt(item.properties.get(cfg.lineUnits),1,1000)||
+        (expectedPrice!==undefined&&(!expectedPrice||[cfg.catalogRef,cfg.lineUnits].includes(expectedPrice)||!dtoInt(item.properties.get(expectedPrice),1,100000)))||
         diagnostics.length||http.verb!=="post"||http.path.includes("{")||
         http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
         op.parameters.properties.size!==1||statuses.join(",")!=="201,400,401,403,409"||!success||
@@ -602,7 +604,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
         behavior:{kind:"commitPricedDocument",pricedDocument:{catalogEntity:catalog.name,childEntity:child.name,
-          ...cfg,maxRows:20,profile:scoped?"local-int32-scoped-v1":"local-int32-v0",...(scoped?{scopeEntity:scope!.name,lookupField:lookupName}:{})}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
+          ...cfg,maxRows:20,profile:scoped?"local-int32-scoped-v1":"local-int32-v0",...(scoped?{scopeEntity:scope!.name,lookupField:lookupName}:{ }),...(expectedPrice?{expectedPrice}:{})}},capability:cap.name,statuses,request:dto?.kind==="Model"?dto.name:undefined});
       continue;
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;

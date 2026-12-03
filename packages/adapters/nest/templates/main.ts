@@ -28,7 +28,7 @@ type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
-type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[]};
+type PricedDocument={functionName:string;scope:string;tender:string;rows:string;catalogRef:string;units:string;catalogWrite:string;requiredRead:string[];expectedPrice:string};
 type Operation={pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type Manifest={entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2009,7 +2009,7 @@ class RuntimeService{
     const id=body[e.publicIdentity],scope=body[p.scope],tender=body[p.tender],rows=body[p.rows];
     const text=(v:unknown)=>typeof v==="string"&&v.length>=1&&v.length<=40&&v.trim().length>0;
     if(!text(id)||!text(scope)||typeof tender!=="number"||!Number.isInteger(tender)||tender<0||tender>2000000000||
-      !Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==2||!text(r[p.catalogRef])||typeof r[p.units]!=="number"||!Number.isInteger(Number(r[p.units]))||Number(r[p.units])<1||Number(r[p.units])>1000))
+      !Array.isArray(rows)||rows.length<1||rows.length>20||rows.some(r=>!isRecord(r)||Object.keys(r).length!==(p.expectedPrice?3:2)||!text(r[p.catalogRef])||typeof r[p.units]!=="number"||!Number.isInteger(Number(r[p.units]))||Number(r[p.units])<1||Number(r[p.units])>1000||(p.expectedPrice&&(typeof r[p.expectedPrice]!=="number"||!Number.isInteger(Number(r[p.expectedPrice]))||Number(r[p.expectedPrice])<1||Number(r[p.expectedPrice])>100000))))
       throw new Problem(400,"Invalid priced document input");
     try{
       const result=await this.sqlPool().query("SELECT "+p.functionName+"($1,$2,$3,$4::jsonb) AS document",[id,scope,tender,JSON.stringify(rows)]);

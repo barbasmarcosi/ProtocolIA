@@ -821,9 +821,11 @@ public class DomainRuntime {
     if(!pricedText(id)||!pricedText(scope)||!(tender instanceof Integer amount)||amount<0||amount>2000000000||
       !(rows instanceof List<?> list)||list.isEmpty()||list.size()>20)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var rowKeys=p.expectedPrice().isEmpty()?Set.of(p.catalogRef(),p.units()):Set.of(p.catalogRef(),p.units(),p.expectedPrice());
     for(Object value:list){
-      if(!(value instanceof Map<?,?> row)||!row.keySet().equals(Set.of(p.catalogRef(),p.units()))||
-        !pricedText(row.get(p.catalogRef()))||!(row.get(p.units()) instanceof Integer units)||units<1||units>1000)
+      if(!(value instanceof Map<?,?> row)||!row.keySet().equals(rowKeys)||
+        !pricedText(row.get(p.catalogRef()))||!(row.get(p.units()) instanceof Integer units)||units<1||units>1000||
+        (!p.expectedPrice().isEmpty()&&(!(row.get(p.expectedPrice()) instanceof Integer reviewed)||reviewed<1||reviewed>100000)))
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     }
     var mapper=new tools.jackson.databind.json.JsonMapper();

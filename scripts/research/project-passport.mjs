@@ -41,7 +41,7 @@ export function validateIr(ir){
   if(op.behavior.kind==="commitPricedDocument"){
    const c=op.behavior.pricedDocument;
    const keys=["catalogEntity","childEntity","catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change","parentRef","catalogRef","lineUnits","linePrice","subtotal","rows","maxRows","profile"];
-   if(c?.profile==="local-int32-scoped-v1")keys.push("scopeEntity","lookupField");
+   if(c?.profile==="local-int32-scoped-v1"){keys.push("scopeEntity","lookupField");if(c.expectedPrice!==undefined)keys.push("expectedPrice");}
    check(obj(c)&&Object.keys(c).length===keys.length&&keys.every(k=>Object.hasOwn(c,k))&&["local-int32-v0","local-int32-scoped-v1"].includes(c.profile)&&c.maxRows===20&&op.method==="POST"&&op.capability!=="public","invalid priced document metadata");
    for(const k of keys.filter(k=>!["maxRows","profile"].includes(k)))id(c[k],"priced document binding");
    const parent=ir.entities.find(e=>e.name===op.entity),catalog=ir.entities.find(e=>e.name===c.catalogEntity),child=ir.entities.find(e=>e.name===c.childEntity);
