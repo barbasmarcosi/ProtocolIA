@@ -6,6 +6,7 @@ import {
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
+import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
   type IrOperation } from "@protocolia/jhipster";
@@ -14,7 +15,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -508,6 +509,40 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
     // This intentionally accepts only an explicit, bounded string-integer wire contract.
+    const atomic=metadata(p,"atomicCommand",op);
+    if(kind==="atomicCommand"||atomic){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const scalar=(f:ModelProperty|undefined,kind:string)=>!!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&
+        getPattern(p,f)===(kind==="id"?COMMAND_ID_PATTERN:COMMAND_INTEGER_PATTERN)&&getMinLength(p,f)===1&&getMaxLength(p,f)===(kind==="id"?40:32);
+      let spec:unknown,binding:ReturnType<typeof bindAtomicCommand>|undefined;
+      try{
+        if(typeof atomic?.plan!=="string"||atomic.plan.length>65536)throw Error("plan size");
+        spec=JSON.parse(atomic.plan);binding=bindAtomicCommand(entities,spec,entity.name);
+      }catch{ /* diagnostic below */ }
+      const success=binding&&variants.some(v=>{
+        if(v.kind!=="Model"||v.properties.size!==3||!scalar(v.properties.get("command"),"id")||!scalar(v.properties.get("actor"),"id"))return false;
+        const effects=v.properties.get("effects");
+        if(!effects||effects.optional||effects.type.kind!=="Model"||effects.type.properties.size!==Object.keys(binding!.resultRows).length)return false;
+        return Object.entries(binding!.resultRows).every(([alias,fields])=>{
+          const row=effects.type.kind==="Model"?effects.type.properties.get(alias):undefined;
+          return !!row&&!row.optional&&row.type.kind==="Model"&&row.type.properties.size===fields.length&&fields.every(n=>{
+            const f=row.type.kind==="Model"?row.type.properties.get(n):undefined;
+            return !!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&getMinLength(p,f)===1&&getMaxLength(p,f)===40;
+          });
+        });
+      });
+      const extras=["exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="atomicCommand"||!binding||!success||dto?.kind!=="Model"||dto.properties.size!==binding.parameters.length+1||!scalar(dto.properties.get("command"),"id")||
+        !binding.parameters.every(x=>scalar(dto.properties.get(x.name),x.type))||diagnostics.length||http.verb!=="post"||http.parameters.body?.bodyKind!=="single"||
+        http.parameters.body.type!==dto||op.parameters.properties.size!==1||statuses.join(",")!=="200,400,401,403,404,409"||
+        !cap.name.endsWith(".command")||behavior.field!==undefined||behavior.input!==undefined||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-atomic-command",op.name+" requires bounded logical resources, linked scope, typed request/response and independent command authority",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicCommand",atomicCommand:{profile:"atomic-command-v1",spec}},capability:cap.name,statuses,request:dto.name});continue;
+    }
     const exactTable=metadata(p,"exactTable",op);
     if(kind==="exactTablePreview"||exactTable){
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -528,7 +563,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const items=v.properties.get("items"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
         return !!items&&!items.optional&&getMinItems(p,items)===1&&getMaxItems(p,items)===256&&row?.kind==="Model"&&matches(row,plan!.columns.map(c=>c.name));
       });
-      const extras=["completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      const extras=["atomicCommand","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
       const reads=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="get"&&metadata(p,"behavior",o)?.entity===entity.name);
       if(kind!=="exactTablePreview"||!plan||!success||dto?.kind!=="Model"||!matches(dto,plan.parameterNames)||
         diagnostics.length||http.verb!=="post"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(http.path)||/\s/.test(http.path)||http.path.startsWith("/api/_protocolia")||http.path.startsWith("/api/auth")||http.path==="/api/session"||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
@@ -2498,6 +2533,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         models.find(m=>m.name===e.name)!);
     }
   }
+  try{validateAtomicCommandBindings({entities,operations});}
+  catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",
