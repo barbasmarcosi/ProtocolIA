@@ -118,4 +118,7 @@ sql("INSERT INTO placed_order(code,batch_code,store_code,supplier_code,ordered_a
 assert.deepEqual(report('D1'),{status:'invalid-chronology'});assert.equal(report('D2').status,'ready');
 console.log('COCOME_DELIVERY_REPORT_CANDIDATE_SQL_PASS (actual completed orders plus exact synthetic durations, pending excluded, chronology fail closed)');
 
-if(native){await http(url('D1'),409);await http(url('D1','?limit=1&offset=100'),409);await sameReport('D2');console.log('COCOME_COMPLETED_ORDER_DURATION_HTTP_PASS (real HTTP sources, precision, exact wire, pagination, authorization, invalid chronology)');}
+if(native){
+ // Independent clean scope retained for exact browser rendering after chronology failure.
+ sql("INSERT INTO enterprise(code,name) VALUES ('D4','Browser precision'); INSERT INTO store(code,name,enterprise_code) VALUES ('D-D','D','D4'); INSERT INTO placed_order(code,batch_code,store_code,supplier_code,ordered_at) VALUES ('D-O7','D-B7','D-D','S1','2020-01-01T00:00:00Z'); INSERT INTO goods_receipt(receipt_code,order_code,received_at) VALUES ('D-R7','D-O7','2020-01-01T00:00:01.000001Z');");
+ await sameReport('D4');await http(url('D1'),409);await http(url('D1','?limit=1&offset=100'),409);await sameReport('D2');console.log('COCOME_COMPLETED_ORDER_DURATION_HTTP_PASS (real HTTP sources, precision, exact wire, pagination, authorization, invalid chronology)');}
