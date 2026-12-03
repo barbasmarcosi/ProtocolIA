@@ -63,6 +63,8 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>8)
     throw Error("Modular A4 supports 1–8 entities");
+  if(ir.operations?.some(op=>op.behavior?.kind==="commitPricedDocument"||op.behavior?.pricedDocument))
+    throw Error("UNSUPPORTED_PRICED_DOCUMENT_RUNTIME: candidate IR has no executable adapter yet");
   const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=ir.entities;
   const entityMap=new Map();
