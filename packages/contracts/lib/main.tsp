@@ -97,6 +97,8 @@ namespace ProtocolIA.Domain {
     bindings: valueof string);
   extern dec groupedPlacement(target: Operation, bindings: valueof string);
   extern dec groupedStock(target: Operation, bindings: valueof string);
+  // Read-only duration from a declared immutable placement and receipt pair.
+  extern dec completedOrderDuration(target: Operation, placement: valueof string, receipt: valueof string);
   extern dec frozenReceipt(target: Operation, bindings: valueof string);
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,
