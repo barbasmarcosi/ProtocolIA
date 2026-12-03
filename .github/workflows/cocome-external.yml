@@ -57,6 +57,14 @@ jobs:
               with zipfile.ZipFile(name) as z:
                   manifest[name] = [{"name": i.filename, "size": i.file_size} for i in z.infolist()]
           pathlib.Path(os.environ["RUNNER_TEMP"],"cocome-manifest","archive-inventory.json").write_text(json.dumps(manifest, indent=2))
+          # Inventory only: do not extract/execute upstream code. Escape untrusted filenames.
+          for name, entries in manifest.items():
+              print("ARCHIVE", name)
+              for entry in entries:
+                  filename = entry["name"]
+                  leaf = filename.rsplit("/", 1)[-1].lower()
+                  if ("test" in leaf and leaf.endswith(".java")) or any(t in leaf for t in ("license","licence","copying","notice","readme")):
+                      print("SOURCE_ENTRY", json.dumps(filename, ensure_ascii=True))
           PY
           cat > "$RUNNER_TEMP/cocome-manifest/SHA256SUMS" <<'SUMS'
           80ed06c57db5f547213ade7d3608cc3a319aaf12e2f4e0feb1e6b61bfac72aeb  cocome.pdf
