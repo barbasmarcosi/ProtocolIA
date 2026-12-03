@@ -67,12 +67,13 @@ export interface IrOperation {
   method: string;
   path: string;
   behavior: {
-    kind: "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "atomicCommand" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     from?: string;
     to?: string;
     groupedPlacement?: {enterprise:string;store:string;supplier:string;product:string;enrollment:string;stock:string;storeEnterprise:string;productSupplier:string;enrollmentEnterprise:string;enrollmentSupplier:string;stockStore:string;stockProduct:string;quantity:string;minimum:string;maximum:string;line:string;batch:string;orderStore:string;orderSupplier:string;orderedAt:string;lineParent:string;lineProduct:string;lineUnits:string;profile:"local-grouped-placement-v0"};
+    atomicCommand?: {profile:"atomic-command-v1";spec:unknown};
     exactTable?: {profile:"exact-table-v1";spec:unknown};
     durationReport?: {profile:"local-completed-order-duration-v0";placement:string;receipt:string};
     groupedStock?: {enterprise:string;store:string;stock:string;enterpriseRef:string;storeRef:string;group:string;quantity:string;profile:"grouped-stock-local-v0"};
@@ -171,6 +172,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
     const detail: Record<IrOperation["behavior"]["kind"], string> = {
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
+      atomicCommand: "Guarded multi-resource command requires independently verified transaction runtime",
       exactTablePreview: "Exact integer projection requires checked ProtocolIA runtime",
       completedOrderDurationPage: "Completed-order duration requires ProtocolIA checked report runtime",
       receiveFrozenOrder: "Frozen order receipt requires ProtocolIA generated transaction runtime",
