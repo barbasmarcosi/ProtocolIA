@@ -410,7 +410,11 @@ export function atomicCommandRuntime(ir,api){
 // No public write/read route, no independent lifecycle, no domain entity.
 export function atomicAppendStorage(plan){
  if(!Array.isArray(plan?.appendCollections)||plan.appendCollections.length>4)throw Error('Invalid append storage');
- return plan.appendCollections.flatMap(a=>{
+ if(!plan.appendCollections.length)return [];
+ // Once an outcome is committed, its derived collection is sealed. The
+ // initial append runs before the outcome insert, all in one transaction.
+ const guard="CREATE FUNCTION public.pia_append_closed_guard() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $closed$ BEGIN PERFORM pg_advisory_xact_lock(745293001,hashtext(NEW.scope_key||':'||NEW.command_key)); IF EXISTS (SELECT 1 FROM public.pia_atomic_command_outcome WHERE scope_key=NEW.scope_key AND command_key=NEW.command_key) THEN RAISE EXCEPTION 'APPEND_CLOSED' USING ERRCODE='23514'; END IF; RETURN NEW; END; $closed$;";
+ return [guard,...plan.appendCollections.flatMap(a=>{
   if(!id(a.table)||!a.table.startsWith('pia_append_')||!Number.isInteger(a.countMax)||a.countMax<1||a.countMax>256)throw Error('Invalid append storage name/count');
   const cols=a.columns.map(c=>{
    const lo=num(c.min),hi=num(c.max);
@@ -420,8 +424,9 @@ export function atomicAppendStorage(plan){
   const table='public.'+q(a.table);
   return [
    'CREATE TABLE '+table+' (scope_key VARCHAR(40) NOT NULL,command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,ordinal INTEGER NOT NULL CHECK (ordinal BETWEEN 1 AND '+a.countMax+'),'+cols.join(',')+',PRIMARY KEY(scope_key,command_key,ordinal),FOREIGN KEY(scope_key,command_key,actor_key) REFERENCES public.pia_atomic_command_outcome(scope_key,command_key,actor_key) DEFERRABLE INITIALLY DEFERRED);',
+   'CREATE TRIGGER pia_append_closed BEFORE INSERT ON '+table+' FOR EACH ROW EXECUTE FUNCTION public.pia_append_closed_guard();',
    'CREATE TRIGGER pia_append_immutable BEFORE UPDATE OR DELETE ON '+table+' FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
    'CREATE TRIGGER pia_append_truncate BEFORE TRUNCATE ON '+table+' FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();'
   ];
- });
+ })];
 }
