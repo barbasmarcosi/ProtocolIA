@@ -60,6 +60,13 @@ try {
   });
   if(child.error)throw child.error;
   assert.equal(child.status,0,'CoCoME HTTP acceptance failed');
+  if(process.argv[3]==='procurement'){
+    const candidate=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-receipt-candidate.mjs',import.meta.url)),root,project,join(scratch,'env')],{
+      env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000
+    });
+    if(candidate.error)throw candidate.error;
+    assert.equal(candidate.status,0,'CoCoME experimental receipt candidate failed');
+  }
   if(process.argv[3]==='cash'){
     const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-cocome-cash-browser.mjs',import.meta.url))],{
       env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},
