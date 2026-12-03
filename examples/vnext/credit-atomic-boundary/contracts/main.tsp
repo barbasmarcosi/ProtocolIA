@@ -26,7 +26,7 @@ namespace CreditAtomicBoundary {
   @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
   @reference("Branch","restrict") @minLength(1) @maxLength(40) branch:string;
   @reference("CashPool","restrict") @minLength(1) @maxLength(40) pool:string;
-  @minLength(1) @maxLength(40) state:AllocationState;
+  state:AllocationState;
   @encode(string) @exactDecimal(13,0,"1","1000000000000") amount:decimal;
   @encode(string) @exactDecimal(13,0,"0","1000000000000") allocated:decimal;
  }
