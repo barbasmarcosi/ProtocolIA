@@ -118,6 +118,35 @@ try{
   const failed=snapshot();sql(stmt('INJECT',pay('L1',101,'1')),'INJECTED_FINAL_FAILURE');assert.equal(snapshot(),failed);
   sql('DROP TRIGGER fail_witness ON pia_stream_command;');assert.equal(run('INJECT',pay('L1',101,'1')).ledger.CASH,'100');
   assert.equal(sql("SELECT count(*) FROM (SELECT scope_key,operation,command_key FROM pia_stream_ledger GROUP BY 1,2,3 HAVING sum(amount)<>0)t;"),'0');
+  // SQL transport boundary follows the exact request/response wire,
+  // keeping the full coordinator's audit record internal.
+  sql("INSERT INTO branch(id,name) VALUES ('WIRE','Wire'); INSERT INTO cash_pool(id,branch,available) VALUES ('PW','WIRE',11000); INSERT INTO pia_stream_opening VALUES ('WIRE','PW',11000); INSERT INTO pia_replay_clock VALUES ('WIRE',100,-1); INSERT INTO credit_case(id,branch,pool,state,amount,allocated,count,period,rate,fee,day) VALUES ('LW','WIRE','PW','approved',10001,0,3,30,100,50,100);");
+  const wireStmt=(kind,id,payload,scope='WIRE',actor='CLERK')=>"SELECT public."+native.wire[kind]+"("+[scope,actor,id,JSON.stringify(payload)].map(q).join(',')+"::jsonb)::text;";
+  const wire=(...args)=>JSON.parse(sql(wireStmt(...args)));
+  const denied=(kind,id,payload,code,scope='WIRE',actor='CLERK')=>{
+   const before=snapshot();sql("\\set VERBOSITY verbose\n"+wireStmt(kind,id,payload,scope,actor),code);assert.equal(snapshot(),before);
+  };
+  denied('activation','BAD',{case_id:'LW',pool_id:'P1'},'PZ409');
+  denied('activation','BAD',{case_id:'LW',pool_id:'PW',actor:'FORGED'},'PZ400');
+  denied('activation','BAD',{case_id:'LW',pool_id:'PW'},'PZ404','NO-SCOPE');
+  const act=wire('activation','D',{case_id:'LW',pool_id:'PW'});assert.deepEqual(Object.keys(act).sort(),['actor','collections','command','effects']);assert.equal(act.effects.pool.available,'999');
+  assert.deepEqual(wire('activation','D',{case_id:'LW',pool_id:'PW'}),act);
+  for(const bad of [{stream:'LW',day:100,amount:'200'},{stream:'LW',day:'0100',amount:'200'},{stream:'LW',day:'100',amount:'0200'},{stream:'LW',day:'100',amount:200},{stream:'LW',day:'100',amount:'0'},{stream:'LW',day:'100',amount:'200',scope:'WIRE'}])denied('payment','BAD',bad,'PZ400');
+  denied('payment','BAD',{stream:'LW',day:'100',amount:'10252'},'PZ409');
+  denied('payment','BAD',{stream:'L1',day:'100',amount:'1'},'PZ404');
+  const payment=wire('payment','P',{stream:'LW',day:'100',amount:'200'});
+  assert.deepEqual(payment,{command:'P',actor:'CLERK',day:'100',sequence:'1',cash:'1199',outstanding:'10051',received:'200'});
+  assert.deepEqual(wire('payment','P',{stream:'LW',day:'100',amount:'200'}),payment);
+  denied('payment','P',{stream:'LW',day:'100',amount:'201'},'PZ409');
+  denied('payment','P',{stream:'LW',day:'100',amount:'200'},'PZ409','WIRE','OTHER');
+  denied('reversal','R',{stream:'LW',day:'100',target:'D'},'PZ409');
+  assert.deepEqual(wire('reversal','R',{stream:'LW',day:'100',target:'P'}),{command:'R',actor:'CLERK',day:'100',sequence:'2',cash:'999',outstanding:'10251',received:'0'});
+  const finalClose=wire('close','C',{day:'100'},'WIRE','APPROVER');
+  assert.deepEqual(finalClose,{command:'C',actor:'APPROVER',day:'100',next_day:'101',cash:'999',outstanding:'10251'});
+  assert.deepEqual(wire('close','C',{day:'100'},'WIRE','APPROVER'),finalClose);
+  denied('payment','NEW',{stream:'LW',day:'100',amount:'1'},'PZ409');
+  assert.deepEqual(wire('payment','P',{stream:'LW',day:'100',amount:'200'}),payment);
+  console.log('UNIFIED_STREAM_WIRE_PASS '+target+' (exact four command receipts; strict string wire, error SQLSTATE, scope denial and idempotent historical receipt)');
   outputs.push({target,ledger:closed.result.unified_journal,final:run('INJECT',pay('L1',101,'1')).ledger});
   console.log('UNIFIED_STREAM_SQL_SCHEMA_PASS '+target+' (actual v2 generated base schema and contract-derived v3 SQL, shared cash, reversal guard, close, reconciliation, replay and rollback)');
  }
