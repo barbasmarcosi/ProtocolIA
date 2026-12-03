@@ -17,7 +17,7 @@ namespace CocomePilot {
   }
   model StorePage { items: Store[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
 
-  @entity @view("Stock")
+  @entity @view("Stock") @uniqueTogether("storeCode,productCode")
   model StockEntry {
     @publicIdentity @unique @minLength(1) @maxLength(40) entryCode: string;
     @reference("Store","restrict") @minLength(1) @maxLength(40) storeCode: string;
@@ -60,7 +60,7 @@ namespace CocomePilot {
   @route("/api/stock") @get @behavior("listPage","StockEntry") @capability("stock.read")
   op listStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0): StockPage | BadRequest | Unauthorized | Forbidden;
   @route("/api/stock/search") @get @behavior("queryPage","StockEntry") @queryOrder("entryCode","asc") @capability("stock.read")
-  op searchStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0, @query @queryFilter("storeCode","eq") storeCode?: string): StockPage | BadRequest | Unauthorized | Forbidden;
+  op searchStock(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000000) offset?: int32 = 0, @query @queryFilter("storeCode","eq") storeCode?: string, @query @queryFilter("productCode","eq") productCode?: string): StockPage | BadRequest | Unauthorized | Forbidden;
   @route("/api/stock/{entryCode}/price") @patch @behavior("patchFields","StockEntry","priceMinor","priceMinor") @audit("priceMinor") @capability("stock.write")
   op changePrice(@path entryCode: string,@body input: PriceChange): StockEntry | NotFound | BadRequest | Conflict | Unauthorized | Forbidden;
   @route("/health") @get @behavior("health","Store") @capability("public")
