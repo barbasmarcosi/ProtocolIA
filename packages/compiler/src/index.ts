@@ -13,7 +13,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -503,6 +503,90 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
+    }
+    // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
+    const priced=metadata(p,"pricedDocument",op);
+    if(kind==="commitPricedDocument"||priced){
+      const keys=["catalogScope","catalogUnits","catalogPrice","documentScope","tender","total","change",
+        "parentRef","catalogRef","lineUnits","linePrice","subtotal","rows"] as const;
+      const values=typeof priced?.bindings==="string"?priced.bindings.split(","):[];
+      const cfg=Object.fromEntries(keys.map((k,i)=>[k,values[i]])) as Record<typeof keys[number],string>;
+      const catalog=declared.get(String(priced?.catalogEntity));
+      const child=declared.get(String(priced?.childEntity));
+      const lookup=(e:IrEntity|undefined,n:string)=>e?.fields.find(x=>x.name===n);
+      const identity=(e:IrEntity|undefined)=>lookup(e,e?.publicIdentity??"");
+      const simple=(x:IrField|undefined)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&
+        !x.initial&&!x.fixedInitial&&!x.choices&&!x.pattern&&!x.requiredWhen&&!x.forbidWhen&&
+        !x.afterField&&!x.greaterThanField&&!x.computedSum&&!x.computedProduct&&!x.computedRoundedProduct&&!x.computedDiscountedTotal;
+      const str=(x:IrField|undefined,unique=false)=>simple(x)&&x?.type==="string"&&
+        x.unique===unique&&x.minLength===1&&x.maxLength===40;
+      const integer=(x:IrField|undefined,min:number,max:number)=>simple(x)&&x?.type==="int32"&&
+        !x.unique&&!x.reference&&x.min===min&&x.max===max;
+      const reference=(x:IrField|undefined,e:IrEntity|undefined)=>str(x)&&!!e&&
+        x?.reference?.target===e.name&&x.reference.onDelete==="restrict";
+      const plain=(x:IrField|undefined,unique=false)=>str(x,unique)&&!x?.reference;
+      const exactNames=(e:IrEntity|undefined,ns:string[])=>!!e&&new Set(ns).size===ns.length&&
+        e.fields.length===ns.length&&ns.every(n=>!!lookup(e,n));
+      const cleanEntity=(e:IrEntity|undefined)=>!!e&&!e.uniqueWhen&&!e.overdueAlert&&!e.recipientIdentity;
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const props=dto?.kind==="Model"?dto.properties:undefined;
+      const row=props?.get(cfg.rows);
+      const item=row?.type.kind==="Model"&&row.type.indexer?.value.kind==="Model"?row.type.indexer.value:undefined;
+      const dtoString=(p1:ModelProperty|undefined)=>!!p1&&plain(field(p,p1)??undefined);
+      const dtoInt=(p1:ModelProperty|undefined,min:number,max:number)=>!!p1&&integer(field(p,p1)??undefined,min,max);
+      const sourceModel=models.find(m=>m.name===entity.name);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>v.kind==="Model"&&v.properties.size===2&&
+        [...v.properties.values()].some(prop=>prop.type===sourceModel&&!prop.optional)&&
+        [...v.properties.values()].some(prop=>prop.type.kind==="Number"&&prop.type.value===201&&!prop.optional));
+      const extraDecorators=["audit","reserve","release","createDetails","versionedDetails","replaceDetails",
+        "moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact",
+        "transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      const readOnly=["get","listPage","queryPage","health","auditPage"];
+      const unsafe=relevant.some(other=>{
+        if(other===op)return false;
+        const b=metadata(p,"behavior",other);
+        if(b?.entity===entity.name||b?.entity===child?.name)return !readOnly.includes(String(b.kind));
+        if(b?.entity===catalog?.name)return ![...readOnly,"create"].includes(String(b.kind))&&
+          !(b.kind==="patchFields"&&b.field===cfg.catalogPrice&&b.input===cfg.catalogPrice);
+        return false;
+      });
+      if(kind!=="commitPricedDocument"||!priced||values.length!==keys.length||
+        values.some(v=>!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(v))||
+        !catalog||!child||new Set([catalog.name,child.name,entity.name]).size!==3||
+        ![catalog,child,entity].every(cleanEntity)||catalog.uniqueTogether||entity.uniqueTogether||
+        !exactNames(catalog,[catalog.publicIdentity,cfg.catalogScope,cfg.catalogUnits,cfg.catalogPrice])||
+        !exactNames(entity,[entity.publicIdentity,cfg.documentScope,cfg.tender,cfg.total,cfg.change])||
+        !exactNames(child,[child.publicIdentity,cfg.parentRef,cfg.catalogRef,cfg.lineUnits,cfg.linePrice,cfg.subtotal])||
+        ![catalog,child,entity].every(e=>plain(identity(e),true))||
+        !plain(lookup(catalog,cfg.catalogScope))||!plain(lookup(entity,cfg.documentScope))||
+        !integer(lookup(catalog,cfg.catalogUnits),0,1000000)||!integer(lookup(catalog,cfg.catalogPrice),1,100000)||
+        !integer(lookup(entity,cfg.tender),0,2000000000)||!integer(lookup(entity,cfg.total),1,2000000000)||
+        !integer(lookup(entity,cfg.change),0,2000000000)||
+        !reference(lookup(child,cfg.parentRef),entity)||!reference(lookup(child,cfg.catalogRef),catalog)||
+        child.uniqueTogether?.join(",")!==[cfg.parentRef,cfg.catalogRef].join(",")||
+        !integer(lookup(child,cfg.lineUnits),1,1000)||!integer(lookup(child,cfg.linePrice),1,100000)||
+        !integer(lookup(child,cfg.subtotal),1,100000000)||
+        !props||props.size!==4||!dtoString(props.get(entity.publicIdentity))||
+        !dtoString(props.get(cfg.documentScope))||!dtoInt(props.get(cfg.tender),0,2000000000)||
+        !row||row.optional||getMinItems(p,row)!==1||getMaxItems(p,row)!==20||
+        !item||item.properties.size!==2||!dtoString(item.properties.get(cfg.catalogRef))||
+        !dtoInt(item.properties.get(cfg.lineUnits),1,1000)||
+        diagnostics.length||http.verb!=="post"||http.path.includes("{")||
+        http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+        op.parameters.properties.size!==1||statuses.join(",")!=="201,400,401,403,409"||!success||
+        cap.name==="public"||!/^[_a-zA-Z][_a-zA-Z0-9.:-]{0,127}$/.test(cap.name)||
+        behavior.field!==undefined||behavior.input!==undefined||
+        extraDecorators.some(d=>!!metadata(p,d,op))||unsafe){
+        reject("invalid-priced-document",op.name+" requires the bounded local-int32-v0 priced-document profile, exact DTOs and immutable document/line ownership",op);
+        continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
+        behavior:{kind:"commitPricedDocument",pricedDocument:{catalogEntity:catalog.name,childEntity:child.name,
+          ...cfg,maxRows:20,profile:"local-int32-v0"}},capability:cap.name,statuses,request:dto.kind==="Model"?dto.name:undefined});
+      continue;
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;
     const input = typeof behavior.input==="string" ? behavior.input : undefined;
