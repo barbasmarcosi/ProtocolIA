@@ -1,12 +1,12 @@
 name: Unified ledger native contract boundary
 on:
   push:
-    branches: [experiment/unified-native-native]
+    branches: [experiment/unified-ledger-native]
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  group: unified-ledger-${{ github.ref }}
+  group: unified-native-${{ github.ref }}
   cancel-in-progress: true
 jobs:
   native:
