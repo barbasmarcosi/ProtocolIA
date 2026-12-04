@@ -9,8 +9,9 @@ import { fileURLToPath } from 'node:url';
 import {loadProfile,installBranches,verifyInstalledScopes} from './credit-installation-profile.mjs';
 
 const loadOnly=process.argv[3]==='--load',evolutionOnly=process.argv[3]==='--evolution';
-const workloadOnly=loadOnly||evolutionOnly;
-if(process.argv.length!==(workloadOnly?4:3))throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP [--load|--evolution]');
+const comparisonSmoke=process.argv[3]==='--comparison-smoke';
+const workloadOnly=loadOnly||evolutionOnly||comparisonSmoke;
+if(process.argv.length!==(workloadOnly?4:3))throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP [--load|--evolution|--comparison-smoke]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.

@@ -13,7 +13,7 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 
 | Gate | Observed state | Evidence / remaining gap |
 |---|---|---|
-| C01 | PARTIAL | HTTP customer/product/application, immutable versions, duplicate and cross-branch rejection. Pool provisioning verified on both backends in #226. Institution/branch/currency/chart and role installation candidate pending; demo identities only. |
+| C01 | PASS (bounded installation profile) | #226 generated scoped pool creation; #227 validated institution/currency/chart/roles configuration, seven restrictive FKs, idempotent branch installation and real cross-scope reads on both backends. Institution and demo credentials operator-managed; no production IdP or general administration UI. |
 | C02 | PASS (bounded profile) | Independent submit/approve/reject actors, same actor denial, duplicate and premature disbursement denial. |
 | C03 | PASS (bounded profile) | Independent schedules and boundary vectors: minimum/maximum principal, rates/fees, half-up ties, 60 rows, dependent date overflow, exact wire and protected persisted pagination. Not exhaustive proof over all inputs. |
 | C04 | PASS (bounded profile) | Two independently approved loans raced for funds sufficient for one; one 200, one 409, one set of postings/installments, zero cash and exact retry on both targets. |
@@ -47,7 +47,7 @@ Verified #226: generate createCashPool using existing closed creation grammar wi
 
 ## Installation profile candidate (C01)
 
-NOT_RUN: explicit synthetic institution, fixed XTS currency/two minor digits, normalized chart, branch roots and role/scope declarations. Validate against sealed compiled IR, reject unsafe or mismatched profiles, install exact branch roots transactionally, require idempotent replay and all seven restrictive FKs, verify actor-specific scope over HTTP. Initial replay registry data now uses generated HTTP; historical approved loan vectors remain seeded, with full origination separately exercised through browser and load. Deployment profile is operator-managed, not a general production institution/identity administration UI. C01 stays PARTIAL until exact candidate passes and the bounded interpretation is reviewed.
+Verified #227: explicit synthetic institution, fixed XTS currency/two minor digits, normalized chart, branch roots and role/scope declarations. Validate against sealed compiled IR, reject unsafe or mismatched profiles, install exact branch roots transactionally, require idempotent replay and all seven restrictive FKs, verify actor-specific scope over HTTP. Initial replay registry data now uses generated HTTP; historical approved loan vectors remain seeded, with full origination separately exercised through browser and load. Deployment profile is operator-managed, not a general production institution/identity administration UI. Both runtime jobs emitted CREDIT_INSTALLATION_PROFILE_PASS and CREDIT_INSTALLATION_SCOPE_ISOLATION_PASS at 5a1da18a0538b412a5d113841830da58612bcb8c ([quality](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47380988969), [integration](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47380989012)); merged as 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 with identical tree. C01 PASS only for the bounded installer interpretation. Historical approved vectors and business-date setup still use fixture SQL; full origination independently exercised through generated commands.
 
 ## Comparison protocol (C15, registered before measurement)
 
