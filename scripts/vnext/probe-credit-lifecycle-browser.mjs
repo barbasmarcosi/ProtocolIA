@@ -66,7 +66,13 @@ try{
  assert.equal(await closed('atomic-result-pool-business_day').innerText(),'101');
  // Read-only operator consults generated protected records after reload;
  // no mutation panels, no cross-scope record, no reliance on write response.
- await readPage.reload();await navigate(readPage,'CreditCase');
+ await readPage.reload();
+ // Demo sessions may intentionally require a fresh login after reload.
+ if(await readPage.getByTestId('username').count()){
+  const [u,pw]=Buffer.from(reader.slice(6),'base64').toString().split(':');
+  await readPage.getByTestId('username').fill(u);await readPage.getByTestId('password').fill(pw);await readPage.getByRole('button',{name:'Entrar',exact:true}).click();
+ }
+ await navigate(readPage,'CreditCase');
  assert.equal(await readPage.getByTestId('atomic-command-panel').count(),0);
  await readPage.getByTestId('open-detail-'+loan).click();
  const detail=readPage.getByTestId('detail-dialog');await detail.waitFor();

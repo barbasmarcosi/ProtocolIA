@@ -34,6 +34,7 @@ function docker(...args) {
     cwd:root, env:{...process.env,...env}, encoding:'utf8', timeout:600000,maxBuffer:4*1024*1024
   });
   if (result.error || result.status !== 0) throw new Error('Compose '+args.join(' ')+' failed: '+(result.stderr||result.error?.message||'').slice(-1800).replaceAll(env.PROTOCOLIA_DB_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_MANAGER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_READER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_SCOPED_PASSWORD??'__unused_receipt_secret__','[redacted]'));
+  return result.stdout.trim();
 }
 function freePort() {
   return new Promise((resolve,reject)=>{
@@ -95,12 +96,26 @@ try {
    assert.equal(res.status,200);return await res.json();
   }
   const beforeRestart=await retry();
+  function appIdentity(){
+   const id=docker('ps','-q','app');
+   assert.match(id,/^[a-f0-9]{12,64}$/);
+   const status=spawnSync('docker',['inspect','--format','{{.State.StartedAt}} {{.RestartCount}} {{.State.Running}}',id],{encoding:'utf8',timeout:15000});
+   assert.equal(status.status,0,'Cannot inspect isolated app identity');
+   assert.match(status.stdout.trim(),/ true$/);
+   return id+' '+status.stdout.trim();
+  }
+  const appBefore=appIdentity();
   docker('restart','db');
-  await ready(base);
+  try{await ready(base);}catch(error){
+   // No environment or raw connection string in logs.
+   console.error('CREDIT_RESTART_SERVICE_STATE',docker('ps','--all','--format','{{.Service}} {{.State}} {{.Status}}'));
+   throw error;
+  }
   // /health may be process-only. Require the actual persisted replay result.
   let recovered;
   for(let i=0;i<30;i++){try{recovered=await retry();break;}catch(e){if(i===29)throw e;await new Promise(r=>setTimeout(r,1000));}}
   assert.deepEqual(recovered,beforeRestart);
+  assert.equal(appIdentity(),appBefore,'Application process restarted during database recovery');
   reconcile();
   console.log('CREDIT_DATABASE_RESTART_REPLAY_PASS');
   if(process.env.CREDIT_LOAD_REPORT){

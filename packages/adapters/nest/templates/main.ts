@@ -38,6 +38,17 @@ type Operation={exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlace
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
+// node-postgres emits an error on the pool when an idle connection dies.
+// Register this before the first connection: pg evicts the failed client,
+// and a later request can acquire a new one. Never replay an uncertain write.
+function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
+  const pool=new Pool(config);
+  pool.on("error",(error:Error&{code?:string})=>{
+    const code=typeof error.code==="string"&&/^[A-Z0-9_]{1,40}$/.test(error.code)?error.code:"UNKNOWN";
+    console.warn("PROTOCOLIA_NEST_IDLE_DB_CONNECTION_LOST",code);
+  });
+  return pool;
+}
 type FieldIssue={field:string;code:string};
 class Problem extends Error{
   constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[]){super(message);}
@@ -191,7 +202,7 @@ class RuntimeService{
     if(!connection.username)connection.username=process.env.PROTOCOLIA_JDBC_USER??"";
     if(!connection.password)connection.password=process.env.PROTOCOLIA_JDBC_PASSWORD??"";
     if(!connection.username)throw Error("PostgreSQL username must be explicit");
-    this.pool=new Pool({connectionString:connection.toString(),max:20});
+    this.pool=managedPool({connectionString:connection.toString(),max:20});
     const migrationUser=process.env.PROTOCOLIA_MIGRATION_JDBC_USER??"";
     const migrationPassword=process.env.PROTOCOLIA_MIGRATION_JDBC_PASSWORD??"";
     if(Boolean(migrationUser)!==Boolean(migrationPassword))
@@ -202,7 +213,7 @@ class RuntimeService{
       const migration=new URL(source);
       migration.username=migrationUser;
       migration.password=migrationPassword;
-      this.migrationPool=new Pool({connectionString:migration.toString(),max:2});
+      this.migrationPool=managedPool({connectionString:migration.toString(),max:2});
     }else this.migrationPool=null;
     const routing=process.env.PROTOCOLIA_TENANT_SQL_ROUTING??"";
     if(!["","alpha-beta-v1","human-jwt-v1"].includes(routing))
@@ -227,7 +238,7 @@ class RuntimeService{
         throw Error("Tenant SQL routing requires exact isolated v0.7 PostgreSQL identities");
       const beta=new URL(source);
       beta.username=betaUser;beta.password=betaPass;
-      this.tenantSqlBeta=new Pool({connectionString:beta.toString(),max:8});
+      this.tenantSqlBeta=managedPool({connectionString:beta.toString(),max:8});
     }else{
       if(["PROTOCOLIA_TENANT_SQL_ALPHA_USER","PROTOCOLIA_TENANT_SQL_ALPHA_PASSWORD",
           "PROTOCOLIA_TENANT_SQL_BETA_USER","PROTOCOLIA_TENANT_SQL_BETA_PASSWORD"]
@@ -274,7 +285,7 @@ class RuntimeService{
         const pool=sameBase?this.pool:(()=>{
           const credential=new URL(source);
           credential.username=raw.user;credential.password=raw.password;
-          return new Pool({connectionString:credential.toString(),max:5});
+          return managedPool({connectionString:credential.toString(),max:5});
         })();
         if(sameBase)baseMatched++;
         this.humanSqlPools.set(key,pool);
@@ -300,7 +311,7 @@ class RuntimeService{
       const ingress=new URL(source);
       ingress.username=ingressUser;
       ingress.password=ingressPassword;
-      this.providerIngressPool=new Pool({connectionString:ingress.toString(),max:3});
+      this.providerIngressPool=managedPool({connectionString:ingress.toString(),max:3});
     }else this.providerIngressPool=null;
     const mode=process.env.PROTOCOLIA_AUTH_MODE??"demo";
     if(!["demo","jwt"].includes(mode))throw Error("Unsupported ProtocolIA authentication mode");

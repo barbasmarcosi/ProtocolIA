@@ -29,3 +29,7 @@ The existing disposable runner now runs a small 10-loan/5-client smoke and then 
 ## Browser lifecycle acceptance
 
 A second mobile Playwright witness uses distinct same-branch maker and manager browser sessions to create a customer and immutable product, originate and approve a draft, open cash, disburse, inspect generated installments, pay off, reverse, repay and close the period. A read-only browser reloads the protected record and checks no command panel is exposed; database reconciliation and actor audit follow. The historical schedule and postings are shown in command results; a dedicated historical read API is still absent. Full load can be explicitly requested by `ci:credit-load` PR label or manual research dispatch; no new workflow. Existing small load still runs in integration.
+
+## Database connection recovery
+
+The small Spring workload completed and recovered after PostgreSQL restart; the NestJS workload and initial reconciliation passed but its HTTP process became unreachable. Nest's five pool construction paths lacked an idle-client `error` listener. The candidate installs one before first use (pg handles eviction/reconnection), logs only a bounded error code, and does not automatically retry writes. The acceptance runner now checks container ID, start time and restart count before/after the database restart. This diagnosis is based on source and observed failure; the fix requires rerun. No application restart may substitute for recovery.
