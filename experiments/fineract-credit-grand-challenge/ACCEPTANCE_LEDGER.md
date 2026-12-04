@@ -9,16 +9,18 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 - #222 at fae3a7c2a9ba8bbe9ddab88aeccd53c05499d159: [integration](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47264154135) both credit runtime jobs passed, including CREDIT_BROWSER_HISTORICAL_READ_PASS. Global integration retry and quality succeeded; merged as 267049cbe342a35a4bf6f87dce369d875f15b1c0, whose tree equals the tested head.
 - #223 at 7458ac1c85cfea50d2ef2b54c59db8eac3d01167: [quality](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47367686552) and [focused integration](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47367686524) succeeded; both credit replay jobs emitted CREDIT_DISBURSEMENT_CASH_CONTENTION_PASS, CREDIT_ALLOCATION_AND_DEFERRED_COMMIT_ROLLBACK_PASS, CREDIT_BROWSER_HISTORICAL_READ_PASS and CREDIT_DATABASE_RESTART_REPLAY_PASS. Independent reconciliation checked 8 pools, 21 loans, 75 journal commands, 248 journal rows and 7 closing snapshots per target. Merged as b67bd62b0b1f5e80f431e09d4b1497eaff9959ed.
 
+- #224 at 252d85d6ffc0d21c8b1c24c3911ba412a0dd4e0b: [quality](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47371962827) and [integration](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47371962456) passed. Both runtime logs contain CREDIT_HTTP_SCHEDULE_BOUNDARY_PASS vectors=7, CREDIT_HTTP_WIRE_AUTHORITY_BOUNDARY_PASS, and independent reconciliation of 15 pools, 28 loans, 88 journal commands, 274 journal rows and 7 closing snapshots. Merged as 290f17860a915dd7f118779cca2e91228e20616c with identical tree.
+
 | Gate | Observed state | Evidence / remaining gap |
 |---|---|---|
 | C01 | PARTIAL | HTTP customer/product/application, immutable versions, duplicate and cross-branch rejection. Structural branch/pool setup and demo credentials remain provisioned; no complete institution/role/currency administration. |
 | C02 | PASS (bounded profile) | Independent submit/approve/reject actors, same actor denial, duplicate and premature disbursement denial. |
-| C03 | PARTIAL | Exact independent schedules, rounding, dates and typed contract checks on both runtimes; no exhaustive proof over every allowed amount/rate/count/date. |
+| C03 | PASS (bounded profile) | Independent schedules and boundary vectors: minimum/maximum principal, rates/fees, half-up ties, 60 rows, dependent date overflow, exact wire and protected persisted pagination. Not exhaustive proof over all inputs. |
 | C04 | PASS (bounded profile) | Two independently approved loans raced for funds sufficient for one; one 200, one 409, one set of postings/installments, zero cash and exact retry on both targets. |
 | C05 | PASS (bounded profile) | Both priorities, exact payoff, partial, early/late and overpay rejection in repayment/replay witnesses. |
 | C06 | PASS (bounded profile) | 1,308 differential SQL cases, actual backdating, ties, reclassification and reopen, sealed-period reversal rejection. Bounded history only. |
 | C07 | PASS (bounded profile) | Opening, normalized append-only journal, independent schedule and balance reconciliation, detected one-unit drift. |
-| C08 | PARTIAL | Exact retries and divergence, scoped/role denial, typed binding; load uses synthetic demo identities, not a production identity-provider qualification. |
+| C08 | PASS (bounded demo-auth profile) | Exact retries/divergence, scoped and role denial, unauthenticated requests, forged server-owned fields and malformed wire inputs leave all checked tables unchanged. No production identity-provider qualification. |
 | C09 | PASS (bounded profile) | Immutable close reports and independent historical oracle, close/payment race, stale and sealed date rejection. |
 | C10 | PASS (bounded profile) | Posting, installment insertion and deferred commit faults; unchanged persisted snapshot, same-command recovery and DB restart replay on both targets. |
 | C11 | PASS (bounded profile) | Browser lifecycle and independent reader queries schedule/journal/closures on both targets; #222 and #223 merged. |
@@ -31,9 +33,13 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 
 The existing two-target HTTP runner now races two separately approved loans for a fund with enough cash for only one; requires one 200, one 409, zero remaining cash, exactly one set of installments/postings and exact retry. Also injects a failed installment write and a deferred constraint trigger at transaction commit; verifies the persisted snapshot is unchanged and the identical command can succeed after removal. These are disposable-only interventions, not generated production code. Final independent reconciliation includes the new loans and pools.
 
-## Next candidate — schedule extrema and hostile wire admission
+## Verified schedule extrema and hostile wire admission
 
-C03/C08 remain PARTIAL until exact candidate execution. New real HTTP witnesses use the independent Python oracle for minimum and maximum principal, 60 installments, zero and maximum rates/fees, below/at/above half-up ties, principal smaller than installment count, last permissible due date and dependent date overflow with unchanged persisted snapshot. They also read every persisted schedule row across the 50-row page boundary, retry exact disbursement, and test unauthenticated/forbidden requests, forged server-owned fields, malformed monetary strings and divergent replay. No new workflow; existing credit replay runtime jobs execute the witnesses. C08 production identity qualification is still separate. No gate is promoted from unexecuted tests.
+C03/C08 passed the bounded frozen criteria on #224 on both targets. New real HTTP witnesses use the independent Python oracle for minimum and maximum principal, 60 installments, zero and maximum rates/fees, below/at/above half-up ties, principal smaller than installment count, last permissible due date and dependent date overflow with unchanged persisted snapshot. They also read every persisted schedule row across the 50-row page boundary, retry exact disbursement, and test unauthenticated/forbidden requests, forged server-owned fields, malformed monetary strings and divergent replay. No new workflow; existing credit replay runtime jobs execute the witnesses. C08 production identity qualification is still separate. No production qualification or unbounded mathematical proof is implied.
+
+## Next candidate — portable archive and isolated recovery (C14)
+
+NOT_RUN: package the sealed generated app and runnable binary without local credentials/caches, recompile extracted TypeSpec and compare canonical IR/OpenAPI, verify source and Passport, detect seal tampering, restore a verified database checkpoint into a fresh Compose project, boot from relocated files, repeat exact historical command and reader denial, compare 13 tables/views before and after restore and reconcile independently. Reuse existing credit replay runtime jobs. This verifies relocatable delivery, not signed provenance or bit-reproducible compilation of binaries. C14 remains partial pending both exact runtime results.
 
 ## Comparison protocol (C15, registered before measurement)
 
