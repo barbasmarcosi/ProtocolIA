@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,mkdirSync,writeFileSync,copyFileSync,rmSync} from 'node:fs';
 import {diffContracts,validateOpenApiEvolution,additiveSql} from '../../packages/cli/regeneration.mjs';
+import {validateIr} from '../research/project-passport.mjs';
 import {spawnSync} from 'node:child_process';
 import {atomicCommandComposition,bindAtomicCommand} from '../../packages/adapters/atomic-command.mjs';
 const fixture='examples/vnext/credit-replay-boundary';
@@ -8,6 +9,8 @@ const r=spawnSync('node_modules/.bin/tsp',['compile',fixture],{encoding:'utf8',t
 assert.equal(r.status,0,(r.stdout??'')+(r.stderr??''));
 const ir=JSON.parse(readFileSync(fixture+'/tsp-output/@protocolia/compiler/ir.json','utf8')),api=JSON.parse(readFileSync(fixture+'/tsp-output/@typespec/openapi3/openapi.json','utf8'));
 const c=atomicCommandComposition(ir,api);assert.equal(c.commands.length,11);assert.equal(c.histories.length,3);
+assert.equal(validateIr(ir),ir);
+const passportDenied=structuredClone(ir);passportDenied.operations.find(o=>o.name==='creditSchedule').behavior.field='missing_command';assert.throws(()=>validateIr(passportDenied),/Invalid atomic history source/);
 const invalidHistory=structuredClone(ir);invalidHistory.operations.find(o=>o.name==='creditSchedule').behavior.input='reversal_posting';assert.throws(()=>atomicCommandComposition(invalidHistory,api),/Unbound immutable history/);
 const badHistoryWire=structuredClone(api);badHistoryWire.paths['/api/cash-pools/{id}/journal'].get.parameters.find(p=>p.name==='limit').schema.maximum=51;assert.throws(()=>atomicCommandComposition(ir,badHistoryWire),/History page bound/);
 const pay=ir.operations.find(x=>x.name==='repayCredit'),rev=ir.operations.find(x=>x.name==='reverseCredit');
