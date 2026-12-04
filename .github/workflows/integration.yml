@@ -1061,6 +1061,11 @@ jobs:
           PGPASSWORD: disposable-atomic-native
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: node scripts/vnext/probe-credit-repayment-native.mjs
+      - name: Verify independent ordered event replay SQL
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node scripts/vnext/probe-ordered-replay.mjs
 
   credit-repayment-runtime:
     needs: [scope]
