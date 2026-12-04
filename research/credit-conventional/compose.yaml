@@ -1,0 +1,33 @@
+services:
+  db:
+    image: postgres:16.15-alpine
+    environment:
+      POSTGRES_USER: protocolia
+      POSTGRES_DB: protocolia
+      POSTGRES_PASSWORD: ${PROTOCOLIA_DB_PASSWORD:?required}
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U protocolia -d protocolia"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+    volumes:
+      - dbdata:/var/lib/postgresql/data
+      - ./schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      CONTROL_DISPOSABLE: "yes"
+      PROTOCOLIA_DB_PASSWORD: ${PROTOCOLIA_DB_PASSWORD:?required}
+      CONTROL_MANAGER_USERNAME: ${CONTROL_MANAGER_USERNAME:?required}
+      CONTROL_MANAGER_PASSWORD: ${CONTROL_MANAGER_PASSWORD:?required}
+      CONTROL_READER_USERNAME: ${CONTROL_READER_USERNAME:?required}
+      CONTROL_READER_PASSWORD: ${CONTROL_READER_PASSWORD:?required}
+      CONTROL_MAKER_USERNAME: ${CONTROL_MAKER_USERNAME:?required}
+      CONTROL_MAKER_PASSWORD: ${CONTROL_MAKER_PASSWORD:?required}
+    ports:
+      - "127.0.0.1:${PROTOCOLIA_HOST_PORT:?required}:8080"
+volumes:
+  dbdata:
