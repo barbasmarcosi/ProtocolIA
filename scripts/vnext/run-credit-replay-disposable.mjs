@@ -7,7 +7,8 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if(process.argv.length!==3)throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP');
+const loadOnly=process.argv[3]==='--load';
+if(process.argv.length!==(loadOnly?4:3))throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP [--load]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
@@ -60,10 +61,12 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
+  if(!loadOnly){
   const child=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-replay-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(child.error)throw child.error;assert.equal(child.status,0,'Credit replay HTTP acceptance failed');
   const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-replay-browser.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(browser.error)throw browser.error;assert.equal(browser.status,0,'Credit replay browser acceptance failed');
+  }
   // Reuse the generated app and existing disposable database. Move the
   // second test identity to b1 with submit-only authority; no rebuild.
   env.PROTOCOLIA_TEST_TENANT_SCOPED='b1';
@@ -71,10 +74,38 @@ try {
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
   docker('up','--detach','--no-build');
   await ready(base);
+  if(!loadOnly){
   const decisions=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-decision-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(decisions.error)throw decisions.error;assert.equal(decisions.status,0,'Credit decision HTTP acceptance failed');
-  const ledger=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-ledger.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:120000});
-  if(ledger.error)throw ledger.error;assert.equal(ledger.status,0,'Generated ledger reconciliation failed');
+  }
+  const load=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-load.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,CREDIT_LOAD:loadOnly?'full':'smoke',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:loadOnly?3300000:180000});
+  if(load.error)throw load.error;assert.equal(load.status,0,'Credit load workload failed');
+  function reconcile(){
+   const ledger=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-ledger.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_DISPOSABLE:'yes',CREDIT_LOAD:loadOnly?'full':'smoke'},stdio:'inherit',timeout:300000});
+   if(ledger.error)throw ledger.error;assert.equal(ledger.status,0,'Generated ledger reconciliation failed');
+  }
+  reconcile();
+  // A database restart is not a new deployment: retain the volume, then
+  // retry the exact original committed command and compare against its result.
+  const retryBody={command:'L-E-0-0',case_id:'LOAD-0',pool_id:'LP0',payment:String(100+923104%401),effective_day:'100'};
+  async function retry(){
+   const res=await fetch(base+'/api/repay-credit',{method:'POST',headers:{authorization:basic('MANAGER'),'content-type':'application/json'},body:JSON.stringify(retryBody),signal:AbortSignal.timeout(60000)});
+   assert.equal(res.status,200);return await res.json();
+  }
+  const beforeRestart=await retry();
+  docker('restart','db');
+  await ready(base);
+  // /health may be process-only. Require the actual persisted replay result.
+  let recovered;
+  for(let i=0;i<30;i++){try{recovered=await retry();break;}catch(e){if(i===29)throw e;await new Promise(r=>setTimeout(r,1000));}}
+  assert.deepEqual(recovered,beforeRestart);
+  reconcile();
+  console.log('CREDIT_DATABASE_RESTART_REPLAY_PASS');
+  if(process.env.CREDIT_LOAD_REPORT){
+   const report=JSON.parse(readFileSync(process.env.CREDIT_LOAD_REPORT,'utf8'));
+   report.status='reconciled_after_restart';report.recoveryVerified=true;
+   writeFileSync(process.env.CREDIT_LOAD_REPORT,JSON.stringify(report,null,2)+'\n');
+  }
 
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }

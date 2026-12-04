@@ -6,7 +6,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, all]
 permissions:
   contents: read
 concurrency:
@@ -999,3 +999,40 @@ jobs:
       - run: npm ci
       - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
       - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
+
+  credit-generated-load:
+    if: ${{ inputs.suite == 'credit-load' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-replay-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-load" --passport
+      - name: Execute bounded full load against generated application
+        env:
+          CREDIT_LOAD_TARGET: ${{ matrix.target }}
+          CREDIT_LOAD_REPORT: ${{ runner.temp }}/credit-load-report.json
+        run: node scripts/vnext/run-credit-replay-disposable.mjs "${{ runner.temp }}/credit-load" --load
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: credit-load-${{ matrix.target }}
+          path: ${{ runner.temp }}/credit-load-report.json
+          if-no-files-found: warn
