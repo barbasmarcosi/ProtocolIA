@@ -14,7 +14,17 @@ const rev=(command,case_id,pool_id,target,day,status=200,c=auth)=>req('/api/reve
 const close=(command,pool_id,day,status=200,c=auth)=>req('/api/close-period',{command,pool_id,through_day:String(day)},status,c);
 const open=(command,pool_id,amount,day,status=200,c=auth)=>req('/api/open-cash',{command,pool_id,amount:String(amount),effective_day:String(day)},status,c);
 const snapshot=()=>sql("SELECT jsonb_build_array((SELECT jsonb_agg(t ORDER BY id) FROM cash_pool t),(SELECT jsonb_agg(t ORDER BY id) FROM credit_case t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key) FROM pia_atomic_command_outcome t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key,ordinal) FROM pia_append_payment_posting t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key,ordinal) FROM pia_append_reversal_posting t))::text;");
-sql("INSERT INTO branch VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('P','b1',0,100,-1,0,0,0,0),('X','b2',0,100,-1,0,0,0,0),('UI','b1',0,100,-1,0,0,0,0); INSERT INTO customer(id,branch,label) VALUES ('LEGACY1','b1','Legacy1'),('LEGACY2','b2','Legacy2'); INSERT INTO product_version(id,branch,family,version,count,period,rate,fee,priority) VALUES ('LEGACY1','b1','Legacy',1,3,30,100,50,0),('LEGACY1B','b1','Legacy',2,3,30,100,50,1),('LEGACY2','b2','Legacy',1,3,30,100,50,0); INSERT INTO credit_case(id,branch,pool,customer,product,state,amount,allocated,received,priority,event_seq,last_day,count,period,rate,fee,day) VALUES ('C0','b1','P','LEGACY1','LEGACY1','approved',10001,0,0,0,0,0,3,30,100,50,100),('C1','b1','P','LEGACY1','LEGACY1B','approved',10001,0,0,1,0,0,3,30,100,50,100),('UI','b1','UI','LEGACY1','LEGACY1','approved',10001,0,0,0,0,0,3,30,100,50,100),('X','b2','X','LEGACY2','LEGACY2','approved',10001,0,0,0,0,0,3,30,100,50,100);");
+// Branch roots come from the explicit installation profile. Pools, customers
+// and versions use generated commands. Only historical approved loan fixtures
+// are seeded to preserve the frozen replay vectors; full origination is tested
+// separately with two actors and no direct loan INSERT.
+for(const [pool,credential] of [['P',auth],['UI',auth],['X',beta]])
+ await req('/api/create-cash-pool',{command:'BOOT-POOL-'+pool,pool_id:pool,business_day:'100'},200,credential);
+for(const [id,credential] of [['LEGACY1',auth],['LEGACY2',beta]])
+ await req('/api/create-customer',{command:'BOOT-CUSTOMER-'+id,customer_id:id,label:id},200,credential);
+for(const [id,version,priority,credential] of [['LEGACY1','1','0',auth],['LEGACY1B','2','1',auth],['LEGACY2','1','0',beta]])
+ await req('/api/create-product-version',{command:'BOOT-PRODUCT-'+id,product_id:id,family:'Legacy',version,count:'3',period:'30',rate:'100',fee:'50',priority},200,credential);
+sql("INSERT INTO credit_case(id,branch,pool,customer,product,state,amount,allocated,received,priority,event_seq,last_day,count,period,rate,fee,day) VALUES ('C0','b1','P','LEGACY1','LEGACY1','approved',10001,0,0,0,0,0,3,30,100,50,100),('C1','b1','P','LEGACY1','LEGACY1B','approved',10001,0,0,1,0,0,3,30,100,50,100),('UI','b1','UI','LEGACY1','LEGACY1','approved',10001,0,0,0,0,0,3,30,100,50,100),('X','b2','X','LEGACY2','LEGACY2','approved',10001,0,0,0,0,0,3,30,100,50,100);");
 const py=spawnSync('python',['-c',[
 'import json,sys',
 'sys.path.insert(0,"experiments/fineract-credit-grand-challenge")',
