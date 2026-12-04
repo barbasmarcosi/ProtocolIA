@@ -6,6 +6,7 @@ import GroupedStockPanel from "./GroupedStockPanel.jsx";
 import CompletedOrderDurationPanel from "./CompletedOrderDurationPanel.jsx";
 import ExactTablePreviewPanel from "./ExactTablePreviewPanel.jsx";
 import AtomicCommandPanel from "./AtomicCommandPanel.jsx";
+import AtomicHistoryPanel from "./AtomicHistoryPanel.jsx";
 import GroupedPlacementPanel from "./GroupedPlacementPanel.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
@@ -1751,6 +1752,7 @@ export default function App(){
       </nav>}
       {error&&!selected&&!creating&&<p className="message error" role="alert">{error}</p>}
       {notice&&!selected&&!creating&&<p className="message" role="status">{notice}</p>}
+      {(active.atomicHistories??[]).map(op=><AtomicHistoryPanel key={"history:"+auth+":"+active.entity.name+":"+op.path} operation={op} identityField={active.entity.publicIdentity} auth={auth} capabilities={capabilities}/>)}
       {(active.atomicCommands??(operations.atomicCommand?[operations.atomicCommand]:[])).map(op=><AtomicCommandPanel key={"atomic:"+auth+":"+active.entity.name+":"+op.path} operation={op} resource={active} resources={config.resources??[]} auth={auth} capabilities={capabilities} onCommitted={refresh}/>)}
       {operations.exactTablePreview?.behavior?.exactTable&&<ExactTablePreviewPanel key={"exact:"+auth+":"+active.entity.name} resource={active} auth={auth} capabilities={capabilities}/>}
       {operations.completedOrderDurationPage?.behavior?.durationReport&&<CompletedOrderDurationPanel key={auth+":"+active.entity.name} resource={active} auth={auth} capabilities={capabilities}/>}

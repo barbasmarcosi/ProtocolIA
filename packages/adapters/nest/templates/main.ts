@@ -34,7 +34,7 @@ type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
-type Operation={exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -933,6 +933,19 @@ class RuntimeService{
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
+  }
+  private async atomicHistory(op:Operation,id:string,query:Record<string,unknown>,session:{username:string;capabilities:string[];tenant?:string}):Promise<unknown>{
+    const p=op.atomicHistory;if(!p)throw Error("Missing immutable history plan");
+    if(p.requiredRead.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related resource read authority");
+    const scope=this.trustedTenant(session.tenant);
+    if(typeof id!=="string"||!/^[A-Za-z0-9_-]{1,40}$/.test(id)||Object.keys(query).sort().join(",")!=="limit,offset")throw new Problem(400,"Invalid history input");
+    const bound=(v:unknown,min:number,max:number):number=>{
+      if(typeof v!=="string"||!/^(0|[1-9][0-9]{0,6})$/.test(v)||Number(v)<min||Number(v)>max)throw new Problem(400,"Invalid page bound");
+      return Number(v);
+    };
+    const rows=await this.sqlPool().query(p.sql,[scope,id,bound(query.limit,1,50),bound(query.offset,0,1000000)]);
+    const result=rows.rows[0]?.result;if(result==null)throw new Problem(404,"Not found");
+    return result;
   }
   private async atomicCommand(op:Operation,body:unknown,query:Record<string,unknown>,session:{username:string;capabilities:string[];tenant?:string}):Promise<unknown>{
     const p=(spec.atomicCommands??(spec.atomicCommand?[spec.atomicCommand]:[])).find(c=>c.name===op.name);
@@ -2185,6 +2198,7 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "atomicHistory":data=await this.atomicHistory(op,identity,req.query??{},session);break;
         case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
         case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
         case "completedOrderDurationPage":data=await this.completedOrderDurationPage(op,identity,req.query??{},session.capabilities);break;

@@ -88,6 +88,25 @@ try{
  assert.equal(sql("SELECT actor_key FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key='B-APPROVE';"),m);
  assert.equal(sql("SELECT count(*) FROM pia_journal WHERE scope_key='b1' AND pool_key='BROWSER-POOL';"),'16');
  assert.equal(sql("SELECT sum(signed_amount) FROM pia_journal WHERE scope_key='b1' AND pool_key='BROWSER-POOL';"),'0');
+ await readPage.keyboard.press('Escape');
+ async function history(resource,name,id){
+  await navigate(readPage,resource);
+  const panel=readPage.getByTestId('atomic-history-'+name);
+  await panel.getByTestId('history-id').fill(id);
+  await panel.getByTestId('history-query').click();
+  await panel.getByTestId('history-result').waitFor();return panel;
+ }
+ const schedule=await history('CreditCase','creditSchedule',loan);assert.equal(await schedule.getByTestId('history-0-principal').innerText(),'3334');
+ assert.equal(await schedule.getByTestId('history-2-day').innerText(),'190');
+ const journal=await history('CashPool','cashJournal',pool);assert.equal(await journal.locator('tbody tr').count(),16);
+ const closes=await history('CashPool','cashClosures',pool);assert.equal(await closes.getByTestId('history-0-outstanding').innerText(),'0');
+ async function read(path,status=200){const r=await readPage.request.get(base+path,{headers:{authorization:reader}});assert.equal(r.status(),status,path);return r.ok()?r.json():null;}
+ const first=await read('/api/cash-pools/'+pool+'/journal?limit=3&offset=0');assert.equal(first.items.length,3);assert.equal(first.hasMore,true);
+ const next=await read('/api/cash-pools/'+pool+'/journal?limit=3&offset=3');assert.notDeepEqual(first.items,next.items);
+ const last=await read('/api/cash-pools/'+pool+'/journal?limit=3&offset=15');assert.equal(last.items.length,1);assert.equal(last.hasMore,false);
+ await read('/api/cash-pools/X/journal?limit=50&offset=0',404);await read('/api/credit-cases/X/schedule?limit=50&offset=0',404);
+ await read('/api/cash-pools/'+pool+'/journal?limit=51&offset=0',400);await read('/api/cash-pools/'+pool+'/journal?limit=1&limit=2&offset=0',400);
  assert.deepEqual(errors,[]);
+ console.log('CREDIT_BROWSER_HISTORICAL_READ_PASS');
  console.log('CREDIT_BROWSER_LIFECYCLE_PASS registry, two actors, application, disbursement, schedule, payoff, reversal, close, protected read, immutable audit');
 }finally{await browser.close();}

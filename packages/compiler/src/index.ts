@@ -15,7 +15,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -509,6 +509,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
     // This intentionally accepts only an explicit, bounded string-integer wire contract.
+    if(kind==="atomicHistory"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const identity=op.parameters.properties.get(entity.publicIdentity),limit=op.parameters.properties.get("limit"),offset=op.parameters.properties.get("offset");
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>{
+        if(v.kind!=="Model"||v.properties.size!==2)return false;
+        const items=v.properties.get("items"),more=v.properties.get("hasMore"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
+        return !!items&&!items.optional&&getMaxItems(p,items)===50&&row?.kind==="Model"&&row.properties.size>=3&&row.properties.size<=12&&
+          [...row.properties.values()].every(f=>!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&getMinLength(p,f)===1&&getMaxLength(p,f)===40)&&!!more&&!more.optional&&typeOfField(more)?.type==="boolean";
+      });
+      if(diagnostics.length||http.verb!=="get"||http.parameters.body||op.parameters.properties.size!==3||!identity||identity.optional||getPattern(p,identity)!==COMMAND_ID_PATTERN||getMinLength(p,identity)!==1||getMaxLength(p,identity)!==40||
+        !limit||limit.optional||typeOfField(limit)?.type!=="int32"||getMinValue(p,limit)!==1||getMaxValue(p,limit)!==50||!offset||offset.optional||typeOfField(offset)?.type!=="int32"||getMinValue(p,offset)!==0||getMaxValue(p,offset)!==1000000||
+        statuses.join(",")!=="200,400,401,403,404"||typeof behavior.field!=="string"||typeof behavior.input!=="string"||!success||cap.name==="public"||!!metadata(p,"atomicCommand",op)){
+        reject("invalid-atomic-history",op.name+" requires protected bounded read wire and immutable source binding",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"atomicHistory",field:behavior.field,input:behavior.input},capability:cap.name,statuses});continue;
+    }
     const atomic=metadata(p,"atomicCommand",op);
     if(kind==="atomicCommand"||atomic){
       const [http,diagnostics]=getHttpOperation(p,op);

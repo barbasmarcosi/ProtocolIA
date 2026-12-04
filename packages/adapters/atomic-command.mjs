@@ -507,6 +507,43 @@ export function bindAtomicCommand(entities,spec,anchor){
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
 }
+// Read a closed immutable command source, never arbitrary client SQL.
+// The source operation fixes the scope, resource identity and collection.
+function bindAtomicHistory(ir,op){
+ shape(op.behavior,['kind','field','input']);
+ const b=op.behavior,commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand');
+ const source=commands.find(o=>o.behavior.atomicCommand.spec.name===b.field),spec=source?.behavior.atomicCommand.spec;
+ const entity=ir.entities.find(e=>e.name===op.entity),root=spec?.resources.find(r=>r.entity===op.entity);
+ if(!source||!entity||!root||source.entity!==op.entity||op.method!=='GET'||op.statuses.join(',')!=='200,400,401,403,404'||!id(b.field)||!id(b.input)||
+    !/^\/api\/[A-Za-z0-9_/-]+\/\{[A-Za-z][A-Za-z0-9_]*\}\/[A-Za-z0-9_-]+$/.test(op.path)||!op.path.includes('{'+entity.publicIdentity+'}')||
+    op.capability!==ir.operations.find(o=>o.entity===op.entity&&o.behavior.kind==='get')?.capability||op.capability==='public')throw Error('Invalid atomic history source');
+ const cols=['command','actor'];let data,day='0',ord='0';
+ const baseWhere="o.scope_key=$1 AND o.operation="+text(b.field)+" AND o.payload->>"+text(root.parameter)+"=$2";
+ const pair=(name,value)=>text(name)+','+value;
+ const outcome=pair('command','o.command_key')+','+pair('actor','o.actor_key');
+ if(b.input==='journal'){
+  if(spec.version!=='atomic-command/opening-v1'||root.alias!==spec.opening.anchor)throw Error('Journal must bind canonical opening source');
+  cols.push('operation','effective_day','account_code','signed_amount','ordinal');
+  const fields=cols.slice(2).map(n=>pair(n,"CAST(j."+q(n)+" AS text)"));
+  data="SELECT jsonb_build_object('command',j.command_key,'actor',j.actor_key,"+fields.join(',')+") AS item,j.effective_day AS sort_day,j.command_key AS sort_key,j.ordinal AS sort_ordinal FROM public.pia_journal j WHERE j.scope_key=$1 AND j.pool_key=$2";
+ }else if(b.input==='effects'){
+  if(spec.version!=='atomic-command/period-v1'||!spec.period?.report)throw Error('History effects require immutable period snapshot');
+  const fields=spec.effects.filter(e=>e.row===root.alias).map(e=>e.field);
+  cols.push(...fields);day="CAST(o.result->'effects'->"+text(root.alias)+"->>"+text(spec.period.closedField)+" AS integer)";
+  data="SELECT jsonb_build_object("+outcome+","+fields.map(n=>pair(n,"o.result->'effects'->"+text(root.alias)+"->>"+text(n))).join(',')+") AS item,"+day+" AS sort_day,o.command_key AS sort_key,0 AS sort_ordinal FROM public.pia_atomic_command_outcome o WHERE "+baseWhere;
+ }else{
+  const append=spec.appends?.find(x=>x.collection===b.input);
+  if(!append)throw Error('Unbound immutable history collection');
+  const plan=compileExactTable(append.projection),fields=plan.columns.map(c=>c.name);cols.push(...fields);
+  data="SELECT jsonb_build_object("+outcome+","+fields.map(n=>pair(n,"CAST(s."+q(n)+" AS text)")).join(',')+") AS item,0 AS sort_day,o.command_key AS sort_key,s.ordinal AS sort_ordinal FROM public."+q('pia_append_'+b.input)+" s JOIN public.pia_atomic_command_outcome o ON o.scope_key=s.scope_key AND o.command_key=s.command_key AND o.actor_key=s.actor_key WHERE "+baseWhere;
+ }
+ if(new Set(cols).size!==cols.length||cols.some(n=>!id(n)))throw Error('History column collision');
+ const order='sort_day,sort_key,sort_ordinal',limit='CAST($3 AS integer)',offset='CAST($4 AS integer)';
+ // Single statement snapshot: missing and foreign-scope parent indistinguishable;
+ // extra row indicates next page, avoiding full count scans on every request.
+ const sql="WITH selected AS ("+data+" ORDER BY "+order+" LIMIT "+limit+"+1 OFFSET "+offset+"), page AS (SELECT * FROM selected ORDER BY "+order+" LIMIT "+limit+") SELECT CASE WHEN EXISTS(SELECT 1 FROM public."+q(snake(entity.name))+" WHERE "+q(snake(entity.publicIdentity))+"=$2 AND "+q(snake(root.scope))+"=$1) THEN jsonb_build_object('items',COALESCE((SELECT jsonb_agg(item ORDER BY "+order+") FROM page),'[]'::jsonb),'hasMore',(SELECT count(*) FROM selected)>"+limit+") ELSE NULL END AS result";
+ return {name:op.name,columns:cols,sqlNest:sql,sqlSpring:sql.replaceAll('$1',':scope').replaceAll('$2',':identity').replaceAll('$3',':limit').replaceAll('$4',':offset')};
+}
 export function validateAtomicCommandBindings(ir){
  const commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined);
  const creationCommands=commands.filter(x=>x.behavior?.atomicCommand?.spec?.version==='atomic-command/create-v1');
@@ -523,12 +560,12 @@ export function validateAtomicCommandBindings(ir){
   for(const entity of b.participants){
    const ops=ir.operations.filter(x=>x.entity===entity&&x.behavior.kind!=='health');
    if(ops.filter(x=>x.behavior.kind==='get').length!==1||ops.filter(x=>x.behavior.kind==='listPage').length!==1||
-     ops.some(x=>!['get','listPage','atomicCommand'].includes(x.behavior.kind)||x.capability==='public'||
+     ops.some(x=>!['get','listPage','atomicCommand','atomicHistory'].includes(x.behavior.kind)||x.capability==='public'||
       (x.behavior.kind!=='atomicCommand'&&(x.capability===o.capability||!x.capability.endsWith('.read')))))throw Error('Unreviewed competing resource mutation or authority');
   }
   // A create on another entity with a multi-resource effect may also bypass
   // the command. This first profile admits only pure read and command operations.
-  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
+  if(ir.operations.some(x=>!['health','get','listPage','atomicCommand','atomicHistory'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
   result.set(o.name,b);
  }
  // Both replay commands must agree on the entire immutable history profile,
@@ -615,6 +652,9 @@ export function validateAtomicCommandBindings(ir){
    if(!transitions.length&&commands.some(o=>o!==creator&&o.behavior.atomicCommand.spec.effects.some(e=>o.behavior.atomicCommand.spec.resources.find(r=>r.alias===e.row)?.entity===entity)))throw Error('Created registry must remain immutable');
   }
  }
+ const histories=ir.operations.filter(x=>x.behavior?.kind==='atomicHistory');
+ if(histories.length>8||new Set(histories.map(x=>x.name)).size!==histories.length||histories.some(x=>ir.operations.some(y=>x!==y&&(x.name===y.name||x.path===y.path&&x.method===y.method))))throw Error('Invalid atomic history composition');
+ for(const h of histories)bindAtomicHistory(ir,h);
  return result;
 }
 
@@ -677,6 +717,24 @@ export function compileAtomicCommandOperations(ir,api){
 export function atomicCommandComposition(ir,api){
  const bindings=compileAtomicCommandOperations(ir,api);
  if(!bindings.size)return null;
+ const histories=ir.operations.filter(o=>o.behavior.kind==='atomicHistory').map(o=>{
+  const plan=bindAtomicHistory(ir,o),ep=api?.paths?.[o.path]?.get,params=ep?.parameters;
+  const key=ir.entities.find(e=>e.name===o.entity).publicIdentity;
+  if(!ep||ep.requestBody||Object.keys(ep.responses??{}).sort().join(',')!=='200,400,401,403,404'||!Array.isArray(params)||params.length!==3)throw Error('History HTTP wire');
+  const path=params.find(p=>p.in==='path'&&p.name===key);
+  if(path?.required!==true)throw Error('History path wire');
+  wireScalar(api,path.schema,'id');
+  for(const [n,min,max] of [['limit',1,50],['offset',0,1000000]]){
+   const p=params.find(p=>p.in==='query'&&p.name===n),s=p?.schema;
+   if(p?.required!==true||s?.type!=='integer'||s.minimum!==min||s.maximum!==max||s.default!==undefined)throw Error('History page bound');
+  }
+  const response=ep.responses['200'];
+  if(Object.keys(response?.content??{}).join(',')!=='application/json')throw Error('History response content');
+  const body=wireObject(api,response.content['application/json'].schema,['items','hasMore']),items=derefWire(api,body.items),hasMore=derefWire(api,body.hasMore);
+  if(items?.type!=='array'||items.maxItems!==50||(items.minItems??0)!==0||hasMore?.type!=='boolean')throw Error('History response shape');
+  const row=wireObject(api,items.items,plan.columns);for(const v of Object.values(row))wireScalar(api,v,'result');
+  return plan;
+ });
  const commands=[],collections=[],tables=new Set();
  const creation=ir.operations.some(o=>o.behavior?.atomicCommand?.spec?.version==='atomic-command/create-v1');
  let scope,scopeColumns,requiredRead;
@@ -749,7 +807,7 @@ export function atomicCommandComposition(ir,api){
   ...commands.map(c=>c.plan.ddl)
  ];
 
- return {scopeColumns,requiredRead,commands,ddl};
+ return {scopeColumns,requiredRead,commands,ddl,...(histories.length?{histories}:{})};
 }
 
 export function atomicCommandRuntime(ir,api){
