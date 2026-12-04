@@ -16,3 +16,14 @@ Exact tested control f47d89ed4c93ced22f29736455fd7c45e4112be3. [Research run 473
 Both independently reconciled and recovered after DB restart. One run, not an estimate of general performance. Different auth implementation, unverified transitive locks, fixed order, small workload and incomplete control feature parity. No human effort measurement. The initial smoke's generated duration is 25.1% greater; no optimization to the frozen candidate or inferred productivity multiplier. C15 remains PARTIAL.
 
 The integration failure was unrelated Maven Central HTTP 429, not a comparison failure. Retried failed jobs only.
+
+## Paired smoke with shared dependency lock
+
+Exact tested head a6ee0d93a172e7884965a0620d441ac93719ed92; [research run 47387452148](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47387452148), job 145231511264. All four fresh runs passed the shared historical read, role, wire and deferred-commit rollback probe, independent reconciliation and DB recovery. Each counted 842 rows with zero failed requests or deadlocks. Both pairs use the same generated dependency lock.
+
+| Pair (execution order) | Conventional ms | Generated ms | Generated/conventional |
+|---|---:|---:|---:|
+| 1 (conventional first) | 902 | 1143 | 1.2672 |
+| 2 (generated first) | 905 | 1136 | 1.2552 |
+
+Mean paired ratio 1.261216. Payment/reversal p95 ranges: conventional 17.29–21.41 ms, generated 51.56–92.20 ms; disbursement p95 ranges overlap (65.39–70.84 ms). Not a general performance estimate. Same runtime dependencies, different auth and storage implementation, two small pairs, no human effort conclusion. Main merged tree identical at 94c1bf5227935b6a8efba6b9fff8abe64cc0a723. Next registered test is the identical full workload (1000 loans, 100 logical clients, 10000 events), both orders, both independent reconciliations. C15 remains PARTIAL.
