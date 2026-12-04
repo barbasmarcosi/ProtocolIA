@@ -8,6 +8,7 @@ import {basename,dirname,join,resolve} from "node:path";
 import {fileURLToPath} from "node:url";
 import {sealApp,verifyApp} from "./ownership.mjs";
 import {buildQueryPlan} from "../adapters/query-plan.mjs";
+import {atomicCommandComposition,validateAtomicCommandBindings,isAtomicScopeMetadata} from "../adapters/atomic-command.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../adapters/overdue-policy.mjs";
 import {compileRecipientInboxes,recipientInboxSql,assertInboxOpenApi} from "../adapters/recipient-inbox.mjs";
 
@@ -23,7 +24,26 @@ const safeName=value=> {
 const snake=value=>safeName(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function describe(field){return field.name+":"+field.type;}
+const atomicOps=ir=>ir?.operations?.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined)??[];
+function diffAtomicMetadata(oldIr,nextIr){
+ const blockers=[],changes=[];
+ const oldOps=atomicOps(oldIr),newOps=atomicOps(nextIr);
+ const scopes=new Set(oldOps.map(o=>o.behavior?.atomicCommand?.spec?.scopeEntity));
+ if(!oldOps.length||!newOps.length||scopes.size!==1||!same(oldIr.operations,nextIr.operations))
+  return {compatible:false,changes,blockers:['Atomic evolution forbids command, authority, routing or scope changes'],atomicMetadata:true};
+ const scope=[...scopes][0],before=oldIr.entities.find(e=>e.name===scope),after=nextIr.entities.find(e=>e.name===scope);
+ if(!before||!after)return {compatible:false,changes,blockers:['Atomic scope metadata requires an existing scope entity'],atomicMetadata:true};
+ const added=after.fields.filter(f=>!before.fields.some(x=>x.name===f.name));
+ if(added.length>8||added.some(f=>!isAtomicScopeMetadata(f)||before.fields.some(x=>snake(x.name)===snake(f.name)))||new Set(after.fields.map(f=>snake(f.name))).size!==after.fields.length)
+  blockers.push('Atomic evolution permits only bounded optional plain-text scope metadata');
+ const stripped=structuredClone(nextIr);stripped.entities.find(e=>e.name===scope).fields=after.fields.filter(f=>!added.includes(f));
+ if(!same(canonical(stripped),canonical(oldIr)))blockers.push('Atomic evolution forbids any other entity, financial policy or constraint change');
+ try{validateAtomicCommandBindings(oldIr);validateAtomicCommandBindings(nextIr);}catch(e){blockers.push('Invalid atomic command binding: '+String(e));}
+ if(!blockers.length)for(const f of added)changes.push({kind:'addField',entity:scope,field:structuredClone(f),atomicMetadata:true});
+ return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
+}
 export function diffContracts(oldIr,nextIr){
+  if(atomicOps(oldIr).length||atomicOps(nextIr).length)return diffAtomicMetadata(oldIr,nextIr);
   if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>o.behavior?.kind==="atomicCommand"||o.behavior?.atomicCommand!==undefined||o.behavior?.kind==="exactTablePreview"||o.behavior?.exactTable!==undefined||o.behavior?.kind==="completedOrderDurationPage"||o.behavior?.durationReport||o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument||o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt||o.behavior?.kind==="placeGroupedDocument"||o.behavior?.groupedPlacement)))
     throw Error("UNSUPPORTED_PRICED_DOCUMENT_EVOLUTION: fresh disposable build only");
   const blockers=[],changes=[];
@@ -258,6 +278,12 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
   if(!oldApi||!newApi||oldApi.openapi!==newApi.openapi){
     return ["OpenAPI version changed or snapshot is missing"];
   }
+  if(plan.atomicMetadata){
+    try{
+      const before=atomicCommandComposition(oldIr,oldApi),after=atomicCommandComposition(nextIr,newApi);
+      if(!before||!after||!same(canonical(before),canonical(after)))issues.push('Atomic generated SQL or authority composition changed');
+    }catch(e){issues.push('Invalid atomic OpenAPI composition: '+String(e));}
+  }
   const next=structuredClone(newApi);
   const beforeSchemas=oldApi.components?.schemas??{};
   const nextSchemas=next.components?.schemas??{};
@@ -339,6 +365,14 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
   }
   for(const change of plan.changes.filter(c=>c.kind==="addField")){
     const entity=change.entity,field=change.field.name;
+    if(change.atomicMetadata){
+      const model=nextSchemas[entity],value=model?.properties?.[field];
+      if(!value||beforeSchemas[entity]?.properties?.[field]||model.required?.includes(field)){
+        issues.push("Invalid optional atomic scope metadata OpenAPI: "+entity+"."+field);continue;
+      }
+      delete model.properties[field];
+      continue;
+    }
     const op=nextIr.operations.find(x=>x.entity===entity&&x.behavior.kind==="create");
     const request=op?.request;
     if(!request||!nextSchemas[entity]?.properties||!nextSchemas[request]?.properties){
@@ -539,6 +573,7 @@ export async function evolve(action,projectPath,outputPath,options={}){
     return diff;
   }
   if(!diff.compatible)throw Error("Breaking evolution forbidden: "+diff.blockers.join("; "));
+  if(diff.atomicMetadata&&diff.changes.length&&!options.requireApproval)throw Error("Atomic metadata evolution requires verified checkpoint and isolated rehearsal");
   if(options.requireApproval){
     const {verifyEvolutionApproval}=await import("./evolution-approval.mjs");
     const existingBuild=readJson(join(out,"protocolia-build.json"));

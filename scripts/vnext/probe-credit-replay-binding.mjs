@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
+import {diffContracts,validateOpenApiEvolution,additiveSql} from '../../packages/cli/regeneration.mjs';
 import {spawnSync} from 'node:child_process';
 import {atomicCommandComposition,bindAtomicCommand} from '../../packages/adapters/atomic-command.mjs';
 const fixture='examples/vnext/credit-replay-boundary';
@@ -29,4 +30,15 @@ const badLedger=structuredClone(ir);badLedger.operations.find(x=>x.name==='openC
 const badOpen=structuredClone(ir.operations.find(x=>x.name==='openCash').behavior.atomicCommand.spec);badOpen.effects[0].value={op:'integer',value:'1'};assert.throws(()=>bindAtomicCommand(ir.entities,badOpen,'CashPool'),/Opening requires/);
 assert.match(c.commands.find(x=>x.name==='closePeriod').plan.ddl,/period_report/);
 const report=structuredClone(ir);report.operations.find(x=>x.name==='closePeriod').behavior.atomicCommand.spec.period.report.columns=['principal'];assert.throws(()=>atomicCommandComposition(report,api),/Period report must bind/);
+const evolved=structuredClone(ir),evolvedApi=structuredClone(api);
+evolved.entities.find(e=>e.name==='Branch').fields.push({name:'memo',type:'string',required:false,nullable:true,unique:false,maxLength:120});
+evolvedApi.components.schemas.Branch.properties.memo={type:['string','null'],maxLength:120};
+const evolution=diffContracts(ir,evolved);assert.equal(evolution.compatible,true,JSON.stringify(evolution));
+assert.deepEqual(validateOpenApiEvolution(api,evolvedApi,ir,evolved,evolution),[]);
+assert.equal(additiveSql(evolution,evolved),'ALTER TABLE branch ADD COLUMN memo VARCHAR(120);');
+assert.deepEqual(atomicCommandComposition(evolved,evolvedApi),c);
+for(const mutate of [x=>x.operations.find(o=>o.name==='repayCredit').behavior.atomicCommand.spec.replay.orders.reverse(),x=>x.entities.find(e=>e.name==='CreditCase').fields.find(f=>f.name==='amount').decimal.max='2000000000000',x=>x.entities.find(e=>e.name==='Branch').fields.at(-1).required=true,x=>x.entities.find(e=>e.name==='CashPool').fields.push({name:'note',type:'string',required:false,nullable:true,unique:false,maxLength:40})]){
+ const x=structuredClone(evolved);mutate(x);assert.equal(diffContracts(ir,x).compatible,false);
+}
+console.log('CREDIT_ATOMIC_METADATA_EVOLUTION_PLAN_PASS');
 console.log('CREDIT_REPLAY_DECLARATIVE_BINDING_PASS');

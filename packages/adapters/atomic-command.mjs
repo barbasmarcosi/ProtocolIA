@@ -348,6 +348,12 @@ export const COMMAND_INTEGER_PATTERN='^(0|-?[1-9][0-9]*)$';
 const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.readCapability&&
  f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&
  !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField&&!f.pattern;
+// The only exception to the closed non-null atomic graph is a bounded
+// plain-text optional field on the read-only scope entity. It is never
+// bound as an operand, identity, reference, policy or command result.
+export function isAtomicScopeMetadata(f){
+ return Boolean(f&&Object.keys(f).every(k=>['name','type','required','nullable','unique','minLength','maxLength'].includes(k))&&id(f.name)&&f.type==='string'&&f.required===false&&f.nullable===true&&f.unique===false&&Number.isInteger(f.maxLength)&&f.maxLength>=1&&f.maxLength<=160&&(f.minLength===undefined||(Number.isInteger(f.minLength)&&f.minLength>=0&&f.minLength<=f.maxLength)));
+}
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
@@ -674,7 +680,8 @@ export function atomicCommandComposition(ir,api){
  const commands=[],collections=[],tables=new Set();
  const creation=ir.operations.some(o=>o.behavior?.atomicCommand?.spec?.version==='atomic-command/create-v1');
  let scope,scopeColumns,requiredRead;
- const reserved=ir.entities.some(e=>e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)));
+ const declaredScopes=new Set(ir.operations.filter(o=>o.behavior.kind==='atomicCommand').map(o=>o.behavior.atomicCommand.spec.scopeEntity));
+ const reserved=ir.entities.some(e=>e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)&&!(declaredScopes.size===1&&declaredScopes.has(e.name)&&f.name!==e.publicIdentity&&isAtomicScopeMetadata(f))));
  if(reserved||ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
   throw Error('Unsupported isolated command runtime graph');
  const orderedBindings=[...bindings].sort(([x],[y])=>Number(ir.operations.find(o=>o.name===x).behavior.atomicCommand.spec.version==='atomic-command/period-v1')-Number(ir.operations.find(o=>o.name===y).behavior.atomicCommand.spec.version==='atomic-command/period-v1'));
