@@ -1,0 +1,545 @@
+{
+  "schema": 1,
+  "commit": "9bc953439e8a0859cd5b0becf3aa9245290e389f",
+  "runId": 47262522495,
+  "source": "https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47262522495",
+  "scope": "C13 full workload on exact candidate; synthetic demo auth; 100 logical HTTP clients, not 100 unique user identities",
+  "reports": [
+    {
+      "jobId": 144805190784,
+      "metrics": {
+        "version": 1,
+        "mode": "full",
+        "seed": 923104,
+        "target": "nestjs",
+        "hardware": {
+          "logicalCpus": 4,
+          "memoryBytes": 16760320000,
+          "kernel": "7.0.0-1020-azure",
+          "arch": "x64"
+        },
+        "workload": {
+          "loans": 1000,
+          "clients": 100,
+          "rounds": 10,
+          "pools": 10
+        },
+        "phases": [
+          {
+            "name": "opening",
+            "attempts": 10,
+            "success": 10,
+            "failures": 0,
+            "durationMs": 119,
+            "requestsPerSecond": 84.16,
+            "p50Ms": 84.29,
+            "p95Ms": 111.74,
+            "p99Ms": 111.74
+          },
+          {
+            "name": "product_versions",
+            "attempts": 2,
+            "success": 2,
+            "failures": 0,
+            "durationMs": 9,
+            "requestsPerSecond": 235.16,
+            "p50Ms": 7.62,
+            "p95Ms": 8.45,
+            "p99Ms": 8.45
+          },
+          {
+            "name": "customers",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 616,
+            "requestsPerSecond": 1622.56,
+            "p50Ms": 51.49,
+            "p95Ms": 139.46,
+            "p99Ms": 172.63
+          },
+          {
+            "name": "applications",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 898,
+            "requestsPerSecond": 1113.21,
+            "p50Ms": 82.9,
+            "p95Ms": 137.96,
+            "p99Ms": 162.51
+          },
+          {
+            "name": "submission",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 776,
+            "requestsPerSecond": 1287.91,
+            "p50Ms": 73.03,
+            "p95Ms": 95.77,
+            "p99Ms": 129.61
+          },
+          {
+            "name": "approval",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 981,
+            "requestsPerSecond": 1019.21,
+            "p50Ms": 94.29,
+            "p95Ms": 119.22,
+            "p99Ms": 131.34
+          },
+          {
+            "name": "disbursement",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 3406,
+            "requestsPerSecond": 293.57,
+            "p50Ms": 319.33,
+            "p95Ms": 424.62,
+            "p99Ms": 485.41
+          },
+          {
+            "name": "event_round_0",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 4915,
+            "requestsPerSecond": 203.45,
+            "p50Ms": 437.17,
+            "p95Ms": 798.15,
+            "p99Ms": 916.24
+          },
+          {
+            "name": "event_round_1",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 4627,
+            "requestsPerSecond": 216.12,
+            "p50Ms": 444.46,
+            "p95Ms": 558.21,
+            "p99Ms": 631.46
+          },
+          {
+            "name": "event_round_2",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5031,
+            "requestsPerSecond": 198.79,
+            "p50Ms": 446.56,
+            "p95Ms": 841.79,
+            "p99Ms": 901.72
+          },
+          {
+            "name": "event_round_3",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 4701,
+            "requestsPerSecond": 212.72,
+            "p50Ms": 437.7,
+            "p95Ms": 583.43,
+            "p99Ms": 656.59
+          },
+          {
+            "name": "event_round_4",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 4813,
+            "requestsPerSecond": 207.78,
+            "p50Ms": 457.87,
+            "p95Ms": 594.12,
+            "p99Ms": 650.28
+          },
+          {
+            "name": "event_round_5",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5083,
+            "requestsPerSecond": 196.73,
+            "p50Ms": 487.16,
+            "p95Ms": 608.62,
+            "p99Ms": 752.42
+          },
+          {
+            "name": "event_round_6",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5093,
+            "requestsPerSecond": 196.37,
+            "p50Ms": 490.04,
+            "p95Ms": 604.4,
+            "p99Ms": 662.71
+          },
+          {
+            "name": "event_round_7",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5374,
+            "requestsPerSecond": 186.09,
+            "p50Ms": 494.36,
+            "p95Ms": 702.45,
+            "p99Ms": 807.07
+          },
+          {
+            "name": "event_round_8",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5395,
+            "requestsPerSecond": 185.36,
+            "p50Ms": 511.39,
+            "p95Ms": 696.62,
+            "p99Ms": 780.73
+          },
+          {
+            "name": "event_round_9",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 5720,
+            "requestsPerSecond": 174.84,
+            "p50Ms": 540.16,
+            "p95Ms": 712.73,
+            "p99Ms": 821.37
+          },
+          {
+            "name": "exact_retries",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 300,
+            "requestsPerSecond": 3330.66,
+            "p50Ms": 26.43,
+            "p95Ms": 43.18,
+            "p99Ms": 77.59
+          },
+          {
+            "name": "period_close",
+            "attempts": 10,
+            "success": 10,
+            "failures": 0,
+            "durationMs": 51,
+            "requestsPerSecond": 197.64,
+            "p50Ms": 46.56,
+            "p95Ms": 50.16,
+            "p99Ms": 50.16
+          }
+        ],
+        "failures": 0,
+        "retries": 1000,
+        "peakInFlight": 100,
+        "dbBefore": {
+          "commits": 10,
+          "deadlocks": 0,
+          "rollbacks": 0,
+          "blocks_hit": 14763,
+          "blocks_read": 293,
+          "database_bytes": 8412183
+        },
+        "persisted": {
+          "loans": 1000,
+          "events": 10000,
+          "journal": 42020,
+          "outcomes": 15022,
+          "schedule": 60000,
+          "countedRows": 118042
+        },
+        "dbAfter": {
+          "commits": 15434,
+          "deadlocks": 0,
+          "rollbacks": 0,
+          "blocks_hit": 9328451,
+          "blocks_read": 391,
+          "database_bytes": 34987031
+        },
+        "status": "workload_complete_pending_independent_reconciliation",
+        "durationMs": 58451
+      },
+      "verifiedLogMarkers": [
+        "CREDIT_LEDGER_RECONCILIATION_PASS {\"pools\": 10, \"loans\": 1000, \"journal_commands\": 11010, \"journal_rows\": 42020}",
+        "CREDIT_PERIOD_RECONCILIATION_PASS {\"close_snapshots\": 10, \"due_rule\": \"due_day < closed_day\"}",
+        "CREDIT_LEDGER_RECONCILIATION_PASS {\"pools\": 10, \"loans\": 1000, \"journal_commands\": 11010, \"journal_rows\": 42020}",
+        "CREDIT_PERIOD_RECONCILIATION_PASS {\"close_snapshots\": 10, \"due_rule\": \"due_day < closed_day\"}",
+        "CREDIT_DATABASE_RESTART_REPLAY_PASS"
+      ]
+    },
+    {
+      "jobId": 144805190392,
+      "metrics": {
+        "version": 1,
+        "mode": "full",
+        "seed": 923104,
+        "target": "modular-spring",
+        "hardware": {
+          "logicalCpus": 4,
+          "memoryBytes": 16464273408,
+          "kernel": "7.0.0-1018-aws",
+          "arch": "x64"
+        },
+        "workload": {
+          "loans": 1000,
+          "clients": 100,
+          "rounds": 10,
+          "pools": 10
+        },
+        "phases": [
+          {
+            "name": "opening",
+            "attempts": 10,
+            "success": 10,
+            "failures": 0,
+            "durationMs": 533,
+            "requestsPerSecond": 18.76,
+            "p50Ms": 450.97,
+            "p95Ms": 507.17,
+            "p99Ms": 507.17
+          },
+          {
+            "name": "product_versions",
+            "attempts": 2,
+            "success": 2,
+            "failures": 0,
+            "durationMs": 81,
+            "requestsPerSecond": 24.68,
+            "p50Ms": 80.58,
+            "p95Ms": 80.68,
+            "p99Ms": 80.68
+          },
+          {
+            "name": "customers",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 18352,
+            "requestsPerSecond": 54.49,
+            "p50Ms": 1819.93,
+            "p95Ms": 2309.39,
+            "p99Ms": 2539.41
+          },
+          {
+            "name": "applications",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 18061,
+            "requestsPerSecond": 55.37,
+            "p50Ms": 1789.42,
+            "p95Ms": 2216.05,
+            "p99Ms": 2630.15
+          },
+          {
+            "name": "submission",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 17958,
+            "requestsPerSecond": 55.69,
+            "p50Ms": 1798.9,
+            "p95Ms": 2191.74,
+            "p99Ms": 2554.85
+          },
+          {
+            "name": "approval",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 17920,
+            "requestsPerSecond": 55.8,
+            "p50Ms": 1775.71,
+            "p95Ms": 2211.07,
+            "p99Ms": 2574.63
+          },
+          {
+            "name": "disbursement",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 19032,
+            "requestsPerSecond": 52.54,
+            "p50Ms": 1875.75,
+            "p95Ms": 2499.75,
+            "p99Ms": 2824.92
+          },
+          {
+            "name": "event_round_0",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20016,
+            "requestsPerSecond": 49.96,
+            "p50Ms": 1983.3,
+            "p95Ms": 2456.42,
+            "p99Ms": 2679.17
+          },
+          {
+            "name": "event_round_1",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20116,
+            "requestsPerSecond": 49.71,
+            "p50Ms": 2015.55,
+            "p95Ms": 2543.05,
+            "p99Ms": 2783.96
+          },
+          {
+            "name": "event_round_2",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20235,
+            "requestsPerSecond": 49.42,
+            "p50Ms": 2035.27,
+            "p95Ms": 2509.9,
+            "p99Ms": 2700.12
+          },
+          {
+            "name": "event_round_3",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20155,
+            "requestsPerSecond": 49.62,
+            "p50Ms": 2020.78,
+            "p95Ms": 2569.68,
+            "p99Ms": 2733.74
+          },
+          {
+            "name": "event_round_4",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20211,
+            "requestsPerSecond": 49.48,
+            "p50Ms": 1966.41,
+            "p95Ms": 2672.4,
+            "p99Ms": 2908.49
+          },
+          {
+            "name": "event_round_5",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20490,
+            "requestsPerSecond": 48.8,
+            "p50Ms": 2034.04,
+            "p95Ms": 2554.1,
+            "p99Ms": 2760.32
+          },
+          {
+            "name": "event_round_6",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20514,
+            "requestsPerSecond": 48.75,
+            "p50Ms": 2047.18,
+            "p95Ms": 2538.56,
+            "p99Ms": 2884.53
+          },
+          {
+            "name": "event_round_7",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20646,
+            "requestsPerSecond": 48.44,
+            "p50Ms": 2054.97,
+            "p95Ms": 2677.7,
+            "p99Ms": 3070.17
+          },
+          {
+            "name": "event_round_8",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 20771,
+            "requestsPerSecond": 48.14,
+            "p50Ms": 2069.28,
+            "p95Ms": 2603.96,
+            "p99Ms": 2904.16
+          },
+          {
+            "name": "event_round_9",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 21005,
+            "requestsPerSecond": 47.61,
+            "p50Ms": 2099.83,
+            "p95Ms": 2632.46,
+            "p99Ms": 2999.01
+          },
+          {
+            "name": "exact_retries",
+            "attempts": 1000,
+            "success": 1000,
+            "failures": 0,
+            "durationMs": 17290,
+            "requestsPerSecond": 57.84,
+            "p50Ms": 1744.44,
+            "p95Ms": 2002.7,
+            "p99Ms": 2356.7
+          },
+          {
+            "name": "period_close",
+            "attempts": 10,
+            "success": 10,
+            "failures": 0,
+            "durationMs": 209,
+            "requestsPerSecond": 47.82,
+            "p50Ms": 177.59,
+            "p95Ms": 208.69,
+            "p99Ms": 208.69
+          }
+        ],
+        "failures": 0,
+        "retries": 1000,
+        "peakInFlight": 100,
+        "dbBefore": {
+          "commits": 72,
+          "deadlocks": 0,
+          "rollbacks": 0,
+          "blocks_hit": 18947,
+          "blocks_read": 404,
+          "database_bytes": 8535063
+        },
+        "persisted": {
+          "loans": 1000,
+          "events": 10000,
+          "journal": 42020,
+          "outcomes": 15022,
+          "schedule": 60000,
+          "countedRows": 118042
+        },
+        "dbAfter": {
+          "commits": 17150,
+          "deadlocks": 0,
+          "rollbacks": 0,
+          "blocks_hit": 9094190,
+          "blocks_read": 457,
+          "database_bytes": 35175447
+        },
+        "status": "workload_complete_pending_independent_reconciliation",
+        "durationMs": 314020
+      },
+      "verifiedLogMarkers": [
+        "CREDIT_LEDGER_RECONCILIATION_PASS {\"pools\": 10, \"loans\": 1000, \"journal_commands\": 11010, \"journal_rows\": 42020}",
+        "CREDIT_PERIOD_RECONCILIATION_PASS {\"close_snapshots\": 10, \"due_rule\": \"due_day < closed_day\"}",
+        "CREDIT_LEDGER_RECONCILIATION_PASS {\"pools\": 10, \"loans\": 1000, \"journal_commands\": 11010, \"journal_rows\": 42020}",
+        "CREDIT_PERIOD_RECONCILIATION_PASS {\"close_snapshots\": 10, \"due_rule\": \"due_day < closed_day\"}",
+        "CREDIT_DATABASE_RESTART_REPLAY_PASS"
+      ]
+    }
+  ]
+}

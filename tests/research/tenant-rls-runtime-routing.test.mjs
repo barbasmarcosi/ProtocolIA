@@ -20,7 +20,11 @@ test("NestJS routes every business SQL call by authenticated async context, with
  assert.match(nest,/withTenantSql<T>/);
  assert.match(nest,/await this\.withTenantSql\(session\.tenant,async\(\)=>\{/);
  assert.match(nest,/this\.tenantSqlContext\.run\(pool,run\)/);
- assert.match(nest,/this\.tenantSqlBeta=new Pool/);
+ assert.match(nest,/this\.tenantSqlBeta=managedPool\(\{connectionString:beta\.toString\(\),max:8\}\)/);
+ assert.match(nest,/const pool=new Pool\(config\);[\s\S]*?pool\.on\("error"/);
+ assert.equal((nest.match(/new Pool\(/g)||[]).length,1,"Every SQL pool must register the idle connection handler");
+ assert.equal((nest.match(/managedPool\(\{connectionString:/g)||[]).length,5,"Preserve the five separately bound pool paths");
+ assert.match(nest,/this\.humanSqlPools\.set\(key,pool\)/);
  assert.match(nest,/this\.tenantSqlEnabled=routing==="alpha-beta-v1"/);
  const start=nest.indexOf("  private async inbox(");
  const end=nest.indexOf("  async dispatch(op:Operation,req:any,res:any)");

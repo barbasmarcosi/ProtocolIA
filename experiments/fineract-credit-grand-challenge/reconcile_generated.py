@@ -9,6 +9,13 @@ s=json.load(sys.stdin)
 pools={(x["branch"],x["id"]):x for x in s["pools"]}
 loans={(x["branch"],x["id"]):x for x in s["loans"]}
 outcomes={(x["scope_key"],x["command_key"]):x for x in s["outcomes"]}
+by_loan=defaultdict(list)
+by_schedule=defaultdict(list)
+for o in outcomes.values():
+    if "case_id" in o["payload"]:
+        by_loan[o["scope_key"],o["payload"]["case_id"]].append(o)
+for row in s["schedule"]:
+    by_schedule[row["scope_key"],row["command_key"]].append(row)
 actual=defaultdict(list)
 for row in s["journal"]:
     actual[row["scope_key"],row["command_key"]].append(row)
@@ -30,7 +37,7 @@ for o in outcomes.values():
         amount=int(o["payload"]["amount"])
         verify(o,int(o["payload"]["effective_day"]),{1:amount,5:-amount})
 for (scope,key),loan in loans.items():
-    selected=[o for o in outcomes.values() if o["scope_key"]==scope and o["payload"].get("case_id")==key]
+    selected=by_loan[scope,key]
     dis=[o for o in selected if o["operation"]=="disburse_credit"]
     history=[o for o in selected if o["operation"] in ("repay_credit","reverse_credit")]
     if not dis:
@@ -41,7 +48,7 @@ for (scope,key),loan in loans.items():
     terms=Terms(loan["amount"],loan["count"],loan["period"],loan["rate"],loan["fee"],PRIORITIES[loan["priority"]],loan["day"])
     verify(dis[0],terms.day,{1:-terms.principal,2:terms.principal})
     expected_schedule=schedule(terms)
-    rows=sorted([r for r in s["schedule"] if r["scope_key"]==scope and r["command_key"]==dis[0]["command_key"]],key=lambda r:r["number"])
+    rows=sorted(by_schedule[scope,dis[0]["command_key"]],key=lambda r:r["number"])
     assert [{k:r[k] for k in ("number","day","principal","interest","fee")} for r in rows]==expected_schedule,key
     assert loan["allocated"]==terms.principal,key
     events=[]
@@ -81,7 +88,7 @@ for o in closes:
     totals={"arrears":0,"outstanding":0,"delinquent":0,"active_count":0}
     for (s,k),loan in loans.items():
         if s!=scope or loan["pool"]!=pool: continue
-        history=[x for x in outcomes.values() if x["scope_key"]==s and x["payload"].get("case_id")==k]
+        history=by_loan[s,k]
         dis=[x for x in history if x["operation"]=="disburse_credit" and int(x["result"]["effects"]["credit"]["day"])<=day]
         if not dis: continue
         terms=Terms(loan["amount"],loan["count"],loan["period"],loan["rate"],loan["fee"],PRIORITIES[loan["priority"]],loan["day"])
