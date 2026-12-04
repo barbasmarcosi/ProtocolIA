@@ -1,5 +1,5 @@
 import {compileExactTableOperations} from "../exact-table.mjs";
-import {atomicCommandRuntime} from "../atomic-command.mjs";
+import {atomicCommandComposition} from "../atomic-command.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
 import {compileCompletedOrderDuration} from "../completed-order-duration.mjs";
 import {compileGroupedStock} from "../grouped-stock.mjs";
@@ -69,7 +69,7 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
-  const atomic=atomicCommandRuntime(ir,openapi);
+  const atomic=atomicCommandComposition(ir,openapi);
   const exactTables=compileExactTableOperations(ir,openapi);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,openapi);
@@ -311,11 +311,12 @@ export function generate(ir, openapi, outDir) {
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
-    const write=atomic?atomic.capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
+    const write=atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
       throw Error("Invalid capabilities on "+e.name);
     if(!readCaps.includes(read))readCaps.push(read);
     if(write&&!writeCaps.includes(write))writeCaps.push(write);
+    if(atomic)for(const command of atomic.commands)if(!writeCaps.includes(command.capability))writeCaps.push(command.capability);
     const transitionAuthority=auditedTransitionAuthority(ir,e,read,write);
     auditedTenantStatePolicy(ir,e); // Reject mixed/unreviewed tenant operator grants.
     if(transitionAuthority){
@@ -341,7 +342,7 @@ export function generate(ir, openapi, outDir) {
         continue;
       }
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
-      const expected=["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      const expected=op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -407,7 +408,8 @@ export function generate(ir, openapi, outDir) {
     "  public record QuerySpec(String projection,String source,String order,List<QueryFilter> filters) {}",
     "  public record AtomicParameter(String name,String type) {}",
     "  public record AtomicCommand(String name,String functionName,List<AtomicParameter> parameters,java.util.Map<String,String> scopeColumns,List<String> requiredRead) {}",
-    "  public static final AtomicCommand ATOMIC_COMMAND="+(atomic?"new AtomicCommand("+[j(atomic.name),j(atomic.functionName),"List.of("+atomic.parameters.map(p=>"new AtomicParameter("+j(p.name)+","+j(p.type)+")").join(",")+")","java.util.Map.ofEntries("+Object.entries(atomic.scopeColumns).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+")","List.of("+atomic.requiredRead.map(j).join(",")+")"].join(",")+")":"null")+";",
+    "  public static final List<AtomicCommand> ATOMIC_COMMANDS=List.of("+(atomic?atomic.commands.map(command=>"new AtomicCommand("+[j(command.name),j(command.functionName),"List.of("+command.parameters.map(p=>"new AtomicParameter("+j(p.name)+","+j(p.type)+")").join(",")+")","java.util.Map.ofEntries("+Object.entries(atomic.scopeColumns).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+")","List.of("+atomic.requiredRead.map(j).join(",")+")"].join(",")+")").join(","):"")+");",
+    "  public static final AtomicCommand ATOMIC_COMMAND=ATOMIC_COMMANDS.isEmpty()?null:ATOMIC_COMMANDS.get(0);",
     "  public record ExactBound(String name,String min,String max) {}",
     "  public record ExactTable(String sql,List<ExactBound> parameters,List<ExactBound> columns,String count) {}",
     "  public static final java.util.Map<String,ExactTable> EXACT_TABLES=java.util.Map.ofEntries(",
@@ -602,6 +604,7 @@ export function generate(ir, openapi, outDir) {
     transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior})),
     patchFieldsOptions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="patchFields")
       .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior})),
+    ...(atomic?{atomicCommands:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior}))}:{}),
     operations:Object.fromEntries(ops.filter(op=>op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
       op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}

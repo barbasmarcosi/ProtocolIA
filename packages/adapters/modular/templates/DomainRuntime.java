@@ -692,8 +692,8 @@ public class DomainRuntime {
     return x instanceof String text&&text.matches("[A-Za-z0-9_-]{1,40}");
   }
   private Object atomicCommand(Manifest.Op op,Map<String,Object> body,HttpServletRequest request,Authentication user){
-    var p=Manifest.ATOMIC_COMMAND;
-    if(p==null||!p.name().equals(op.name()))throw new IllegalStateException("Missing atomic command plan");
+    var p=Manifest.ATOMIC_COMMANDS.stream().filter(c->c.name().equals(op.name())).findFirst().orElse(null);
+    if(p==null)throw new IllegalStateException("Missing atomic command plan");
     if(p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Insufficient related resource read authority");
     String scope=verifiedTenant(user),actor=user.getName();

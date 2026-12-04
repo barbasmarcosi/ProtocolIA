@@ -18,7 +18,7 @@ try{
   await p.getByRole('heading',{name:/Registros/}).waitFor();
   return p;
  }
- const p=await login(auth),t=n=>p.getByTestId(n);
+ const p=await login(auth),disbursement=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name:'Disburse credit',exact:true})}),t=n=>n==='atomic-command-panel'?disbursement:disbursement.getByTestId(n);
  await t('atomic-command-panel').waitFor();
  await t('atomic-command-id').fill('UI-RETRY');
  await t('atomic-input-case_id').fill('UI-C');await t('atomic-input-pool_id').fill('UI-P');
@@ -77,6 +77,26 @@ try{
  await bp.getByTestId('atomic-execute').click();await bp.getByTestId('atomic-error').waitFor();
  assert.match(await bp.getByTestId('atomic-error').innerText(),/Registro no disponible/);
  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='UI-BETA-CROSS';"),'0');
+ if(process.env.PROTOCOLIA_COMPOSITION_TEST==='yes'){
+  const review=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name:'Review credit',exact:true})});
+  const rt=n=>review.getByTestId(n);
+  await review.waitFor();
+  await rt('atomic-command-id').fill('UI-RETRY');
+  await rt('atomic-input-case_id').fill('UI-C');await rt('atomic-input-pool_id').fill('UI-P');
+  await rt('atomic-execute').click();await rt('atomic-error').waitFor();
+  assert.match(await rt('atomic-error').innerText(),/conflicto/);
+  await rt('atomic-new').click();await rt('atomic-command-id').fill('UI-REVIEW');
+  await rt('atomic-input-case_id').fill('UI-C');await rt('atomic-input-pool_id').fill('UI-P');
+  await rt('atomic-execute').click();await rt('atomic-result').waitFor();
+  assert.equal(await rt('atomic-result-credit-state').innerText(),'reviewed');
+  assert.equal(sql("SELECT state FROM credit_case WHERE id='UI-C';"),'reviewed');
+  assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI-P';"),'5679');
+  const res=await fetch(base+'/api/review-credit',{method:'POST',headers:{authorization:beta,'content-type':'application/json'},body:JSON.stringify({command:'DENIED-REVIEW',case_id:'C2',pool_id:'P3'})});
+  assert.equal(res.status,403);
+  assert.equal(await bp.getByRole('heading',{name:'Review credit',exact:true}).count(),0);
+  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='UI-REVIEW';"),'1');
+  console.log('COMPOSED_HTTP_BROWSER_PASS');
+ }
  assert.deepEqual(errors,[]);
  console.log('ATOMIC_APPEND_BROWSER_PASS (mobile generated form, actual committed response lost, authorized replay temporarily denied by real backend, identical retry recovered, unchanged balance and persisted schedules/postings, scoped denial and reader gate)');
 }finally{await browser.close();}
