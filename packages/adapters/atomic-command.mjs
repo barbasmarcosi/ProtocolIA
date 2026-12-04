@@ -1,4 +1,5 @@
 import {compileExactTable} from "./exact-table.mjs";
+import {compileOrderedReplay} from "./ordered-replay.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -37,9 +38,10 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
- const dependent=spec?.version==='atomic-append/v1';
+ const replaying=spec?.version==='atomic-replay/v1';
+ const dependent=replaying||spec?.version==='atomic-append/v1';
  const appended=dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[])]);
+ shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,1,24);array(spec.effects,1,24);
@@ -61,6 +63,63 @@ export function compileAtomicCommand(spec){
   tables.add(row.table);resources.set(row.alias,{...row,fields});
  }
  const previousProjections=new Map();
+ // A closed history profile over the SAME locked resources and immutable
+ // outcome namespace used by the ordinary atomic command runtime.
+ let replay;
+ if(replaying){
+  const r=spec.replay;
+  shape(r,['version','kind','anchor','pool','sequenceField','receivedField','priorityField','startField','businessField','closedField','dayParam','pay','reverse','schedule','orders','bounds']);
+  if(r.version!=='ordered-history/v1'||!['pay','reverse'].includes(r.kind)||r.anchor===r.pool)throw Error('Replay profile');
+  const a=resources.get(r.anchor),p=resources.get(r.pool);
+  const intField=(row,n)=>{const f=row?.fields.get(n);if(f?.type!=='int')throw Error('Replay integer field');return f;};
+  const seq=intField(a,r.sequenceField),received=intField(a,r.receivedField),priority=intField(a,r.priorityField),start=intField(a,r.startField),business=intField(p,r.businessField),closed=intField(p,r.closedField);
+  const day=params.get(r.dayParam);if(day?.type!=='int'||day.lo<0n||day.hi>100000n)throw Error('Replay day parameter');
+  const distinct=[r.sequenceField,r.receivedField,r.priorityField,r.startField];if(new Set(distinct).size!==distinct.length||r.businessField===r.closedField)throw Error('Replay field alias');
+  shape(r.pay,['operation','amount']);shape(r.reverse,['operation','target']);
+  if(![r.pay.operation,r.reverse.operation,r.pay.amount,r.reverse.target].every(id)||r.pay.operation===r.reverse.operation||spec.name!==r[r.kind].operation)throw Error('Replay operation identity');
+  const value=params.get(r.kind==='pay'?r.pay.amount:r.reverse.target);
+  if(r.kind==='pay'?(value?.type!=='int'||value.lo<1n):!value?.id)throw Error('Replay event input');
+  const plan=compileOrderedReplay(r.bounds);
+  if(seq.lo!==0n||seq.hi!==BigInt(r.bounds.maxEvents)||received.lo!==0n||priority.lo!==0n||priority.hi!==BigInt(r.orders.length-1)||start.lo<0n||start.hi>100000n||business.lo<0n||business.hi>100000n||closed.lo< -1n||closed.hi>100000n)throw Error('Replay field bounds');
+  shape(r.schedule,['projection','bindings']);
+  const schedule=compileExactTable(r.schedule.projection);
+  shape(r.schedule.bindings,schedule.parameterNames);
+  const bindings=schedule.parameters.map(x=>{const n=r.schedule.bindings[x.name],f=intField(a,n);if([r.sequenceField,r.receivedField].includes(n))throw Error('Mutable schedule binding');return {sql:f.sql,min:num(x.min),max:num(x.max)};});
+  const count=schedule.parameterNames.indexOf(schedule.count);
+  array(r.orders,1,8);array(r.orders[0],1,8);
+  const buckets=[...r.orders[0]].sort();
+  if(new Set(buckets).size!==buckets.length||buckets.includes('cash')||buckets.some(n=>!id(n)))throw Error('Replay bucket identity');
+  for(const order of r.orders){if(!Array.isArray(order)||JSON.stringify([...order].sort())!==JSON.stringify(buckets))throw Error('Replay bucket permutation');}
+  const countMax=Number(schedule.parameters[count].max);
+  if(countMax*buckets.length>r.bounds.maxSlots)throw Error('Replay slot bound');
+  for(const n of buckets){const col=schedule.columns.find(c=>c.name===n);if(!col||num(col.min)<0n||num(col.max)>num(r.bounds.maxAmount))throw Error('Replay bucket column');}
+  const args=bindings.map((_,i)=>'replay_arg_'+i);
+  const declarations=['replay_slots jsonb','replay_rows jsonb','replay_events jsonb','replay_before jsonb','replay_after jsonb','replay_new jsonb','replay_count integer',...args.map(n=>n+' numeric')];
+  const lines=[];
+  const reject=(condition)=>unless(condition,'GUARD_FAILED');
+  lines.push(reject(day.sql+'>='+start.sql+' AND '+day.sql+'<='+business.sql+' AND '+day.sql+'>'+closed.sql));
+  lines.push(reject(seq.sql+'<'+r.bounds.maxEvents));
+  for(let i=0;i<bindings.length;i++){const b=bindings[i];lines.push(args[i]+':='+b.sql+';');lines.push(reject(args[i]+' BETWEEN '+literal(b.min)+' AND '+literal(b.max)));}
+  lines.push("EXECUTE $schedule$SELECT COALESCE(jsonb_agg(t),'[]'::jsonb) FROM ("+schedule.sql+") t$schedule$ INTO replay_rows USING "+args.join(',')+";");
+  lines.push(reject('jsonb_array_length(replay_rows)='+args[count]));
+  const caseOrder='CASE '+priority.sql+' '+r.orders.map((order,i)=>'WHEN '+i+' THEN ARRAY['+order.map(text).join(',')+']').join(' ')+' END';
+  lines.push("SELECT COALESCE(jsonb_agg(jsonb_build_object('ordinal',((i-1)*"+buckets.length+"+j)::text,'bucket',bucket,'amount',row->>bucket) ORDER BY i,j),'[]'::jsonb) INTO replay_slots FROM jsonb_array_elements(replay_rows) WITH ORDINALITY AS rows(row,i) CROSS JOIN unnest("+caseOrder+") WITH ORDINALITY AS ordered(bucket,j);");
+  lines.push(reject("jsonb_array_length(replay_slots)=jsonb_array_length(replay_rows)*"+buckets.length+" AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(replay_slots) s WHERE s->>'amount' IS NULL)"));
+  const where="scope_key=p_scope AND operation IN ("+text(r.pay.operation)+","+text(r.reverse.operation)+") AND payload->>"+text(a.parameter)+"=v_"+a.parameter;
+  const sequence="result->'effects'->"+text(a.alias)+"->>"+text(r.sequenceField);
+  lines.push("SELECT count(*),COALESCE(jsonb_agg(jsonb_strip_nulls(jsonb_build_object('id',command_key,'day',payload->>"+text(r.dayParam)+",'sequence',"+sequence+",'kind',CASE WHEN operation="+text(r.pay.operation)+" THEN 'pay' ELSE 'reverse' END,'amount',CASE WHEN operation="+text(r.pay.operation)+" THEN payload->>"+text(r.pay.amount)+" END,'target',CASE WHEN operation="+text(r.reverse.operation)+" THEN payload->>"+text(r.reverse.target)+" END))),'[]'::jsonb) INTO replay_count,replay_events FROM public.pia_atomic_command_outcome WHERE "+where+";");
+  lines.push(reject('replay_count='+seq.sql+" AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(replay_events) e WHERE e->>'sequence' IS NULL)"));
+  if(r.kind==='reverse')lines.push(reject("EXISTS(SELECT 1 FROM jsonb_array_elements(replay_events) e WHERE e->>'id'="+value.sql+" AND e->>'kind'='pay' AND (e->>'day')::integer>"+closed.sql+")"));
+  lines.push("replay_new:=jsonb_build_object('id',p_command,'day',"+day.sql+"::text,'sequence',("+seq.sql+"+1)::text,'kind',"+text(r.kind)+","+text(r.kind==='pay'?'amount':'target')+","+value.sql+"::text);");
+  lines.push("EXECUTE $replay$"+plan.sql+"$replay$ INTO replay_before USING replay_slots,replay_events,"+start.sql+","+business.sql+",-1;");
+  lines.push("EXECUTE $replay$"+plan.sql+"$replay$ INTO replay_after USING replay_slots,replay_events||jsonb_build_array(replay_new),"+start.sql+","+business.sql+",-1;");
+  lines.push(reject("replay_before IS NOT NULL AND replay_after IS NOT NULL AND NOT (replay_before?'error') AND NOT (replay_after?'error') AND (replay_before->>'received')::numeric="+received.sql));
+  const amount="(replay_after->>'received')::numeric",prior="(replay_before->>'received')::numeric";
+  const values={received:amount,sequence:'('+seq.sql+'+1)',cash_delta:'('+amount+'-'+prior+')',remaining:"(SELECT sum((v->>'remaining')::numeric) FROM jsonb_each(replay_after->'totals') t(k,v))"};
+  for(const b of buckets)values['delta_'+b]="((replay_before->'totals'->"+text(b)+"->>'paid')::numeric-(replay_after->'totals'->"+text(b)+"->>'paid')::numeric)";
+  replay={declarations,lines,values,r,buckets};
+ }
+ let replayExpressions=false;
  let nodes=0;
  function expression(x,depth=0,allowProjection=false){
   if(depth>20||++nodes>256||!x||typeof x!=='object'||Array.isArray(x))throw Error('Expression bound');
@@ -68,6 +127,14 @@ export function compileAtomicCommand(spec){
   if(x.op==='field'){shape(x,['op','row','field']);const f=resources.get(x.row)?.fields.get(x.field);if(!f)throw Error('Unknown field');return f;}
   if(x.op==='integer'){shape(x,['op','value']);const n=num(x.value);return {type:'int',lo:n,hi:n,sql:literal(n)};}
   if(x.op==='text'){shape(x,['op','value']);return {type:'text',sql:text(x.value)};}
+  if(replaying&&replayExpressions&&x.op==='replay_value'){
+   shape(x,['op','name']);if(!Object.hasOwn(replay.values,x.name))throw Error('Unknown replay value');
+   return {type:'int',lo:-1000000000000000000n,hi:1000000000000000000n,sql:replay.values[x.name]};
+  }
+  if(replaying&&replayExpressions&&x.op==='replay_state'){
+   shape(x,['op','open','closed']);if(x.open===x.closed)throw Error('Replay state identity');
+   return {type:'text',sql:'CASE WHEN '+replay.values.remaining+'=0 THEN '+text(x.closed)+' ELSE '+text(x.open)+' END'};
+  }
   if(x.op==='projection_sum'&&dependent&&allowProjection){
    shape(x,['op','collection','column']);
    const prior=previousProjections.get(x.collection),c=prior?.projection.columns.find(c=>c.name===x.column);
@@ -98,6 +165,7 @@ export function compileAtomicCommand(spec){
   const cmp={eq:'=',ne:'<>',lte:'<=',gte:'>='}[g.op];
   return unless('('+a.sql+') '+cmp+' ('+b.sql+')','GUARD_FAILED');
  });
+ replayExpressions=true;
  for(const e of spec.effects){
   shape(e,['row','field','value']);
   const f=resources.get(e.row)?.fields.get(e.field);
@@ -106,6 +174,13 @@ export function compileAtomicCommand(spec){
   const x=expression(e.value);
   if(x.type!==f.type)throw Error('Effect type');
   effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size});
+ }
+ if(replaying){
+  const r=replay.r;
+  for(const [field,name] of [[r.sequenceField,'sequence'],[r.receivedField,'received']]){
+   const e=effects.get(r.anchor+'.'+field);if(!e||e.value.sql!==replay.values[name])throw Error('Replay effect required');
+  }
+  if(effects.has(r.anchor+'.'+r.priorityField)||effects.has(r.anchor+'.'+r.startField)||Object.values(r.schedule.bindings).some(n=>effects.has(r.anchor+'.'+n)))throw Error('Replay terms immutable');
  }
  // Every output relation is a new immutable collection keyed by scope,
  // command and ordinal. This candidate has no arbitrary INSERT or SQL input.
@@ -142,6 +217,7 @@ export function compileAtomicCommand(spec){
   ...[...params].map(([n,p])=>'v_'+n+' '+(p.type==='int'?'numeric':'text')),
   ...ordered.map(r=>'r_'+r.alias+' public.'+q(r.table)+'%ROWTYPE'),
   ...[...effects.values()].map(e=>e.variable+' '+(e.target.type==='int'?'numeric':'text')),
+  ...(replay?.declarations??[]),
   ...appends.flatMap((a,i)=>['projected_'+i+' jsonb','inserted_'+i+' bigint',...a.bindings.map((_,j)=>'arg_'+i+'_'+j+' numeric')])
  ];
  const lines=[
@@ -170,6 +246,7 @@ export function compileAtomicCommand(spec){
   for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
  }
  lines.push(...guards);
+ if(replay)lines.push(...replay.lines);
  // All expressions use original locked snapshots, not sequential mutations.
  for(const e of effects.values()){
   lines.push(e.variable+':=('+e.value.sql+');');
@@ -234,9 +311,10 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
- const dependent=spec?.version==='atomic-command/v3';
+ const replaying=spec?.version==='atomic-command/v4';
+ const dependent=replaying||spec?.version==='atomic-command/v3';
  const appended=dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[])]);
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
@@ -288,7 +366,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  function expr(x,depth=0){
   if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
   if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
-  if(['param','integer','text'].includes(x.op))return x;
+  if(['param','integer','text'].includes(x.op)||(replaying&&['replay_value','replay_state'].includes(x.op)))return x;
   if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
   shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
  }
@@ -312,9 +390,10 @@ export function bindAtomicCommand(entities,spec,anchor){
   return {table,projection:a.projection,bindings:Object.fromEntries(Object.entries(a.bindings).map(([k,v])=>[k,expr(v)])),
    invariants:a.invariants.map(i=>{shape(i,['column','equals']);return {column:i.column,equals:expr(i.equals)};})};
  });
- const lowered={version:dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
+ const lowered={version:replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{})};
+ })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
@@ -341,6 +420,22 @@ export function validateAtomicCommandBindings(ir){
   // the command. This first profile admits only pure read and command operations.
   if(ir.operations.some(x=>!['health','get','listPage','atomicCommand'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
   result.set(o.name,b);
+ }
+ // Both replay commands must agree on the entire immutable history profile,
+ // including linked resource graph, parameter names and schedule bindings.
+ for(const o of commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/v4')){
+  const s=o.behavior.atomicCommand.spec,r=s.replay;
+  const pair=commands.filter(x=>[r.pay.operation,r.reverse.operation].includes(x.behavior.atomicCommand.spec.name));
+  if(pair.length!==2||pair.some(x=>{
+   const z=x.behavior.atomicCommand.spec;
+   if(z.version!=='atomic-command/v4'||x.entity!==o.entity)return true;
+   const {kind,...profile}=z.replay,{kind:_,...expected}=r;
+   return JSON.stringify(profile)!==JSON.stringify(expected)||JSON.stringify(z.resources)!==JSON.stringify(s.resources)||JSON.stringify(z.links)!==JSON.stringify(s.links);
+  }))throw Error('Incomplete or inconsistent replay command pair');
+  for(const x of commands.filter(x=>!pair.includes(x))){
+   const z=x.behavior.atomicCommand.spec;
+   if(z.effects.some(e=>{const res=z.resources.find(a=>a.alias===e.row),root=s.resources.find(a=>a.alias===r.anchor);return res?.entity===root?.entity&&[r.sequenceField,r.receivedField,r.priorityField,r.startField,...Object.values(r.schedule.bindings)].includes(e.field);}))throw Error('Competing replay history mutation');
+  }
  }
  return result;
 }

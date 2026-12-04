@@ -1,0 +1,17 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {atomicCommandComposition,bindAtomicCommand} from '../../packages/adapters/atomic-command.mjs';
+const fixture='examples/vnext/credit-replay-boundary';
+const r=spawnSync('node_modules/.bin/tsp',['compile',fixture],{encoding:'utf8',timeout:60000});
+assert.equal(r.status,0,(r.stdout??'')+(r.stderr??''));
+const ir=JSON.parse(readFileSync(fixture+'/tsp-output/@protocolia/compiler/ir.json','utf8')),api=JSON.parse(readFileSync(fixture+'/tsp-output/@typespec/openapi3/openapi.json','utf8'));
+const c=atomicCommandComposition(ir,api);assert.equal(c.commands.length,3);
+const pay=ir.operations.find(x=>x.name==='repayCredit'),rev=ir.operations.find(x=>x.name==='reverseCredit');
+assert.equal(pay.behavior.atomicCommand.spec.version,'atomic-command/v4');assert.match(c.commands.find(x=>x.name==='reverseCredit').plan.ddl,/replay_before/);
+for(const modify of [s=>s.replay.bounds.maxEvents=257,s=>s.replay.orders[1]=['fee','fee','principal'],s=>s.replay.anchor='pool',s=>s.replay.schedule.bindings.principal='received',s=>s.effects.find(e=>e.field==='event_seq').value={op:'integer',value:'0'}]){
+ const s=structuredClone(pay.behavior.atomicCommand.spec);modify(s);assert.throws(()=>bindAtomicCommand(ir.entities,s,pay.entity));
+}
+const inconsistent=structuredClone(ir);inconsistent.operations.find(x=>x.name===rev.name).behavior.atomicCommand.spec.replay.orders.reverse();assert.throws(()=>atomicCommandComposition(inconsistent,api),/inconsistent/);
+const missing=structuredClone(ir);missing.operations=missing.operations.filter(x=>x.name!==rev.name);assert.throws(()=>atomicCommandComposition(missing,api),/Incomplete/);
+console.log('CREDIT_REPLAY_DECLARATIVE_BINDING_PASS');

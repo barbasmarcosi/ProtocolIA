@@ -11,8 +11,8 @@ export function select(paths,{full=false}={}){
   if(p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/'))continue;
   // The cumulative atomic scenario plus native append and exact arithmetic
   // cover the focused engine change. Older isolated app variants run in full.
-  if(/^packages\/adapters\/(atomic-command|exact-table)\.(mjs|d\.mts)$/.test(p)){mark('credit','smoke');continue;}
-  if(/^(examples\/vnext\/credit-|experiments\/fineract-credit-grand-challenge\/|scripts\/vnext\/(probe-|run-)(atomic-|credit-|exact-table))/.test(p)){mark('credit','full');continue;}
+  if(/^packages\/adapters\/(atomic-command|exact-table|ordered-replay|replay-transaction)\.(mjs|d\.mts)$/.test(p)){mark('credit','smoke');continue;}
+  if(/^(examples\/vnext\/credit-|experiments\/fineract-credit-grand-challenge\/|scripts\/vnext\/(probe-|run-)(atomic-|credit-|exact-table|ordered-replay|replay-transaction))/.test(p)){mark('credit','full');continue;}
   if(/^(examples\/vnext\/workshop-|scripts\/vnext\/probe-(workshop|charge-source)|tests\/vnext\/financial-)/.test(p)){mark('workshop','full');continue;}
   if(/^(examples\/vnext\/cocome-|examples\/vnext\/priced-document|experiments\/cocome-|scripts\/vnext\/(probe-|run-)cocome)/.test(p)){mark('cocome','full');continue;}
   if(/^(examples\/vnext\/(odin-inventory|open311)|scripts\/vnext\/.*(open311|external-inventory))/.test(p)){mark('external','full');continue;}
