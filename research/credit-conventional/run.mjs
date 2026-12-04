@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {randomBytes} from 'node:crypto';
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,readFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createServer} from 'node:net';
@@ -59,9 +59,15 @@ try{
  try{await request('/api/create-cash-pool',{command:'FAULT-CONTROL',pool_id:'FAULT-CONTROL',business_day:'100'},500);assert.equal(snapshot(),before);}
  finally{sql('DROP TRIGGER injected_control_failure ON pia_atomic_command_outcome; DROP FUNCTION injected_control_failure();');}
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
- const appBefore=compose(['ps','-q','app']);
+ function appIdentity(){
+  const id=compose(['ps','-q','app']);
+  const result=spawnSync('docker',['inspect','--format','{{.State.StartedAt}} {{.RestartCount}} {{.State.Running}}',id],{encoding:'utf8',timeout:15000});
+  assert.equal(result.status,0);assert.match(result.stdout.trim(),/ true$/);
+  return id+' '+result.stdout.trim();
+ }
+ const appBefore=appIdentity();
  compose(['restart','db']);await ready();
- assert.equal(compose(['ps','-q','app']),appBefore);
+ assert.equal(appIdentity(),appBefore);
  assert.deepEqual(await request('/api/repay-credit',retry),original);assert.equal(snapshot(),before);
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
  console.log('CONVENTIONAL_CREDIT_STAGE_A_PASS '+JSON.stringify({full,scope:'workload and independent ledger; negative wire, role, retry, rollback and restart subset; no browser/evolution parity'}));

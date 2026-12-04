@@ -1071,7 +1071,7 @@ jobs:
         run: node scripts/vnext/run-credit-replay-disposable.mjs "${{ runner.temp }}/credit-evolution" --evolution
 
   credit-conventional-comparison:
-    if: ${{ inputs.suite == 'credit-comparison' }}
+    if: ${{ inputs.suite == 'credit-comparison' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-comparison') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     steps:
@@ -1091,13 +1091,14 @@ jobs:
         run: node research/credit-conventional/run.mjs
       - name: Build frozen generated NestJS comparison candidate
         run: |
+          git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- packages examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
           npm ci
           npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-comparison" --passport
       - name: Generated candidate, same full origination smoke
         env:
           CREDIT_LOAD_REPORT: ${{ runner.temp }}/generated-smoke.json
           CREDIT_LOAD_TARGET: nestjs
-        run: node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-comparison" --evolution
+        run: node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-comparison" --comparison-smoke
       - uses: actions/upload-artifact@v4
         if: always()
         with:
