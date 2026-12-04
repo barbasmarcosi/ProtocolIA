@@ -16,7 +16,7 @@ try{
  await p.getByRole('button',{name:'CashPool',exact:true}).click();
  const closePanel=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name:'Close period',exact:true})}),ct=n=>closePanel.getByTestId(n);
  await closePanel.waitFor();await ct('atomic-command-id').fill('UI-CLOSE');await ct('atomic-input-pool_id').fill('UI');await ct('atomic-input-through_day').fill('1000');await ct('atomic-execute').click();await ct('atomic-result').waitFor();
- assert.equal(await ct('atomic-result-pool-closed_through').innerText(),'1000');assert.equal(await ct('atomic-result-pool-business_day').innerText(),'1001');
+ assert.equal(await ct('atomic-result-pool-closed_through').innerText(),'1000');assert.equal(await ct('atomic-result-pool-business_day').innerText(),'1001');assert.equal(await ct('atomic-result-pool-arrears').innerText(),'10251');assert.equal(await ct('atomic-result-pool-outstanding').innerText(),'10251');
  const rp=await login(reader);assert.equal(await rp.getByRole('heading',{name:'Reverse credit',exact:true}).count(),0);assert.deepEqual(errors,[]);
  console.log('CREDIT_REPLAY_GENERATED_BROWSER_PASS');
 }finally{await browser.close();}

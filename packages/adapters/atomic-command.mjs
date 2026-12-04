@@ -38,15 +38,16 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
+ const reporting=spec?.version==='atomic-period-report/v1';
  const opening=spec?.version==='atomic-opening/v1';
  const creating=spec?.version==='atomic-create/v1';
  const decision=spec?.version==='atomic-decision/v1';
  const replaying=spec?.version==='atomic-replay/v1';
  const dependent=replaying||spec?.version==='atomic-append/v1';
  const appended=opening||dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
+ shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[]),...(reporting?['report']:[])]);
  if(appended)array(spec.appends,1,4);
- if((!appended&&!decision&&!creating&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
+ if((!appended&&!decision&&!creating&&!reporting&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,creating?0:1,24);array(spec.effects,1,24);
  const params=new Map(),resources=new Map(),tables=new Set(),effects=new Map();
  for(const p of spec.parameters){
@@ -124,6 +125,17 @@ export function compileAtomicCommand(spec){
   for(const b of buckets)values['delta_'+b]="((replay_before->'totals'->"+text(b)+"->>'paid')::numeric-(replay_after->'totals'->"+text(b)+"->>'paid')::numeric)";
   replay={declarations,lines,values,r,buckets};
  }
+ let report;
+ if(reporting){
+  const v=spec.report;
+  shape(v,['pool','day','table','key','scope','link','state','states','received','allocated','count','disburse','loanParam','poolParam','schedule','due','columns']);
+  array(v.columns,1,8);array(v.states,2,2);
+  const pool=resources.get(v.pool),day=params.get(v.day);
+  if(!pool||day?.type!=='int'||![v.table,v.key,v.scope,v.link,v.state,v.received,v.allocated,v.count,v.disburse,v.loanParam,v.poolParam,v.schedule,v.due,...v.columns].every(id)||!v.schedule.startsWith('pia_append_')||v.poolParam!==pool.parameter||new Set(v.columns).size!==v.columns.length||new Set(v.states).size!==2||!v.states.every(symbol))throw Error('Period report binding');
+  const field=n=>'l.'+q(n), sum=v.columns.map(n=>'s.'+q(n)).join('+');
+  const sql="WITH loans AS (SELECT "+[v.key,v.state,v.received,v.allocated,v.count].map(q).join(',')+" FROM public."+q(v.table)+" WHERE "+q(v.scope)+"=p_scope AND "+q(v.link)+"=v_"+pool.parameter+" AND "+q(v.state)+" IN ("+v.states.map(text).join(',')+")), schedules AS (SELECT o.payload->>"+text(v.loanParam)+" AS loan,count(*) AS rows,count(DISTINCT o.command_key) AS commands,COALESCE(sum("+sum+"),0) AS total,COALESCE(sum("+sum+") FILTER (WHERE s."+q(v.due)+"<"+day.sql+"),0) AS due FROM public."+q(v.schedule)+" s JOIN public.pia_atomic_command_outcome o ON o.scope_key=s.scope_key AND o.command_key=s.command_key AND o.actor_key=s.actor_key WHERE o.scope_key=p_scope AND o.operation="+text(v.disburse)+" AND o.payload->>"+text(v.poolParam)+"=v_"+pool.parameter+" GROUP BY o.payload->>"+text(v.loanParam)+"), amounts AS (SELECT "+field(v.key)+" AS loan,"+field(v.state)+" AS state,"+field(v.received)+" AS received,"+field(v.allocated)+" AS allocated,"+field(v.count)+" AS expected,s.rows,s.commands,s.total,s.due FROM loans l LEFT JOIN schedules s ON s.loan="+field(v.key)+") SELECT jsonb_build_object('invalid',count(*) FILTER (WHERE rows IS DISTINCT FROM expected OR commands IS DISTINCT FROM 1 OR received<0 OR received>total OR allocated<=0 OR (state="+text(v.states[1])+") IS DISTINCT FROM (received=total)),'arrears',COALESCE(sum(greatest(due-received,0)),0)::text,'outstanding',COALESCE(sum(total-received),0)::text,'delinquent',count(*) FILTER (WHERE due>received)::text,'active_count',count(*) FILTER (WHERE state="+text(v.states[0])+")::text) FROM amounts";
+  report={sql,values:['arrears','outstanding','delinquent','active_count']};
+ }
  let replayExpressions=false;
  let nodes=0;
  function expression(x,depth=0,allowProjection=false){
@@ -132,6 +144,10 @@ export function compileAtomicCommand(spec){
   if(x.op==='field'){shape(x,['op','row','field']);const f=resources.get(x.row)?.fields.get(x.field);if(!f||(creating&&x.row===creation.anchor))throw Error('Unknown or uncreated field');return f;}
   if(x.op==='integer'){shape(x,['op','value']);const n=num(x.value);return {type:'int',lo:n,hi:n,sql:literal(n)};}
   if(x.op==='text'){shape(x,['op','value']);return {type:'text',sql:text(x.value)};}
+  if(reporting&&replayExpressions&&x.op==='period_value'){
+   shape(x,['op','name']);if(!report.values.includes(x.name))throw Error('Unknown period report value');
+   return {type:'int',lo:0n,hi:LIMIT,sql:"(period_report->>"+text(x.name)+")::numeric"};
+  }
   if(replaying&&replayExpressions&&x.op==='replay_value'){
    shape(x,['op','name']);if(!Object.hasOwn(replay.values,x.name))throw Error('Unknown replay value');
    return {type:'int',lo:-1000000000000000000n,hi:1000000000000000000n,sql:replay.values[x.name]};
@@ -223,6 +239,7 @@ export function compileAtomicCommand(spec){
   ...[...params].map(([n,p])=>'v_'+n+' '+(p.type==='int'?'numeric':'text')),
   ...ordered.map(r=>'r_'+r.alias+' public.'+q(r.table)+'%ROWTYPE'),
   ...[...effects.values()].map(e=>e.variable+' '+(e.target.type==='int'?'numeric':'text')),
+  ...(reporting?['period_report jsonb']:[]),
   ...(replay?.declarations??[]),
   ...appends.flatMap((a,i)=>['projected_'+i+' jsonb','inserted_'+i+' bigint',...a.bindings.map((_,j)=>'arg_'+i+'_'+j+' numeric')])
  ];
@@ -253,6 +270,7 @@ export function compileAtomicCommand(spec){
   for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
  }
  lines.push(...guards);
+ if(report){lines.push('SELECT report_row INTO period_report FROM ('+report.sql+') AS report_data(report_row);');lines.push(unless("(period_report->>'invalid')::numeric=0",'GUARD_FAILED'));}
  if(opening){
   const v=spec.opening;shape(v,['anchor','available','business','closed','day','amount','sources']);
   const root=resources.get(v.anchor);if(!root||!Array.isArray(v.sources)||v.sources.length!==4)throw Error('Opening profile');
@@ -333,6 +351,7 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
+ const reporting=spec?.version==='atomic-command/period-v1'&&spec.period?.report!==undefined;
  const opening=spec?.version==='atomic-command/opening-v1';
  const creating=spec?.version==='atomic-command/create-v1';
  const decision=spec?.version==='atomic-command/decision-v1';
@@ -394,7 +413,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  function expr(x,depth=0){
   if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
   if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
-  if(['param','integer','text'].includes(x.op)||(replaying&&['replay_value','replay_state'].includes(x.op)))return x;
+  if(['param','integer','text'].includes(x.op)||(replaying&&['replay_value','replay_state'].includes(x.op))||(reporting&&x.op==='period_value'))return x;
   if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
   shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
  }
@@ -445,13 +464,24 @@ export function bindAtomicCommand(entities,spec,anchor){
    if(new Set(source.accounts).size!==source.accounts.length||source.accounts.some(n=>!Number.isInteger(n)||n<1||n>5)||!source.accounts.includes(1))throw Error('Ledger account mapping');
   }
  }
+ let loweredReport;
  if(period){
-  const v=spec.period;shape(v,['businessField','closedField','dayParam']);
+  const v=spec.period;shape(v,['businessField','closedField','dayParam',...(reporting?['report']:[])]);
   const business=resolveField(root,v.businessField),closed=resolveField(root,v.closedField),day=parameters.find(p=>p.name===v.dayParam);
   if(v.businessField===v.closedField||business.type!=='int'||business.min!=='0'||business.max!=='100000'||closed.type!=='int'||closed.min!=='-1'||closed.max!=='100000'||day?.type!=='int'||day.min!=='0'||day.max!=='99999'||parameters.length!==2||parameters.find(p=>p.name===rr.parameter)?.type!=='id')throw Error('Period field bounds');
   const F=field=>({op:'field',row:root,field}),P={op:'param',name:v.dayParam},I={op:'integer',value:'1'};
   const guards=[{op:'eq',a:P,b:F(v.businessField)},{op:'gte',a:P,b:{op:'add',a:F(v.closedField),b:I}}];
   const effects=[{row:root,field:v.closedField,value:P},{row:root,field:v.businessField,value:{op:'add',a:P,b:I}}];
+  if(reporting){
+   const z=v.report;shape(z,['loanEntity','loanScope','poolField','stateField','states','receivedField','allocatedField','countField','disburse','loanParam','schedule','due','columns','outputs']);
+   const loan=em.get(z.loanEntity),scopeField=get(loan,z.loanScope),link=get(loan,z.poolField),state=get(loan,z.stateField);
+   if(!loan||!identity(get(loan,loan.publicIdentity),true)||scopeField?.reference?.target!==scope.name||link?.reference?.target!==rr.entity.name||!Array.isArray(z.states)||z.states.length!==2||z.states.some(n=>!state?.choices?.some(c=>c.value===n)))throw Error('Period report scope');
+   for(const n of [z.receivedField,z.allocatedField,z.countField]){const f=get(loan,n);if(!f||!['int32','decimal'].includes(f.type)||!clean(f))throw Error('Period report field');}
+   const outputs=['arrears','outstanding','delinquent','active_count'];shape(z.outputs,outputs);
+   if(new Set(Object.values(z.outputs)).size!==4||Object.values(z.outputs).some(n=>[v.businessField,v.closedField].includes(n)))throw Error('Period report output');
+   for(const n of outputs){const f=resolveField(root,z.outputs[n]);if(f.type!=='int'||f.min!=='0')throw Error('Period report output');effects.push({row:root,field:z.outputs[n],value:{op:'period_value',name:n}});}
+   loweredReport={pool:root,day:v.dayParam,table:snake(loan.name),key:snake(loan.publicIdentity),scope:snake(z.loanScope),link:snake(z.poolField),state:snake(z.stateField),states:z.states,received:snake(z.receivedField),allocated:snake(z.allocatedField),count:snake(z.countField),disburse:z.disburse,loanParam:z.loanParam,poolParam:rr.parameter,schedule:'pia_append_'+z.schedule,due:z.due,columns:z.columns};
+  }
   if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Period must seal current day and advance exactly once');
  }
  if(decision){
@@ -464,9 +494,9 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Decision must follow fixed transition');
  }
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
- const lowered={version:opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{})};
+ })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
@@ -530,9 +560,15 @@ export function validateAtomicCommandBindings(ir){
    const z=x.behavior.atomicCommand.spec,r=z.replay,p=z.resources.find(a=>a.alias===r.pool);
    return z.scopeEntity!==s.scopeEntity||p?.entity!==resource.entity||p.scope!==resource.scope||r.businessField!==v.businessField||r.closedField!==v.closedField||x.capability===o.capability;
   }))throw Error('Period must share the replay pool and independent authority');
+  if(v.report){
+   const r=v.report,pay=replay.find(x=>x.behavior.atomicCommand.spec.replay.kind==='pay').behavior.atomicCommand.spec,profile=pay.replay,loan=pay.resources.find(a=>a.alias===profile.anchor),link=pay.links.find(l=>l.from===profile.anchor&&l.to===profile.pool);
+   const dis=commands.find(x=>x.behavior.atomicCommand.spec.name===r.disburse)?.behavior.atomicCommand.spec,ds=dis?.resources.find(a=>a.entity===r.loanEntity),dp=dis?.resources.find(a=>a.entity===resource.entity),schedule=dis?.appends?.find(a=>a.collection===r.schedule);
+   const allocation=pay.effects.find(e=>e.row===profile.anchor&&e.value.op==='replay_state');
+   if(!schedule||!ds||!dp||r.loanEntity!==loan.entity||r.loanScope!==loan.scope||r.poolField!==link?.field||r.receivedField!==profile.receivedField||r.loanParam!==loan.parameter||r.loanParam!==ds.parameter||dp.parameter!==resource.parameter||r.countField!==profile.schedule.bindings[profile.schedule.projection.count]||JSON.stringify([...r.columns].sort())!==JSON.stringify([...profile.orders[0]].sort())||!allocation||r.stateField!==allocation.field||JSON.stringify(r.states)!==JSON.stringify([allocation.value.open,allocation.value.closed])||JSON.stringify(schedule.projection)!==JSON.stringify(profile.schedule.projection)||!schedule.projection.columns.some(c=>c.name===r.due)||!dis.effects.some(e=>e.row===ds.alias&&e.field===r.allocatedField&&e.value.op==='field')||!commands.some(x=>x.behavior.atomicCommand.spec.version==='atomic-command/opening-v1'))throw Error('Period report must bind verified schedule and replay');
+  }
   for(const x of commands.filter(x=>x!==o)){
    const z=x.behavior.atomicCommand.spec;
-   if(z.effects.some(e=>z.resources.find(a=>a.alias===e.row)?.entity===resource.entity&&[v.businessField,v.closedField].includes(e.field)))throw Error('Competing period mutation');
+   if(z.effects.some(e=>z.resources.find(a=>a.alias===e.row)?.entity===resource.entity&&[v.businessField,v.closedField,...Object.values(v.report?.outputs??{})].includes(e.field)))throw Error('Competing period mutation');
   }
  }
  for(const o of commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/decision-v1')){

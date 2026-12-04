@@ -70,3 +70,37 @@ for (scope,pool),amounts in balances.items():
         assert actual_balances.pop((scope,pool,i),0)==v,(scope,pool,i)
 assert not actual_balances
 print("CREDIT_LEDGER_RECONCILIATION_PASS",json.dumps({"pools":len(pools),"loans":len(loans),"journal_commands":len(expected),"journal_rows":len(s["journal"])}))
+
+# Each immutable close outcome must match the independent historical oracle.
+# Later commands cannot backdate into the sealed day; filter by effective date.
+closes=[o for o in outcomes.values() if o["operation"]=="close_period"]
+for o in closes:
+    scope=o["scope_key"]
+    pool=o["payload"]["pool_id"]
+    day=int(o["payload"]["through_day"])
+    totals={"arrears":0,"outstanding":0,"delinquent":0,"active_count":0}
+    for (s,k),loan in loans.items():
+        if s!=scope or loan["pool"]!=pool: continue
+        history=[x for x in outcomes.values() if x["scope_key"]==s and x["payload"].get("case_id")==k]
+        dis=[x for x in history if x["operation"]=="disburse_credit" and int(x["result"]["effects"]["credit"]["day"])<=day]
+        if not dis: continue
+        terms=Terms(loan["amount"],loan["count"],loan["period"],loan["rate"],loan["fee"],PRIORITIES[loan["priority"]],loan["day"])
+        events=[]
+        for x in history:
+            if x["operation"] not in ("repay_credit","reverse_credit") or int(x["payload"]["effective_day"])>day: continue
+            seq=int(x["result"]["effects"]["credit"]["event_seq"])
+            date=int(x["payload"]["effective_day"])
+            events.append(Payment(x["command_key"],date,seq,int(x["payload"]["payment"])) if x["operation"]=="repay_credit" else Reversal(x["command_key"],date,seq,x["payload"]["target"]))
+        result=replay(terms,events,day)
+        totals["arrears"]+=result["arrears"]
+        totals["outstanding"]+=sum(result["outstanding"].values())
+        totals["delinquent"]+=int(result["arrears"]>0)
+        totals["active_count"]+=int(result["status"]=="active")
+    expected={"closed_through":str(day),"business_day":str(day+1),**{k:str(v) for k,v in totals.items()}}
+    assert o["result"]["effects"]["pool"]==expected,("period report mismatch",o["command_key"],expected,o["result"]["effects"]["pool"])
+for key,pool in pools.items():
+    relevant=[o for o in closes if (o["scope_key"],o["payload"]["pool_id"])==key]
+    if relevant:
+        latest=max(relevant,key=lambda o:int(o["payload"]["through_day"]))
+        assert all(int(latest["result"]["effects"]["pool"][f])==pool[f] for f in ("arrears","outstanding","delinquent","active_count")),key
+print("CREDIT_PERIOD_RECONCILIATION_PASS",json.dumps({"close_snapshots":len(closes),"due_rule":"due_day < closed_day"}))
