@@ -1,0 +1,1256 @@
+name: regression
+on:
+  schedule:
+    - cron: '0 5 * * 1'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: regression-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  core:
+    uses: ./.github/workflows/ci.yml
+  integration:
+    uses: ./.github/workflows/integration.yml
+    with:
+      full: true
+
+  cocome-baseline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: node --check scripts/vnext/probe-cocome.mjs && node --check scripts/vnext/run-cocome-disposable.mjs
+      - run: npm run app:build -- examples/vnext/cocome-pilot --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome" --passport
+      - run: npm run app:test -- "${{ runner.temp }}/cocome"
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome"
+
+  cocome-upstream-source-inventory:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Retrieve and fingerprint upstream files (no execution or extraction)
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/cocome-source" "$RUNNER_TEMP/cocome-manifest"
+          cd "$RUNNER_TEMP/cocome-source"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome.pdf https://www.cocome.org/downloads/documentation/cocome.pdf
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome-systests.zip https://www.cocome.org/downloads/implementation/cocome-systests.zip
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --connect-timeout 10 --max-time 60 --max-filesize 50000000 -o cocome-testdriver.zip https://www.cocome.org/downloads/implementation/cocome-testdriver.zip
+          python3 - <<'PY'
+          import pathlib, zipfile, json, os
+          assert pathlib.Path("cocome.pdf").read_bytes().startswith(b"%PDF-")
+          manifest = {}
+          for name in ("cocome-systests.zip", "cocome-testdriver.zip"):
+              with zipfile.ZipFile(name) as z:
+                  manifest[name] = [{"name": i.filename, "size": i.file_size} for i in z.infolist()]
+          pathlib.Path(os.environ["RUNNER_TEMP"],"cocome-manifest","archive-inventory.json").write_text(json.dumps(manifest, indent=2))
+          # Inventory only: do not extract/execute upstream code. Escape untrusted filenames.
+          for name, entries in manifest.items():
+              print("ARCHIVE", name)
+              for entry in entries:
+                  filename = entry["name"]
+                  leaf = filename.rsplit("/", 1)[-1].lower()
+                  if ("test" in leaf and leaf.endswith(".java")) or any(t in leaf for t in ("license","licence","copying","notice","readme")):
+                      print("SOURCE_ENTRY", json.dumps(filename, ensure_ascii=True))
+          PY
+          cat > "$RUNNER_TEMP/cocome-manifest/SHA256SUMS" <<'SUMS'
+          80ed06c57db5f547213ade7d3608cc3a319aaf12e2f4e0feb1e6b61bfac72aeb  cocome.pdf
+          7ee1be9d801aaaa49b7197fe6b3e7fecd853f58731293f18b1affa54470c172e  cocome-systests.zip
+          eafebb1218fdcb242c62d74041e7284a08e078a6ee9eac02c1a2b910d7c58330  cocome-testdriver.zip
+          SUMS
+          sha256sum --check "$RUNNER_TEMP/cocome-manifest/SHA256SUMS"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cocome-upstream-source-inventory
+          path: ${{ runner.temp }}/cocome-manifest
+          if-no-files-found: error
+          retention-days: 30
+
+  cocome-priced-document-kernel:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Exercise candidate transactional primitive in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe.mjs
+          PRICED_PROBE_CONTAINER="$name" node experiments/cocome-priced-document/probe-renamed.mjs
+
+  cocome-priced-document-contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Check compiled contract and execute candidate SQL in disposable PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          name="pia-priced-${GITHUB_RUN_ID}${GITHUB_RUN_ATTEMPT}"
+          trap 'docker rm -f -v "$name" >/dev/null 2>&1 || true' EXIT
+          docker run --rm -d --name "$name" --network none -e POSTGRES_HOST_AUTH_METHOD=trust postgres:16
+          for i in $(seq 1 60); do
+            if docker exec "$name" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          docker exec "$name" pg_isready -h 127.0.0.1 -U postgres
+          PRICED_PROBE_CONTAINER="$name" node scripts/vnext/probe-priced-contract.mjs
+
+  cocome-priced-document-generated-http:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Fast generator and Passport preflight
+        shell: bash
+        run: |
+          npm run build:vnext
+          node_modules/.bin/tsp compile examples/vnext/priced-document-runtime
+          node --input-type=module - <<'JS'
+          import {readFileSync} from 'node:fs';
+          import {validateIr} from './scripts/research/project-passport.mjs';
+          import {generate as nest} from './packages/adapters/nest/generate.mjs';
+          import {generate as spring} from './packages/adapters/modular/generate.mjs';
+          const root='examples/vnext/priced-document-runtime/tsp-output';
+          const ir=JSON.parse(readFileSync(root+'/@protocolia/compiler/ir.json','utf8'));
+          const api=JSON.parse(readFileSync(root+'/@typespec/openapi3/openapi.json','utf8'));
+          validateIr(ir);
+          for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,process.env.RUNNER_TEMP+'/priced-preflight-'+name);
+          console.log('PRICED_DOCUMENT_GENERATOR_PREFLIGHT_PASS');
+          JS
+      - run: npm run app:build -- examples/vnext/priced-document-runtime --target ${{ matrix.target }} --out "${{ runner.temp }}/priced-runtime" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/priced-runtime" priced
+
+  cocome-cocome-scoped-cash:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-cash-local --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-cash" --passport --passport-requirements examples/vnext/cocome-context/requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-cash" cash
+
+  cocome-cocome-procurement-draft:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-procurement-draft --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-procurement" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-procurement" procurement
+
+  cocome-cocome-local-integrated:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-local-integrated
+      - run: node scripts/vnext/probe-cocome-composition.mjs examples/vnext/cocome-local-integrated/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-local-integrated --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-integrated" --passport --passport-requirements examples/vnext/cocome-context/requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-integrated" integrated
+
+  cocome-cocome-native-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-local-receipt
+      - run: node scripts/vnext/probe-frozen-receipt-preflight.mjs examples/vnext/cocome-local-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-local-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-receipt" --passport --passport-requirements examples/vnext/cocome-context/receipt-requirements.json --passport-decisions examples/vnext/cocome-context/decisions.json
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-receipt" receipt
+
+  cocome-cocome-enterprise-report-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-report --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-enterprise" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-enterprise" enterprise-report
+
+  cocome-cocome-enterprise-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-enterprise-native
+      - run: node scripts/vnext/probe-grouped-stock-preflight.mjs examples/vnext/cocome-enterprise-native/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-native-report" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-native-report" enterprise-native
+
+  cocome-cocome-replenishment-candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/cocome-replenishment --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-replenishment" --passport
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-replenishment" replenishment
+
+  cocome-grouped-placement:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-grouped-placement
+      - run: node scripts/vnext/probe-grouped-placement-preflight.mjs examples/vnext/cocome-grouped-placement/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-grouped-placement --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placement" --passport --passport-requirements examples/vnext/cocome-context/placement-requirements.json --passport-decisions examples/vnext/cocome-context/placement-decisions.json
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placement" grouped-placement
+
+  cocome-placed-receipt:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: node scripts/vnext/probe-placed-receipt-preflight.mjs examples/vnext/cocome-placed-receipt/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-placed-receipt --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-placed-receipt" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-placed-receipt" placed-receipt
+
+  cocome-completed-order-duration-native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node scripts/vnext/probe-cocome-duration-typespec.mjs
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-duration-native --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-duration-native" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-duration-native" duration-native
+
+  cocome-normalized-reproducible:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-normalized-composition
+      - run: node scripts/vnext/probe-cocome-normalized-composition.mjs examples/vnext/cocome-normalized-composition/tsp-output
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-placed-receipt
+      - run: npm run app:build -- examples/vnext/cocome-normalized-composition --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-normalized-composition" --passport
+      - run: node scripts/vnext/probe-cocome-reproducibility.mjs "${{ runner.temp }}/cocome-normalized-composition" ${{ matrix.target }} "${{ runner.temp }}/reproducibility.json"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: cocome-reproducibility-${{ matrix.target }}
+          path: ${{ runner.temp }}/reproducibility.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-normalized-composition" normalized-composition
+
+  r2-signed-profile-end-to-end:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Derive a reviewed candidate from the real agent pilot; sign ONLY with an ephemeral CI key
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$(mktemp -d "$PWD/.r2-signed.XXXXXXXX")"
+          echo "SIGNED_TMP=$OUT" >> "$GITHUB_ENV"
+          node scripts/research/agent-intake-gateway.mjs admit \
+            research/autonomous-engineering/samples/kiosk-owner-brief.json \
+            research/autonomous-engineering/trials/chat-agent-kiosk/proposal.json \
+            "$OUT/admitted"
+          node --input-type=module - "$OUT" <<'JS'
+          import {createHash,generateKeyPairSync,sign} from 'node:crypto';
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {createDecisionPayload} from './scripts/research/signed-decision-approval.mjs';
+          const dir=process.argv[2];
+          const original=readFileSync(join(dir,'admitted/intake.json'));
+          const candidate=JSON.parse(original);
+          for(const q of candidate.questions.filter(q=>['K-Q03','K-Q04'].includes(q.id))){
+            q.state='resolved';q.origin='approved_policy';q.evidenceRefs=['signed-domain-scope-approval'];
+            q.decision=q.id==='K-Q03'?
+              'TEST ONLY: accept positive stock increments; debits and sales remain deferred.':
+              'TEST ONLY: exact string SKU uniqueness; normalization remains deferred.';
+          }
+          const candidateBytes=Buffer.from(JSON.stringify(candidate,null,2)+'\n');
+          writeFileSync(join(dir,'candidate.json'),candidateBytes);
+          const payload=createDecisionPayload(original,candidateBytes);
+          const {privateKey,publicKey}=generateKeyPairSync('ed25519');
+          const pub=publicKey.export({type:'spki',format:'pem'});
+          const fp=createHash('sha256').update(publicKey.export({type:'spki',format:'der'})).digest('hex');
+          const sig=sign(null,Buffer.from('PROTOCOLIA_DECISION_APPROVAL_V1\n'+JSON.stringify(payload)),privateKey).toString('base64');
+          writeFileSync(join(dir,'approval.json'),JSON.stringify({payload,signatureBase64:sig},null,2)+'\n');
+          writeFileSync(join(dir,'pub.pem'),pub);
+          writeFileSync(join(dir,'pin'),fp+'\n');
+          JS
+      - name: Reject unauthorized material decision, then verify signed scope
+        shell: bash
+        run: |
+          set -euo pipefail
+          if node scripts/research/intake-to-typespec.mjs generate \
+              "$SIGNED_TMP/candidate.json" "$SIGNED_TMP/no-proof"; then
+            echo 'Unsafe unsigned approval unexpectedly compiled' >&2
+            exit 1
+          fi
+          test ! -e "$SIGNED_TMP/no-proof/contracts/main.tsp"
+          PIN="$(cat "$SIGNED_TMP/pin")"
+          node scripts/research/signed-decision-approval.mjs verify \
+            "$SIGNED_TMP/admitted/intake.json" "$SIGNED_TMP/candidate.json" \
+            --approval "$SIGNED_TMP/approval.json" --public-key "$SIGNED_TMP/pub.pem" "sha256:$PIN"
+          node scripts/research/intake-to-typespec.mjs generate \
+            "$SIGNED_TMP/candidate.json" "$SIGNED_TMP/contracts" \
+            --source "$SIGNED_TMP/admitted/intake.json" \
+            --approval "$SIGNED_TMP/approval.json" \
+            --public-key "$SIGNED_TMP/pub.pem" --trusted-key-sha256 "$PIN"
+          node scripts/research/intake-to-typespec.mjs verify \
+            "$SIGNED_TMP/candidate.json" "$SIGNED_TMP/contracts" \
+            --source "$SIGNED_TMP/admitted/intake.json" \
+            --approval "$SIGNED_TMP/approval.json" \
+            --public-key "$SIGNED_TMP/pub.pem" --trusted-key-sha256 "$PIN"
+      - name: Compile real TypeSpec and produce portable decision-aware Passport
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run build:vnext
+          ./node_modules/.bin/tsp compile "$SIGNED_TMP/contracts"
+          node scripts/research/project-passport.mjs generate \
+            --ir "$SIGNED_TMP/contracts/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$SIGNED_TMP/contracts/requirements.json" \
+            --decisions "$SIGNED_TMP/contracts/decisions.json" \
+            --out "$RUNNER_TEMP/signed-kiosk-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$SIGNED_TMP/contracts/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$SIGNED_TMP/contracts/requirements.json" \
+            --decisions "$SIGNED_TMP/contracts/decisions.json" \
+            --out "$RUNNER_TEMP/signed-kiosk-passport"
+          grep -q "signed-domain-scope-approval" "$RUNNER_TEMP/signed-kiosk-passport/docs/domain/decisions.md"
+      - name: Build and test generated NestJS application using the EXISTING bounded profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$SIGNED_TMP/contracts" --target nestjs --out "$RUNNER_TEMP/signed-kiosk-app"
+          npm run app:test -- "$RUNNER_TEMP/signed-kiosk-app"
+          node -e 'const r=require(process.argv[1]); if(r.signedScopeApproval?.status!=="CRYPTOGRAPHICALLY_VERIFIED_SCOPE_DECISION_ONLY")process.exit(1);' \
+            "$SIGNED_TMP/contracts/protocolia-intake-report.json"
+          echo "CI_SCOPED_DECISION_SUCCESS: ephemeral test key verified; no production identity or authorizations"
+
+  r2-stock-debit-live-concurrency:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: TypeSpec compilation and source-bound debit/reversal declarations
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/tsp compile examples/vnext/stock-debit
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p='examples/vnext/stock-debit/tsp-output/@protocolia/compiler/ir.json';
+          const ir=JSON.parse(readFileSync(p));
+          assert.equal(ir.irVersion,'vnext-a0.1');
+          const debit=ir.operations.find(op=>op.name==='createStockDebit');
+          const reverse=ir.operations.find(op=>op.name==='reverseStockDebit');
+          assert.deepEqual(debit.behavior.reserve,{
+            stockEntity:'StockItem',availableField:'available',referenceField:'stockSku',quantityField:'units'});
+          assert.deepEqual(reverse.behavior.release,debit.behavior.reserve);
+          assert.equal(reverse.behavior.from,'posted');
+          assert.equal(reverse.behavior.to,'reversed');
+          JS
+      - name: Generate and independently test PostgreSQL debit race with no overselling
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- examples/vnext/stock-debit --target nestjs --out "$RUNNER_TEMP/stock-debit-nest"
+          npm run app:test -- "$RUNNER_TEMP/stock-debit-nest" | tee "$RUNNER_TEMP/stock-debit.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS' "$RUNNER_TEMP/stock-debit.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "$RUNNER_TEMP/stock-debit.log"
+
+  r2-stock-agent-source-bound-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Adversarial tests of the v0.2 agent brief and existing gateway
+        run: |
+          node --check scripts/research/stock-debit-intake.mjs
+          node --test tests/research/stock-debit-intake.test.mjs
+          node --test tests/research/agent-intake-gateway.test.mjs tests/research/model-proposal-runner.test.mjs
+      - name: Set up TypeSpec toolchain
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm run build:vnext
+      - name: Convert recorded chat-agent proposal into source-bound accepted JSON
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.r2-stock-agent.XXXXXXXX")"
+          echo "STOCK_AGENT_TMP=$TMP" >> "$GITHUB_ENV"
+          BRIEF=research/autonomous-engineering/samples/stock-debit-lab-brief.json
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");
+            const [brief,template,out]=process.argv.slice(1);
+            const p=JSON.parse(fs.readFileSync(template,"utf8"));
+            p.briefSha256=crypto.createHash("sha256").update(fs.readFileSync(brief)).digest("hex");
+            fs.writeFileSync(out,JSON.stringify(p,null,2)+"\n");' \
+            "$BRIEF" research/autonomous-engineering/trials/chat-agent-stock-debit/proposal-template.json \
+            "$TMP/proposal.json"
+          node scripts/research/agent-intake-gateway.mjs admit "$BRIEF" "$TMP/proposal.json" "$TMP/admitted"
+          node scripts/research/agent-intake-gateway.mjs verify "$BRIEF" "$TMP/proposal.json" "$TMP/admitted"
+          node scripts/research/stock-debit-intake.mjs generate "$BRIEF" "$TMP/proposal.json" "$TMP/generated"
+          node scripts/research/stock-debit-intake.mjs verify "$BRIEF" "$TMP/proposal.json" "$TMP/generated"
+          node -e 'const fs=require("node:fs"),assert=require("node:assert/strict");
+            const [admitted,generated]=process.argv.slice(1);
+            const a=JSON.parse(fs.readFileSync(admitted)),r=JSON.parse(fs.readFileSync(generated));
+            assert.deepEqual(r.requirements,a.requirements);
+            assert.equal(r.requirements.filter(x=>x.origin==="explicit_owner").length,0);' \
+            "$TMP/admitted/intake.json" "$TMP/generated/requirements.json"
+      - name: TypeSpec compilation from agent-anchored structured profile
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/tsp compile "$STOCK_AGENT_TMP/generated"
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const ir=JSON.parse(readFileSync(process.env.STOCK_AGENT_TMP+
+            '/generated/tsp-output/@protocolia/compiler/ir.json'));
+          assert.deepEqual(ir.entities.map(x=>x.name).sort(),['StockDebit','StockItem']);
+          const debit=ir.operations.find(x=>x.name==='createStockDebit');
+          const reverse=ir.operations.find(x=>x.name==='reverseStockDebit');
+          assert.equal(debit.behavior.reserve.availableField,'available');
+          assert.equal(reverse.behavior.release.quantityField,'units');
+          assert.equal(reverse.behavior.from,'posted');
+          JS
+      - name: Project Passport preserves source, decisions and unverified authority
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$STOCK_AGENT_TMP/generated/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STOCK_AGENT_TMP/generated/requirements.json" \
+            --decisions "$STOCK_AGENT_TMP/generated/decisions.json" \
+            --out "$RUNNER_TEMP/stock-agent-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$STOCK_AGENT_TMP/generated/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STOCK_AGENT_TMP/generated/requirements.json" \
+            --decisions "$STOCK_AGENT_TMP/generated/decisions.json" \
+            --out "$RUNNER_TEMP/stock-agent-passport"
+          grep -q "unresolved" "$RUNNER_TEMP/stock-agent-passport/docs/domain/decisions.md"
+      - name: Real generated NestJS/PostgreSQL conformance and atomic debit race
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$STOCK_AGENT_TMP/generated" --target nestjs --out "$RUNNER_TEMP/stock-agent-app"
+          npm run app:test -- "$RUNNER_TEMP/stock-agent-app" | tee "$RUNNER_TEMP/stock-agent-race.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS' "$RUNNER_TEMP/stock-agent-race.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "$RUNNER_TEMP/stock-agent-race.log"
+          echo "STOCK_AGENT_PROFILE_E2E_PASS: autonomous candidate selected a fixed audited profile, not arbitrary contract synthesis"
+
+  r2-stock-typed-semantic-ir-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Typed stock semantic IR and adversarial verifier
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/research/stock-semantic-ir.mjs
+          node --test tests/research/stock-semantic-ir.test.mjs
+          node --test tests/research/stock-debit-intake.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Freeze source, generate proposal hash and render TypeSpec from typed semantic IR
+        shell: bash
+        run: |
+          set -euo pipefail
+          DIR="$(mktemp -d "$PWD/.r26-typed-ir.XXXXXXXX")"
+          echo "STOCK_IR_TMP=$DIR" >> "$GITHUB_ENV"
+          BRIEF=research/autonomous-engineering/samples/stock-debit-typed-ir-brief.json
+          TEMPLATE=research/autonomous-engineering/trials/chat-agent-stock-debit/proposal-template.json
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");
+            const [brief,template,out]=process.argv.slice(1);
+            const p=JSON.parse(fs.readFileSync(template,"utf8"));
+            p.briefSha256=crypto.createHash("sha256").update(fs.readFileSync(brief)).digest("hex");
+            fs.writeFileSync(out,JSON.stringify(p,null,2)+"\n");' \
+            "$BRIEF" "$TEMPLATE" "$DIR/proposal.json"
+          node scripts/research/agent-intake-gateway.mjs admit "$BRIEF" "$DIR/proposal.json" "$DIR/admitted"
+          node scripts/research/stock-debit-intake.mjs generate "$BRIEF" "$DIR/proposal.json" "$DIR/contract"
+          node scripts/research/stock-debit-intake.mjs verify "$BRIEF" "$DIR/proposal.json" "$DIR/contract"
+          ./node_modules/.bin/tsp compile "$DIR/contract"
+      - name: Compare source-bound constraints against emitted compiler IR
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --input-type=module <<'JS'
+          import {readFileSync} from "node:fs";
+          import assert from "node:assert/strict";
+          const base=process.env.STOCK_IR_TMP;
+          const input=JSON.parse(readFileSync("research/autonomous-engineering/samples/stock-debit-typed-ir-brief.json"));
+          const ir=JSON.parse(readFileSync(base+"/contract/tsp-output/@protocolia/compiler/ir.json"));
+          const entities=new Map(ir.entities.map(e=>[e.name,e]));
+          assert.deepEqual([...entities.keys()].sort(),["StockDebit","StockItem"]);
+          const stock=entities.get("StockItem"),debit=entities.get("StockDebit");
+          assert.equal(stock.fields.find(f=>f.name==="sku").maxLength,input.project.bounds.skuMaxLength);
+          assert.equal(stock.fields.find(f=>f.name==="name").maxLength,input.project.bounds.nameMaxLength);
+          assert.equal(stock.fields.find(f=>f.name==="available").max,input.project.bounds.stockMaxUnits);
+          assert.equal(debit.fields.find(f=>f.name==="debitId").maxLength,input.project.bounds.debitIdMaxLength);
+          assert.equal(debit.fields.find(f=>f.name==="units").max,input.project.bounds.debitMaxUnits);
+          const post=ir.operations.find(o=>o.name==="createStockDebit");
+          const undo=ir.operations.find(o=>o.name==="reverseStockDebit");
+          assert.deepEqual(post.behavior.reserve,{stockEntity:"StockItem",availableField:"available",
+            referenceField:"stockSku",quantityField:"units"});
+          assert.deepEqual(undo.behavior.release,post.behavior.reserve);
+          assert.equal(undo.behavior.to,"reversed");
+          JS
+      - name: Passport replays the bound requirements and unsigned outstanding policies
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$STOCK_IR_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STOCK_IR_TMP/contract/requirements.json" \
+            --decisions "$STOCK_IR_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/typed-stock-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$STOCK_IR_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STOCK_IR_TMP/contract/requirements.json" \
+            --decisions "$STOCK_IR_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/typed-stock-passport"
+      - name: Build and independently exercise generated NestJS PostgreSQL concurrency
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$STOCK_IR_TMP/contract" --target nestjs --out "$RUNNER_TEMP/typed-stock-app"
+          npm run app:test -- "$RUNNER_TEMP/typed-stock-app" | tee "$RUNNER_TEMP/typed-stock-conformance.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS' "$RUNNER_TEMP/typed-stock-conformance.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "$RUNNER_TEMP/typed-stock-conformance.log"
+          echo "STOCK_TYPED_IR_E2E_PASS: source limits -> typed IR -> TypeSpec -> actual PostgreSQL no oversell"
+
+  r2-course-seat-independent-domain:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Verify independent course semantics and stock regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/research/bounded-capacity-renderer.mjs
+          node --check scripts/research/course-seat-semantic-ir.mjs
+          node --check scripts/research/course-seat-intake.mjs
+          node --test tests/research/course-seat-intake.test.mjs tests/research/stock-semantic-ir.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Compile CourseSession and SeatBooking from frozen constraints
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.p2-course-seats.XXXXXXXX")"
+          echo "COURSE_TMP=$TMP" >> "$GITHUB_ENV"
+          export COURSE_TMP="$TMP"
+          SOURCE=research/autonomous-engineering/samples/course-seats-source.json
+          node scripts/research/course-seat-intake.mjs generate "$SOURCE" "$TMP/contract"
+          node scripts/research/course-seat-intake.mjs verify "$SOURCE" "$TMP/contract"
+          ./node_modules/.bin/tsp compile "$TMP/contract"
+          node --input-type=module <<'JS'
+          import {readFileSync} from "node:fs";
+          import assert from "node:assert/strict";
+          const input=JSON.parse(readFileSync("research/autonomous-engineering/samples/course-seats-source.json"));
+          const ir=JSON.parse(readFileSync(process.env.COURSE_TMP+
+            "/contract/tsp-output/@protocolia/compiler/ir.json"));
+          assert.deepEqual(ir.entities.map(e=>e.name).sort(),["CourseSession","SeatBooking"]);
+          const parent=ir.entities.find(e=>e.name==="CourseSession");
+          const child=ir.entities.find(e=>e.name==="SeatBooking");
+          assert.equal(parent.fields.find(f=>f.name==="seatsAvailable").max,input.project.bounds.seatCapacityMax);
+          assert.equal(child.fields.find(f=>f.name==="seats").max,input.project.bounds.seatsPerBookingMax);
+          const claim=ir.operations.find(op=>op.name==="createSeatBooking");
+          const cancel=ir.operations.find(op=>op.name==="cancelSeatBooking");
+          assert.deepEqual(claim.behavior.reserve,
+            {stockEntity:"CourseSession",availableField:"seatsAvailable",
+             referenceField:"sessionCode",quantityField:"seats"});
+          assert.deepEqual(cancel.behavior.release,claim.behavior.reserve);
+          assert.equal(cancel.behavior.from,"confirmed");
+          assert.equal(cancel.behavior.to,"cancelled");
+          JS
+      - name: Passport keeps deferred policies and unauthenticated source
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$COURSE_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$COURSE_TMP/contract/requirements.json" \
+            --decisions "$COURSE_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/course-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$COURSE_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$COURSE_TMP/contract/requirements.json" \
+            --decisions "$COURSE_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/course-passport"
+          grep -q "CS-Q01" "$RUNNER_TEMP/course-passport/docs/domain/decisions.md"
+      - name: Generate backend and exercise real PostgreSQL contention and cancel-once
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$COURSE_TMP/contract" --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/course-seat-${{ matrix.target }}"
+          npm run app:test -- "$RUNNER_TEMP/course-seat-${{ matrix.target }}" \
+            | tee "$RUNNER_TEMP/course-seats-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS.*"entity":"SeatBooking"' \
+            "$RUNNER_TEMP/course-seats-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' \
+            "$RUNNER_TEMP/course-seats-${{ matrix.target }}.log"
+          echo "COURSE_SEATS_REAL_DB_PASS ${{ matrix.target }}: atomic seat booking and cancel-once"
+
+  r2-composable-operator-assembly-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Adversarial tests of the new independent operator grammar
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/research/composable-operator-grammar.mjs
+          node --check scripts/research/operator-catalog-v1.mjs
+          node --check scripts/research/composable-operator-intake.mjs
+          node --check packages/cli/conformance.mjs
+          node --test tests/research/composable-operator-grammar.test.mjs tests/research/operator-catalog-v1.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Validate source and compile real TypeSpec from composed operators
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(mktemp -d "$PWD/.p2-operator-assembly.XXXXXXXX")"
+          echo "COMPOSABLE_TMP=$ROOT" >> "$GITHUB_ENV"
+          node scripts/research/composable-operator-intake.mjs generate \
+            research/autonomous-engineering/samples/composable-equipment-operators-v02.json "$ROOT/contract"
+          node scripts/research/composable-operator-intake.mjs verify \
+            research/autonomous-engineering/samples/composable-equipment-operators-v02.json "$ROOT/contract"
+          ./node_modules/.bin/tsp compile "$ROOT/contract"
+          export COMPOSABLE_TMP="$ROOT"
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          const dir=process.env.COMPOSABLE_TMP;
+          const ir=JSON.parse(readFileSync(dir+"/contract/tsp-output/@protocolia/compiler/ir.json"));
+          assert.deepEqual(ir.entities.map(e=>e.name).sort(),["EquipmentClaim","EquipmentPool"]);
+          const catalog=JSON.parse(readFileSync(dir+"/contract/operator-catalog.json"));
+          const operatorIr=JSON.parse(readFileSync(dir+"/contract/semantic-ir.json"));
+          assert.equal(operatorIr.schemaVersion,"protocolia-composable-operator-ir/v0.2");
+          assert.deepEqual(operatorIr.operatorCatalog.pins,catalog.pins);
+          assert.equal(operatorIr.operatorCatalog.catalogSha256,catalog.catalogSha256);
+          assert.equal(catalog.catalog.operators.length,3);
+          const create=ir.operations.find(op=>op.name==="createEquipmentClaim");
+          const yes=ir.operations.find(op=>op.name==="approveEquipmentClaim");
+          const no=ir.operations.find(op=>op.name==="rejectEquipmentClaim");
+          assert.deepEqual(create.behavior.reserve,
+            {stockEntity:"EquipmentPool",availableField:"available",referenceField:"poolCode",quantityField:"units"});
+          assert.equal(yes.behavior.from,"pending");
+          assert.equal(yes.behavior.to,"approved");
+          assert.equal(yes.behavior.release,undefined);
+          assert.equal(no.behavior.from,"pending");
+          assert.equal(no.behavior.to,"rejected");
+          assert.deepEqual(no.behavior.release,create.behavior.reserve);
+          assert.deepEqual(no.behavior.audit,["state"]);
+          JS
+      - name: Verify Project Passport with explicit unauthenticated policy questions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$COMPOSABLE_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$COMPOSABLE_TMP/contract/requirements.json" \
+            --decisions "$COMPOSABLE_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/composed-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$COMPOSABLE_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$COMPOSABLE_TMP/contract/requirements.json" \
+            --decisions "$COMPOSABLE_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/composed-passport"
+          grep -q "OP-Q01" "$RUNNER_TEMP/composed-passport/docs/domain/decisions.md"
+      - name: Live PostgreSQL verifies approve/return composition and oversell protection
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$COMPOSABLE_TMP/contract" --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/composed-${{ matrix.target }}"
+          npm run app:test -- "$RUNNER_TEMP/composed-${{ matrix.target }}" \
+            | tee "$RUNNER_TEMP/composed-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_COMPOSED_OPERATOR_CONFORMANCE_PASS' "$RUNNER_TEMP/composed-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS' "$RUNNER_TEMP/composed-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "$RUNNER_TEMP/composed-${{ matrix.target }}.log"
+          echo "P2_COMPOSABLE_OPERATORS_E2E_PASS ${{ matrix.target }} — pinned v0.2 catalog"
+
+  r2-state-only-operator-e2e:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {target: nestjs, sample: review, profile: v03}
+          - {target: modular-spring, sample: review, profile: v03}
+          - {target: nestjs, sample: service-ticket, profile: v04}
+          - {target: modular-spring, sample: service-ticket, profile: v04}
+          - {target: nestjs, sample: service-ticket, profile: v05}
+          - {target: modular-spring, sample: service-ticket, profile: v05}
+          - {target: nestjs, sample: service-ticket, profile: v06}
+          - {target: modular-spring, sample: service-ticket, profile: v06}
+          - {target: nestjs, sample: service-ticket, profile: v07}
+          - {target: modular-spring, sample: service-ticket, profile: v07}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Source-validated DAG and pinned state-only operator regression
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/research/state-only-operator-grammar.mjs
+          node --check packages/adapters/transition-authority.mjs
+          node --check packages/adapters/tenant-state-policy.mjs
+          node --check packages/adapters/maker-checker-db-guard.mjs
+          node --check packages/adapters/nest/generate.mjs
+          node --check packages/adapters/modular/generate.mjs
+          node --check packages/cli/compose.mjs
+          node --check scripts/research/state-only-operator-intake.mjs
+          node --check packages/cli/conformance.mjs
+          node --test tests/research/state-only-operator-grammar.test.mjs tests/research/state-only-operation-authority.test.mjs tests/research/state-only-maker-checker.test.mjs tests/research/maker-checker-db-guard.test.mjs tests/research/tenant-state-v06.test.mjs tests/research/tenant-maker-v07.test.mjs tests/research/typed-review-workflow.test.mjs tests/research/operator-catalog-v1.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Generate and compile source-bound state-only contract and operator catalog
+        shell: bash
+        env:
+          SAMPLE_NAME: "${{ matrix.sample }}"
+          SAMPLE_PROFILE: "${{ matrix.profile }}"
+        run: |
+          set -euo pipefail
+          DIR="$(mktemp -d "$PWD/.p2-state-only.XXXXXXXX")"
+          echo "STATE_ONLY_TMP=$DIR" >> "$GITHUB_ENV"
+          PROFILE="$SAMPLE_PROFILE"
+          if [ "$SAMPLE_NAME" = "service-ticket" ]; then
+            EXPECTED_ENTITY=ServiceTicket
+          else
+            EXPECTED_ENTITY=ReviewCase
+          fi
+          echo "STATE_ONLY_PROFILE=$PROFILE" >> "$GITHUB_ENV"
+          SOURCE="research/autonomous-engineering/samples/state-only-$SAMPLE_NAME-$PROFILE.json"
+          node scripts/research/state-only-operator-intake.mjs generate "$SOURCE" "$DIR/contract"
+          node scripts/research/state-only-operator-intake.mjs verify "$SOURCE" "$DIR/contract"
+          ./node_modules/.bin/tsp compile "$DIR/contract"
+          export STATE_ONLY_TMP="$DIR" EXPECTED_ENTITY="$EXPECTED_ENTITY" EXPECTED_PROFILE="$PROFILE"
+          node --input-type=module <<'JS'
+          import {readFileSync} from "node:fs";
+          import assert from "node:assert/strict";
+          const base=process.env.STATE_ONLY_TMP+"/contract";
+          const ir=JSON.parse(readFileSync(base+"/semantic-ir.json","utf8"));
+          const compiled=JSON.parse(readFileSync(base+"/tsp-output/@protocolia/compiler/ir.json","utf8"));
+          const catalog=JSON.parse(readFileSync(base+"/operator-catalog.json","utf8"));
+          const version="v0."+process.env.EXPECTED_PROFILE.slice(-1);
+          assert.equal(ir.schemaVersion,"protocolia-state-operator-ir/"+version);
+          assert.deepEqual(ir.operatorCatalog.pins,{"transition":"state.transition-audited@1"});
+          assert.equal(catalog.catalogSha256,ir.operatorCatalog.catalogSha256);
+          assert.deepEqual(compiled.entities.map(e=>e.name),[process.env.EXPECTED_ENTITY]);
+          const all=compiled.operations.filter(o=>o.behavior.kind==="transition");
+          assert.equal(all.length,3);
+          const transitions=ir.operations.filter(o=>o.kind==="transition");
+          if(version==="v0.4"||version==="v0.5"||version==="v0.7"){
+            const prefix=process.env.EXPECTED_ENTITY.toLowerCase();
+            assert.deepEqual(all.map(o=>o.capability).sort(),
+              [prefix+".submit",prefix+(["v0.5","v0.7"].includes(version)?".decide.checked":".decide"),
+                prefix+(["v0.5","v0.7"].includes(version)?".decide.checked":".decide")].sort());
+          }else{
+            const prefix=process.env.EXPECTED_ENTITY.toLowerCase();
+            assert.ok(all.every(o=>o.capability===prefix+(version==="v0.6"?".write.tenant":".write")));
+          }
+          assert.deepEqual(all.map(o=>[o.name,o.behavior.from,o.behavior.to]).sort(),
+            transitions.map(o=>[o.name,o.from,o.to]).sort());
+          assert.ok(all.every(o=>o.behavior.reserve===undefined&&
+            o.behavior.release===undefined&&
+            JSON.stringify(o.behavior.audit)==='["'+ir.grammarSource.entity.status.name+'"]'));
+          JS
+      - name: Project Passport preserves uncertainty without false approval
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$STATE_ONLY_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STATE_ONLY_TMP/contract/requirements.json" \
+            --decisions "$STATE_ONLY_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/state-only-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$STATE_ONLY_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$STATE_ONLY_TMP/contract/requirements.json" \
+            --decisions "$STATE_ONLY_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/state-only-passport"
+          grep -q "SO-Q01" "$RUNNER_TEMP/state-only-passport/docs/domain/decisions.md"
+      - name: Generated backend with live PostgreSQL tests of BOTH terminal decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$STATE_ONLY_TMP/contract" --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}"
+          npm run app:test -- "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}" \
+            | tee "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_STATE_ONLY_FORK_CONFORMANCE_PASS' \
+            "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_STATEFUL_CONFORMANCE_PASS' \
+            "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          if [ "${{ matrix.sample }}" = "service-ticket" ] && [ "${{ matrix.profile }}" != "v06" ]; then
+            grep -q 'PROTOCOLIA_OPERATION_AUTHORITY_CONFORMANCE_PASS' \
+              "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          fi
+          if [ "${{ matrix.profile }}" = "v05" ]; then
+            grep -q 'PROTOCOLIA_MAKER_CHECKER_CONFORMANCE_PASS' \
+              "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+            grep -q 'PROTOCOLIA_MAKER_DB_GUARD_PASS' \
+              "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          fi
+          if [ "${{ matrix.profile }}" = "v06" ]; then
+            grep -q 'PROTOCOLIA_TENANT_STATE_HTTP_CONFORMANCE_PASS' \
+              "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+            grep -q 'PROTOCOLIA_TENANT_DB_KEY_IMMUTABLE_PASS' \
+              "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+          fi
+          if [ "${{ matrix.profile }}" = "v07" ]; then
+             grep -q 'PROTOCOLIA_MAKER_CHECKER_CONFORMANCE_PASS' \
+               "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+             grep -q 'PROTOCOLIA_TENANT_MAKER_HTTP_CONFORMANCE_PASS' \
+               "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+             grep -q 'PROTOCOLIA_TENANT_MAKER_DB_GUARDS_PASS' \
+               "$RUNNER_TEMP/state-only-${{ matrix.sample }}-${{ matrix.target }}.log"
+           fi
+           echo "P2_STATE_ONLY_E2E_PASS ${{ matrix.sample }} ${{ matrix.target }} — $STATE_ONLY_PROFILE"
+
+  evolution-version-aware-cli:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Test DB checkpoint CLI guardrails and SHA-256 verification
+        run: node --test tests/vnext/database-checkpoint.test.mjs tests/vnext/database-preflight.test.mjs tests/vnext/evolution-approval.test.mjs tests/vnext/runtime-stage.test.mjs
+      - name: Build generated versioned application
+        run: npm run app:build -- examples/vnext/dynamic-order-versioned --target ${{ matrix.target }} --out "${{ runner.temp }}/v11-ifmatch-app"
+      - name: Verify generic CLI accepts versioned documents on isolated PostgreSQL
+        run: npm run app:test -- "${{ runner.temp }}/v11-ifmatch-app"
+      - name: Install pinned Chromium for full-collection React acceptance
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Verify generated batch-editor, audit and concurrency on PostgreSQL
+        run: node scripts/vnext/probe-versioned-order-http.mjs "${{ runner.temp }}/v11-ifmatch-app"
+      - name: Build non-versioned compatibility fixture
+        run: npm run app:build -- examples/vnext/dynamic-order-audited-append --target ${{ matrix.target }} --out "${{ runner.temp }}/v11-legacy-app"
+      - name: Confirm historical generic conformance still passes
+        run: npm run app:test -- "${{ runner.temp }}/v11-legacy-app"
+      - name: Remove transient Chromium screenshot outside the sealed app tree
+        run: rm -f "${{ runner.temp }}/v11-ifmatch-app/b17-versioned-mobile.png"
+      - name: Verify checkpoint and isolated PostgreSQL restore with old rows and audit
+        run: node scripts/vnext/probe-db-checkpoint.mjs "${{ runner.temp }}/v11-ifmatch-app"
+
+  independent-independently-generated-app:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Generate clean independent CommunityArchive app from TypeSpec only
+        run: npm run app:build -- examples/vnext/community-archive --target ${{ matrix.target }} --out "${{ runner.temp }}/v12-independent-app"
+      - name: Verify target-independent domain structure, FK and behavior from owned manifests
+        run: node scripts/vnext/probe-independent-contract-build.mjs "${{ runner.temp }}/v12-independent-app"
+      - name: Exercise real isolated PostgreSQL HTTP, auth, FK, validation and atomic operations
+        run: npm run app:test -- "${{ runner.temp }}/v12-independent-app"
+      - name: Install pinned Chromium browser
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Prove generated mobile React FK picker, creation and reader isolation
+        run: node scripts/vnext/probe-independent-browser.mjs "${{ runner.temp }}/v12-independent-app"
+
+  replay-disposable-postgres:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: protocolia_s2c_replay_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d protocolia_s2c_replay_ci"
+          --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      PGHOST: 127.0.0.1
+      PGUSER: postgres
+      PGDATABASE: protocolia_s2c_replay_ci
+      PGPASSWORD: postgres
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check shell and PostgreSQL availability
+        run: |
+          bash -n tests/vnext/provider-statement-pg-atomic-replay.sh
+          bash -n tests/vnext/provider-statement-pg-committed-outcome.sh
+          bash -n tests/vnext/provider-statement-pg-backup-restore.sh
+          bash -n tests/vnext/provider-statement-pg-cold-restore.sh
+          docker version
+          pg_dump --version
+          pg_restore --version
+          psql --version
+          pg_isready -h 127.0.0.1 -U postgres -d protocolia_s2c_replay_ci
+      - name: Install isolated proof schema
+        run: psql -X -v ON_ERROR_STOP=1 -f experiments/s2c-pg-replay/atomic-replay.sql
+      - name: Real PostgreSQL batch atomicity, replay, audit and concurrent processes
+        run: bash tests/vnext/provider-statement-pg-atomic-replay.sh
+      - name: Upgrade populated fixture with receipt-backed API
+        run: psql -X -v ON_ERROR_STOP=1 -f experiments/s2c-pg-replay/committed-outcome.sql
+      - name: Real PostgreSQL post-commit acknowledgement recovery and isolation
+        run: bash tests/vnext/provider-statement-pg-committed-outcome.sh
+      - name: Restore populated evidence into clean database and reverify tenant/privilege invariants
+        run: bash tests/vnext/provider-statement-pg-backup-restore.sh
+      - name: Recover populated replay into a separate PostgreSQL cluster with freshly provisioned principals
+        run: bash tests/vnext/provider-statement-pg-cold-restore.sh
+
+  reconciliation-offline-non-authoritative-comparison:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax verify CLI and independent reconciliation module
+        run: |
+          node --check packages/adapters/provider-statement-reconciliation.mjs
+          node --check packages/adapters/provider-statement-input.mjs
+          node --check packages/adapters/provider-statement-signature.mjs
+          node --check packages/adapters/provider-statement-operator-bundle.mjs
+          node --check packages/adapters/provider-statement-trust-registry.mjs
+          node --check packages/adapters/provider-statement-local-replay.mjs
+          node --check packages/adapters/provider-statement-event-replay.mjs
+          node --check packages/adapters/provider-statement-replay-inspection.mjs
+          node --check scripts/vnext/inspect-provider-event-replay.mjs
+          node --check scripts/vnext/reconcile-provider-statement.mjs
+      - name: Exact statement comparison, exceptions, and actual CLI exit codes
+        run: node --test tests/vnext/provider-statement-reconciliation.test.mjs tests/vnext/provider-statement-multi-anomaly.test.mjs tests/vnext/provider-statement-input.test.mjs tests/vnext/provider-statement-cli.test.mjs tests/vnext/provider-statement-signature.test.mjs tests/vnext/provider-statement-local-replay.test.mjs tests/vnext/provider-statement-local-replay-race.test.mjs tests/vnext/provider-statement-post-claim-freshness.test.mjs tests/vnext/provider-statement-event-replay.test.mjs tests/vnext/provider-statement-operator-bundle.test.mjs tests/vnext/provider-statement-replay-dirfd-race.test.mjs tests/vnext/provider-statement-directory-mode-race.test.mjs tests/vnext/provider-statement-replay-inspection.test.mjs tests/vnext/provider-statement-trust-registry.test.mjs

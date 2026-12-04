@@ -1,14 +1,14 @@
 name: quality
 on:
   push:
-    # Document-only pushes do not need the legacy Python and schema matrix.
+    branches: [main]
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
       - '.github/ISSUE_TEMPLATE/**'
-  # Keep PR checks even for docs: these contexts may be branch-protection gates.
   pull_request:
   workflow_dispatch:
+  workflow_call:
 permissions:
   contents: read
 concurrency:
@@ -105,3 +105,18 @@ jobs:
           protocolia validate "$RUNNER_TEMP/sales-migrated.json"
           protocolia preview examples/sales-v0.2.json --out "$RUNNER_TEMP/pristine-output"
           test ! -d "$RUNNER_TEMP/pristine-output"
+
+  vnext:
+    name: vnext
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci
+      - run: npm run check:vnext
+      - run: node --test scripts/ci/*.test.mjs
+      - run: node scripts/ci/verify-archive.mjs

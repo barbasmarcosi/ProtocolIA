@@ -1,0 +1,1118 @@
+name: integration
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+    inputs:
+      full:
+        description: Run every integration suite
+        type: boolean
+        default: true
+  workflow_call:
+    inputs:
+      full:
+        type: boolean
+        default: true
+permissions:
+  contents: read
+concurrency:
+  group: integration-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    outputs:
+      credit: ${{ steps.select.outputs.credit }}
+      workshop: ${{ steps.select.outputs.workshop }}
+      security: ${{ steps.select.outputs.security }}
+      provider: ${{ steps.select.outputs.provider }}
+      cocome: ${{ steps.select.outputs.cocome }}
+      external: ${{ steps.select.outputs.external }}
+      details: ${{ steps.select.outputs.details }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          FULL: ${{ inputs.full || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node scripts/ci/select-suites.mjs
+
+  credit-foundation-oracle:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Current-toolchain regression, not a frozen compiler holdout.
+      # The original exact freeze check runs in research/credit-frozen.
+      - name: Record current candidate and require a clean compiler checkout
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code HEAD -- packages package.json package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python experiments/fineract-credit-grand-challenge/credit_oracle.py
+
+  credit-foundation-foundation:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      # Current-toolchain regression, not a frozen compiler holdout.
+      # The original exact freeze check runs in research/credit-frozen.
+      - name: Record current candidate and require a clean compiler checkout
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
+      - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
+
+  credit-foundation-exact-table:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-credit-test
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Compare compiled exact-integer SQL against Python schedule oracle
+        env:
+          PGPASSWORD: disposable-credit-test
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node experiments/fineract-credit-grand-challenge/probe-exact-table.mjs
+
+  credit-append-native:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-atomic-native
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Verify actual compiler and relationship-checked SQL
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node scripts/vnext/probe-atomic-append-native.mjs
+
+  credit-append-runtime:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-append-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-atomic" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-atomic"
+
+  credit-composed-native:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-atomic-native
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Verify actual compiler and relationship-checked SQL
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node scripts/vnext/probe-atomic-command-composition.mjs
+
+  credit-composed-runtime:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-composed-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-composed" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-composed"
+        env:
+          PROTOCOLIA_COMPOSITION_TEST: 'yes'
+
+  workshop-receipts-real-payment-guard:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.workshop == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Generate checked-payment workshop app solely from TypeSpec
+        run: npm run app:build -- examples/vnext/workshop-payment-guard --target ${{ matrix.target }} --out "${{ runner.temp }}/v12h-s2a-drift-app"
+      - name: Prove fail-closed compiler rejection of unsafe charge-source contracts
+        run: node scripts/vnext/probe-charge-source-negative.mjs
+      - name: Generic HTTP/DB conformance against isolated PostgreSQL
+        run: npm run app:test -- "${{ runner.temp }}/v12h-s2a-drift-app"
+      - name: Install deterministic Chromium for generated mobile acceptance
+        timeout-minutes: 12
+        run: |
+          # Hosted Ubuntu runners may point apt to an unreachable Azure HTTP mirror.
+          # Use the public HTTPS archive to keep browser prerequisites deterministic.
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Frozen exact multi-charge financial + mobile form/HTTP acceptance
+        env:
+          PROTOCOLIA_BROWSER_VERIFY: 'true'
+        run: node scripts/vnext/probe-workshop-payment-guard.mjs "${{ runner.temp }}/v12h-s2a-drift-app"
+
+  workshop-lines-generated-itemized-acceptance:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.workshop != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Compile original and new exact-typed contract tests
+        run: npm run build:vnext && node --test tests/vnext/financial-itemized.test.mjs
+      - name: Generate independent itemized workshop application
+        run: npm run app:build -- examples/vnext/workshop-itemized-guard --target ${{ matrix.target }} --out "${{ runner.temp }}/itemized-app" --passport
+      - name: Verify practical agent handoff
+        working-directory: ${{ runner.temp }}/itemized-app
+        run: |
+          test -s AGENTS.md
+          test -s PROJECT_HANDOFF.md
+          node protocolia-contract-source-verify.mjs verify protocolia-contract-source protocolia-contract-source.lock.json
+          node protocolia-passport-verify.mjs verify --ir protocolia-contract-ir.json --out passport
+      - name: Generic generated app conformance on isolated PostgreSQL
+        run: npm run app:test -- "${{ runner.temp }}/itemized-app"
+      - name: Install deterministic Chromium
+        timeout-minutes: 12
+        run: |
+          # Hosted Ubuntu runners can use an unreachable Azure HTTP apt mirror.
+          # Match the already-verified drift-safe finance workflow's HTTPS source.
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
+          npx playwright install --with-deps chromium
+      - name: Verify immutable exact lines, finance, transactions and mobile UI
+        env:
+          PROTOCOLIA_BROWSER_VERIFY: 'true'
+        run: node scripts/vnext/probe-workshop-itemized.mjs "${{ runner.temp }}/itemized-app"
+
+  workshop-lines-verified-source-bundle:
+    needs: [scope, workshop-lines-generated-itemized-acceptance]
+    if: ${{ needs.scope.outputs.workshop == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Package the exact tested source
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/verified-candidate
+        run: |
+          set -euo pipefail
+          mkdir -p "$CANDIDATE_DIR"
+          git archive --format=tar --prefix=protocolia/ "$GITHUB_SHA" | gzip -n > "$CANDIDATE_DIR/protocolia-source.tar.gz"
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib
+          root = pathlib.Path(os.environ["CANDIDATE_DIR"])
+          archive = root / "protocolia-source.tar.gz"
+          digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+          (root / "SHA256SUMS").write_text(digest + "  protocolia-source.tar.gz\n")
+          manifest = {
+              "schemaVersion": "protocolia-source-candidate/v1",
+              "commit": os.environ["GITHUB_SHA"],
+              "repository": os.environ["GITHUB_REPOSITORY"],
+              "runUrl": os.environ["GITHUB_SERVER_URL"] + "/" + os.environ["GITHUB_REPOSITORY"] + "/actions/runs/" + os.environ["GITHUB_RUN_ID"],
+              "archiveSha256": digest,
+              "targets": ["nestjs", "modular-spring"],
+              "profile": "workshop-itemized-guard",
+              "checks": ["generation", "passport", "http", "postgresql", "mobile", "keyboard", "axe", "verified-additive-evolution"],
+              "limitations": ["Source bundle requires toolchain and dependency installation", "Owner acceptance and manual accessibility review pending", "Legacy incomplete seals require reviewed migration", "No production attestation"]
+          }
+          (root / "candidate.json").write_text(json.dumps(manifest, indent=2) + "\n")
+          PY
+          cd "$CANDIDATE_DIR"
+          sha256sum --check SHA256SUMS
+          tar -tzf protocolia-source.tar.gz > archive-files.txt
+          grep -qx 'protocolia/package-lock.json' archive-files.txt
+          grep -qx 'protocolia/docs/vnext/WORKSHOP_GUIDE.md' archive-files.txt
+          rm archive-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: protocolia-source-${{ github.sha }}
+          path: ${{ runner.temp }}/verified-candidate/
+          if-no-files-found: error
+          retention-days: 30
+
+  security-jwt-real-human-jwt-postgres:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.security == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Validate focused S2 source
+        run: |
+          set -euo pipefail
+          node --check scripts/research/subject-jwt-sql-http-e2e.mjs
+          node --test tests/research/subject-jwt-sql-routing.test.mjs tests/research/subject-role-guard-candidate.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Produce canonical TypeSpec and one generated application
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.p2-s21.XXXXXXXX")"
+          echo "S21_TMP=$TMP" >> "$GITHUB_ENV"
+          node scripts/research/state-only-operator-intake.mjs generate \
+            research/autonomous-engineering/samples/state-only-service-ticket-v07.json "$TMP/contract"
+          node scripts/research/state-only-operator-intake.mjs verify \
+            research/autonomous-engineering/samples/state-only-service-ticket-v07.json "$TMP/contract"
+          npm run app:build -- "$TMP/contract" --target "$TARGET" --out "$TMP/ready"
+          test -f "$TMP/ready/protocolia-subject-role-guard-candidate.sql"
+      - name: Signed JWT four-human HTTP and PostgreSQL proof
+        env:
+          TARGET: ${{ matrix.target }}
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          node scripts/research/subject-jwt-sql-http-e2e.mjs "$S21_TMP/ready" "$TARGET" \
+            | tee "$RUNNER_TEMP/p2-s21-$TARGET.log"
+          grep -q 'PROTOCOLIA_S2_JWT_HUMAN_SQL_HTTP_PASS' "$RUNNER_TEMP/p2-s21-$TARGET.log"
+          grep -q "PROTOCOLIA_S2_LIVE_HUMAN_REVOCATION_PASS" "$RUNNER_TEMP/p2-s21-$TARGET.log"
+          grep -q "PROTOCOLIA_S2_AUTHORITY_LOOKUP_UNAVAILABLE_PASS" "$RUNNER_TEMP/p2-s21-$TARGET.log"
+          grep -q "PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS $TARGET maker" "$RUNNER_TEMP/p2-s21-$TARGET.log"
+          grep -q "PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS $TARGET audit" "$RUNNER_TEMP/p2-s21-$TARGET.log"
+
+  security-rls-candidate-role-rls-real-postgres:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.security != 'none' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Source-bound RLS candidate unit and syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check packages/adapters/tenant-rls-role-candidate.mjs
+          node --check packages/adapters/subject-role-guard-candidate.mjs
+          node --check scripts/research/tenant-rls-role-candidate.mjs
+          node --check scripts/research/subject-jwt-sql-http-e2e.mjs
+          bash -n scripts/research/tenant-rls-role-e2e.sh
+          bash -n scripts/research/tenant-rls-runtime-e2e.sh
+          bash -n scripts/research/subject-role-guard-e2e.sh
+          node --test tests/research/tenant-rls-role-candidate.test.mjs tests/research/tenant-rls-runtime-routing.test.mjs tests/research/subject-role-guard-candidate.test.mjs tests/research/subject-jwt-sql-routing.test.mjs tests/research/tenant-maker-v07.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Emit canonical v0.7 TypeSpec, compiled IR and both generated RLS candidates
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.p2-role-rls.XXXXXXXX")"
+          echo "RLS_TMP=$TMP" >> "$GITHUB_ENV"
+          node scripts/research/state-only-operator-intake.mjs generate \
+            research/autonomous-engineering/samples/state-only-service-ticket-v07.json "$TMP/contract"
+          node scripts/research/state-only-operator-intake.mjs verify \
+            research/autonomous-engineering/samples/state-only-service-ticket-v07.json "$TMP/contract"
+          ./node_modules/.bin/tsp compile "$TMP/contract"
+          IR="$TMP/contract/tsp-output/@protocolia/compiler/ir.json"
+          OAPI="$TMP/contract/tsp-output/@typespec/openapi3/openapi.json"
+          node scripts/research/tenant-rls-role-candidate.mjs "$IR" "$TMP/rls.sql"
+          node packages/adapters/nest/generate.mjs "$IR" "$OAPI" "$TMP/nest"
+          node packages/adapters/modular/generate.mjs "$IR" "$OAPI" "$TMP/spring"
+          cmp "$TMP/rls.sql" "$TMP/nest/protocolia-tenant-rls-role-candidate.sql"
+          cmp "$TMP/rls.sql" "$TMP/spring/protocolia-tenant-rls-role-candidate.sql"
+          cmp "$TMP/nest/protocolia-subject-role-guard-candidate.sql" \
+              "$TMP/spring/protocolia-subject-role-guard-candidate.sql"
+          echo "PROTOCOLIA_S2_HUMAN_SQL_TARGET_PARITY_PASS"
+          if grep -E 'ENABLE ROW LEVEL SECURITY|FORCE ROW LEVEL SECURITY' \
+               "$TMP/nest/src/schema.sql" \
+               "$TMP/spring/src/main/resources/db/migration/V1__contract_baseline.sql"; then
+            echo "RLS candidate was silently activated in generated migrations" >&2
+            exit 1
+          fi
+          echo "PROTOCOLIA_RLS_CANDIDATE_TARGET_PARITY_PASS"
+      - name: Compile generated NestJS and Spring with opt-in SQL routing sources
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd "$RLS_TMP/nest" && npm install --ignore-scripts --no-audit --no-fund && npm run build)
+          (cd "$RLS_TMP/spring" && mvn --batch-mode --no-transfer-progress -DskipTests package)
+          echo "PROTOCOLIA_TENANT_SQL_ROUTING_TARGET_BUILD_PASS"
+      - name: Real disposable PostgreSQL 16 least-privilege SQL adversarial proof
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/research/tenant-rls-role-e2e.sh "$RLS_TMP/rls.sql" \
+            | tee "$RUNNER_TEMP/p2-role-rls.log"
+          grep -q 'PROTOCOLIA_ROLE_PINNED_RLS_DB_PROOF_PASS' \
+            "$RUNNER_TEMP/p2-role-rls.log"
+      - name: Real disposable PostgreSQL S2 four-human subject and maker audit proof
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/research/subject-role-guard-e2e.sh \
+            "$RLS_TMP/nest/src/schema.sql" \
+            "$RLS_TMP/nest/protocolia-tenant-rls-role-candidate.sql" \
+            "$RLS_TMP/nest/protocolia-subject-role-guard-candidate.sql" \
+            | tee "$RUNNER_TEMP/p2-human-subject.log"
+          grep -q 'PROTOCOLIA_S2_ROLE_PINNED_HUMAN_DB_PROOF_PASS' \
+            "$RUNNER_TEMP/p2-human-subject.log"
+          grep -q 'PROTOCOLIA_S2_LIVE_HUMAN_DB_REVOCATION_PASS' \
+            "$RUNNER_TEMP/p2-human-subject.log"
+      - name: Build independently generated NestJS and Spring application bundles
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$RLS_TMP/contract" --target nestjs --out "$RLS_TMP/ready-nest"
+          npm run app:build -- "$RLS_TMP/contract" --target modular-spring --out "$RLS_TMP/ready-spring"
+      - name: Real generated NestJS HTTP with tenant-pinned SQL roles and audit RLS
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/research/tenant-rls-runtime-e2e.sh "$RLS_TMP/ready-nest" nestjs \
+            | tee "$RUNNER_TEMP/p2-role-rls-http-nest.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_HTTP_POSTGRES_PROOF_PASS nestjs' \
+            "$RUNNER_TEMP/p2-role-rls-http-nest.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_STARTUP_REJECTED_PASS nestjs wrong-tenant-map' \
+            "$RUNNER_TEMP/p2-role-rls-http-nest.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_STARTUP_REJECTED_PASS nestjs audit-rls-disabled' \
+            "$RUNNER_TEMP/p2-role-rls-http-nest.log"
+      - name: Real generated Spring HTTP with tenant-pinned SQL roles and audit RLS
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          bash scripts/research/tenant-rls-runtime-e2e.sh "$RLS_TMP/ready-spring" modular-spring \
+            | tee "$RUNNER_TEMP/p2-role-rls-http-spring.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_HTTP_POSTGRES_PROOF_PASS modular-spring' \
+            "$RUNNER_TEMP/p2-role-rls-http-spring.log"
+      - name: Real JWT S2 four-human NestJS HTTP PostgreSQL conformance
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          node scripts/research/subject-jwt-sql-http-e2e.mjs "$RLS_TMP/ready-nest" nestjs \
+            | tee "$RUNNER_TEMP/p2-s2-jwt-nest.log"
+          grep -q 'PROTOCOLIA_S2_JWT_HUMAN_SQL_HTTP_PASS' "$RUNNER_TEMP/p2-s2-jwt-nest.log"
+          grep -q 'PROTOCOLIA_S2_LIVE_HUMAN_REVOCATION_PASS' "$RUNNER_TEMP/p2-s2-jwt-nest.log"
+          grep -q 'PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS nestjs maker' "$RUNNER_TEMP/p2-s2-jwt-nest.log"
+          grep -q 'PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS nestjs audit' "$RUNNER_TEMP/p2-s2-jwt-nest.log"
+      - name: Real JWT S2 four-human Spring HTTP PostgreSQL conformance
+        shell: bash
+        env:
+          PROTOCOLIA_ALLOW_DISPOSABLE_DB_TEST: 'true'
+        run: |
+          set -euo pipefail
+          node scripts/research/subject-jwt-sql-http-e2e.mjs "$RLS_TMP/ready-spring" modular-spring \
+            | tee "$RUNNER_TEMP/p2-s2-jwt-spring.log"
+          grep -q 'PROTOCOLIA_S2_JWT_HUMAN_SQL_HTTP_PASS' "$RUNNER_TEMP/p2-s2-jwt-spring.log"
+          grep -q 'PROTOCOLIA_S2_LIVE_HUMAN_REVOCATION_PASS' "$RUNNER_TEMP/p2-s2-jwt-spring.log"
+          grep -q 'PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS modular-spring maker' "$RUNNER_TEMP/p2-s2-jwt-spring.log"
+          grep -q 'PROTOCOLIA_S2_HUMAN_SQL_STARTUP_REJECTED_PASS modular-spring audit' "$RUNNER_TEMP/p2-s2-jwt-spring.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_STARTUP_REJECTED_PASS modular-spring wrong-tenant-map' \
+            "$RUNNER_TEMP/p2-role-rls-http-spring.log"
+          grep -q 'PROTOCOLIA_TENANT_S1_STARTUP_REJECTED_PASS modular-spring audit-rls-disabled' \
+            "$RUNNER_TEMP/p2-role-rls-http-spring.log"
+
+  security-p2-strict-grammar:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.security != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ['22', '24']
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Syntax and adversarial source/IR validation
+        run: |
+          node --check scripts/research/composable-operator-grammar.mjs
+          node --check scripts/research/composable-operator-intake.mjs
+          node --test tests/research/composable-operator-grammar.test.mjs
+
+  security-p2-generated-runtime:
+    needs: [scope, security-p2-strict-grammar]
+    if: ${{ needs.scope.outputs.security != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Generate and verify source-bounded contract without source edits
+        run: |
+          node scripts/research/composable-operator-intake.mjs generate research/autonomous-engineering/samples/composable-equipment-allocation.json .p2-ci-generated
+          node scripts/research/composable-operator-intake.mjs verify research/autonomous-engineering/samples/composable-equipment-allocation.json .p2-ci-generated
+      - name: Generate independent ${{ matrix.target }} application
+        run: npm run app:build -- .p2-ci-generated --target ${{ matrix.target }} --out "${{ runner.temp }}/p2-app"
+      - name: Verify real PostgreSQL race, unique terminal decision and compensation
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:test -- "${{ runner.temp }}/p2-app" | tee "${{ runner.temp }}/p2-conformance.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "${{ runner.temp }}/p2-conformance.log"
+
+  security-r2-signature-and-boundary:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.security == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check scripts/research/signed-decision-approval.mjs
+      - run: node --test tests/research/signed-decision-approval.test.mjs
+      - run: node --test tests/research/chat-agent-pilot.test.mjs tests/research/intake-to-typespec.test.mjs
+
+  security-r2-typed-state-review-independent-e2e:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.security == 'full' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Source-bounded review IR and adversarial tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          node --check scripts/research/typed-review-workflow.mjs
+          node --check scripts/research/review-workflow-intake.mjs
+          node --check packages/cli/conformance.mjs
+          node --test tests/research/typed-review-workflow.test.mjs
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Compile typed workflow and check transitions in canonical IR
+        shell: bash
+        run: |
+          set -euo pipefail
+          ROOT="$(mktemp -d "$PWD/.p2-review.XXXXXXXX")"
+          echo "REVIEW_TMP=$ROOT" >> "$GITHUB_ENV"
+          node scripts/research/review-workflow-intake.mjs generate \
+            research/autonomous-engineering/samples/review-workflow-source.json "$ROOT/contract"
+          node scripts/research/review-workflow-intake.mjs verify \
+            research/autonomous-engineering/samples/review-workflow-source.json "$ROOT/contract"
+          ./node_modules/.bin/tsp compile "$ROOT/contract"
+          export REVIEW_TMP="$ROOT"
+          node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import {readFileSync} from "node:fs";
+          const ir=JSON.parse(readFileSync(process.env.REVIEW_TMP+
+            "/contract/tsp-output/@protocolia/compiler/ir.json"));
+          assert.deepEqual(ir.entities.map(e=>e.name),["ReviewCase"]);
+          const graph=ir.operations.filter(op=>op.behavior.kind==="transition");
+          assert.equal(graph.length,3);
+          assert.deepEqual(graph.map(o=>[o.name,o.behavior.from,o.behavior.to]).sort((a,b)=>a[0].localeCompare(b[0])),[
+            ["approveReviewCase","in_review","approved"],
+            ["rejectReviewCase","in_review","rejected"],
+            ["submitReviewCase","drafted","in_review"]
+          ]);
+          for(const t of graph){
+            assert.equal(t.behavior.field,"state");
+            assert.deepEqual(t.behavior.audit,["state"]);
+            assert.equal(t.behavior.reserve,undefined);
+            assert.equal(t.behavior.release,undefined);
+          }
+          JS
+      - name: Passport preserves source and unanswered human decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$REVIEW_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$REVIEW_TMP/contract/requirements.json" \
+            --decisions "$REVIEW_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/review-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$REVIEW_TMP/contract/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$REVIEW_TMP/contract/requirements.json" \
+            --decisions "$REVIEW_TMP/contract/decisions.json" \
+            --out "$RUNNER_TEMP/review-passport"
+          grep -q "WF-Q01" "$RUNNER_TEMP/review-passport/docs/domain/decisions.md"
+      - name: Real HTTP and PostgreSQL CAS contention for both decision branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$REVIEW_TMP/contract" --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/review-case-${{ matrix.target }}"
+          npm run app:test -- "$RUNNER_TEMP/review-case-${{ matrix.target }}" \
+            | tee "$RUNNER_TEMP/review-case-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_REVIEW_FORK_CONFORMANCE_PASS' \
+            "$RUNNER_TEMP/review-case-${{ matrix.target }}.log"
+          grep -q 'PROTOCOLIA_STATEFUL_CONFORMANCE_PASS' \
+            "$RUNNER_TEMP/review-case-${{ matrix.target }}.log"
+          echo "P2_REVIEW_STATE_E2E_PASS ${{ matrix.target }}"
+
+  provider-cross-language-envelope-and-generated-app:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.provider != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Verify strict raw-body HMAC and adversarial Node vectors
+        run: node --experimental-strip-types --test tests/vnext/provider-webhook-envelope.test.mjs
+      - name: Verify identical Java cryptographic fixture and rejection vectors
+        run: |
+          mkdir -p "${{ runner.temp }}/provider-proof-classes"
+          javac -d "${{ runner.temp }}/provider-proof-classes" \
+            packages/adapters/modular/templates/ProviderWebhookVerifier.java \
+            tests/vnext/ProviderWebhookVerifierTest.java
+          java -cp "${{ runner.temp }}/provider-proof-classes" \
+            dev.protocolia.modular.ProviderWebhookVerifierTest
+      - name: Unit-check opt-in provider inbox schema and fail-closed contracts
+        run: node --test tests/vnext/provider-envelope-inbox.test.mjs tests/vnext/provider-journal-upgrade.test.mjs tests/vnext/provider-journal-runtime-isolation.test.mjs
+      - name: Validate pinned one-shot migrator and ingress Compose isolation contracts
+        run: node --test tests/vnext/runtime-stage.test.mjs
+      - name: Verify exact, provider-neutral exported receipt snapshots
+        run: node --test tests/vnext/provider-statement-export.test.mjs tests/vnext/provider-statement-reconciliation.test.mjs tests/vnext/provider-statement-multi-anomaly.test.mjs tests/vnext/provider-statement-input.test.mjs tests/vnext/provider-statement-cli.test.mjs
+      - name: Generate independent target from unchanged canonical workshop TypeSpec
+        run: npm run app:build -- examples/vnext/workshop-itemized-guard --target ${{ matrix.target }} --out "${{ runner.temp }}/provider-preflight-app"
+      - name: Real PostgreSQL and HTTP generated conformance, no provider calls
+        run: npm run app:test -- "${{ runner.temp }}/provider-preflight-app"
+      - name: Real PostgreSQL concurrent replay and rollback in generated target
+        run: node scripts/vnext/probe-provider-inbox.mjs "${{ runner.temp }}/provider-preflight-app"
+      - name: Real sandbox signed HTTP ingress, replay and PostgreSQL assertions
+        run: node scripts/vnext/probe-provider-http.mjs "${{ runner.temp }}/provider-preflight-app"
+
+  cocome-cocome-enterprise-integrated:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.cocome != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run build:vnext
+      - run: node_modules/.bin/tsp compile examples/vnext/cocome-enterprise-integrated
+      - run: node scripts/vnext/probe-enterprise-composition-preflight.mjs examples/vnext/cocome-enterprise-integrated/tsp-output
+      - run: npm run app:build -- examples/vnext/cocome-enterprise-integrated --target ${{ matrix.target }} --out "${{ runner.temp }}/cocome-enterprise-integrated" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-cocome-disposable.mjs "${{ runner.temp }}/cocome-enterprise-integrated" enterprise-integrated
+
+  external-inventory:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.external != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/odin-inventory --target ${{ matrix.target }} --out "${{ runner.temp }}/inventory" --passport --passport-requirements examples/vnext/odin-inventory-context/requirements.json --passport-decisions examples/vnext/odin-inventory-context/decisions.json
+      - run: npm run app:test -- "${{ runner.temp }}/inventory"
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/probe-external-inventory.mjs "${{ runner.temp }}/inventory"
+
+  open311-holdout:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.external == 'full' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - if: github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain'
+        run: git diff --exit-code 59e5d59c38cf003a87d3432fed6f2789e8cfd296 HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - name: Build from contract
+        env:
+          FROZEN_HOLDOUT: ${{ github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain' }}
+        shell: bash
+        run: |
+          start=$(date +%s)
+          npm run app:build -- examples/vnext/open311-holdout --target ${{ matrix.target }} --out "${{ runner.temp }}/open311" --passport
+          elapsed=$(($(date +%s)-start))
+          if [ "$FROZEN_HOLDOUT" = true ]; then
+            node scripts/vnext/measure-open311-holdout.mjs "${{ runner.temp }}/open311" "${{ runner.temp }}/metrics.json" "$elapsed"
+          fi
+      - if: github.ref_name == 'experiment/open311-frozen-toolchain' || github.head_ref == 'experiment/open311-frozen-toolchain'
+        uses: actions/upload-artifact@v4
+        with:
+          name: open311-metrics-${{ matrix.target }}
+          path: ${{ runner.temp }}/metrics.json
+          if-no-files-found: error
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Stage and archive runnable app
+        shell: bash
+        run: |
+          node scripts/vnext/package-open311-handoff.mjs "${{ runner.temp }}/open311" "${{ runner.temp }}/handoff/app"
+          tar -C "${{ runner.temp }}/handoff" -czf "${{ runner.temp }}/open311-${{ matrix.target }}.tar.gz" app
+          cd "${{ runner.temp }}"
+          sha256sum "open311-${{ matrix.target }}.tar.gz" > "open311-${{ matrix.target }}.sha256"
+          sha256sum --check "open311-${{ matrix.target }}.sha256"
+          mkdir unpacked
+          tar -C unpacked -xzf "open311-${{ matrix.target }}.tar.gz"
+      - run: node scripts/vnext/run-open311-disposable.mjs "${{ runner.temp }}/unpacked/app"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: open311-demo-${{ matrix.target }}
+          path: |
+            ${{ runner.temp }}/open311-${{ matrix.target }}.tar.gz
+            ${{ runner.temp }}/open311-${{ matrix.target }}.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  details-versioned-versioned-document:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.details == 'full' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Compile TypeSpec and prove @versionedDetails contract
+        run: |
+          npm run build:vnext
+          node --test tests/vnext/dynamic-order-versioned.test.mjs
+      - name: Generate app from @versionedDetails TypeSpec contract
+        run: npm run app:build -- examples/vnext/dynamic-order-versioned --target ${{ matrix.target }} --out "${RUNNER_TEMP}/b17-versioned"
+      # The generic app:test runner exercises legacy non-versioned HTTP POST/PATCH.
+      # This fixture requires a strict If-Match header; use the comprehensive
+      # versioned live HTTP/PostgreSQL oracle below instead.
+      - name: Install pinned Chromium for generated React conformance
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Prove CAS and generated React UI on PostgreSQL + mobile Chromium
+        run: node scripts/vnext/probe-versioned-order-http.mjs "${RUNNER_TEMP}/b17-versioned"
+      - name: Retain generated mobile UI evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: b17-versioned-react-${{ matrix.target }}
+          path: ${{ runner.temp }}/b17-versioned/b17-versioned-mobile.png
+          if-no-files-found: ignore
+          retention-days: 7
+
+  details-append-bounded-append:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.details != 'none' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci
+      - name: Compile TypeSpec and validate B12-B16 invariants
+        run: |
+          npm run build:vnext
+          node --test tests/vnext/dynamic-order-details.test.mjs tests/vnext/dynamic-order-read.test.mjs tests/vnext/dynamic-order-lifecycle.test.mjs tests/vnext/dynamic-order-multi-edit.test.mjs tests/vnext/dynamic-order-audited-append.test.mjs
+      - name: Generate app from existing TypeSpec contract
+        run: npm run app:build -- examples/vnext/dynamic-order-audited-append --target ${{ matrix.target }} --out "${RUNNER_TEMP}/b17-app"
+      - name: Build generated app and exercise PostgreSQL conformance
+        run: npm run app:test -- "${RUNNER_TEMP}/b17-app"
+      - name: Install pinned Chromium
+        run: |
+          npm install --no-save --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+      - name: Prove 20-row bound, last-slot contention and B16 UI regressions
+        run: node scripts/vnext/probe-dynamic-order-multi-edit-http.mjs "${RUNNER_TEMP}/b17-app"
+
+
+  credit-repayment-native:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16.15-alpine
+        env:
+          POSTGRES_PASSWORD: disposable-atomic-native
+          POSTGRES_DB: boundary
+        options: >-
+          --health-cmd "pg_isready -U postgres -d boundary"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+        ports:
+          - 5432/tcp
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run build:vnext
+      - name: Verify actual compiler and relationship-checked SQL
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node scripts/vnext/probe-credit-repayment-native.mjs
+
+  credit-repayment-runtime:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.credit != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-repayment-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-repayment" --passport
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - run: node scripts/vnext/run-credit-repayment-disposable.mjs "${{ runner.temp }}/credit-repayment"
+
+  integration-gate:
+    name: integration-gate
+    runs-on: ubuntu-latest
+    if: ${{ always() }}
+    needs: [scope, credit-repayment-native, credit-repayment-runtime, credit-foundation-oracle, credit-foundation-foundation, credit-foundation-exact-table, credit-append-native, credit-append-runtime, credit-composed-native, credit-composed-runtime, workshop-receipts-real-payment-guard, workshop-lines-generated-itemized-acceptance, workshop-lines-verified-source-bundle, security-jwt-real-human-jwt-postgres, security-rls-candidate-role-rls-real-postgres, security-p2-strict-grammar, security-p2-generated-runtime, security-r2-signature-and-boundary, security-r2-typed-state-review-independent-e2e, provider-cross-language-envelope-and-generated-app, cocome-cocome-enterprise-integrated, external-inventory, open311-holdout, details-versioned-versioned-document, details-append-bounded-append]
+    steps:
+      - name: Require every selected job to pass
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          node - <<'NODE'
+          const results = JSON.parse(process.env.RESULTS);
+          const required = [{"id":"credit-repayment-native","group":"credit","level":"smoke"},{"id":"credit-repayment-runtime","group":"credit","level":"smoke"},{"id":"credit-foundation-oracle","group":"credit","level":"full"},{"id":"credit-foundation-foundation","group":"credit","level":"full"},{"id":"credit-foundation-exact-table","group":"credit","level":"smoke"},{"id":"credit-append-native","group":"credit","level":"smoke"},{"id":"credit-append-runtime","group":"credit","level":"full"},{"id":"credit-composed-native","group":"credit","level":"smoke"},{"id":"credit-composed-runtime","group":"credit","level":"smoke"},{"id":"workshop-receipts-real-payment-guard","group":"workshop","level":"full"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop","level":"smoke"},{"id":"workshop-lines-verified-source-bundle","group":"workshop","level":"full"},{"id":"security-jwt-real-human-jwt-postgres","group":"security","level":"full"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security","level":"smoke"},{"id":"security-p2-strict-grammar","group":"security","level":"smoke"},{"id":"security-p2-generated-runtime","group":"security","level":"smoke"},{"id":"security-r2-signature-and-boundary","group":"security","level":"full"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security","level":"full"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider","level":"smoke"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome","level":"smoke"},{"id":"external-inventory","group":"external","level":"smoke"},{"id":"open311-holdout","group":"external","level":"full"},{"id":"details-versioned-versioned-document","group":"details","level":"full"},{"id":"details-append-bounded-append","group":"details","level":"smoke"}];
+          if (results.scope.result !== 'success') throw Error('Scope selection failed');
+          for (const {id,group,level} of required) {
+            const selected = results.scope.outputs[group];
+            if (!['none','smoke','full'].includes(selected)) throw Error('Missing selection: '+group);
+            const expected = (selected === 'full' || (selected === 'smoke' && level === 'smoke')) ? 'success' : 'skipped';
+            if (results[id]?.result !== expected) throw Error(id+' expected '+expected+', got '+results[id]?.result);
+          }
+          console.log('All selected integration jobs passed; unselected jobs explicitly skipped.');
+          NODE

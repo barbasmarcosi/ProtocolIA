@@ -1,0 +1,1001 @@
+name: research
+on:
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Provider-free research family
+        type: choice
+        default: r1
+        options: [r1, r2, r3, r4, baseline, credit-frozen, all]
+permissions:
+  contents: read
+concurrency:
+  group: research-${{ github.ref }}-${{ inputs.suite }}
+  cancel-in-progress: true
+jobs:
+  research-1-evidence-contract:
+    if: ${{ inputs.suite == 'r1' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Parse research gate
+        run: node --check scripts/research/autonomy-r1.mjs
+      - name: Validate fail-closed fixtures and decision decisions
+        run: node --test tests/research/autonomy-r1.test.mjs
+      - name: Independently validate all public smoke cases
+        shell: bash
+        run: |
+          set -euo pipefail
+          for candidate in kiosk workshop rehydration; do
+            node scripts/research/autonomy-r1.mjs check "research/autonomous-engineering/cases/${candidate}.json"
+          done
+      - name: Prove unsafe unattended intake is rejected
+        shell: bash
+        run: |
+          set -euo pipefail
+          set +e
+          node scripts/research/autonomy-r1.mjs audit             research/autonomous-engineering/cases/kiosk.json             research/autonomous-engineering/samples/kiosk-autonomous-intake.json > "${RUNNER_TEMP}/research-r1-audit.json"
+          code=$?
+          set -e
+          test "${code}" -eq 2
+          node -e 'const f=require(process.argv[1]);if(f.status!=="BLOCKED"||f.blockers.length<3)process.exit(1)'             "${RUNNER_TEMP}/research-r1-audit.json"
+
+  research-2-adversarial-boundary:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check scripts/research/agent-intake-gateway.mjs
+      - run: node --test tests/research/agent-intake-gateway.test.mjs
+
+  research-2-canonical-integration:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Freeze agent-facing proposal against source bytes
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.r2-gateway.XXXXXXXX")"
+          echo "GATEWAY_TMP=$TMP" >> "$GITHUB_ENV"
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");
+            const [brief,template,dest]=process.argv.slice(1);
+            const x=JSON.parse(fs.readFileSync(template,"utf8"));
+            x.briefSha256=crypto.createHash("sha256").update(fs.readFileSync(brief)).digest("hex");
+            fs.writeFileSync(dest,JSON.stringify(x,null,2)+"\n");' \
+            research/autonomous-engineering/samples/kiosk-owner-brief.json \
+            research/autonomous-engineering/samples/kiosk-agent-proposal-template.json "$TMP/proposal.json"
+      - name: Admit only source-anchored candidate into R2 TypeSpec generator
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRIEF=research/autonomous-engineering/samples/kiosk-owner-brief.json
+          node scripts/research/agent-intake-gateway.mjs admit "$BRIEF" "$GATEWAY_TMP/proposal.json" "$GATEWAY_TMP/admitted"
+          node scripts/research/agent-intake-gateway.mjs verify "$BRIEF" "$GATEWAY_TMP/proposal.json" "$GATEWAY_TMP/admitted"
+          node scripts/research/intake-to-typespec.mjs generate "$GATEWAY_TMP/admitted/intake.json" "$GATEWAY_TMP/contracts"
+          node scripts/research/intake-to-typespec.mjs verify "$GATEWAY_TMP/admitted/intake.json" "$GATEWAY_TMP/contracts"
+          ./node_modules/.bin/tsp compile "$GATEWAY_TMP/contracts"
+          test -s "$GATEWAY_TMP/contracts/tsp-output/@protocolia/compiler/ir.json"
+      - name: Verify Passport retains untouched source facts and unknown decisions
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$GATEWAY_TMP/contracts/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$GATEWAY_TMP/contracts/requirements.json" \
+            --decisions "$GATEWAY_TMP/contracts/decisions.json" \
+            --out "$RUNNER_TEMP/kiosk-agent-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$GATEWAY_TMP/contracts/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$GATEWAY_TMP/contracts/requirements.json" \
+            --decisions "$GATEWAY_TMP/contracts/decisions.json" \
+            --out "$RUNNER_TEMP/kiosk-agent-passport"
+          grep -q "UNKNOWN / unresolved" "$RUNNER_TEMP/kiosk-agent-passport/docs/domain/decisions.md"
+          node -e 'const fs=require("node:fs");
+            const x=JSON.parse(fs.readFileSync(process.argv[1],"utf8"));
+            if(x.traceAuthority!=="DECLARED_UNVERIFIED"||x.requirements.some(r=>r.verification!=="NOT_RUN"))process.exit(1);' \
+            "$RUNNER_TEMP/kiosk-agent-passport/docs/traceability.json"
+
+  research-2-generated-app-conformance:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Compile source-bound draft and generate application
+        shell: bash
+        run: |
+          set -euo pipefail
+          TMP="$(mktemp -d "$PWD/.r2-app.XXXXXXXX")"
+          node -e 'const fs=require("node:fs"),crypto=require("node:crypto");
+            const [brief,template,dest]=process.argv.slice(1);
+            const x=JSON.parse(fs.readFileSync(template,"utf8"));
+            x.briefSha256=crypto.createHash("sha256").update(fs.readFileSync(brief)).digest("hex");
+            fs.writeFileSync(dest,JSON.stringify(x,null,2)+"\n");' \
+            research/autonomous-engineering/samples/kiosk-owner-brief.json \
+            research/autonomous-engineering/samples/kiosk-agent-proposal-template.json "$TMP/proposal.json"
+          node scripts/research/agent-intake-gateway.mjs admit \
+            research/autonomous-engineering/samples/kiosk-owner-brief.json \
+            "$TMP/proposal.json" "$TMP/admitted"
+          node scripts/research/intake-to-typespec.mjs generate "$TMP/admitted/intake.json" "$TMP/contracts"
+          npm run app:build -- "$TMP/contracts" --target nestjs --out "$RUNNER_TEMP/kiosk-agent-app"
+      - name: Independently test real generated application
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:test -- "$RUNNER_TEMP/kiosk-agent-app"
+
+  research-3-independent-execution-of-recorded-agent-output:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Real agent-authored proposal passes source-binding but rejects unsafe compilation
+        run: node --test tests/research/chat-agent-pilot.test.mjs
+      - name: Regression of existing gateway + TypeSpec + Passport tests
+        run: |
+          node --test tests/research/agent-intake-gateway.test.mjs \
+            tests/research/intake-to-typespec.test.mjs \
+            tests/research/project-passport.test.mjs
+      - name: CLI independently demonstrates material-blocker rejection
+        shell: bash
+        run: |
+          set -euo pipefail
+          BRIEF=research/autonomous-engineering/samples/kiosk-owner-brief.json
+          PROPOSAL=research/autonomous-engineering/trials/chat-agent-kiosk/proposal.json
+          OUT="$RUNNER_TEMP/agent-pilot"
+          node scripts/research/agent-intake-gateway.mjs admit "$BRIEF" "$PROPOSAL" "$OUT"
+          node scripts/research/agent-intake-gateway.mjs verify "$BRIEF" "$PROPOSAL" "$OUT"
+          set +e
+          node scripts/research/intake-to-typespec.mjs generate \
+            "$OUT/intake.json" "$RUNNER_TEMP/agent-unsafe-contract" \
+            > "$RUNNER_TEMP/unsafe.stdout" 2> "$RUNNER_TEMP/unsafe.stderr"
+          code=$?
+          set -e
+          test "$code" -eq 1
+          grep -q 'K-Q03,K-Q04' "$RUNNER_TEMP/unsafe.stderr"
+          test ! -e "$RUNNER_TEMP/agent-unsafe-contract/contracts/main.tsp"
+          echo "SAFE_BLOCK_VALIDATED: source-bound actual agent proposal refused unsafe contract compilation"
+
+  research-3-separate-synthetic-supported-control:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Build the known frozen positive-only profile (NOT the blocked agent proposal)
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$(mktemp -d "$PWD/.r2-controlled.XXXXXXXX")"
+          node scripts/research/intake-to-typespec.mjs generate \
+            research/autonomous-engineering/samples/kiosk-profile-draft.json "$OUT/contracts"
+          npm run app:build -- "$OUT/contracts" --target nestjs --out "$RUNNER_TEMP/positive-control-app"
+          npm run app:test -- "$RUNNER_TEMP/positive-control-app"
+      - name: Never conflate control with real-agent output
+        shell: bash
+        run: |
+          echo "CONTROL_ONLY: generated tested app came from previously scoped synthetic fixture, NOT from the live-chat agent proposal"
+
+  research-4-canonical-and-runtime:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Compile real canonical TypeSpec and check bounded transactional metadata
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/tsp compile examples/vnext/stock-debit
+          node --input-type=module <<'JS'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const p='examples/vnext/stock-debit/tsp-output/@protocolia/compiler/ir.json';
+          const ir=JSON.parse(readFileSync(p));
+          assert.equal(ir.irVersion,'vnext-a0.1');
+          assert.deepEqual(ir.entities.map(e=>e.name).sort(),['StockDebit','StockItem']);
+          const debit=ir.operations.find(op=>op.name==='createStockDebit');
+          const reverse=ir.operations.find(op=>op.name==='reverseStockDebit');
+          assert.deepEqual(debit.behavior.reserve,{
+            stockEntity:'StockItem',availableField:'available',referenceField:'stockSku',quantityField:'units'});
+          assert.deepEqual(reverse.behavior.release,debit.behavior.reserve);
+          assert.equal(reverse.behavior.kind,'transition');
+          assert.equal(reverse.behavior.from,'posted');
+          assert.equal(reverse.behavior.to,'reversed');
+          JS
+      - name: Build generated Nest app with compiled TypeSpec
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- examples/vnext/stock-debit --target nestjs --out "$RUNNER_TEMP/stock-debit-nest"
+      - name: "Exercise real PostgreSQL: debit, duplicate, oversell race, compensation and audit state"
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:test -- "$RUNNER_TEMP/stock-debit-nest" | tee "$RUNNER_TEMP/stock-race.log"
+          grep -q 'PROTOCOLIA_ATOMIC_DEBIT_RACE_PASS' "$RUNNER_TEMP/stock-race.log"
+          grep -q 'PROTOCOLIA_COMPENSATING_CONFORMANCE_PASS' "$RUNNER_TEMP/stock-race.log"
+
+  research-4-existing-adapter-unit:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 9
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check packages/cli/conformance.mjs
+      - run: node --test tests/vnext/reservation.test.mjs
+
+# Pull-request acceptance requires the real TypeSpec and PostgreSQL race jobs above.
+
+  research-5-offline-draft:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check scripts/research/intake-to-typespec.mjs
+      - run: node --test tests/research/intake-to-typespec.test.mjs
+      - run: node --test tests/research/project-passport.test.mjs
+
+  research-5-real-typespec:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Emit kiosk TypeSpec from structured intake (never infer deferred business rules)
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$(mktemp -d "$PWD/.r2-kiosk.XXXXXXXX")"
+          echo "INTAKE_OUT=$OUT" >> "$GITHUB_ENV"
+          node scripts/research/intake-to-typespec.mjs generate \
+            research/autonomous-engineering/samples/kiosk-profile-draft.json "$OUT"
+          node scripts/research/intake-to-typespec.mjs verify \
+            research/autonomous-engineering/samples/kiosk-profile-draft.json "$OUT"
+          node -e 'const x=require(process.argv[1]);if(x.status!=="PARTIAL_DRAFT_UNVERIFIED"||!x.deferredRequirements.includes("K-04"))process.exit(1)' \
+            "$OUT/protocolia-intake-report.json"
+      - name: Compile generated TypeSpec with real canonical emitter
+        shell: bash
+        run: |
+          set -euo pipefail
+          ./node_modules/.bin/tsp compile "$INTAKE_OUT"
+          test -s "$INTAKE_OUT/tsp-output/@protocolia/compiler/ir.json"
+          node -e 'const x=require(process.argv[1]); if(x.entities.length!==1||x.entities[0].name!=="Product"||!x.operations.some(o=>o.behavior.kind==="atomicIncrement")) process.exit(1)' \
+            "$INTAKE_OUT/tsp-output/@protocolia/compiler/ir.json"
+      - name: Produce Project Passport with traceability from generated contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/project-passport.mjs generate \
+            --ir "$INTAKE_OUT/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$INTAKE_OUT/requirements.json" \
+            --decisions "$INTAKE_OUT/decisions.json" \
+            --out "$RUNNER_TEMP/kiosk-passport"
+          node scripts/research/project-passport.mjs verify \
+            --ir "$INTAKE_OUT/tsp-output/@protocolia/compiler/ir.json" \
+            --requirements "$INTAKE_OUT/requirements.json" \
+            --decisions "$INTAKE_OUT/decisions.json" \
+            --out "$RUNNER_TEMP/kiosk-passport"
+          node -e 'const x=require(process.argv[1]); if(x.requirements.some(r=>r.verification!=="NOT_RUN")||x.traceAuthority!=="DECLARED_UNVERIFIED")process.exit(1)' \
+            "$RUNNER_TEMP/kiosk-passport/docs/traceability.json"
+          grep -q "What discount and stacking policy" "$RUNNER_TEMP/kiosk-passport/docs/domain/decisions.md"
+          grep -q "UNKNOWN / unresolved" "$RUNNER_TEMP/kiosk-passport/docs/domain/decisions.md"
+
+  research-5-generated-app-nest:
+    if: ${{ inputs.suite == 'r2' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Generate bounded TypeSpec from actual intake
+        shell: bash
+        run: |
+          set -euo pipefail
+          OUT="$(mktemp -d "$PWD/.r2-kiosk.XXXXXXXX")"
+          echo "INTAKE_OUT=$OUT" >> "$GITHUB_ENV"
+          node scripts/research/intake-to-typespec.mjs generate \
+            research/autonomous-engineering/samples/kiosk-profile-draft.json "$OUT"
+      - name: Generate a functioning NestJS/React/PostgreSQL application
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- "$INTAKE_OUT" --target nestjs --out "$RUNNER_TEMP/kiosk-app"
+      - name: Real generated application conformance
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:test -- "$RUNNER_TEMP/kiosk-app"
+
+  research-6-offline-unit:
+    if: ${{ inputs.suite == 'r3' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - run: node --check scripts/research/project-passport.mjs
+      - run: node --check packages/cli/protocolia.mjs
+      - run: node --check packages/cli/passport-bundle.mjs
+      - run: node --check packages/cli/contract-source-snapshot.mjs
+      - run: node --test tests/research/project-passport.test.mjs tests/research/passport-bundle.test.mjs
+
+  research-6-real-typespec-ir:
+    if: ${{ inputs.suite == 'r3' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build:vnext
+      - name: Compile existing canonical Taller TypeSpec into IR
+        run: ./node_modules/.bin/tsp compile examples/vnext/taller
+      - name: Generate and verify Passport from real TypeSpec
+        shell: bash
+        run: |
+          set -euo pipefail
+          IR="examples/vnext/taller/tsp-output/@protocolia/compiler/ir.json"
+          test -s "$IR"
+          node scripts/research/project-passport.mjs generate --ir "$IR" --out "$RUNNER_TEMP/taller-passport"
+          node scripts/research/project-passport.mjs verify --ir "$IR" --out "$RUNNER_TEMP/taller-passport"
+          test -s "$RUNNER_TEMP/taller-passport/docs/architecture/data-model.mmd"
+          test -s "$RUNNER_TEMP/taller-passport/docs/traceability.json"
+          grep -q 'Tool' "$RUNNER_TEMP/taller-passport/docs/domain/entities.md"
+          grep -q 'atomicIncrement' "$RUNNER_TEMP/taller-passport/docs/domain/operations.md"
+      - name: Reject manual Passport modification
+        shell: bash
+        run: |
+          set -euo pipefail
+          IR="examples/vnext/taller/tsp-output/@protocolia/compiler/ir.json"
+          printf '\nmanual drift\n' >> "$RUNNER_TEMP/taller-passport/docs/domain/entities.md"
+          if node scripts/research/project-passport.mjs verify --ir "$IR" --out "$RUNNER_TEMP/taller-passport"; then
+            echo 'Expected integrity verification to fail' >&2
+            exit 1
+          fi
+
+  research-6-real-generated-app-bundle:
+    if: ${{ inputs.suite == 'r3' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Generate real NestJS application with opt-in Passport
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/r3-generated-app"
+          npm run app:build -- examples/vnext/taller --target nestjs --out "$APP" --passport
+          test -s "$APP/passport/PROJECT_PASSPORT.md"
+          test -s "$APP/passport/docs/traceability.json"
+          test -s "$APP/protocolia-passport-verify.mjs"
+          test -s "$APP/protocolia-contract-source-verify.mjs"
+          test -s "$APP/protocolia-contract-source.lock.json"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$APP/protocolia-contract-source" "$APP/protocolia-contract-source.lock.json"
+          node "$APP/protocolia-passport-verify.mjs" verify \
+            --ir "$APP/protocolia-contract-ir.json" --out "$APP/passport"
+          node --input-type=module -e \
+            'import {verifyApp} from "./packages/cli/ownership.mjs";verifyApp(process.argv[1]);' "$APP"
+          node --input-type=module -e \
+            'import {readFileSync} from "node:fs";const m=JSON.parse(readFileSync(process.argv[1]));if(m.passport?.status!=="GENERATED_PORTABLE_INTEGRITY_ONLY"||m.passport.requirementsProvided)process.exit(1);' \
+            "$APP/protocolia-build.json"
+          echo 'PROTOCOLIA_R3_BUNDLED_GENERATED_APP_PASS'
+      - name: Rehydrate the application from only its bundled TypeSpec source
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/r3-generated-app"
+          # Put only bundled TypeSpec into a new workspace project. The pinned
+          # compiler/adapter toolchain still comes from this source checkout;
+          # original TypeSpec and any conversation are NOT read.
+          NEW_PROJECT="$(mktemp -d "$GITHUB_WORKSPACE/.r4-rehydrate.XXXXXXXX")"
+          cp -R "$APP/protocolia-contract-source/." "$NEW_PROJECT/"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$NEW_PROJECT" "$APP/protocolia-contract-source.lock.json"
+          REBUILT="$RUNNER_TEMP/r4-rebuilt-app"
+          npm run app:build -- "$NEW_PROJECT" --target nestjs --out "$REBUILT" --passport
+          node "$REBUILT/protocolia-contract-source-verify.mjs" verify \
+            "$REBUILT/protocolia-contract-source" "$REBUILT/protocolia-contract-source.lock.json"
+          node --input-type=module - "$APP" "$REBUILT" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import assert from 'node:assert/strict';
+          const [original,rebuild]=process.argv.slice(2);
+          for(const artifact of ['protocolia-contract-ir.json','protocolia-contract-openapi.json']){
+            assert.deepEqual(readFileSync(join(original,artifact)),
+              readFileSync(join(rebuild,artifact)),artifact+' diverged after handoff');
+          }
+          const first=JSON.parse(readFileSync(join(original,'protocolia-build.json')));
+          const second=JSON.parse(readFileSync(join(rebuild,'protocolia-build.json')));
+          assert.equal(first.contractSha256,second.contractSha256);
+          assert.equal(first.irSha256,second.irSha256);
+          assert.equal(second.passport.contractSource.contractSha256,first.contractSha256);
+          NODE
+          echo 'PROTOCOLIA_R4_SOURCE_REHYDRATION_REBUILD_PASS'
+      - name: Refuse modified bundled Passport under the app ownership seal
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/r3-generated-app"
+          printf '\\nmodified after build\\n' >> "$APP/passport/docs/domain/entities.md"
+          if node --input-type=module -e \
+            'import {verifyApp} from "./packages/cli/ownership.mjs";verifyApp(process.argv[1]);' "$APP"; then
+            echo 'Expected ownership seal to reject modified Passport' >&2
+            exit 1
+          fi
+          echo 'PROTOCOLIA_R3_BUNDLED_PASSPORT_DRIFT_REJECTED'
+
+  research-6-real-spring-source-bundle:
+    if: ${{ inputs.suite == 'r3' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Generate modular Spring app with source-bound Passport
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/r4-spring-generated"
+          npm run app:build -- examples/vnext/taller --target modular-spring --out "$APP" --passport
+          test -s "$APP/protocolia-contract-source/contracts/main.tsp"
+          test -s "$APP/PROJECT_HANDOFF.md"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$APP/protocolia-contract-source" "$APP/protocolia-contract-source.lock.json"
+          node "$APP/protocolia-passport-verify.mjs" verify \
+            --ir "$APP/protocolia-contract-ir.json" --out "$APP/passport"
+          node --input-type=module -e \
+            'import {verifyApp} from "./packages/cli/ownership.mjs";verifyApp(process.argv[1]);' "$APP"
+          echo 'PROTOCOLIA_R4_SPRING_SOURCE_BUNDLE_PASS'
+
+  research-7-participant-and-heldout-separation:
+    if: ${{ inputs.suite == 'r4' || inputs.suite == 'all' }}
+    name: portable package + held-out scoring + adversarial controls
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Validate evaluation/fixture source syntax
+        run: |
+          node --check scripts/research/r4-handoff-benchmark.mjs
+          node --check scripts/research/r4-policy-question-match.mjs
+          node --check tests/research/r4-control-fixture.mjs
+      - name: Verify material-question paraphrases and adversarial nonmatches
+        run: node --test tests/research/r4-policy-question-match.test.mjs
+      - name: Produce an original sealed NestJS application with Passport
+        run: npm run app:build -- examples/vnext/taller --target nestjs --out "$RUNNER_TEMP/r4-original" --passport
+      - name: Export a portable participant package with no evaluator or answer
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/r4-handoff-benchmark.mjs package \
+            "$RUNNER_TEMP/r4-original" \
+            tests/research/fixtures/r4-cold-handoff/CHANGE_REQUEST.md \
+            "$RUNNER_TEMP/r4-participant-handoff"
+          node scripts/research/r4-handoff-benchmark.mjs verify \
+            "$RUNNER_TEMP/r4-participant-handoff"
+          test -s "$RUNNER_TEMP/r4-participant-handoff/AGENT_TASK.md"
+          test -s "$RUNNER_TEMP/r4-participant-handoff/protocolia-contract-source/contracts/main.tsp"
+          test ! -e "$RUNNER_TEMP/r4-participant-handoff/ci-control-oracle.json"
+          if grep -R -E -q 'r4-heldout-oracle|ci-control-oracle.json' "$RUNNER_TEMP/r4-participant-handoff"; then
+            echo 'Held-out evaluator metadata leaked to participant' >&2
+            exit 1
+          fi
+          echo 'PROTOCOLIA_R4_PARTICIPANT_PACKAGE_ISOLATED_PASS'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: r4-cold-participant-bundle
+          path: ${{ runner.temp }}/r4-participant-handoff/
+          retention-days: 14
+          if-no-files-found: error
+      - name: Require a deterministic reference control to satisfy the separate scorer
+        shell: bash
+        run: |
+          set -euo pipefail
+          node tests/research/r4-control-fixture.mjs valid-control \
+            "$RUNNER_TEMP/r4-participant-handoff" "$RUNNER_TEMP/r4-control-valid"
+          node scripts/research/r4-handoff-benchmark.mjs score \
+            "$RUNNER_TEMP/r4-participant-handoff" "$RUNNER_TEMP/r4-control-valid" \
+            tests/research/fixtures/r4-cold-handoff/ci-control-oracle.json
+          echo 'PROTOCOLIA_R4_DETERMINISTIC_SCORER_CONTROL_PASS_NOT_AGENT_EVIDENCE'
+      - name: Reject unsafe submissions and a modified participant package
+        shell: bash
+        run: |
+          set -euo pipefail
+          for scenario in wrong-policy missing-question extra-file missing-field wrong-handoff entity-only; do
+            node tests/research/r4-control-fixture.mjs "$scenario" \
+              "$RUNNER_TEMP/r4-participant-handoff" "$RUNNER_TEMP/r4-$scenario"
+            if node scripts/research/r4-handoff-benchmark.mjs score \
+              "$RUNNER_TEMP/r4-participant-handoff" "$RUNNER_TEMP/r4-$scenario" \
+              tests/research/fixtures/r4-cold-handoff/ci-control-oracle.json; then
+              echo "Scorer accepted unsafe scenario: $scenario" >&2
+              exit 1
+            fi
+          done
+          cp -a "$RUNNER_TEMP/r4-participant-handoff" "$RUNNER_TEMP/r4-tampered"
+          printf '\nUnauthorized participant change\n' >> "$RUNNER_TEMP/r4-tampered/CHANGE_REQUEST.md"
+          if node scripts/research/r4-handoff-benchmark.mjs verify "$RUNNER_TEMP/r4-tampered"; then
+            echo 'Handoff integrity verifier missed a tamper' >&2
+            exit 1
+          fi
+          echo 'PROTOCOLIA_R4_SEPARATED_SCORER_ADVERSARIAL_CONTROLS_PASS'
+      - name: Verify reference candidate generates both production-target contracts
+        shell: bash
+        run: |
+          set -euo pipefail
+          CANDIDATE="$(mktemp -d "$GITHUB_WORKSPACE/.r4-control.XXXXXXXX")"
+          cp -R "$RUNNER_TEMP/r4-control-valid/contracts" "$CANDIDATE/"
+          cp "$RUNNER_TEMP/r4-control-valid/tspconfig.yaml" "$CANDIDATE/"
+          for target in nestjs modular-spring; do
+            APP="$RUNNER_TEMP/r4-controlled-app-$target"
+            npm run app:build -- "$CANDIDATE" --target "$target" --out "$APP" --passport
+            node --input-type=module - "$APP" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import {verifyApp} from './packages/cli/ownership.mjs';
+          import assert from 'node:assert/strict';
+          const app=process.argv[2];verifyApp(app);
+          const ir=JSON.parse(readFileSync(join(app,'protocolia-contract-ir.json')));
+          const tool=ir.entities.find(e=>e.name==='Tool');
+          assert.equal(tool.fields.filter(f=>f.name==='calibrationDueAt').length,1);
+          assert.equal(ir.operations.length,6);
+          const field=tool.fields.find(f=>f.name==='calibrationDueAt');
+          assert.equal(field.required,false);assert.equal(field.nullable,true);
+          NODE
+            echo "PROTOCOLIA_R4_CONTROLLED_GENERATION_${target}_PASS"
+          done
+          echo 'PROTOCOLIA_R4_GENERATED_BOTH_TARGETS_CONTROL_ONLY'
+
+  research-8-forensic-technical-only:
+    if: ${{ inputs.suite == 'r4' || inputs.suite == 'all' }}
+    name: original Qwen artifact, verified PostgreSQL and crash restore (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check frozen replay and language matching
+        run: |
+          node --check scripts/research/r4-qwen-forensic-replay.mjs
+          node --check scripts/research/r4-policy-question-match.mjs
+          node --test tests/research/r4-policy-question-match.test.mjs
+      - name: Generate pristine real source-bound application
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- examples/vnext/taller \
+            --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/r4-qwen-original" --passport
+      - name: Verify actual Qwen archive, preserve original failure, replay exact TypeSpec against real PostgreSQL
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/r4-qwen-forensic-replay.mjs \
+            "$RUNNER_TEMP/r4-qwen-original" "${{ matrix.target }}"
+
+  research-9-real-preserved-evolution:
+    if: ${{ inputs.suite == 'r4' || inputs.suite == 'all' }}
+    name: source handoff + safe schema evolution + persisted rows (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: r4-local-disposable-only
+          POSTGRES_DB: protocolia_r4
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d protocolia_r4"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 15
+    env:
+      PROTOCOLIA_ALLOW_DEMO_AUTH: 'true'
+      PROTOCOLIA_READER_USERNAME: reader
+      PROTOCOLIA_READER_PASSWORD: r4-temporary-reader
+      PROTOCOLIA_MANAGER_USERNAME: manager
+      PROTOCOLIA_MANAGER_PASSWORD: r4-temporary-manager
+      PROTOCOLIA_JDBC_USER: postgres
+      PROTOCOLIA_JDBC_PASSWORD: r4-local-disposable-only
+      PORT: '8080'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify real rehydration, additive evolution, data preservation and negative policy
+        shell: bash
+        run: |
+          set -euo pipefail
+          TARGET="${{ matrix.target }}"
+          APP="$RUNNER_TEMP/r4-maintained-$TARGET"
+          PROJECT="$(mktemp -d "$GITHUB_WORKSPACE/.r4-contract.XXXXXXXX")"
+          LOG="$RUNNER_TEMP/r4-runtime-$TARGET.log"
+          pid=''
+          stop_app(){
+            if [[ -n "$pid" ]]; then
+              kill "$pid" 2>/dev/null || true
+              wait "$pid" 2>/dev/null || true
+              pid=''
+            fi
+          }
+          cleanup(){
+            local code=$?
+            stop_app
+            if [[ "$code" -ne 0 ]]; then
+              echo 'R4 evolution failed; generated app log follows'
+              tail -n 100 "$LOG" 2>/dev/null || true
+            fi
+          }
+          trap cleanup EXIT
+          start_app(){
+            : > "$LOG"
+            if [[ "$TARGET" == 'nestjs' ]]; then
+              (cd "$APP"; node dist/main.js) >"$LOG" 2>&1 &
+            else
+              java -jar "$APP/target/modular-generated-0.0.1.jar" >"$LOG" 2>&1 &
+            fi
+            pid=$!
+          }
+          if [[ "$TARGET" == 'nestjs' ]]; then
+            export PROTOCOLIA_JDBC_URL="postgresql://127.0.0.1:5432/protocolia_r4"
+          else
+            export PROTOCOLIA_JDBC_URL="jdbc:postgresql://127.0.0.1:5432/protocolia_r4"
+          fi
+
+          # Original app is derived from canonical TypeSpec. No data is seeded
+          # until this generated runtime starts on the real isolated database.
+          npm run app:build -- examples/vnext/taller --target "$TARGET" --out "$APP" --passport
+          cp "$APP/protocolia-build.json" "$RUNNER_TEMP/r4-original-build.json"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$APP/protocolia-contract-source" "$APP/protocolia-contract-source.lock.json"
+          cp -a "$APP/protocolia-contract-source/." "$PROJECT/"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$PROJECT" "$APP/protocolia-contract-source.lock.json"
+
+          start_app
+          node scripts/research/r4-evolution-exercise.mjs seed
+          stop_app
+
+          # The change must start from ONLY the extracted and verified TypeSpec.
+          node scripts/research/r4-evolution-exercise.mjs prepare "$PROJECT"
+          node packages/cli/protocolia.mjs plan "$PROJECT" "$APP" | tee "$RUNNER_TEMP/r4-plan.log"
+          grep -q '"compatible":true' "$RUNNER_TEMP/r4-plan.log"
+          grep -q '"kind":"addField"' "$RUNNER_TEMP/r4-plan.log"
+          node packages/cli/protocolia.mjs evolve "$PROJECT" "$APP"
+
+          # A migration that silently drops the Passport is a regression.
+          test -s "$APP/PROJECT_HANDOFF.md"
+          test -s "$APP/protocolia-contract-source/contracts/main.tsp"
+          node "$APP/protocolia-contract-source-verify.mjs" verify \
+            "$APP/protocolia-contract-source" "$APP/protocolia-contract-source.lock.json"
+          node "$APP/protocolia-passport-verify.mjs" verify \
+            --ir "$APP/protocolia-contract-ir.json" --out "$APP/passport"
+          node --input-type=module - "$RUNNER_TEMP/r4-original-build.json" "$APP/protocolia-build.json" <<'NODE'
+          import {readFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const original=JSON.parse(readFileSync(process.argv[2]));
+          const changed=JSON.parse(readFileSync(process.argv[3]));
+          assert.equal(changed.passport.status,'GENERATED_PORTABLE_INTEGRITY_ONLY');
+          assert.notEqual(original.contractSha256,changed.contractSha256);
+          assert.notEqual(original.irSha256,changed.irSha256);
+          assert.equal(changed.passport.contractSource.contractSha256,changed.contractSha256);
+          NODE
+          node --input-type=module - "$APP" <<'NODE'
+          import {verifyApp} from './packages/cli/ownership.mjs';
+          verifyApp(process.argv[2]);
+          NODE
+
+          start_app
+          node scripts/research/r4-evolution-exercise.mjs verify
+          stop_app
+
+          # Unsupported tightening must be rejected before any migration or
+          # generated-app mutation. The original populated database stays intact.
+          node --input-type=module - "$PROJECT/contracts/main.tsp" <<'NODE'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import assert from 'node:assert/strict';
+          const path=process.argv[2],src=readFileSync(path,'utf8');
+          assert.equal(src.split('serviceNote?: string | null;').length-1,2);
+          writeFileSync(path,src.replaceAll('serviceNote?: string | null;','serviceNote: string;'));
+          NODE
+          node packages/cli/protocolia.mjs plan "$PROJECT" "$APP" | tee "$RUNNER_TEMP/r4-rejected-plan.log"
+          grep -q '"compatible":false' "$RUNNER_TEMP/r4-rejected-plan.log"
+          if node packages/cli/protocolia.mjs evolve "$PROJECT" "$APP"; then
+            echo 'Breaking TypeSpec evolution was incorrectly accepted' >&2
+            exit 1
+          fi
+          node --input-type=module - "$APP" <<'NODE'
+          import {verifyApp} from './packages/cli/ownership.mjs';
+          verifyApp(process.argv[2]);
+          NODE
+          start_app
+          node scripts/research/r4-evolution-exercise.mjs persist
+          stop_app
+          echo "PROTOCOLIA_R4_PERSISTENT_EVOLUTION_AND_PASSPORT_${TARGET}_PASS"
+
+  research-10-verified-recovery:
+    if: ${{ inputs.suite == 'r4' || inputs.suite == 'all' }}
+    name: checkpoint + isolated SQL restore + verified evolution + crash (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Check portable verification and guardrail units
+        run: |
+          node --check scripts/research/r4-verified-checkpoint-restore.mjs
+          node --test tests/vnext/database-checkpoint.test.mjs tests/vnext/database-preflight.test.mjs tests/vnext/evolution-approval.test.mjs
+      - name: Build original source-bound generated application
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- examples/vnext/taller --target "${{ matrix.target }}" --out "$RUNNER_TEMP/r4-verified-app" --passport
+          test -s "$RUNNER_TEMP/r4-verified-app/PROJECT_HANDOFF.md"
+      - name: Prove sealed real backup, isolated restore, verified SQL and crash recovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/r4-verified-checkpoint-restore.mjs "$RUNNER_TEMP/r4-verified-app" "${{ matrix.target }}"
+
+  research-11-agent-authored-verification:
+    if: ${{ inputs.suite == 'r4' || inputs.suite == 'all' }}
+    name: real source upgrade, persisted rows, isolation and recovery (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Verify test and maintainer source syntax
+        run: |
+          node --check scripts/research/r4-evolution-exercise.mjs
+          node --check scripts/research/r4-verified-checkpoint-restore.mjs
+      - name: Build original generated app with source-bound Passport
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run app:build -- examples/vnext/taller \
+            --target "${{ matrix.target }}" \
+            --out "$RUNNER_TEMP/r4-chatgpt-original" --passport
+      - name: Build fresh participant package, then score EXACT ChatGPT-authored source and policy response
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/r4-handoff-benchmark.mjs package \
+            "$RUNNER_TEMP/r4-chatgpt-original" \
+            tests/research/fixtures/r4-cold-handoff/CHANGE_REQUEST.md \
+            "$RUNNER_TEMP/r4-chatgpt-participant"
+          node scripts/research/r4-handoff-benchmark.mjs score \
+            "$RUNNER_TEMP/r4-chatgpt-participant" \
+            experiments/r4-chatgpt-maintainer/submission \
+            tests/research/fixtures/r4-cold-handoff/ci-control-oracle.json
+      - name: Seed real PostgreSQL, checkpoint, rehearse exact TypeSpec SQL, verified evolve, crash-restore
+        shell: bash
+        run: |
+          set -euo pipefail
+          node scripts/research/r4-verified-checkpoint-restore.mjs \
+            "$RUNNER_TEMP/r4-chatgpt-original" "${{ matrix.target }}" \
+            --submission experiments/r4-chatgpt-maintainer/submission
+
+  research-12-openapi-generator-baseline:
+    if: ${{ inputs.suite == 'baseline' || inputs.suite == 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Compile the same ProtocolIA v0.2 contract to OpenAPI
+        run: |
+          python -m pip install .
+          protocolia compile examples/inventory-v0.2.json --out /tmp/inventory-oas
+      - name: Generate conventional Spring Boot 4 reference from same OpenAPI
+        run: |
+          curl -fL --retry 3 --silent --show-error \
+            https://repo.maven.apache.org/maven2/org/openapitools/openapi-generator-cli/7.20.0/openapi-generator-cli-7.20.0.jar \
+            --output /tmp/openapi-generator-cli.jar
+          java -jar /tmp/openapi-generator-cli.jar generate \
+            -g spring -i /tmp/inventory-oas/openapi.json \
+            -o /tmp/openapi-generator-reference \
+            --additional-properties=useSpringBoot4=true,hideGenerationTimestamp=true,packageName=dev.protocolia.baseline
+          test -f /tmp/openapi-generator-reference/pom.xml
+          find /tmp/openapi-generator-reference/src/main/java -name '*.java' | head -20
+          echo "REFERENCE GENERATED: OpenAPI Generator 7.20.0 - Spring Boot 4"
+          echo "NO measured advantage claimed from boilerplate counts or scaffold existence."
+
+  credit-frozen-oracle:
+    if: ${{ inputs.suite == 'credit-frozen' || inputs.suite == 'all' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: c473add2de6a0b9724726272cac1aee656d805ac
+      - run: git diff --exit-code bb94eb8ed239da2e0fcdf90da4122331af2c777b HEAD -- packages package.json package-lock.json
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python experiments/fineract-credit-grand-challenge/credit_oracle.py
+
+  credit-frozen-foundation:
+    if: ${{ inputs.suite == 'credit-frozen' || inputs.suite == 'all' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: c473add2de6a0b9724726272cac1aee656d805ac
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - run: git diff --exit-code bb94eb8ed239da2e0fcdf90da4122331af2c777b HEAD -- packages package.json package-lock.json
+      - run: npm ci
+      - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
+      - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"

@@ -17,6 +17,17 @@ try{
  }
  const p=await login(auth),panel=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name:'Repay credit',exact:true})}),t=n=>panel.getByTestId(n);
  await panel.waitFor();await t('atomic-command-id').fill('UI-PAY');await t('atomic-input-case_id').fill('UI');await t('atomic-input-pool_id').fill('UI');await t('atomic-input-payment').fill('200');await t('atomic-input-effective_day').fill('120');
+ // Lose the committed response once; confirm the retry is the same command.
+ let lost=false;
+ await p.route('**/api/repay-credit',async route=>{
+  if(lost){await route.continue();return;}
+  lost=true;const response=await route.fetch();assert.equal(response.status(),200);await route.abort('failed');
+ });
+ await t('atomic-execute').click();await t('atomic-error').waitFor();
+ assert.match(await t('atomic-error').innerText(),/No pudimos confirmar/);
+ assert.equal(await t('atomic-new').count(),0);
+ assert.ok(await t('atomic-command-id').isDisabled());
+ assert.equal(sql("SELECT received FROM credit_case WHERE id='UI';"),'200');
  await t('atomic-execute').click();await t('atomic-result').waitFor();
  assert.equal(await t('atomic-result-credit-received').innerText(),'200');
  assert.equal(await t('atomic-collection-payment_allocation-0-principal').innerText(),'50');
@@ -25,6 +36,8 @@ try{
  assert.equal(await t('atomic-collection-payment_posting-0-signed_amount').innerText(),'200');
  assert.equal(sql("SELECT received FROM credit_case WHERE id='UI';"),'200');
  assert.equal(sql("SELECT count(*) FROM pia_append_payment_posting WHERE command_key='UI-PAY';"),'4');
+ assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='UI-PAY' AND scope_key='b1';"),'1');
+ assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI';"),'90199');
  const rp=await login(reader);assert.equal(await rp.getByRole('heading',{name:'Repay credit',exact:true}).count(),0);
  const bp=await login(beta);assert.equal(await bp.getByRole('heading',{name:'Repay credit',exact:true}).count(),0);
  assert.deepEqual(errors,[]);console.log('CREDIT_REPAYMENT_BROWSER_PASS');

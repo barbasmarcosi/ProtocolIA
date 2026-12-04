@@ -9,7 +9,7 @@ function sql(statement){
 }
 async function req(method,path,body,status,credential=auth){
  const r=await fetch(new URL(path,base),{method,headers:{'content-type':'application/json',...(credential?{authorization:credential}:{})},body:body===undefined?undefined:JSON.stringify(body),redirect:'error',signal:AbortSignal.timeout(15000)});
- const text=await r.text();if(status!==undefined)assert.equal(r.status,status,method+' '+path+' '+text.slice(0,300));
+ const text=await r.text();if(status!==null&&status!==undefined)assert.equal(r.status,status,method+' '+path+' '+text.slice(0,300));
  if(r.ok){assert.ok(r.headers.get('cache-control')?.includes('no-store'));return {status:r.status,body:JSON.parse(text)};}return {status:r.status};
 }
 const disburse=(command,case_id,pool_id,status=200,c=auth)=>req('POST','/api/disburse-credit',{command,case_id,pool_id},status,c);
@@ -33,7 +33,7 @@ for(const [i,id] of ['C1','C2'].entries()){
  assert.equal(d.body.effects.credit.last_day,'100');
  const history=[];
  for(const [j,amount] of [200,3333,1,6717].entries()){
-  const key='PAY-'+id+'-'+j,day=110+j;
+  const key='PAY-'+id+'-'+j,day=[110,130,160,190][j];
   history.push([key,day,amount]);const expected=oracle(i,history);
   const r=await payment(key,id,'P1',amount,day);
   assert.equal(r.body.effects.credit.received,String(expected.received));
@@ -45,18 +45,40 @@ for(const [i,id] of ['C1','C2'].entries()){
   assert.deepEqual((await payment(key,id,'P1',amount,day)).body,r.body);
  }
  const before=snapshot();
- await payment('OVER-'+id,id,'P1',1,150,409);await payment('BACK-'+id,id,'P1',1,100,409);
- await payment('FUTURE-'+id,id,'P1',1,201,409);await payment('ZERO-'+id,id,'P1',0,150,400);
+ await payment('OVER-'+id,id,'P1',1,200,409);await payment('BACK-'+id,id,'P1',1,100,409);
+ await payment('FUTURE-'+id,id,'P1',1,201,409);await payment('ZERO-'+id,id,'P1',0,200,400);
  await payment('PAY-'+id+'-0',id,'P1',201,110,409);assert.equal(snapshot(),before);
  assert.equal(sql("SELECT received FROM credit_case WHERE id='"+id+"';"),'10251');
 }
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'1000500');
 await disburse('DR','RACE','RACE');
-const raced=await Promise.all([1,2].map(i=>payment('R'+i,'RACE','RACE',600,120,undefined)));
+const raced=await Promise.all([1,2].map(i=>payment('R'+i,'RACE','RACE',600,120,null)));
 assert.deepEqual(raced.map(x=>x.status).sort(),[200,409]);
+const winner=raced.find(x=>x.status===200).body;
+assert.deepEqual((await payment(winner.command,'RACE','RACE',600,120)).body,winner);
 assert.equal(sql("SELECT received FROM credit_case WHERE id='RACE';"),'600');
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key IN ('R1','R2');"),'1');
+assert.equal(sql("SELECT count(*) FROM pia_append_payment_posting WHERE command_key IN ('R1','R2');"),'4');
+assert.equal(sql("SELECT count(*) FROM pia_append_payment_allocation WHERE command_key IN ('R1','R2');"),'1');
+const raceBefore=snapshot();
+const loser=winner.command==='R1'?'R2':'R1';
+await payment(loser,'RACE','RACE',600,120,409);
+assert.equal(snapshot(),raceBefore);
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='RACE';"),'99600');
 assert.equal(sql("SELECT count(*) FROM (SELECT scope_key,command_key FROM pia_append_payment_posting GROUP BY scope_key,command_key HAVING sum(signed_amount)<>0)t;"),'0');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='repay_credit';"),'9');
 await disburse('DUI','UI','UI');
+await disburse('DX','CROSS','P2',200,beta);
+const scopedBefore=snapshot();
+await payment('CROSS-DENY','CROSS','P2',200,120,404);
+assert.equal(snapshot(),scopedBefore);
+// Inject a failure at the final append: the cash and loan updates, allocation,
+// postings and outcome must all roll back together. No generated runtime change.
+sql("CREATE FUNCTION test_reject_payment_posting() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.command_key='INJECT-FAIL' THEN RAISE EXCEPTION 'synthetic append failure'; END IF; RETURN NEW; END $; CREATE TRIGGER test_reject_payment_posting BEFORE INSERT ON pia_append_payment_posting FOR EACH ROW EXECUTE FUNCTION test_reject_payment_posting();");
+const beforeFault=snapshot();
+const failure=await payment('INJECT-FAIL','UI','UI',200,120,null);
+assert.ok(failure.status>=400&&failure.status<600,'injected append failure accepted');
+assert.equal(snapshot(),beforeFault,'partial write after injected failure');
+sql("DROP TRIGGER test_reject_payment_posting ON pia_append_payment_posting; DROP FUNCTION test_reject_payment_posting();");
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='INJECT-FAIL';"),'0');
 console.log('CREDIT_REPAYMENT_HTTP_PASS: both priority policies, exact differential allocation, successive early payments, payoff amount, rejection, balanced postings, replay, concurrency and scope authority');
