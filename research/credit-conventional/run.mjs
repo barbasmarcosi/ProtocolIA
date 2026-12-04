@@ -33,11 +33,16 @@ function probe(path,extra={}){
  if(p.error)throw p.error;assert.equal(p.status,0,path);
 }
 async function ready(){
- for(let i=0;i<120;i++){try{if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).status===200)return;}catch{}await new Promise(r=>setTimeout(r,1000));}
+ for(let i=0;i<120;i++){try{const res=await fetch(base+'/health',{headers:{connection:'close'},signal:AbortSignal.timeout(2000)});await res.text();if(res.status===200)return;}catch{}await new Promise(r=>setTimeout(r,1000));}
  throw Error('control health timeout');
 }
 async function request(path,body,status=200,credential=basic('MANAGER')){
- const r=await fetch(base+path,{method:'POST',headers:{'content-type':'application/json',...(credential?{authorization:credential}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});
+ // This orchestration process performs blocking Docker/SQL subprocesses.
+ // Never reuse an idle HTTP socket across a blocked event loop. The measured
+ // workload runs in a separate process and retains its original keep-alive.
+ let r;
+ try{r=await fetch(base+path,{method:'POST',headers:{connection:'close','content-type':'application/json',...(credential?{authorization:credential}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(20000)});}
+ catch(e){throw new Error('control HTTP transport '+path+' command '+body.command+' '+(e.cause?.code??e.name),{cause:e});}
  const text=await r.text();assert.equal(r.status,status,path+' '+text.slice(0,300));return r.ok?JSON.parse(text):null;
 }
 const snapshot=()=>sql("SELECT encode(sha256(convert_to(jsonb_build_array((SELECT jsonb_agg(t ORDER BY id) FROM cash_pool t),(SELECT jsonb_agg(t ORDER BY id) FROM credit_case t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key) FROM pia_atomic_command_outcome t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key,ordinal) FROM journal t),(SELECT jsonb_agg(t ORDER BY scope_key,command_key,ordinal) FROM pia_append_installment t))::text,'UTF8')),'hex');");
@@ -54,6 +59,7 @@ try{
  probe('scripts/vnext/probe-credit-load.mjs');
  probe('research/credit-conventional/probe-shared.mjs');
  const retry={command:'L-E-0-0',case_id:'LOAD-0',pool_id:'LP0',payment:String(100+923104%401),effective_day:'100'};
+ console.log('CONVENTIONAL_ACCEPTANCE_PHASE retry-and-denial');
  const before=snapshot(),original=await request('/api/repay-credit',retry);
  await request('/api/repay-credit',{...retry,payment:'1'},409);
  await request('/api/repay-credit',{...retry,command:'DENY-READ'},403,basic('READER'));
@@ -63,6 +69,7 @@ try{
  sql("CREATE FUNCTION injected_control_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.command_key='FAULT-CONTROL' THEN RAISE EXCEPTION 'injected failure'; END IF; RETURN NEW; END; $$; CREATE CONSTRAINT TRIGGER injected_control_failure AFTER INSERT ON pia_atomic_command_outcome DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION injected_control_failure();");
  try{await request('/api/create-cash-pool',{command:'FAULT-CONTROL',pool_id:'FAULT-CONTROL',business_day:'100'},500);assert.equal(snapshot(),before);}
  finally{sql('DROP TRIGGER injected_control_failure ON pia_atomic_command_outcome; DROP FUNCTION injected_control_failure();');}
+ console.log('CONVENTIONAL_ACCEPTANCE_PHASE reconcile-before-restart');
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
  function appIdentity(){
   const id=compose(['ps','-q','app']);
@@ -71,9 +78,15 @@ try{
   return id+' '+result.stdout.trim();
  }
  const appBefore=appIdentity();
+ console.log('CONVENTIONAL_ACCEPTANCE_PHASE restart');
  compose(['restart','db']);await ready();
+ let recovered;
+ // Same bounded recovery policy as the generated runner, restricted to
+ // replay of a command already committed and verified before restart.
+ for(let i=0;i<30;i++){try{recovered=await request('/api/repay-credit',retry);break;}catch(e){if(i===29)throw e;await new Promise(r=>setTimeout(r,1000));}}
  assert.equal(appIdentity(),appBefore);
- assert.deepEqual(await request('/api/repay-credit',retry),original);assert.equal(snapshot(),before);
+ assert.deepEqual(recovered,original);assert.equal(snapshot(),before);
+ console.log('CONVENTIONAL_ACCEPTANCE_PHASE reconcile-after-restart');
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
  if(process.env.CREDIT_LOAD_REPORT){
   const report=JSON.parse(readFileSync(process.env.CREDIT_LOAD_REPORT,'utf8'));
@@ -81,4 +94,8 @@ try{
   writeFileSync(process.env.CREDIT_LOAD_REPORT,JSON.stringify(report,null,2)+'\n');
  }
  console.log('CONVENTIONAL_CREDIT_STAGE_A_PASS '+JSON.stringify({full,scope:'workload and independent ledger; negative wire, role, retry, rollback and restart subset; no browser/evolution parity'}));
-}finally{try{compose(['down','--volumes','--remove-orphans']);}finally{rmSync(scratch,{recursive:true,force:true});}}
+ }catch(error){
+  // Bounded diagnostic: do not print environment, credentials or raw logs.
+  try{console.error('CONVENTIONAL_FAILURE_SERVICE_STATE',compose(['ps','--all','--format','{{.Service}} {{.State}} {{.Status}}']));}catch{}
+  throw error;
+ }finally{try{compose(['down','--volumes','--remove-orphans']);}finally{rmSync(scratch,{recursive:true,force:true});}}
