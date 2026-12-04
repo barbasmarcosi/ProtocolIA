@@ -31,6 +31,16 @@ for the behavior being changed; do not restart completed milestones below.
 - Preserve immutable `v1.0.0`, historical evidence, user extensions and data.
   Report exact commands, observed results and residual limits for each increment.
 
+## CI orchestration (current)
+
+Use only the five existing workflow families (quality, integration, regression,
+research, release). Add tests to an existing family, never a milestone-specific
+workflow. See [CI policy](docs/CI.md). Preserve exact historical workflow blobs
+in .github/ci/archive; do not weaken authorization, transaction or frozen
+acceptance checks to make a candidate green. A shared generator change must
+pass broader integration; focused changes may select a narrower suite. Review
+required check settings before retiring historical job contexts.
+
 ## Historical context (2026-10-30)
 
 The following dated priority and milestones are retained as historical context.
