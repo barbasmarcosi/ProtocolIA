@@ -11,3 +11,5 @@ test('union upgrades but never downgrades a direct change',()=>assert.deepEqual(
 test('security-sensitive changes require complete security',()=>assert.equal(select(['packages/adapters/tenant-rls-role-candidate.mjs']).security,'full'));
 test('provider requires complete provider and security',()=>assert.deepEqual(plan(['packages/adapters/provider-envelope-inbox.mjs']),[['security','full'],['provider','full']]));
 test('archived workflow moves do not falsely force all full or security full',()=>assert.deepEqual(plan(['.github/ci/archive-manifest.json','.github/workflows/p2-human-jwt-http.yml','.github/ci/archive/p2-human-jwt-http.yml']),groups.map(g=>[g,'smoke'])));
+
+test('ordered replay engine stays in credit scope',()=>assert.deepEqual(plan(['packages/adapters/ordered-replay.mjs']),[['credit','smoke']]));

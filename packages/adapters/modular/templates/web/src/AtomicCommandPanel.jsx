@@ -9,7 +9,7 @@ const newId=()=>globalThis.crypto?.randomUUID?.()??"";
 export default function AtomicCommandPanel({operation,resource,resources,auth,capabilities,onCommitted}){
  const op=operation??resource.operations.atomicCommand,spec=op?.behavior?.atomicCommand?.spec;
  const participants=spec?[spec.scopeEntity,...spec.resources.map(r=>r.entity)]:[];
- const permitted=Boolean(["atomic-command/v1","atomic-command/v2","atomic-command/v3"].includes(spec?.version)&&capabilities.includes(op.capability)&&participants.every(name=>{
+ const permitted=Boolean(["atomic-command/v1","atomic-command/v2","atomic-command/v3","atomic-command/v4","atomic-command/period-v1","atomic-command/decision-v1"].includes(spec?.version)&&capabilities.includes(op.capability)&&participants.every(name=>{
   const r=resources.find(x=>x.entity.name===name);
   return r?.operations.get&&capabilities.includes(r.operations.get.capability)&&r.operations.listPage&&capabilities.includes(r.operations.listPage.capability);
  }));
