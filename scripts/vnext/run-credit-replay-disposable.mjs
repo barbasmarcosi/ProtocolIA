@@ -119,6 +119,10 @@ try {
   assert.equal(appIdentity(),appBefore,'Application process restarted during database recovery');
   reconcile();
   console.log('CREDIT_DATABASE_RESTART_REPLAY_PASS');
+  if(!workloadOnly){
+   const portable=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-portable-restore.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:900000});
+   if(portable.error)throw portable.error;assert.equal(portable.status,0,'Credit portable archive restore failed');
+  }
   if(evolutionOnly){
    const evolution=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-evolution.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:2400000});
    if(evolution.error)throw evolution.error;assert.equal(evolution.status,0,'Verified atomic evolution failed');
