@@ -126,3 +126,35 @@ export async function command(op,b,identity){
  }finally{c.release();}
 }
 export async function health(){await db.query('SELECT 1');return {status:'ok'};}
+
+const historyQueries={
+ schedule:{
+  parent:'credit_case',
+  query:"SELECT o.command_key AS command,o.actor_key AS actor,s.number::text,s.day::text,s.principal::text,s.interest::text,s.fee::text FROM pia_append_installment s JOIN pia_atomic_command_outcome o USING(scope_key,command_key) WHERE o.scope_key=$1 AND o.operation='disburse_credit' AND o.payload->>'case_id'=$2 ORDER BY o.command_key,s.ordinal LIMIT $3 OFFSET $4"
+ },
+ journal:{
+  parent:'cash_pool',
+  query:"SELECT command_key AS command,actor_key AS actor,operation,effective_day::text,account_code::text,signed_amount::text,ordinal::text FROM journal WHERE scope_key=$1 AND pool_key=$2 ORDER BY effective_day,command_key,ordinal LIMIT $3 OFFSET $4"
+ },
+ closures:{
+  parent:'cash_pool',
+  query:"SELECT command_key AS command,actor_key AS actor,result->'effects'->'pool'->>'closed_through' AS closed_through,result->'effects'->'pool'->>'business_day' AS business_day,result->'effects'->'pool'->>'arrears' AS arrears,result->'effects'->'pool'->>'outstanding' AS outstanding,result->'effects'->'pool'->>'delinquent' AS delinquent,result->'effects'->'pool'->>'active_count' AS active_count FROM pia_atomic_command_outcome WHERE scope_key=$1 AND operation='close_period' AND payload->>'pool_id'=$2 ORDER BY (result->'effects'->'pool'->>'closed_through')::integer,command_key LIMIT $3 OFFSET $4"
+ }
+};
+export async function branchRead(key,identity){
+ id(key);if(key!==identity.branch)fail('missing',404);
+ return one(db,'SELECT id,name FROM branch WHERE id=$1',[key]);
+}
+export async function historyRead(kind,key,url,identity){
+ id(key);
+ const params=new URL(url,'http://localhost').searchParams;
+ if(params.size!==2||params.getAll('limit').length!==1||params.getAll('offset').length!==1)fail('invalid page',400);
+ const limit=Number(integer(params.get('limit'),1,50)),offset=Number(integer(params.get('offset'),0,1000000));
+ const profile=historyQueries[kind],c=await db.connect();
+ try{
+  await c.query('BEGIN ISOLATION LEVEL REPEATABLE READ READ ONLY');
+  await one(c,'SELECT id FROM '+profile.parent+' WHERE branch=$1 AND id=$2',[identity.branch,key]);
+  const rows=(await c.query(profile.query,[identity.branch,key,limit+1,offset])).rows;
+  await c.query('COMMIT');return {items:rows.slice(0,limit),hasMore:rows.length>limit};
+ }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
+}

@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, all]
 permissions:
   contents: read
 concurrency:
@@ -1071,9 +1071,9 @@ jobs:
         run: node scripts/vnext/run-credit-replay-disposable.mjs "${{ runner.temp }}/credit-evolution" --evolution
 
   credit-conventional-comparison:
-    if: ${{ inputs.suite == 'credit-comparison' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-comparison') }}
+    if: ${{ inputs.suite == 'credit-comparison' || inputs.suite == 'credit-comparison-full' || (github.event_name == 'pull_request' && (github.event.label.name == 'ci:credit-comparison' || github.event.label.name == 'ci:credit-comparison-full')) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1087,24 +1087,38 @@ jobs:
           python-version: '3.12'
       - name: Handwritten arithmetic unit controls
         run: node --test research/credit-conventional/finance.test.mjs
-      - name: Conventional control, same smoke workload and independent oracle
-        env:
-          CREDIT_LOAD_REPORT: ${{ runner.temp }}/conventional-smoke.json
-        run: node research/credit-conventional/run.mjs
       - name: Build frozen generated NestJS comparison candidate
         run: |
           git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- packages examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
           npm ci
           npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-comparison" --passport
-      - name: Generated candidate, same full origination smoke
+      - name: Same-runner paired comparison, fresh volumes and alternating order
         env:
-          CREDIT_LOAD_REPORT: ${{ runner.temp }}/generated-smoke.json
-          CREDIT_LOAD_TARGET: nestjs
-        run: node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-comparison" --comparison-smoke
+          COMPARISON_FULL: ${{ inputs.suite == 'credit-comparison-full' || github.event.label.name == 'ci:credit-comparison-full' }}
+          CREDIT_COMPARISON_SHARED: 'yes'
+        run: |
+          set -euo pipefail
+          export CREDIT_COMPARISON_LOCK_ROOT="${RUNNER_TEMP}/credit-comparison"
+          mkdir -p "${RUNNER_TEMP}/credit-reports"
+          mode=--comparison-smoke
+          control=()
+          if [[ "$COMPARISON_FULL" == true ]]; then mode=--load; control=(--full); fi
+          for pair in 1 2; do
+            order=(conventional generated)
+            if [[ "$pair" == 2 ]]; then order=(generated conventional); fi
+            for target in "${order[@]}"; do
+              export CREDIT_LOAD_REPORT="${RUNNER_TEMP}/credit-reports/$pair-$target.json"
+              echo "CREDIT_COMPARISON_PAIR $pair $target"
+              if [[ "$target" == conventional ]]; then
+                node research/credit-conventional/run.mjs "${control[@]}"
+              else
+                CREDIT_LOAD_TARGET=nestjs node scripts/vnext/run-credit-replay-disposable.mjs "${CREDIT_COMPARISON_LOCK_ROOT}" "$mode"
+              fi
+            done
+          done
+          node research/credit-conventional/summarize.mjs "${RUNNER_TEMP}/credit-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: credit-comparison-smoke
-          path: |
-            ${{ runner.temp }}/conventional-smoke.json
-            ${{ runner.temp }}/generated-smoke.json
+          name: credit-comparison-reports
+          path: ${{ runner.temp }}/credit-reports/
