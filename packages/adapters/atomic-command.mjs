@@ -38,12 +38,13 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
+ const decision=spec?.version==='atomic-decision/v1';
  const replaying=spec?.version==='atomic-replay/v1';
  const dependent=replaying||spec?.version==='atomic-append/v1';
  const appended=dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[])]);
+ shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[])]);
  if(appended)array(spec.appends,1,4);
- if((!appended&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
+ if((!appended&&!decision&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,1,24);array(spec.effects,1,24);
  const params=new Map(),resources=new Map(),tables=new Set(),effects=new Map();
  for(const p of spec.parameters){
@@ -246,6 +247,13 @@ export function compileAtomicCommand(spec){
   for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
  }
  lines.push(...guards);
+ if(decision){
+  const v=spec.decision;shape(v,['kind','anchor','stateField','submit','approve','reject','draft','submitted','approved','rejected']);
+  const root=resources.get(v.anchor);if(!root||!['submit','approve','reject'].includes(v.kind)||![v.submit,v.approve,v.reject].every(id)||spec.name!==v[v.kind])throw Error('Decision profile');
+  const where='scope_key=p_scope AND operation='+text(v.submit)+' AND payload->>'+text(root.parameter)+'=v_'+root.parameter;
+  if(v.kind==='submit')lines.push(unless('(SELECT count(*) FROM public.pia_atomic_command_outcome WHERE '+where+')=0','GUARD_FAILED'));
+  else lines.push(unless('(SELECT count(*) FROM public.pia_atomic_command_outcome WHERE '+where+')=1 AND EXISTS(SELECT 1 FROM public.pia_atomic_command_outcome WHERE '+where+' AND actor_key<>p_actor)','GUARD_FAILED'));
+ }
  if(replay)lines.push(...replay.lines);
  // All expressions use original locked snapshots, not sequential mutations.
  for(const e of effects.values()){
@@ -311,13 +319,14 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
+ const decision=spec?.version==='atomic-command/decision-v1';
  const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
  const dependent=replaying||spec?.version==='atomic-command/v3';
  const appended=dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[])]);
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[])]);
  if(appended)array(spec.appends,1,4);
- if((!appended&&!period&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ if((!appended&&!period&&!decision&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,period?1:2,period?1:8);array(spec.links,period?0:1,period?0:7);
  const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
@@ -400,10 +409,19 @@ export function bindAtomicCommand(entities,spec,anchor){
   const effects=[{row:root,field:v.closedField,value:P},{row:root,field:v.businessField,value:{op:'add',a:P,b:I}}];
   if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Period must seal current day and advance exactly once');
  }
+ if(decision){
+  const v=spec.decision;shape(v,['kind','anchor','stateField','submit','approve','reject','draft','submitted','approved','rejected']);
+  const state=resolveField(root,v.stateField),names=[v.submit,v.approve,v.reject],states=[v.draft,v.submitted,v.approved,v.rejected];
+  if(v.anchor!==root||!['submit','approve','reject'].includes(v.kind)||!names.every(id)||new Set(names).size!==3||spec.name!==v[v.kind]||state.type!=='enum'||!states.every(symbol)||new Set(states).size!==4||states.some(s=>!state.values.includes(s))||parameters.length!==rs.size||parameters.some(p=>p.type!=='id'))throw Error('Decision profile');
+  const before=v.kind==='submit'?v.draft:v.submitted,after=v.kind==='submit'?v.submitted:v.kind==='approve'?v.approved:v.rejected;
+  const guards=[{op:'eq',a:{op:'field',row:root,field:v.stateField},b:{op:'text',value:before}}];
+  const effects=[{row:root,field:v.stateField,value:{op:'text',value:after}}];
+  if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Decision must follow fixed transition');
+ }
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
- const lowered={version:replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const lowered={version:decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{})};
+ })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
@@ -457,6 +475,32 @@ export function validateAtomicCommandBindings(ir){
   for(const x of commands.filter(x=>x!==o)){
    const z=x.behavior.atomicCommand.spec;
    if(z.effects.some(e=>z.resources.find(a=>a.alias===e.row)?.entity===resource.entity&&[v.businessField,v.closedField].includes(e.field)))throw Error('Competing period mutation');
+  }
+ }
+ for(const o of commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/decision-v1')){
+  const s=o.behavior.atomicCommand.spec,v=s.decision,names=[v.submit,v.approve,v.reject];
+  const group=commands.filter(x=>names.includes(x.behavior.atomicCommand.spec.name));
+  if(group.length!==3||group.some(x=>{
+   const z=x.behavior.atomicCommand.spec;
+   if(z.version!=='atomic-command/decision-v1'||x.entity!==o.entity||z.scopeEntity!==s.scopeEntity)return true;
+   const {kind,...profile}=z.decision,{kind:_,...expected}=v;
+   return JSON.stringify(profile)!==JSON.stringify(expected)||JSON.stringify(z.resources)!==JSON.stringify(s.resources)||JSON.stringify(z.links)!==JSON.stringify(s.links)||JSON.stringify(z.parameters)!==JSON.stringify(s.parameters);
+  }))throw Error('Incomplete decision group');
+  const submit=group.find(x=>x.behavior.atomicCommand.spec.decision.kind==='submit');
+  if(group.some(x=>x!==submit&&x.capability===submit.capability))throw Error('Decision requires separate submit and approve authority');
+  const root=s.resources.find(x=>x.alias===v.anchor);
+  // No ordinary command may reopen a draft or set a protected decision state.
+  // Remaining lifecycle transitions must not admit a non-approved draft.
+  for(const x of commands.filter(x=>!group.includes(x))){
+   const z=x.behavior.atomicCommand.spec,res=z.resources.find(y=>y.entity===root.entity);
+   if(!res)continue;
+   for(const e of z.effects.filter(e=>e.row===res.alias&&e.field===v.stateField)){
+    if(e.value.op==='text'){
+     if([v.draft,v.submitted,v.approved,v.rejected].includes(e.value.value)||!z.guards.some(g=>g.op==='eq'&&g.a?.op==='field'&&g.a.row===res.alias&&g.a.field===v.stateField&&g.b?.op==='text'&&g.b.value===v.approved))throw Error('Competing decision transition');
+    }else if(e.value.op==='replay_state'){
+     if([e.value.open,e.value.closed].some(n=>[v.draft,v.submitted,v.approved,v.rejected].includes(n))||!z.guards.some(g=>g.op==='eq'&&g.a?.op==='field'&&g.a.row===res.alias&&g.a.field===v.stateField&&g.b?.op==='text'&&g.b.value===v.approved) && ![v.draft,v.submitted,v.approved,v.rejected].every(n=>z.guards.some(g=>g.op==='ne'&&g.a?.op==='field'&&g.a.row===res.alias&&g.a.field===v.stateField&&g.b?.op==='text'&&g.b.value===n)))throw Error('Competing decision replay transition');
+    }else throw Error('Competing decision state mutation');
+   }
   }
  }
  return result;

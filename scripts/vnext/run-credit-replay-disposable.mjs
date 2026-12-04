@@ -64,6 +64,16 @@ try {
   if(child.error)throw child.error;assert.equal(child.status,0,'Credit replay HTTP acceptance failed');
   const browser=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-replay-browser.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(browser.error)throw browser.error;assert.equal(browser.status,0,'Credit replay browser acceptance failed');
+  // Reuse the generated app and existing disposable database. Move the
+  // second test identity to b1 with submit-only authority; no rebuild.
+  env.PROTOCOLIA_TEST_TENANT_SCOPED='b1';
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,submit.command';
+  writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  docker('up','--detach','--no-build');
+  await ready(base);
+  const decisions=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-decision-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+  if(decisions.error)throw decisions.error;assert.equal(decisions.status,0,'Credit decision HTTP acceptance failed');
+
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
