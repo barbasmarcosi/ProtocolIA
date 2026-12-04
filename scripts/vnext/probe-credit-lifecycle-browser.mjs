@@ -1,0 +1,85 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {chromium} from 'playwright';
+const [root,project,envFile]=process.argv.slice(2);
+const base=process.env.COCOME_URL,manager=process.env.COCOME_AUTH,maker=process.env.COCOME_SCOPED_AUTH,reader=process.env.COCOME_READER_AUTH;
+assert.ok(root&&/^pia_cocome_[a-f0-9]{16}$/.test(project)&&envFile&&manager&&maker&&reader&&manager!==maker&&process.env.COCOME_DISPOSABLE==='yes'&&new URL(base).hostname==='127.0.0.1');
+function sql(statement){const r=spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,'exec','-T','db','psql','-X','-qAt','-U','protocolia','-d','protocolia','-v','ON_ERROR_STOP=1'],{cwd:root,input:statement+'\n',encoding:'utf8',timeout:30000});assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
+const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+const errors=[];
+const pool='BROWSER-POOL',loan='BROWSER-LOAN';
+try{
+ // Structural zero-balance pool only; all financial and registry writes
+ // below are real generated browser operations.
+ sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('BROWSER-POOL','b1',0,100,-1,0,0,0,0);");
+ async function login(credential){
+  const p=await browser.newPage({viewport:{width:390,height:844}});
+  p.on('pageerror',e=>errors.push(e.message));
+  const [u,pw]=Buffer.from(credential.slice(6),'base64').toString().split(':');
+  await p.goto(base);await p.getByTestId('username').fill(u);await p.getByTestId('password').fill(pw);await p.getByRole('button',{name:'Entrar',exact:true}).click();
+  await p.getByRole('heading',{name:/Registros/}).waitFor();return p;
+ }
+ async function navigate(p,resource){await p.getByRole('button',{name:resource,exact:true}).click();await p.getByRole('heading',{name:/Registros/}).waitFor();}
+ const managerPage=await login(manager),makerPage=await login(maker),readPage=await login(reader);
+ async function execute(p,resource,name,key,fields,expectedActor,expectedError){
+  await navigate(p,resource);
+  const panel=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name,exact:true})}),t=n=>panel.getByTestId(n);
+  await panel.waitFor();
+  if(await t('atomic-new').count())await t('atomic-new').click();
+  await t('atomic-command-id').fill(key);
+  for(const [k,v] of Object.entries(fields))await t('atomic-input-'+k).fill(String(v));
+  await t('atomic-execute').click();
+  if(expectedError){await t('atomic-error').waitFor();assert.match(await t('atomic-error').innerText(),expectedError);assert.equal(await t('atomic-result').count(),0);return t;}
+  await t('atomic-result').waitFor();
+  assert.match(await t('atomic-result').innerText(),new RegExp('Actor: '+expectedActor));
+  return t;
+ }
+ const m='cocome_manager',s='atomic_scoped',link={case_id:loan,pool_id:pool};
+ const cash=await execute(managerPage,'CashPool','Open cash','B-OPEN',{pool_id:pool,effective_day:100,amount:100000},m);
+ assert.equal(await cash('atomic-result-pool-available').innerText(),'100000');
+ await execute(managerPage,'Customer','Create customer','B-CUSTOMER',{customer_id:'BROWSER-CUSTOMER',label:'BrowserClient'},m);
+ const product=await execute(managerPage,'ProductVersion','Create product version','B-PRODUCT',{product_id:'BROWSER-PRODUCT',family:'BrowserProduct',version:1,count:3,period:30,rate:100,fee:50,priority:0},m);
+ assert.equal(await product('atomic-result-product-rate').innerText(),'100');
+ const draft=await execute(makerPage,'CreditCase','Create application','B-APPLICATION',{...link,customer_id:'BROWSER-CUSTOMER',product_id:'BROWSER-PRODUCT',amount:10001},s);
+ assert.equal(await draft('atomic-result-credit-state').innerText(),'draft');
+ assert.equal(await draft('atomic-result-credit-rate').innerText(),'100');
+ const submitted=await execute(makerPage,'CreditCase','Submit credit','B-SUBMIT',link,s);
+ assert.equal(await submitted('atomic-result-credit-state').innerText(),'submitted');
+ assert.equal(await makerPage.getByRole('heading',{name:'Approve credit',exact:true}).count(),0);
+ const approval=await execute(managerPage,'CreditCase','Approve credit','B-APPROVE',link,m);
+ assert.equal(await approval('atomic-result-credit-state').innerText(),'approved');
+ const draw=await execute(managerPage,'CreditCase','Disburse credit','B-DRAW',link,m);
+ assert.equal(await draw('atomic-result-credit-state').innerText(),'active');
+ assert.equal(await draw('atomic-collection-installment-0-day').innerText(),'130');
+ assert.equal(await draw('atomic-collection-installment-0-principal').innerText(),'3334');
+ assert.equal(await draw('atomic-collection-installment-2-principal').innerText(),'3333');
+ const paid=await execute(managerPage,'CreditCase','Repay credit','B-PAY',{...link,payment:10251,effective_day:100},m);
+ assert.equal(await paid('atomic-result-credit-state').innerText(),'closed');
+ assert.equal(await paid('atomic-collection-payment_posting-0-signed_amount').innerText(),'10251');
+ const reversed=await execute(managerPage,'CreditCase','Reverse credit','B-REVERSE',{...link,target:'B-PAY',effective_day:100},m);
+ assert.equal(await reversed('atomic-result-credit-state').innerText(),'active');
+ assert.equal(await reversed('atomic-collection-reversal_posting-0-signed_amount').innerText(),'-10251');
+ const repaid=await execute(managerPage,'CreditCase','Repay credit','B-REPAY',{...link,payment:10251,effective_day:100},m);
+ assert.equal(await repaid('atomic-result-credit-state').innerText(),'closed');
+ const closed=await execute(managerPage,'CashPool','Close period','B-CLOSE',{pool_id:pool,through_day:100},m);
+ for(const k of ['arrears','outstanding','delinquent','active_count'])assert.equal(await closed('atomic-result-pool-'+k).innerText(),'0');
+ assert.equal(await closed('atomic-result-pool-business_day').innerText(),'101');
+ // Read-only operator consults generated protected records after reload;
+ // no mutation panels, no cross-scope record, no reliance on write response.
+ await readPage.reload();await navigate(readPage,'CreditCase');
+ assert.equal(await readPage.getByTestId('atomic-command-panel').count(),0);
+ await readPage.getByTestId('open-detail-'+loan).click();
+ const detail=readPage.getByTestId('detail-dialog');await detail.waitFor();
+ assert.match(await detail.innerText(),/closed/i);assert.match(await detail.innerText(),/10251/);
+ const scopeDenied=await readPage.request.get(base+'/api/credit-cases/X',{headers:{authorization:reader}});assert.equal(scopeDenied.status(),404);
+ const fetched=await readPage.request.get(base+'/api/cash-pools/'+pool,{headers:{authorization:reader}});
+ assert.equal(fetched.status(),200);const state=await fetched.json();assert.equal(String(state.available),'100250');assert.equal(String(state.outstanding),'0');
+ // Verify real immutable audit, roles and journal, not only the DOM.
+ assert.equal(sql("SELECT state||':'||received||':'||event_seq FROM credit_case WHERE id='BROWSER-LOAN';"),'closed:10251:3');
+ assert.equal(sql("SELECT actor_key FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key='B-SUBMIT';"),s);
+ assert.equal(sql("SELECT actor_key FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key='B-APPROVE';"),m);
+ assert.equal(sql("SELECT count(*) FROM pia_journal WHERE scope_key='b1' AND pool_key='BROWSER-POOL';"),'16');
+ assert.equal(sql("SELECT sum(signed_amount) FROM pia_journal WHERE scope_key='b1' AND pool_key='BROWSER-POOL';"),'0');
+ assert.deepEqual(errors,[]);
+ console.log('CREDIT_BROWSER_LIFECYCLE_PASS registry, two actors, application, disbursement, schedule, payoff, reversal, close, protected read, immutable audit');
+}finally{await browser.close();}

@@ -1,5 +1,7 @@
 name: research
 on:
+  pull_request:
+    types: [labeled]
   workflow_dispatch:
     inputs:
       suite:
@@ -10,7 +12,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: research-${{ github.ref }}-${{ inputs.suite }}
+  group: research-${{ github.ref }}-${{ inputs.suite || github.event.label.name }}
   cancel-in-progress: true
 jobs:
   research-1-evidence-contract:
@@ -1001,7 +1003,7 @@ jobs:
       - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
 
   credit-generated-load:
-    if: ${{ inputs.suite == 'credit-load' }}
+    if: ${{ inputs.suite == 'credit-load' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-load') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:

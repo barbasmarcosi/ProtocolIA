@@ -77,6 +77,8 @@ try {
   if(!loadOnly){
   const decisions=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-decision-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(decisions.error)throw decisions.error;assert.equal(decisions.status,0,'Credit decision HTTP acceptance failed');
+  const lifecycle=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-lifecycle-browser.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+  if(lifecycle.error)throw lifecycle.error;assert.equal(lifecycle.status,0,'Credit browser lifecycle failed');
   }
   const load=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-load.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,CREDIT_LOAD:loadOnly?'full':'smoke',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:loadOnly?3300000:180000});
   if(load.error)throw load.error;assert.equal(load.status,0,'Credit load workload failed');
