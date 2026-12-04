@@ -27,4 +27,6 @@ const forged=structuredClone(ir);forged.operations.find(x=>x.name==='createAppli
 assert.ok(c.ddl.some(s=>s.startsWith('CREATE VIEW public.pia_journal AS')));
 const badLedger=structuredClone(ir);badLedger.operations.find(x=>x.name==='openCash').behavior.atomicCommand.spec.opening.sources[1].collection='installment';assert.throws(()=>atomicCommandComposition(badLedger,api),/Ledger posting shape/);
 const badOpen=structuredClone(ir.operations.find(x=>x.name==='openCash').behavior.atomicCommand.spec);badOpen.effects[0].value={op:'integer',value:'1'};assert.throws(()=>bindAtomicCommand(ir.entities,badOpen,'CashPool'),/Opening requires/);
+assert.match(c.commands.find(x=>x.name==='closePeriod').plan.ddl,/period_report/);
+const report=structuredClone(ir);report.operations.find(x=>x.name==='closePeriod').behavior.atomicCommand.spec.period.report.columns=['principal'];assert.throws(()=>atomicCommandComposition(report,api),/Period report must bind/);
 console.log('CREDIT_REPLAY_DECLARATIVE_BINDING_PASS');
