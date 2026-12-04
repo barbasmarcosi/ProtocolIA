@@ -20,7 +20,7 @@ env.PROTOCOLIA_HOST_PORT=String(port);
 writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
 const base='http://127.0.0.1:'+port;
 const basic=r=>'Basic '+Buffer.from(env['CONTROL_'+r+'_USERNAME']+':'+env['CONTROL_'+r+'_PASSWORD']).toString('base64');
-const childEnv={...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_SCOPED_AUTH:basic('MAKER'),COCOME_DISPOSABLE:'yes',CREDIT_LOAD:process.argv.includes('--full')?'full':'smoke',CREDIT_LOAD_TARGET:'conventional-nestjs'};
+const childEnv={...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('MAKER'),COCOME_DISPOSABLE:'yes',CREDIT_LOAD:process.argv.includes('--full')?'full':'smoke',CREDIT_LOAD_TARGET:'conventional-nestjs'};
 const full=childEnv.CREDIT_LOAD==='full';
 function compose(args,input){
  const p=spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:root,encoding:'utf8',input,timeout:600000,maxBuffer:32*1024*1024});
@@ -52,6 +52,7 @@ try{
  await request('/api/open-cash',{command:'CROSS',pool_id:'MISSING',effective_day:'100',amount:'1'},404);
  assert.equal(snapshot(),empty);
  probe('scripts/vnext/probe-credit-load.mjs');
+ probe('research/credit-conventional/probe-shared.mjs');
  const retry={command:'L-E-0-0',case_id:'LOAD-0',pool_id:'LP0',payment:String(100+923104%401),effective_day:'100'};
  const before=snapshot(),original=await request('/api/repay-credit',retry);
  await request('/api/repay-credit',{...retry,payment:'1'},409);

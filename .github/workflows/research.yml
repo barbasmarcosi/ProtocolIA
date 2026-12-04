@@ -1095,6 +1095,7 @@ jobs:
       - name: Same-runner paired comparison, fresh volumes and alternating order
         env:
           COMPARISON_FULL: ${{ inputs.suite == 'credit-comparison-full' || github.event.label.name == 'ci:credit-comparison-full' }}
+          CREDIT_COMPARISON_SHARED: 'yes'
         run: |
           set -euo pipefail
           export CREDIT_COMPARISON_LOCK_ROOT="${RUNNER_TEMP}/credit-comparison"

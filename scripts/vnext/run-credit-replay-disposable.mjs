@@ -90,6 +90,10 @@ try {
   }
   const load=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-load.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,CREDIT_LOAD:loadOnly?'full':'smoke',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:loadOnly?3300000:180000});
   if(load.error)throw load.error;assert.equal(load.status,0,'Credit load workload failed');
+  if(process.env.CREDIT_COMPARISON_SHARED==='yes'){
+   const shared=spawnSync(process.execPath,[resolve('research/credit-conventional/probe-shared.mjs'),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+   if(shared.error)throw shared.error;assert.equal(shared.status,0,'Shared comparison acceptance failed');
+  }
   function reconcile(){
    const ledger=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-ledger.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_DISPOSABLE:'yes',CREDIT_LOAD:workloadOnly?'full':'smoke'},stdio:'inherit',timeout:300000});
    if(ledger.error)throw ledger.error;assert.equal(ledger.status,0,'Generated ledger reconciliation failed');
