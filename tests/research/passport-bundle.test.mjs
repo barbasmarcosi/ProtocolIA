@@ -188,3 +188,15 @@ test("portable exact-table verifier includes checked dependency and rejects drif
  writeFileSync(join(app,dependency),readFileSync(join(app,dependency),"utf8")+"\n// drift\n");
  assert.throws(()=>verifyApp(app),/Managed files modified/);
 }));
+
+test("portable Passport seals the transitive replay dependency even for legacy applications",()=>fixture(({app,options})=>{
+ bundlePassport(app,options);
+ const seal=sealApp(app);verifyApp(app);
+ const path="protocolia-passport-runtime/ordered-replay.mjs";
+ assert.ok(seal.files[path]);
+ assert.deepEqual(readFileSync(join(app,path)),readFileSync(resolve("packages/adapters/ordered-replay.mjs")));
+ const result=spawnSync(process.execPath,["protocolia-passport-verify.mjs","verify","--ir","protocolia-contract-ir.json","--out","passport"],{cwd:app,encoding:"utf8"});
+ assert.equal(result.status,0,result.stderr);assert.match(result.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+ writeFileSync(join(app,path),readFileSync(join(app,path),"utf8")+"\n// drift\n");
+ assert.throws(()=>verifyApp(app),/Managed files modified/);
+}));

@@ -62,23 +62,29 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   // The complete runtime directory is covered by the outer ownership seal.
   const verifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "../../scripts/research/project-passport.mjs");
-  const dependencies=[["../../packages/adapters/exact-table.mjs","exact-table.mjs"],["../../packages/adapters/atomic-command.mjs","atomic-command.mjs"]];
+  const dependencies=[
+    {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/ordered-replay.mjs",name:"ordered-replay.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
+      ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
+      ['import {compileOrderedReplay} from "./ordered-replay.mjs";',"ordered-replay.mjs"]
+    ]}
+  ];
   let verifierSource=checkedInput(verifier,"Passport verifier").toString("utf8");
   const runtime=join(root,"protocolia-passport-runtime");mkdirSync(runtime);
-  for(const [from,name] of dependencies){
+  for(const {from,name,direct,edges} of dependencies){
     const quoted=JSON.stringify(from);
-    if(verifierSource.split(quoted).length!==2)throw Error("Unreviewed Passport dependency import");
+    if(verifierSource.split(quoted).length!==(direct?2:1))throw Error("Unreviewed Passport dependency import");
     const dep=checkedInput(resolve(dirname(verifier),from),"Passport dependency");
     let inspected=dep.toString("utf8");
     // Exact, reviewed edge within the same sealed runtime directory.
-    if(name==="atomic-command.mjs"){
-      const edge='import {compileExactTable} from "./exact-table.mjs";';
-      if(inspected.split(edge).length!==2||!dependencies.some(([,n])=>n==="exact-table.mjs"))throw Error("Missing reviewed Passport planner dependency");
+    for(const [edge,target] of edges){
+      if(inspected.split(edge).length!==2||!dependencies.some(d=>d.name===target))throw Error("Missing reviewed Passport planner dependency");
       inspected=inspected.replace(edge,"");
     }
     if(/^\s*(?:import\s|export\s.*\sfrom\s)/m.test(inspected)||/\bimport\s*\(/.test(inspected))throw Error("Unreviewed Passport dependency edge");
     writeFileSync(join(runtime,name),dep,{flag:"wx"});
-    verifierSource=verifierSource.replace(quoted,JSON.stringify("./protocolia-passport-runtime/"+name));
+    if(direct)verifierSource=verifierSource.replace(quoted,JSON.stringify("./protocolia-passport-runtime/"+name));
   }
   writeFileSync(join(root,"protocolia-passport-verify.mjs"),verifierSource,{flag:"wx"});
   const sourceVerifier=resolve(dirname(fileURLToPath(import.meta.url)),

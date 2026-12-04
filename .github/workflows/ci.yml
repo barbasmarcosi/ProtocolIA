@@ -118,5 +118,5 @@ jobs:
           cache: npm
       - run: npm ci
       - run: npm run check:vnext
-      - run: node --test scripts/ci/*.test.mjs
+      - run: node --test scripts/ci/*.test.mjs tests/research/passport-bundle.test.mjs
       - run: node scripts/ci/verify-archive.mjs
