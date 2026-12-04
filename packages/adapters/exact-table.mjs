@@ -17,7 +17,8 @@ const max=(...x)=>x.reduce((a,b)=>a>b?a:b);
 const quoted=s=>'"'+s+'"';
 export function compileExactTable(spec){
  object(spec,['version','parameters','count','guards','columns']);
- if(spec.version!=='exact-table/v1')throw Error('Unknown version');
+ const derived=spec.version==='exact-table/v2';
+ if(!derived&&spec.version!=='exact-table/v1')throw Error('Unknown version');
  if(!Array.isArray(spec.parameters)||spec.parameters.length<1||spec.parameters.length>16||
     !Array.isArray(spec.columns)||spec.columns.length<1||spec.columns.length>16)throw Error('Bounds');
  const params=new Map(),columns=new Map();
@@ -44,6 +45,12 @@ export function compileExactTable(spec){
    ({lo,hi,sql}=params.get(x.name));
   }else if(x.op==='index'){
    object(x,['op']);if(!allowIndex)throw Error('Index in argument guard');lo=0n;hi=count.hi-1n;sql='rows.i::numeric';
+  }else if(derived&&['column','prior_sum'].includes(x.op)){
+   object(x,['op','name']);
+   if(!allowIndex||!columns.has(x.name))throw Error('Unknown or forward derived column');
+   const c=columns.get(x.name),ref='rows.'+quoted(x.name);
+   if(x.op==='column'){lo=c.lo;hi=c.hi;sql=ref;}
+   else {lo=min(0n,c.lo*(count.hi-1n));hi=max(0n,c.hi*(count.hi-1n));sql='COALESCE(sum('+ref+') OVER (ORDER BY rows.i ROWS BETWEEN UNBOUNDED PRECEDING AND 1 PRECEDING),0)';}
   }else{
    object(x,['op','a','b']);
    const a=node(x.a,depth+1,allowIndex),b=node(x.b,depth+1,allowIndex),A='('+a.sql+')',B='('+b.sql+')';
@@ -89,12 +96,14 @@ export function compileExactTable(spec){
   columns.set(c.name,{...node(c.expression),min:lo,max:hi});
  }
  const names=[...params.keys()];
- const sql='WITH args AS (SELECT '+names.map((n,i)=>'$'+(i+1)+'::numeric AS '+quoted(n)).join(', ')+
+ const head='WITH args AS (SELECT '+names.map((n,i)=>'$'+(i+1)+'::numeric AS '+quoted(n)).join(', ')+
  '), rows AS (SELECT generate_series(0,('+count.sql+')::integer-1) AS i FROM args'+(guards.length?' WHERE '+guards.join(' AND '):'')+
- '), computed AS (SELECT rows.i AS i, '+[...columns].map(([name,x])=>'('+x.sql+') AS '+quoted(name)).join(', ')+
- ' FROM args CROSS JOIN rows) SELECT '+
+ ')';
+ const computed=derived?[...columns].map(([name,x],i)=>', derived_'+i+' AS (SELECT rows.*, ('+x.sql+') AS '+quoted(name)+' FROM args CROSS JOIN '+(i?'derived_'+(i-1):'rows')+' AS rows)').join(''):
+ ', computed AS (SELECT rows.i AS i, '+[...columns].map(([name,x])=>'('+x.sql+') AS '+quoted(name)).join(', ')+' FROM args CROSS JOIN rows)';
+ const sql=head+computed+' SELECT '+
  [...columns].map(([name,x])=>'CASE WHEN '+quoted(name)+' BETWEEN '+lit(x.min)+' AND '+lit(x.max)+' THEN '+quoted(name)+'::text ELSE NULL END AS '+quoted(name)).join(', ')+
- ' FROM computed ORDER BY i';
+ ' FROM '+(derived?'derived_'+(columns.size-1):'computed')+' ORDER BY i';
  if(sql.length>32000)throw Error('Expanded plan bound');
  const parameters=Object.freeze(names.map(name=>Object.freeze({name,min:params.get(name).lo.toString(),max:params.get(name).hi.toString()})));
  const output=Object.freeze([...columns].map(([name,c])=>Object.freeze({name,min:c.min.toString(),max:c.max.toString()})));
