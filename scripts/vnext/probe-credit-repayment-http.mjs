@@ -74,7 +74,7 @@ await payment('CROSS-DENY','CROSS','P2',200,120,404);
 assert.equal(snapshot(),scopedBefore);
 // Inject a failure at the final append: the cash and loan updates, allocation,
 // postings and outcome must all roll back together. No generated runtime change.
-sql("CREATE FUNCTION test_reject_payment_posting() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.command_key='INJECT-FAIL' THEN RAISE EXCEPTION 'synthetic append failure'; END IF; RETURN NEW; END $; CREATE TRIGGER test_reject_payment_posting BEFORE INSERT ON pia_append_payment_posting FOR EACH ROW EXECUTE FUNCTION test_reject_payment_posting();");
+sql("CREATE FUNCTION test_reject_payment_posting() RETURNS trigger LANGUAGE plpgsql AS $fault$ BEGIN IF NEW.command_key='INJECT-FAIL' THEN RAISE EXCEPTION 'synthetic append failure'; END IF; RETURN NEW; END; $fault$; CREATE TRIGGER test_reject_payment_posting BEFORE INSERT ON pia_append_payment_posting FOR EACH ROW EXECUTE FUNCTION test_reject_payment_posting();");
 const beforeFault=snapshot();
 const failure=await payment('INJECT-FAIL','UI','UI',200,120,null);
 assert.ok(failure.status>=400&&failure.status<600,'injected append failure accepted');
