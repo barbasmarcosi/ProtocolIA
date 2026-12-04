@@ -103,7 +103,7 @@ export function compileAtomicCommand(spec){
   lines.push("EXECUTE $schedule$SELECT COALESCE(jsonb_agg(t),'[]'::jsonb) FROM ("+schedule.sql+") t$schedule$ INTO replay_rows USING "+args.join(',')+";");
   lines.push(reject('jsonb_array_length(replay_rows)='+args[count]));
   const caseOrder='CASE '+priority.sql+' '+r.orders.map((order,i)=>'WHEN '+i+' THEN ARRAY['+order.map(text).join(',')+']').join(' ')+' END';
-  lines.push("SELECT COALESCE(jsonb_agg(jsonb_build_object('ordinal',((i-1)*"+buckets.length+"+j)::text,'bucket',bucket,'amount',row->>bucket) ORDER BY i,j),'[]'::jsonb) INTO replay_slots FROM jsonb_array_elements(replay_rows) WITH ORDINALITY AS rows(row,i) CROSS JOIN unnest("+caseOrder+") WITH ORDINALITY AS ordered(bucket,j);");
+  lines.push("SELECT COALESCE(jsonb_agg(jsonb_build_object('ordinal',((i-1)*"+buckets.length+"+j)::text,'bucket',bucket,'amount',item->>bucket) ORDER BY i,j),'[]'::jsonb) INTO replay_slots FROM jsonb_array_elements(replay_rows) WITH ORDINALITY AS schedule_rows(item,i) CROSS JOIN unnest("+caseOrder+") WITH ORDINALITY AS ordered(bucket,j);");
   lines.push(reject("jsonb_array_length(replay_slots)=jsonb_array_length(replay_rows)*"+buckets.length+" AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(replay_slots) s WHERE s->>'amount' IS NULL)"));
   const where="scope_key=p_scope AND operation IN ("+text(r.pay.operation)+","+text(r.reverse.operation)+") AND payload->>"+text(a.parameter)+"=v_"+a.parameter;
   const sequence="result->'effects'->"+text(a.alias)+"->>"+text(r.sequenceField);
