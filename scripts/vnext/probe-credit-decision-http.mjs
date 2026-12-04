@@ -41,4 +41,47 @@ await decision('submit','SUB2','REJECT',beta);await decision('reject','REJ','REJ
 await decision('submit','SELF-SUB','SELF');await decision('approve','SELF-APP','SELF',auth,409);await decision('reject','SELF-REJ','SELF',auth,409);
 assert.equal(sql("SELECT state FROM credit_case WHERE id='SELF';"),'submitted');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key IN ('SUB','APP','SUB2','REJ','SELF-SUB');"),'5');
+// Every command below is real HTTP; seed only empty structural pools.
+sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('CASH-RACE','b1',0,100,-1,0,0,0,0),('CASH-FAULT','b1',0,100,-1,0,0,0,0);");
+for(const [pool,amount] of [['CASH-RACE','10001'],['CASH-FAULT','100000']])await req('/api/open-cash',{command:'OPEN-'+pool,pool_id:pool,amount,effective_day:'100'});
+async function approveDraft(id,pool){
+ const link={case_id:id,pool_id:pool};
+ await req('/api/create-application',{command:'CREATE-'+id,...link,customer_id:'NEW-CUSTOMER',product_id:'STANDARD-1',amount:'10001'},200,beta);
+ await req('/api/submit-credit',{command:'SUB-'+id,...link},200,beta);
+ await req('/api/approve-credit',{command:'APP-'+id,...link});
+ return link;
+}
+const links=await Promise.all([approveDraft('RACE-A','CASH-RACE'),approveDraft('RACE-B','CASH-RACE')]);
+const draw=(command,link,status=200)=>req('/api/disburse-credit',{command,...link},status);
+const race=await Promise.all(links.map((link,i)=>draw('DRAW-RACE-'+i,link,null)));
+assert.deepEqual(race.map(r=>r.status).sort((a,b)=>a-b),[200,409]);
+const winning=race.findIndex(r=>r.status===200),losing=1-winning;
+assert.equal(sql("SELECT available FROM cash_pool WHERE id='CASH-RACE';"),'0');
+assert.equal(sql("SELECT count(*) FROM credit_case WHERE pool='CASH-RACE' AND state='active';"),'1');
+assert.equal(sql("SELECT count(*) FROM pia_append_installment WHERE scope_key='b1' AND command_key LIKE 'DRAW-RACE-%';"),'3');
+assert.equal(sql("SELECT count(*) FROM pia_append_posting WHERE scope_key='b1' AND command_key LIKE 'DRAW-RACE-%';"),'2');
+assert.deepEqual((await draw('DRAW-RACE-'+winning,links[winning])).body,race[winning].body);
+await draw('DRAW-SECOND',links[winning],409);await draw('DRAW-NOCASH',links[losing],409);
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key LIKE 'DRAW-%';"),'1');
+console.log('CREDIT_DISBURSEMENT_CASH_CONTENTION_PASS');
+const faultLink=await approveDraft('FAULT-LOAN','CASH-FAULT');
+const tables=['cash_pool','credit_case','pia_atomic_command_outcome','pia_append_installment','pia_append_posting','pia_append_payment_posting','pia_append_reversal_posting','pia_append_opening_posting'];
+const snap=()=>sql('SELECT jsonb_build_array('+tables.map(t=>"(SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text),'[]'::jsonb) FROM "+t+" x)").join(',')+')::text;');
+async function inject(table,key,kind,call){
+ assert.ok(['pia_append_installment','pia_atomic_command_outcome'].includes(table)&&/^FAULT-[A-Z]+$/.test(key));
+ const trigger=kind==='deferred'?'CREATE CONSTRAINT TRIGGER test_commit_failure AFTER INSERT ON '+table+' DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION test_credit_boundary_failure();':'CREATE TRIGGER test_commit_failure BEFORE INSERT ON '+table+' FOR EACH ROW EXECUTE FUNCTION test_credit_boundary_failure();';
+ sql("CREATE FUNCTION test_credit_boundary_failure() RETURNS trigger LANGUAGE plpgsql AS $fault$ BEGIN IF NEW.command_key='"+key+"' THEN RAISE EXCEPTION 'injected boundary failure'; END IF; RETURN NEW; END; $fault$; "+trigger);
+ const before=snap();
+ try{const result=await call();assert.ok(result.status>=400&&result.status<600,JSON.stringify(result));assert.equal(snap(),before,'No partial persistent effects at '+kind);}
+ finally{sql('DROP TRIGGER test_commit_failure ON '+table+'; DROP FUNCTION test_credit_boundary_failure();');}
+}
+await inject('pia_append_installment','FAULT-ALLOC','append',()=>draw('FAULT-ALLOC',faultLink,null));
+const drawn=(await draw('FAULT-ALLOC',faultLink)).body;assert.equal(drawn.effects.credit.state,'active');
+const payment={command:'FAULT-COMMIT',...faultLink,payment:'200',effective_day:'100'};
+await inject('pia_atomic_command_outcome','FAULT-COMMIT','deferred',()=>req('/api/repay-credit',payment,null));
+const recovered=(await req('/api/repay-credit',payment)).body;
+assert.equal(recovered.effects.credit.received,'200');assert.deepEqual((await req('/api/repay-credit',payment)).body,recovered);
+assert.equal(sql("SELECT available FROM cash_pool WHERE id='CASH-FAULT';"),'90199');
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key='FAULT-COMMIT';"),'1');
+console.log('CREDIT_ALLOCATION_AND_DEFERRED_COMMIT_ROLLBACK_PASS');
 console.log('CREDIT_MAKER_CHECKER_GENERATED_HTTP_PASS');
