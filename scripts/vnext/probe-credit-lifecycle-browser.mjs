@@ -68,7 +68,9 @@ try{
  // no mutation panels, no cross-scope record, no reliance on write response.
  await readPage.reload();
  // Demo sessions may intentionally require a fresh login after reload.
- if(await readPage.getByTestId('username').count()){
+ const loginField=readPage.getByTestId('username'),navButton=readPage.getByRole('button',{name:'CreditCase',exact:true});
+ await Promise.any([loginField.waitFor({state:'visible'}),navButton.waitFor({state:'visible'})]);
+ if(await loginField.isVisible()){
   const [u,pw]=Buffer.from(reader.slice(6),'base64').toString().split(':');
   await readPage.getByTestId('username').fill(u);await readPage.getByTestId('password').fill(pw);await readPage.getByRole('button',{name:'Entrar',exact:true}).click();
  }

@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 
 const loadOnly=process.argv[3]==='--load',evolutionOnly=process.argv[3]==='--evolution';
 const workloadOnly=loadOnly||evolutionOnly;
-if(process.argv.length!==(workloadOnly?4:3))throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP [--load]');
+if(process.argv.length!==(workloadOnly?4:3))throw Error('Usage: node run-credit-replay-disposable.mjs GENERATED_APP [--load|--evolution]');
 const root = resolve(process.argv[2]);
 const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 // Restrict this runner to generated apps; never attach to an existing Compose project.
