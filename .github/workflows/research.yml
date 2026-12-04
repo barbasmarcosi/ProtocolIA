@@ -1040,7 +1040,7 @@ jobs:
           if-no-files-found: warn
 
   credit-verified-evolution:
-    if: ${{ inputs.suite == 'credit-evolution' }}
+    if: ${{ inputs.suite == 'credit-evolution' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-evolution') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
