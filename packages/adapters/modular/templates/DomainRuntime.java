@@ -420,6 +420,7 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName());
+      case "atomicHistory" -> result = atomicHistory(matched,publicKey,query,user,request);
       case "atomicCommand" -> result = atomicCommand(matched,body,request,user);
       case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
       case "completedOrderDurationPage" -> result = completedOrderDurationPage(matched,publicKey,query,user,request);
@@ -690,6 +691,20 @@ public class DomainRuntime {
 
   private boolean commandIdentity(Object x){
     return x instanceof String text&&text.matches("[A-Za-z0-9_-]{1,40}");
+  }
+  private Object atomicHistory(Manifest.Op op,String id,Map<String,String> query,Authentication user,HttpServletRequest request){
+    var p=Manifest.ATOMIC_HISTORIES.get(op.name());if(p==null)throw new IllegalStateException("Missing immutable history plan");
+    if(p.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    String scope=verifiedTenant(user);
+    if(!commandIdentity(id)||!query.keySet().equals(Set.of("limit","offset"))||request.getParameterMap().values().stream().anyMatch(v->v.length!=1))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    int limit=historyBound(query.get("limit"),1,50),offset=historyBound(query.get("offset"),0,1000000);
+    String result=jdbc.queryForObject(p.sql(),Map.of("scope",scope,"identity",id,"limit",limit,"offset",offset),String.class);
+    if(result==null)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    return new tools.jackson.databind.json.JsonMapper().readValue(result,Map.class);
+  }
+  private int historyBound(String v,int min,int max){
+    if(v==null||!v.matches("^(0|[1-9][0-9]{0,6})$"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    int n=Integer.parseInt(v);if(n<min||n>max)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);return n;
   }
   private Object atomicCommand(Manifest.Op op,Map<String,Object> body,HttpServletRequest request,Authentication user){
     var p=Manifest.ATOMIC_COMMANDS.stream().filter(c->c.name().equals(op.name())).findFirst().orElse(null);

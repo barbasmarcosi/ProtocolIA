@@ -67,7 +67,7 @@ export interface IrOperation {
   method: string;
   path: string;
   behavior: {
-    kind: "atomicCommand" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     from?: string;
@@ -173,6 +173,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
       atomicCommand: "Guarded multi-resource command requires independently verified transaction runtime",
+      atomicHistory: "Protected immutable command history requires checked read runtime",
       exactTablePreview: "Exact integer projection requires checked ProtocolIA runtime",
       completedOrderDurationPage: "Completed-order duration requires ProtocolIA checked report runtime",
       receiveFrozenOrder: "Frozen order receipt requires ProtocolIA generated transaction runtime",
