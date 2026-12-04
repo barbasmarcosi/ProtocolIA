@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,existsSync,cpSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,existsSync,cpSync,readdirSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createServer} from 'node:net';
@@ -17,10 +17,14 @@ const scratch=mkdtempSync(join(tmpdir(),'pia-credit-handoff-')),delivery=join(sc
 const destProject='pia_cocome_'+randomBytes(8).toString('hex');
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.ok(['nestjs','modular-spring'].includes(metadata.target));
+// Keep bounded diagnostics but redact all locally generated credentials.
+const secrets=readFileSync(sourceEnv,'utf8').split('\n').filter(l=>/PASSWORD|SECRET|TOKEN|KEY/.test(l.split('=')[0])).map(l=>l.slice(l.indexOf('=')+1)).filter(Boolean);
+secrets.push(auth,reader);
+function diagnostic(value){let out=String(value??'');for(const s of secrets)out=out.replaceAll(s,'[redacted]');return out.slice(-3000);}
 const run=(bin,args,opts={})=>{
  const p=spawnSync(bin,args,{encoding:'utf8',timeout:600000,maxBuffer:32*1024*1024,...opts});
  if(p.error)throw p.error;
- assert.equal(p.status,0,bin+' '+args[0]+' failed');return (p.stdout??'').trim();
+ assert.equal(p.status,0,bin+' '+args[0]+' failed: '+diagnostic(p.stderr)+' '+diagnostic(p.stdout));return (p.stdout??'').trim();
 };
 const compose=(folder,project,env,...args)=>run('docker',['compose','--project-name',project,'--env-file',env,...args],{cwd:folder});
 const query=(folder,project,env,statement)=>run('docker',['compose','--project-name',project,'--env-file',env,'exec','-T','db','psql','-X','-qAt','-U','protocolia','-d','protocolia','-v','ON_ERROR_STOP=1'],{cwd:folder,input:statement+'\n'});
@@ -40,6 +44,13 @@ try{
  const binary=metadata.target==='nestjs'?'dist':'target/modular-generated-0.0.1.jar';
  // Include the runnable build, but never .env, dependency caches or git history.
  assert.ok(existsSync(join(root,binary)));
+ // The Nest Dockerfile copies src/migrations even on a fresh baseline.
+ // File-only seals intentionally omit empty directories, so preserve this
+ // required empty build directory explicitly in the delivery archive.
+ if(metadata.target==='nestjs'&&!paths.some(p=>p.startsWith('src/migrations/'))){
+  assert.deepEqual(readdirSync(join(root,'src/migrations')),[]);
+  paths.push('src/migrations');
+ }
  run('tar',['-czf',archive,'-C',root,'--',...paths,binary]);
  const archiveDigest=hash(archive);
  assert.match(archiveDigest,/^[a-f0-9]{64}$/);
@@ -47,6 +58,7 @@ try{
  run('tar',['-xzf',archive,'-C',delivery]);
  assert.equal(hash(archive),archiveDigest);
  assert.deepEqual(verifyApp(delivery),sealed);
+ if(metadata.target==='nestjs')assert.ok(existsSync(join(delivery,'src/migrations')),'Required Docker COPY source absent');
  assert.ok(!existsSync(join(delivery,'.env'))&&!existsSync(join(delivery,'node_modules')));
  assert.equal(JSON.parse(run(process.execPath,['protocolia-contract-source-verify.mjs','verify','protocolia-contract-source','protocolia-contract-source.lock.json'],{cwd:delivery})).status,'SOURCE_BYTES_REHYDRATABLE_NOT_ATTESTED');
  assert.match(run(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:delivery}),/PASS_PORTABLE_INTEGRITY_ONLY/);
