@@ -65,7 +65,7 @@ await draw('DRAW-SECOND',links[winning],409);await draw('DRAW-NOCASH',links[losi
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key LIKE 'DRAW-%';"),'1');
 console.log('CREDIT_DISBURSEMENT_CASH_CONTENTION_PASS');
 const faultLink=await approveDraft('FAULT-LOAN','CASH-FAULT');
-const tables=['cash_pool','credit_case','pia_atomic_command_outcome','pia_append_installment','pia_append_posting','pia_append_payment_posting','pia_append_reversal_posting','pia_append_opening_posting'];
+const tables=['branch','customer','product_version','cash_pool','credit_case','pia_atomic_command_outcome','pia_append_installment','pia_append_posting','pia_append_payment_posting','pia_append_reversal_posting','pia_append_opening_posting'];
 const snap=()=>sql('SELECT jsonb_build_array('+tables.map(t=>"(SELECT COALESCE(jsonb_agg(to_jsonb(x) ORDER BY to_jsonb(x)::text),'[]'::jsonb) FROM "+t+" x)").join(',')+')::text;');
 async function inject(table,key,kind,call){
  assert.ok(['pia_append_installment','pia_atomic_command_outcome'].includes(table)&&/^FAULT-[A-Z]+$/.test(key));
@@ -84,4 +84,74 @@ assert.equal(recovered.effects.credit.received,'200');assert.deepEqual((await re
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='CASH-FAULT';"),'90199');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE scope_key='b1' AND command_key='FAULT-COMMIT';"),'1');
 console.log('CREDIT_ALLOCATION_AND_DEFERRED_COMMIT_ROLLBACK_PASS');
+
+ // Boundary witnesses through real generated HTTP, not a copied schedule algorithm.
+ // Only structural pools are seeded. All cash, registry and credit writes are commands.
+ const vectors=[
+  {id:'MIN',amount:1,count:1,period:1,rate:0,fee:0,day:0,priority:0},
+  {id:'BELOW',amount:4,count:1,period:1,rate:1000,fee:0,day:100,priority:0},
+  {id:'TIE',amount:5,count:1,period:1,rate:1000,fee:0,day:100,priority:1},
+  {id:'ABOVE',amount:6,count:1,period:1,rate:1000,fee:0,day:100,priority:0},
+  {id:'SMALL',amount:1,count:60,period:1,rate:0,fee:0,day:100,priority:1},
+  {id:'MAX',amount:1000000000000,count:60,period:90,rate:1000,fee:100000000,day:94600,priority:1},
+  {id:'OVER-DATE',amount:1000000000000,count:60,period:90,rate:1000,fee:100000000,day:94601,priority:0}
+ ];
+ const oracle=spawnSync('python',['-c',[
+  'import json,sys',
+  'sys.path.insert(0,"experiments/fineract-credit-grand-challenge")',
+  'from credit_oracle import Terms,PRIORITIES,schedule',
+  'out={}',
+  'for v in json.load(sys.stdin):',
+  ' try: out[v["id"]]=[{k:str(n) for k,n in row.items()} for row in schedule(Terms(v["amount"],v["count"],v["period"],v["rate"],v["fee"],PRIORITIES[v["priority"]],v["day"]))]',
+  ' except ValueError: out[v["id"]]=None',
+  'print(json.dumps(out))'
+ ].join('\n')],{input:JSON.stringify(vectors),encoding:'utf8',timeout:30000});
+ assert.equal(oracle.status,0,oracle.stderr);const expectedSchedules=JSON.parse(oracle.stdout);
+ assert.deepEqual(Object.entries(expectedSchedules).filter(([,v])=>v===null).map(([k])=>k),['OVER-DATE']);
+ assert.deepEqual(['BELOW','TIE','ABOVE'].map(k=>expectedSchedules[k][0].interest),['0','1','1']);
+ const stringFields=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]));
+ for(const v of vectors){
+  const id='EDGE-'+v.id,pool='POOL-'+id,product='PROD-'+id,link={case_id:id,pool_id:pool};
+  sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('"+pool+"','b1',0,"+v.day+",-1,0,0,0,0);");
+  await req('/api/open-cash',stringFields({command:'OPEN-'+id,pool_id:pool,amount:v.amount,effective_day:v.day}));
+  await req('/api/create-product-version',stringFields({command:'VERSION-'+id,product_id:product,family:product,version:1,count:v.count,period:v.period,rate:v.rate,fee:v.fee,priority:v.priority}));
+  await req('/api/create-application',stringFields({command:'CREATE-'+id,...link,customer_id:'NEW-CUSTOMER',product_id:product,amount:v.amount}),200,beta);
+  await req('/api/submit-credit',{command:'SUB-'+id,...link},200,beta);
+  await req('/api/approve-credit',{command:'APP-'+id,...link});
+  const key='DIS-'+id,before=snap(),want=expectedSchedules[v.id];
+  if(want===null){
+   await draw(key,link,409);assert.equal(snap(),before,'Invalid dependent date must roll back every effect');
+   continue;
+  }
+  const result=(await draw(key,link)).body;
+  assert.deepEqual(result.collections.installment,want,id);
+  assert.equal(result.effects.credit.day,String(v.day));
+  assert.equal(result.effects.pool.available,'0');
+  // Read all persisted rows through the generated protected endpoint, even
+  // when the 60-row schedule crosses the maximum page size.
+  const actual=[];
+  for(let offset=0;;offset+=50){
+   const response=await fetch(base+'/api/credit-cases/'+id+'/schedule?limit=50&offset='+offset,{headers:{authorization:reader},signal:AbortSignal.timeout(20000)});
+   assert.equal(response.status,200,id);const page=await response.json();
+   assert.equal(page.hasMore,offset+50<want.length);
+   assert.equal(page.items.length,Math.min(50,want.length-offset));
+   for(const {command,actor,...row} of page.items){assert.equal(command,key);assert.equal(actor,'cocome_manager');actual.push(row);}
+   if(!page.hasMore)break;
+  }
+  assert.deepEqual(actual,want,id);
+  assert.deepEqual((await draw(key,link)).body,result);
+ }
+ console.log('CREDIT_HTTP_SCHEDULE_BOUNDARY_PASS vectors='+vectors.length);
+ // A wire/admission failure must not alter any registry or financial table.
+ const guarded=snap(),validPayment={command:'EDGE-DENIED',...faultLink,payment:'1',effective_day:'100'};
+ await req('/api/repay-credit',validPayment,401,null);
+ await req('/api/repay-credit',validPayment,403,reader);
+ for(const patch of [{payment:1},{payment:'01'},{payment:'1.0'},{payment:'1e0'},{payment:'0'},{payment:'-1'},{payment:'1000000000000001'},{actor:'forged'},{scope:'b2'},{received:'0'},{event_seq:'1'},{available:'0'}]){
+  await req('/api/repay-credit',{...validPayment,...patch},400);
+  assert.equal(snap(),guarded,JSON.stringify(patch));
+ }
+ await req('/api/repay-credit',{...payment,payment:'201'},409);
+ assert.equal(snap(),guarded);
+ console.log('CREDIT_HTTP_WIRE_AUTHORITY_BOUNDARY_PASS');
+
 console.log('CREDIT_MAKER_CHECKER_GENERATED_HTTP_PASS');
