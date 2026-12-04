@@ -37,7 +37,8 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
- const appended=spec?.version==='atomic-append/v0';
+ const dependent=spec?.version==='atomic-append/v1';
+ const appended=dependent||spec?.version==='atomic-append/v0';
  shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
@@ -59,14 +60,24 @@ export function compileAtomicCommand(spec){
   }
   tables.add(row.table);resources.set(row.alias,{...row,fields});
  }
+ const previousProjections=new Map();
  let nodes=0;
- function expression(x,depth=0){
+ function expression(x,depth=0,allowProjection=false){
   if(depth>20||++nodes>256||!x||typeof x!=='object'||Array.isArray(x))throw Error('Expression bound');
   if(x.op==='param'){shape(x,['op','name']);const p=params.get(x.name);if(!p)throw Error('Unknown parameter');return p;}
   if(x.op==='field'){shape(x,['op','row','field']);const f=resources.get(x.row)?.fields.get(x.field);if(!f)throw Error('Unknown field');return f;}
   if(x.op==='integer'){shape(x,['op','value']);const n=num(x.value);return {type:'int',lo:n,hi:n,sql:literal(n)};}
   if(x.op==='text'){shape(x,['op','value']);return {type:'text',sql:text(x.value)};}
-  shape(x,['op','a','b']);const a=expression(x.a,depth+1),b=expression(x.b,depth+1);
+  if(x.op==='projection_sum'&&dependent&&allowProjection){
+   shape(x,['op','collection','column']);
+   const prior=previousProjections.get(x.collection),c=prior?.projection.columns.find(c=>c.name===x.column);
+   if(!c)throw Error('Unknown or forward projection sum');
+   const count=num(prior.projection.parameters.find(p=>p.name===prior.projection.count).max);
+   const lo=min(0n,num(c.min)*count),hi=max(0n,num(c.max)*count);
+   if(lo< -LIMIT||hi>LIMIT)throw Error('Projection sum bound');
+   return {type:'int',lo,hi,sql:'(SELECT COALESCE(sum((r->>'+text(c.name)+')::numeric),0) FROM jsonb_array_elements(projected_'+prior.index+') r)'};
+  }
+  shape(x,['op','a','b']);const a=expression(x.a,depth+1,allowProjection),b=expression(x.b,depth+1,allowProjection);
   if(a.type!=='int'||b.type!=='int')throw Error('Numeric expression type');
   const A='('+a.sql+'::numeric)',B='('+b.sql+'::numeric)';
   let lo,hi,sql;
@@ -107,7 +118,7 @@ export function compileAtomicCommand(spec){
   shape(a.bindings,[...projection.parameterNames]);
   if(projection.columns.some(c=>['scope_key','command_key','ordinal','actor_key'].includes(c.name)))throw Error('Reserved output column');
   const bindings=projection.parameters.map(p=>{
-   const x=expression(a.bindings[p.name]);
+   const x=expression(a.bindings[p.name],0,true);
    if(x.type!=='int')throw Error('Noninteger projection binding');
    return {sql:x.sql,min:p.min,max:p.max,name:p.name};
   });
@@ -121,6 +132,7 @@ export function compileAtomicCommand(spec){
   });
   if(new Set(invariants.map(i=>i.column)).size!==invariants.length)throw Error('Repeated aggregate invariant');
   const countIndex=projection.parameterNames.indexOf(projection.count);
+  previousProjections.set(a.table,{projection,index:appends.length});
   appends.push({table:a.table,projection,bindings,invariants,countIndex});
  }
  const ordered=[...resources.values()].sort((a,b)=>a.table<b.table?-1:a.table>b.table?1:0);
@@ -222,7 +234,8 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
- const appended=spec?.version==='atomic-command/v2';
+ const dependent=spec?.version==='atomic-command/v3';
+ const appended=dependent||spec?.version==='atomic-command/v2';
  shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
@@ -276,6 +289,7 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
   if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
   if(['param','integer','text'].includes(x.op))return x;
+  if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
   shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
  }
  array(spec.guards,1,24);array(spec.effects,1,24);
@@ -298,7 +312,7 @@ export function bindAtomicCommand(entities,spec,anchor){
   return {table,projection:a.projection,bindings:Object.fromEntries(Object.entries(a.bindings).map(([k,v])=>[k,expr(v)])),
    invariants:a.invariants.map(i=>{shape(i,['column','equals']);return {column:i.column,equals:expr(i.equals)};})};
  });
- const lowered={version:appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const lowered={version:dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
  })),guards:[...linkGuards,...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{})};
  const plan=compileAtomicCommand(lowered);
