@@ -541,7 +541,7 @@ function bindAtomicHistory(ir,op){
  const order='sort_day,sort_key,sort_ordinal',limit='CAST($3 AS integer)',offset='CAST($4 AS integer)';
  // Single statement snapshot: missing and foreign-scope parent indistinguishable;
  // extra row indicates next page, avoiding full count scans on every request.
- const sql="WITH selected AS ("+data+" ORDER BY "+order+" LIMIT "+limit+"+1 OFFSET "+offset+"), page AS (SELECT * FROM selected ORDER BY "+order+" LIMIT "+limit+") SELECT CASE WHEN EXISTS(SELECT 1 FROM public."+q(snake(entity.name))+" WHERE "+q(snake(entity.publicIdentity))+"=$2 AND "+q(snake(root.scope))+"=$1) THEN jsonb_build_object('items',COALESCE((SELECT jsonb_agg(item ORDER BY "+order+") FROM page),'[]'::jsonb),'hasMore',(SELECT count(*) FROM selected)>"+limit+") ELSE NULL END AS result";
+ const sql="WITH selected AS ("+data+" ORDER BY "+order+" LIMIT ("+limit+"+1) OFFSET "+offset+"), page AS (SELECT * FROM selected ORDER BY "+order+" LIMIT "+limit+") SELECT CASE WHEN EXISTS(SELECT 1 FROM public."+q(snake(entity.name))+" WHERE "+q(snake(entity.publicIdentity))+"=$2 AND "+q(snake(root.scope))+"=$1) THEN jsonb_build_object('items',COALESCE((SELECT jsonb_agg(item ORDER BY "+order+") FROM page),'[]'::jsonb),'hasMore',(SELECT count(*) FROM selected)>"+limit+") ELSE NULL END AS result";
  return {name:op.name,columns:cols,sqlNest:sql,sqlSpring:sql.replaceAll('$1',':scope').replaceAll('$2',':identity').replaceAll('$3',':limit').replaceAll('$4',':offset')};
 }
 export function validateAtomicCommandBindings(ir){

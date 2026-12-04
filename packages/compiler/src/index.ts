@@ -518,7 +518,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(v.kind!=="Model"||v.properties.size!==2)return false;
         const items=v.properties.get("items"),more=v.properties.get("hasMore"),row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
         return !!items&&!items.optional&&getMaxItems(p,items)===50&&row?.kind==="Model"&&row.properties.size>=3&&row.properties.size<=12&&
-          [...row.properties.values()].every(f=>!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&getMinLength(p,f)===1&&getMaxLength(p,f)===40)&&!!more&&!more.optional&&typeOfField(more)?.type==="boolean";
+          [...row.properties.values()].every(f=>!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&getMinLength(p,f)===1&&getMaxLength(p,f)===40)&&!!more&&!more.optional&&more.type.kind==="Scalar"&&more.type.name==="boolean";
       });
       if(diagnostics.length||http.verb!=="get"||http.parameters.body||op.parameters.properties.size!==3||!identity||identity.optional||getPattern(p,identity)!==COMMAND_ID_PATTERN||getMinLength(p,identity)!==1||getMaxLength(p,identity)!==40||
         !limit||limit.optional||typeOfField(limit)?.type!=="int32"||getMinValue(p,limit)!==1||getMaxValue(p,limit)!==50||!offset||offset.optional||typeOfField(offset)?.type!=="int32"||getMinValue(p,offset)!==0||getMaxValue(p,offset)!==1000000||
