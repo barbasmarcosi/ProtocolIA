@@ -3,6 +3,9 @@ on:
   schedule:
     - cron: '0 5 * * 1'
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/regression.yml'
 permissions:
   contents: read
 concurrency:
@@ -10,8 +13,10 @@ concurrency:
   cancel-in-progress: true
 jobs:
   core:
+    if: ${{ github.event_name != 'pull_request' }}
     uses: ./.github/workflows/ci.yml
   integration:
+    if: ${{ github.event_name != 'pull_request' }}
     uses: ./.github/workflows/integration.yml
     with:
       full: true

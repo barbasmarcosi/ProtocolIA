@@ -6,7 +6,7 @@
 | --- | --- | --- |
 | quality | Every PR, code push to main, manual or reusable | Current TypeSpec/IR/OpenAPI compiler and adapter unit tests (`npm run check:vnext`); legacy Python compatibility checks retained. |
 | integration | Every PR, manual or reusable | Scope selection and generated HTTP/PostgreSQL/browser acceptance. Stable integration-gate verifies every selected job passed. |
-| regression | Monday 05:00 UTC and manual | Complete maintained regression portfolio: all integration suites, CoCoME historical variants, R2 historical variants, independent acceptance, evolution, replay and offline reconciliation. |
+| regression | Monday 05:00 UTC, manual, and changes to the regression workflow itself | Complete maintained regression portfolio: all integration suites, CoCoME historical variants, R2 historical variants, independent acceptance, evolution, replay and offline reconciliation. |
 | research | Manual, selected family | R1–R4 and conventional baseline. No product gate; no model API calls added. |
 | release-v1.0.0 | Existing release manifest trigger | Preserve the immutable v1.0.0 release workflow byte-for-byte; no retagging. |
 
@@ -16,7 +16,7 @@ The regression suite is deliberately broader than integration; it is not an asse
 
 `scripts/ci/select-suites.mjs` computes the union of affected suites from the PR base to the checked-out merge candidate. Unknown executable files, CI configuration, lockfiles, shared compiler, CLI and generators select all integration suites. Documentation-only changes skip disposable runtime jobs; the gate itself always runs. A failed diff or failed/skipped selected job fails the gate. Manual integration defaults to full coverage. No PR-only filter can accidentally hide the stable gate.
 
-Focused credit changes select the current foundation, disbursement and composed-command tests. The in-flight repayment candidate (#212) must migrate its own additional checks into this family before integration; do not re-add its standalone workflow. Changes to shared generators intentionally run a larger matrix, not the ordinary target of 6–10 jobs.
+Focused credit changes select the current foundation, disbursement and composed-command tests. The current foundation runs against the candidate compiler; the original frozen baseline check is preserved unchanged in the archive and runs against exact historical commit c473add2de6a0b9724726272cac1aee656d805ac via research/credit-frozen. These are different claims: current regression is not a new frozen holdout certification. The in-flight repayment candidate (#212) must migrate its own additional checks into this family before integration; do not re-add its standalone workflow. Changes to shared generators intentionally run a larger matrix, not the ordinary target of 6–10 jobs.
 
 The legacy Python checks keep their names to reduce branch protection migration risk. Do not remove required status contexts in repository settings until equivalent new checks are demonstrated and configured. Required-check settings are administrative and must be reviewed by an authorized maintainer.
 
@@ -28,4 +28,4 @@ No new milestone-specific workflows. Add a test to an existing suite and update 
 
 ## Rollout
 
-This change is an orchestration refactor, not a change to product semantics. Verify the new quality and integration checks on the exact candidate; run regression manually on the candidate before relying on the new schedule. Inspect the GitHub required checks and adjust only after equivalents pass. If legacy contexts are required, migrate them explicitly; do not bypass branch protection. Existing in-flight PRs must rebase/merge main and adapt their CI additions to the new layout. The archived original definitions permit a reviewed rollback without losing test evidence.
+This change is an orchestration refactor, not a change to product semantics. Verify the new quality and integration checks on the exact candidate; run the additional regression jobs on this orchestration PR before relying on the new schedule. The regression workflow skips its reusable core/integration calls on a PR because those already execute independently. Inspect the GitHub required checks and adjust only after equivalents pass. If legacy contexts are required, migrate them explicitly; do not bypass branch protection. Existing in-flight PRs must rebase/merge main and adapt their CI additions to the new layout. The archived original definitions permit a reviewed rollback without losing test evidence.
