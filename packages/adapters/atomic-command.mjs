@@ -38,12 +38,13 @@ function validValue(sql,t){
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
 export function compileAtomicCommand(spec){
+ const opening=spec?.version==='atomic-opening/v1';
  const creating=spec?.version==='atomic-create/v1';
  const decision=spec?.version==='atomic-decision/v1';
  const replaying=spec?.version==='atomic-replay/v1';
  const dependent=replaying||spec?.version==='atomic-append/v1';
- const appended=dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[])]);
+ const appended=opening||dependent||spec?.version==='atomic-append/v0';
+ shape(spec,['version','name','parameters','resources','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&!decision&&!creating&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,creating?0:1,24);array(spec.effects,1,24);
@@ -252,6 +253,12 @@ export function compileAtomicCommand(spec){
   for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
  }
  lines.push(...guards);
+ if(opening){
+  const v=spec.opening;shape(v,['anchor','available','business','closed','day','amount','sources']);
+  const root=resources.get(v.anchor);if(!root||!Array.isArray(v.sources)||v.sources.length!==4)throw Error('Opening profile');
+  const names=v.sources.map(s=>text(s.operation));
+  lines.push(unless("NOT EXISTS(SELECT 1 FROM public.pia_atomic_command_outcome WHERE scope_key=p_scope AND operation IN ("+names.join(',')+") AND payload->>"+text(root.parameter)+"=v_"+root.parameter+")",'GUARD_FAILED'));
+ }
  if(decision){
   const v=spec.decision;shape(v,['kind','anchor','stateField','submit','approve','reject','draft','submitted','approved','rejected']);
   const root=resources.get(v.anchor);if(!root||!['submit','approve','reject'].includes(v.kind)||![v.submit,v.approve,v.reject].every(id)||spec.name!==v[v.kind])throw Error('Decision profile');
@@ -326,16 +333,17 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
+ const opening=spec?.version==='atomic-command/opening-v1';
  const creating=spec?.version==='atomic-command/create-v1';
  const decision=spec?.version==='atomic-command/decision-v1';
  const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
  const dependent=replaying||spec?.version==='atomic-command/v3';
- const appended=dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[])]);
+ const appended=opening||dependent||spec?.version==='atomic-command/v2';
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&!period&&!decision&&!creating&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
- array(spec.parameters,1,12);array(spec.resources,period||creating?1:2,period?1:8);array(spec.links,period||creating?0:1,period?0:7);
+ array(spec.parameters,1,12);array(spec.resources,period||creating||opening?1:2,period||opening?1:8);array(spec.links,period||creating||opening?0:1,period||opening?0:7);
  const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
  if(!scope||!identity(get(scope,scope.publicIdentity),true)||get(scope,scope.publicIdentity).reference)throw Error('Invalid scope entity');
@@ -417,6 +425,26 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(expected.length!==rr.fields.size||expected.some(f=>!rr.fields.has(f.name)))throw Error('Creation requires every persisted field');
   for(const f of expected.filter(f=>f.reference))if(!spec.links.some(l=>l.from===root&&l.field===f.name))throw Error('Unbound creation reference');
  }
+ if(opening){
+  const v=spec.opening;shape(v,['anchor','available','business','closed','day','amount','sources']);
+  if(v.anchor!==root||parameters.length!==3||spec.appends.length!==1||!id(v.day)||!id(v.amount)||new Set([rr.parameter,v.day,v.amount]).size!==3)throw Error('Opening profile');
+  const cash=resolveField(root,v.available),business=resolveField(root,v.business),closed=resolveField(root,v.closed),day=parameters.find(p=>p.name===v.day),amount=parameters.find(p=>p.name===v.amount);
+  if(cash.type!=='int'||cash.min!=='0'||business.type!=='int'||closed.type!=='int'||day?.type!=='int'||day.min!=='0'||day.max!=='100000'||amount?.type!=='int'||amount.min!=='1'||amount.max!==cash.max)throw Error('Opening field bounds');
+  const F=field=>({op:'field',row:root,field}),P=name=>({op:'param',name}),I=value=>({op:'integer',value});
+  const guards=[{op:'eq',a:F(v.available),b:I('0')},{op:'eq',a:P(v.day),b:F(v.business)},{op:'gte',a:P(v.day),b:{op:'add',a:F(v.closed),b:I('1')}}];
+  const effects=[{row:root,field:v.available,value:P(v.amount)}];
+  if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Opening requires zero balance and current open day');
+  array(v.sources,4,4);
+  for(const source of v.sources){
+   shape(source,['operation','collection','poolParameter','date','accounts']);
+   if(![source.operation,source.collection,source.poolParameter].every(id))throw Error('Ledger source identity');
+   if(source.date?.kind==='payload'){shape(source.date,['kind','field']);if(!id(source.date.field))throw Error('Ledger date');}
+   else if(source.date?.kind==='effect'){shape(source.date,['kind','row','field']);if(!id(source.date.row)||!id(source.date.field))throw Error('Ledger date');}
+   else throw Error('Ledger date');
+   array(source.accounts,2,5);
+   if(new Set(source.accounts).size!==source.accounts.length||source.accounts.some(n=>!Number.isInteger(n)||n<1||n>5)||!source.accounts.includes(1))throw Error('Ledger account mapping');
+  }
+ }
  if(period){
   const v=spec.period;shape(v,['businessField','closedField','dayParam']);
   const business=resolveField(root,v.businessField),closed=resolveField(root,v.closedField),day=parameters.find(p=>p.name===v.dayParam);
@@ -436,9 +464,9 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Decision must follow fixed transition');
  }
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
- const lowered={version:creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const lowered={version:opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{})};
+ })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
@@ -642,12 +670,39 @@ export function atomicCommandComposition(ir,api){
   commands.push({name,capability:op.capability,parameters:b.parameters,functionName:b.plan.functionName,plan:b.plan});
  }
  if(creation&&ir.entities.some(e=>!Object.hasOwn(scopeColumns,e.name)))throw Error('Unscoped creation graph');
+ const ledgerCommands=ir.operations.filter(o=>o.behavior?.atomicCommand?.spec?.version==='atomic-command/opening-v1');
+ let ledgerDdl=[];
+ if(ledgerCommands.length){
+  if(ledgerCommands.length!==1||!creation)throw Error('One opening command per scoped graph');
+  const opening=ledgerCommands[0].behavior.atomicCommand.spec,v=opening.opening,pool=opening.resources[0];
+  const sources=v.sources,used=new Set(),union=[];
+  for(const source of sources){
+   const operation=ir.operations.find(o=>o.behavior?.atomicCommand?.spec?.name===source.operation);
+   const z=operation?.behavior.atomicCommand.spec,resource=z?.resources.find(r=>r.entity===pool.entity&&r.scope===pool.scope);
+   const append=z?.appends?.find(c=>c.collection===source.collection);
+   if(!resource||resource.parameter!==source.poolParameter||resource.parameter!==pool.parameter||!append||used.has(source.collection))throw Error('Unbound ledger source');
+   used.add(source.collection);
+   const projection=compileExactTable(append.projection),code=projection.columns.find(c=>c.name==='account_code'),amount=projection.columns.find(c=>c.name==='signed_amount');
+   if(projection.columns.length!==2||!code||code.min!=='1'||Number(code.max)!==source.accounts.length||!amount||num(amount.min)>=0n||num(amount.max)<=0n)throw Error('Ledger posting shape');
+   if(!append.invariants.some(i=>i.column==='signed_amount'&&i.equals.op==='integer'&&i.equals.value==='0'))throw Error('Unbalanced ledger source');
+   if(source.operation===opening.name&&(source.accounts.join(',')!=='1,5'||source.collection!==opening.appends[0].collection||source.date.kind!=='payload'||source.date.field!==v.day))throw Error('Opening journal mapping');
+   if(source.date.kind==='payload'&&!z.parameters.some(p=>p.name===source.date.field&&p.type==='int'))throw Error('Unbound ledger effective date');
+   if(source.date.kind==='effect'&&!z.effects.some(e=>e.row===source.date.row&&e.field===source.date.field))throw Error('Unbound ledger effective date');
+   const effective=source.date.kind==='payload'?'o.payload->>'+text(source.date.field):"o.result->'effects'->"+text(source.date.row)+"->>"+text(source.date.field);
+   union.push("SELECT l.scope_key,l.command_key,l.actor_key,o.operation,o.payload->>"+text(source.poolParameter)+" AS pool_key,("+effective+")::integer AS effective_day,(CASE l.account_code "+source.accounts.map((n,i)=>'WHEN '+(i+1)+' THEN '+n).join(' ')+" END)::integer AS account_code,l.signed_amount,l.ordinal FROM public."+q('pia_append_'+source.collection)+" l JOIN public.pia_atomic_command_outcome o ON o.scope_key=l.scope_key AND o.command_key=l.command_key AND o.actor_key=l.actor_key AND o.operation="+text(source.operation));
+  }
+  if(!sources.some(s=>s.operation===opening.name)||collections.some(c=>c.columns.some(x=>x.name==='account_code')&&!used.has(c.table.slice('pia_append_'.length))))throw Error('Incomplete ledger coverage');
+  // No user SQL, only the checked generated collection tables, immutable
+  // outcomes and explicit source-to-chart account mapping.
+  ledgerDdl=['CREATE VIEW public.pia_journal AS '+union.join(' UNION ALL ')+';','CREATE VIEW public.pia_journal_balance AS SELECT scope_key,pool_key,account_code,sum(signed_amount) AS balance FROM public.pia_journal GROUP BY scope_key,pool_key,account_code;'];
+ }
  const ddl=[
   'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
   "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
   'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
   'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
-  ...atomicAppendStorage({appendCollections:collections}),
+  ...atomicAppendStorage({appendCollections:collections,allowOpening:ledgerCommands.length===1}),
+  ...ledgerDdl,
   ...commands.map(c=>c.plan.ddl)
  ];
 
@@ -667,7 +722,7 @@ export function atomicCommandRuntime(ir,api){
 // a deferrable FK ties each row to the immutable outcome created at commit.
 // No public write/read route, no independent lifecycle, no domain entity.
 export function atomicAppendStorage(plan){
- if(!Array.isArray(plan?.appendCollections)||plan.appendCollections.length>4)throw Error('Invalid append storage');
+ if(!Array.isArray(plan?.appendCollections)||plan.appendCollections.length>(plan.allowOpening===true?5:4))throw Error('Invalid append storage');
  if(!plan.appendCollections.length)return [];
  // Once an outcome is committed, its derived collection is sealed. The
  // initial append runs before the outcome insert, all in one transaction.
