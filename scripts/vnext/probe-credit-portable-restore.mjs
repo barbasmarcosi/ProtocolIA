@@ -48,7 +48,7 @@ try{
  assert.equal(hash(archive),archiveDigest);
  assert.deepEqual(verifyApp(delivery),sealed);
  assert.ok(!existsSync(join(delivery,'.env'))&&!existsSync(join(delivery,'node_modules')));
- assert.match(run(process.execPath,['protocolia-contract-source-verify.mjs','verify','protocolia-contract-source','protocolia-contract-source.lock.json'],{cwd:delivery}),/PASS/);
+ assert.equal(JSON.parse(run(process.execPath,['protocolia-contract-source-verify.mjs','verify','protocolia-contract-source','protocolia-contract-source.lock.json'],{cwd:delivery})).status,'SOURCE_BYTES_REHYDRATABLE_NOT_ATTESTED');
  assert.match(run(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:delivery}),/PASS_PORTABLE_INTEGRITY_ONLY/);
  // Seal must reject changes to the extracted application. Restore exact bytes
  // after the negative control so the runtime uses the original delivery.
