@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, all]
 permissions:
   contents: read
 concurrency:
@@ -1069,3 +1069,39 @@ jobs:
           CREDIT_LOAD_TARGET: ${{ matrix.target }}
           CREDIT_LOAD_REPORT: ${{ runner.temp }}/credit-evolution-report.json
         run: node scripts/vnext/run-credit-replay-disposable.mjs "${{ runner.temp }}/credit-evolution" --evolution
+
+  credit-conventional-comparison:
+    if: ${{ inputs.suite == 'credit-comparison' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Handwritten arithmetic unit controls
+        run: node --test research/credit-conventional/finance.test.mjs
+      - name: Conventional control, same smoke workload and independent oracle
+        env:
+          CREDIT_LOAD_REPORT: ${{ runner.temp }}/conventional-smoke.json
+        run: node research/credit-conventional/run.mjs
+      - name: Build frozen generated NestJS comparison candidate
+        run: |
+          npm ci
+          npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-comparison" --passport
+      - name: Generated candidate, same full origination smoke
+        env:
+          CREDIT_LOAD_REPORT: ${{ runner.temp }}/generated-smoke.json
+          CREDIT_LOAD_TARGET: nestjs
+        run: node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-comparison" --evolution
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: credit-comparison-smoke
+          path: |
+            ${{ runner.temp }}/conventional-smoke.json
+            ${{ runner.temp }}/generated-smoke.json
