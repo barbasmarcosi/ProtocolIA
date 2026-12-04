@@ -311,13 +311,14 @@ const clean=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.rea
 const identity=(f,unique)=>clean(f)&&f.type==='string'&&f.unique===unique&&!f.choices&&f.minLength===1&&f.maxLength===40;
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
 export function bindAtomicCommand(entities,spec,anchor){
+ const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
  const dependent=replaying||spec?.version==='atomic-command/v3';
  const appended=dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[])]);
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[])]);
  if(appended)array(spec.appends,1,4);
- if((!appended&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
- array(spec.parameters,1,12);array(spec.resources,2,8);array(spec.links,1,7);
+ if((!appended&&!period&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ array(spec.parameters,1,12);array(spec.resources,period?1:2,period?1:8);array(spec.links,period?0:1,period?0:7);
  const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
  if(!scope||!identity(get(scope,scope.publicIdentity),true)||get(scope,scope.publicIdentity).reference)throw Error('Invalid scope entity');
@@ -390,6 +391,15 @@ export function bindAtomicCommand(entities,spec,anchor){
   return {table,projection:a.projection,bindings:Object.fromEntries(Object.entries(a.bindings).map(([k,v])=>[k,expr(v)])),
    invariants:a.invariants.map(i=>{shape(i,['column','equals']);return {column:i.column,equals:expr(i.equals)};})};
  });
+ if(period){
+  const v=spec.period;shape(v,['businessField','closedField','dayParam']);
+  const business=resolveField(root,v.businessField),closed=resolveField(root,v.closedField),day=parameters.find(p=>p.name===v.dayParam);
+  if(v.businessField===v.closedField||business.type!=='int'||business.min!=='0'||business.max!=='100000'||closed.type!=='int'||closed.min!=='-1'||closed.max!=='100000'||day?.type!=='int'||day.min!=='0'||day.max!=='99999'||parameters.length!==2||parameters.find(p=>p.name===rr.parameter)?.type!=='id')throw Error('Period field bounds');
+  const F=field=>({op:'field',row:root,field}),P={op:'param',name:v.dayParam},I={op:'integer',value:'1'};
+  const guards=[{op:'eq',a:P,b:F(v.businessField)},{op:'gte',a:P,b:{op:'add',a:F(v.closedField),b:I}}];
+  const effects=[{row:root,field:v.closedField,value:P},{row:root,field:v.businessField,value:{op:'add',a:P,b:I}}];
+  if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Period must seal current day and advance exactly once');
+ }
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
  const lowered={version:replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
@@ -435,6 +445,18 @@ export function validateAtomicCommandBindings(ir){
   for(const x of commands.filter(x=>!pair.includes(x))){
    const z=x.behavior.atomicCommand.spec;
    if(z.effects.some(e=>{const res=z.resources.find(a=>a.alias===e.row),root=s.resources.find(a=>a.alias===r.anchor);return res?.entity===root?.entity&&[r.sequenceField,r.receivedField,r.priorityField,r.startField,...Object.values(r.schedule.bindings)].includes(e.field);}))throw Error('Competing replay history mutation');
+  }
+ }
+ for(const o of commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/period-v1')){
+  const s=o.behavior.atomicCommand.spec,resource=s.resources[0],v=s.period;
+  const replay=commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/v4');
+  if(replay.length!==2||replay.some(x=>{
+   const z=x.behavior.atomicCommand.spec,r=z.replay,p=z.resources.find(a=>a.alias===r.pool);
+   return z.scopeEntity!==s.scopeEntity||p?.entity!==resource.entity||p.scope!==resource.scope||r.businessField!==v.businessField||r.closedField!==v.closedField||x.capability===o.capability;
+  }))throw Error('Period must share the replay pool and independent authority');
+  for(const x of commands.filter(x=>x!==o)){
+   const z=x.behavior.atomicCommand.spec;
+   if(z.effects.some(e=>z.resources.find(a=>a.alias===e.row)?.entity===resource.entity&&[v.businessField,v.closedField].includes(e.field)))throw Error('Competing period mutation');
   }
  }
  return result;
@@ -504,9 +526,10 @@ export function atomicCommandComposition(ir,api){
  const reserved=ir.entities.some(e=>e.name==='PiaAtomicCommandOutcome'||e.fields.some(f=>!clean(f)));
  if(reserved||ir.operations.some(o=>o.capability.endsWith('.tenant')||o.capability.endsWith('.decide.checked')))
   throw Error('Unsupported isolated command runtime graph');
- for(const [name,b] of bindings){
-  const op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec;
-  if(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name)))
+ const orderedBindings=[...bindings].sort(([x],[y])=>Number(ir.operations.find(o=>o.name===x).behavior.atomicCommand.spec.version==='atomic-command/period-v1')-Number(ir.operations.find(o=>o.name===y).behavior.atomicCommand.spec.version==='atomic-command/period-v1'));
+ for(const [name,b] of orderedBindings){
+  const op=ir.operations.find(o=>o.name===name),spec=op.behavior.atomicCommand.spec,period=spec.version==='atomic-command/period-v1';
+  if(!period&&(b.participants.length!==ir.entities.length||ir.entities.some(e=>!b.participants.includes(e.name))))
    throw Error('Unsupported isolated command runtime graph');
   const currentScope=ir.entities.find(e=>e.name===spec.scopeEntity);
   const columns=Object.fromEntries([[currentScope.name,snake(currentScope.publicIdentity)],...spec.resources.map(x=>[x.entity,snake(x.scope)])]);
@@ -521,8 +544,8 @@ export function atomicCommandComposition(ir,api){
    reads.push(read.capability);
   }
   const normalized=[...new Set(reads)].sort();
-  if(requiredRead&&JSON.stringify(requiredRead)!==JSON.stringify(normalized))throw Error('Incompatible command read authority');
-  requiredRead=normalized;
+  if(period){if(!requiredRead||normalized.some(x=>!requiredRead.includes(x)))throw Error('Incompatible period read authority');}
+  else {if(requiredRead&&JSON.stringify(requiredRead)!==JSON.stringify(normalized))throw Error('Incompatible command read authority');requiredRead=normalized;}
   for(const collection of b.plan.appendCollections){
    if(tables.has(collection.table))throw Error('Shared append collection unsupported');
    tables.add(collection.table);collections.push(collection);

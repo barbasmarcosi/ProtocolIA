@@ -13,6 +13,10 @@ try{
  const a=await execute('Repay credit','UI-PAY',{payment:'200',effective_day:'140'});assert.equal(await a('atomic-result-credit-received').innerText(),'200');
  const b=await execute('Reverse credit','UI-REVERSE',{target:'UI-PAY',effective_day:'150'});assert.equal(await b('atomic-result-credit-received').innerText(),'0');assert.equal(await b('atomic-collection-reversal_posting-0-signed_amount').innerText(),'-200');
  assert.equal(sql("SELECT received||':'||event_seq FROM credit_case WHERE id='UI';"),'0:2');assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI';"),'89999');
+ await p.getByRole('button',{name:'CashPool',exact:true}).click();
+ const closePanel=p.getByTestId('atomic-command-panel').filter({has:p.getByRole('heading',{name:'Close period',exact:true})}),ct=n=>closePanel.getByTestId(n);
+ await closePanel.waitFor();await ct('atomic-command-id').fill('UI-CLOSE');await ct('atomic-input-pool_id').fill('UI');await ct('atomic-input-through_day').fill('1000');await ct('atomic-execute').click();await ct('atomic-result').waitFor();
+ assert.equal(await ct('atomic-result-pool-closed_through').innerText(),'1000');assert.equal(await ct('atomic-result-pool-business_day').innerText(),'1001');
  const rp=await login(reader);assert.equal(await rp.getByRole('heading',{name:'Reverse credit',exact:true}).count(),0);assert.deepEqual(errors,[]);
  console.log('CREDIT_REPLAY_GENERATED_BROWSER_PASS');
 }finally{await browser.close();}
