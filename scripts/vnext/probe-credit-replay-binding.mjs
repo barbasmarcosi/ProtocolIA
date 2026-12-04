@@ -8,7 +8,7 @@ const fixture='examples/vnext/credit-replay-boundary';
 const r=spawnSync('node_modules/.bin/tsp',['compile',fixture],{encoding:'utf8',timeout:60000});
 assert.equal(r.status,0,(r.stdout??'')+(r.stderr??''));
 const ir=JSON.parse(readFileSync(fixture+'/tsp-output/@protocolia/compiler/ir.json','utf8')),api=JSON.parse(readFileSync(fixture+'/tsp-output/@typespec/openapi3/openapi.json','utf8'));
-const c=atomicCommandComposition(ir,api);assert.equal(c.commands.length,11);assert.equal(c.histories.length,3);
+const c=atomicCommandComposition(ir,api);assert.equal(c.commands.length,12);assert.equal(c.histories.length,3);
 assert.equal(validateIr(ir),ir);
 const passportDenied=structuredClone(ir);passportDenied.operations.find(o=>o.name==='creditSchedule').behavior.field='missing_command';assert.throws(()=>validateIr(passportDenied),/Invalid atomic history source/);
 const invalidHistory=structuredClone(ir);invalidHistory.operations.find(o=>o.name==='creditSchedule').behavior.input='reversal_posting';assert.throws(()=>atomicCommandComposition(invalidHistory,api),/Unbound immutable history/);
@@ -32,6 +32,13 @@ const incompleteCreate=structuredClone(spec);incompleteCreate.effects=incomplete
 const forged=structuredClone(ir);forged.operations.find(x=>x.name==='createApplication').behavior.atomicCommand.spec.effects.find(e=>e.field==='state').value.value='approved';assert.throws(()=>atomicCommandComposition(forged,api),/initialize draft/);
 assert.ok(c.ddl.some(s=>s.startsWith('CREATE VIEW public.pia_journal AS')));
 const badLedger=structuredClone(ir);badLedger.operations.find(x=>x.name==='openCash').behavior.atomicCommand.spec.opening.sources[1].collection='installment';assert.throws(()=>atomicCommandComposition(badLedger,api),/Ledger posting shape/);
+const poolCreator=ir.operations.find(x=>x.name==='createCashPool');
+for(const [field,value] of [['available',{op:'integer',value:'1'}],['closed_through',{op:'integer',value:'0'}],['business_day',{op:'integer',value:'100'}],['arrears',{op:'integer',value:'1'}]]){
+ const bad=structuredClone(ir);bad.operations.find(x=>x.name===poolCreator.name).behavior.atomicCommand.spec.effects.find(e=>e.field===field).value=value;
+ assert.throws(()=>atomicCommandComposition(bad,api),/Pool must initialize/);
+}
+const shared=structuredClone(ir);shared.operations.find(x=>x.name===poolCreator.name).capability=shared.operations.find(x=>x.name==='openCash').capability;
+assert.throws(()=>atomicCommandComposition(shared,api),/Unsafe mutable pool initialization/);
 const badOpen=structuredClone(ir.operations.find(x=>x.name==='openCash').behavior.atomicCommand.spec);badOpen.effects[0].value={op:'integer',value:'1'};assert.throws(()=>bindAtomicCommand(ir.entities,badOpen,'CashPool'),/Opening requires/);
 assert.match(c.commands.find(x=>x.name==='closePeriod').plan.ddl,/period_report/);
 const report=structuredClone(ir);report.operations.find(x=>x.name==='closePeriod').behavior.atomicCommand.spec.period.report.columns=['principal'];assert.throws(()=>atomicCommandComposition(report,api),/Period report must bind/);

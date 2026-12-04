@@ -41,8 +41,22 @@ await decision('submit','SUB2','REJECT',beta);await decision('reject','REJ','REJ
 await decision('submit','SELF-SUB','SELF');await decision('approve','SELF-APP','SELF',auth,409);await decision('reject','SELF-REJ','SELF',auth,409);
 assert.equal(sql("SELECT state FROM credit_case WHERE id='SELF';"),'submitted');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key IN ('SUB','APP','SUB2','REJ','SELF-SUB');"),'5');
-// Every command below is real HTTP; seed only empty structural pools.
-sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('CASH-RACE','b1',0,100,-1,0,0,0,0),('CASH-FAULT','b1',0,100,-1,0,0,0,0);");
+// Pool provisioning has independent authority; no injected cash or summaries.
+const provision={command:'POOL-RACE',pool_id:'CASH-RACE',business_day:'100'};
+const beforePool=sql("SELECT count(*) FROM cash_pool;");
+await req('/api/create-cash-pool',provision,403,reader);
+await req('/api/create-cash-pool',provision,403,beta);
+await req('/api/create-cash-pool',{...provision,available:'10001'},400);
+await req('/api/create-cash-pool',{...provision,business_day:'100001'},400);
+assert.equal(sql("SELECT count(*) FROM cash_pool;"),beforePool);
+const created=(await req('/api/create-cash-pool',provision)).body;
+assert.deepEqual(created.effects.pool,{available:'0',business_day:'100',closed_through:'-1',arrears:'0',outstanding:'0',delinquent:'0',active_count:'0'});
+assert.deepEqual((await req('/api/create-cash-pool',provision)).body,created);
+await req('/api/create-cash-pool',{...provision,business_day:'101'},409);
+await req('/api/create-cash-pool',{...provision,command:'POOL-DUP'},409);
+await req('/api/create-cash-pool',{command:'POOL-FAULT',pool_id:'CASH-FAULT',business_day:'100'});
+assert.equal(sql("SELECT count(*) FROM pia_journal WHERE pool_key IN ('CASH-RACE','CASH-FAULT');"),'0');
+console.log('CREDIT_SCOPED_POOL_PROVISIONING_PASS');
 for(const [pool,amount] of [['CASH-RACE','10001'],['CASH-FAULT','100000']])await req('/api/open-cash',{command:'OPEN-'+pool,pool_id:pool,amount,effective_day:'100'});
 async function approveDraft(id,pool){
  const link={case_id:id,pool_id:pool};
@@ -112,7 +126,7 @@ console.log('CREDIT_ALLOCATION_AND_DEFERRED_COMMIT_ROLLBACK_PASS');
  const stringFields=o=>Object.fromEntries(Object.entries(o).map(([k,v])=>[k,String(v)]));
  for(const v of vectors){
   const id='EDGE-'+v.id,pool='POOL-'+id,product='PROD-'+id,link={case_id:id,pool_id:pool};
-  sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('"+pool+"','b1',0,"+v.day+",-1,0,0,0,0);");
+  await req('/api/create-cash-pool',stringFields({command:'CREATE-POOL-'+id,pool_id:pool,business_day:v.day}));
   await req('/api/open-cash',stringFields({command:'OPEN-'+id,pool_id:pool,amount:v.amount,effective_day:v.day}));
   await req('/api/create-product-version',stringFields({command:'VERSION-'+id,product_id:product,family:product,version:1,count:v.count,period:v.period,rate:v.rate,fee:v.fee,priority:v.priority}));
   await req('/api/create-application',stringFields({command:'CREATE-'+id,...link,customer_id:'NEW-CUSTOMER',product_id:product,amount:v.amount}),200,beta);

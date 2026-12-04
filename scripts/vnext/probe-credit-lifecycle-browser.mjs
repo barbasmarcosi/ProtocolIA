@@ -9,9 +9,7 @@ const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
 const errors=[];
 const pool='BROWSER-POOL',loan='BROWSER-LOAN';
 try{
- // Structural zero-balance pool only; all financial and registry writes
- // below are real generated browser operations.
- sql("INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES ('BROWSER-POOL','b1',0,100,-1,0,0,0,0);");
+ // All registry and financial writes below are real generated browser operations.
  async function login(credential){
   const p=await browser.newPage({viewport:{width:390,height:844}});
   p.on('pageerror',e=>errors.push(e.message));
@@ -35,6 +33,9 @@ try{
   return t;
  }
  const m='cocome_manager',s='atomic_scoped',link={case_id:loan,pool_id:pool};
+ const poolCreated=await execute(managerPage,'CashPool','Create cash pool','B-POOL',{pool_id:pool,business_day:100},m);
+ assert.equal(await poolCreated('atomic-result-pool-available').innerText(),'0');
+ assert.equal(await poolCreated('atomic-result-pool-closed_through').innerText(),'-1');
  const cash=await execute(managerPage,'CashPool','Open cash','B-OPEN',{pool_id:pool,effective_day:100,amount:100000},m);
  assert.equal(await cash('atomic-result-pool-available').innerText(),'100000');
  await execute(managerPage,'Customer','Create customer','B-CUSTOMER',{customer_id:'BROWSER-CUSTOMER',label:'BrowserClient'},m);

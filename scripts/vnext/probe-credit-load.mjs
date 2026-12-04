@@ -37,7 +37,8 @@ const stats=()=>JSON.parse(sql("SELECT jsonb_build_object('database_bytes',pg_da
 try{
  // Only structural institution/pool records are seeded. All customers,
  // versions, applications, approvals, disbursements and postings use HTTP.
- sql("INSERT INTO branch(id,name) VALUES ('b1','Load') ON CONFLICT DO NOTHING; INSERT INTO cash_pool(id,branch,available,business_day,closed_through,arrears,outstanding,delinquent,active_count) VALUES "+Array.from({length:pools},(_,i)=>"("+q(pool(i))+",'b1',0,100,-1,0,0,0,0)").join(',')+";");
+ sql("INSERT INTO branch(id,name) VALUES ('b1','Load') ON CONFLICT DO NOTHING;");
+ await run('pool_provisioning',pools,i=>request('/api/create-cash-pool',{command:'L-P-'+i,pool_id:pool(i),business_day:'100'}));
  metrics.dbBefore=stats();
  await run('opening',pools,i=>request('/api/open-cash',{command:'L-O-'+i,pool_id:pool(i),effective_day:'100',amount:'1000000000'}));
  await run('product_versions',2,i=>request('/api/create-product-version',{command:'L-V-'+i,product_id:'L-PROD-'+i,family:'LoadProduct',version:String(i+1),count:'60',period:'1',rate:'100',fee:'50',priority:String(i)}));

@@ -568,6 +568,35 @@ export function validateAtomicCommandBindings(ir){
   if(ir.operations.some(x=>!['health','get','listPage','atomicCommand','atomicHistory'].includes(x.behavior.kind)))throw Error('Mixed mutator composition unsupported');
   result.set(o.name,b);
  }
+ // A mutable financial pool may be created only as an empty, open-period
+ // registry row. Bind this exception to the existing checked opening and
+ // period profiles, not to a domain/entity name or caller-provided balance.
+ const initializedPools=new Map();
+ for(const creator of creationCommands){
+  const z=creator.behavior.atomicCommand.spec,root=z.resources.find(r=>r.alias===z.creation.anchor);
+  const opener=commands.find(o=>{const s=o.behavior.atomicCommand.spec;return s.version==='atomic-command/opening-v1'&&s.resources[0].entity===root.entity;});
+  if(!opener)continue;
+  const opening=opener.behavior.atomicCommand.spec,v=opening.opening;
+  const closer=commands.find(o=>{const s=o.behavior.atomicCommand.spec;return s.version==='atomic-command/period-v1'&&s.resources[0].entity===root.entity;});
+  const period=closer?.behavior.atomicCommand.spec.period;
+  const day=z.parameters.find(p=>p.name!==root.parameter);
+  const openDay=opening.parameters.find(p=>p.name===v.day);
+  const fields=[v.available,v.business,v.closed,...Object.values(period?.report?.outputs??{})];
+  const allowed=new Set([opening.name,closer?.behavior.atomicCommand.spec.name,...v.sources.map(s=>s.operation)]);
+  if(!closer||!period?.report||period.businessField!==v.business||period.closedField!==v.closed||
+     z.resources.length!==1||z.links.length||z.guards.length||z.parameters.length!==2||
+     root.scope!==opening.resources[0].scope||z.scopeEntity!==opening.scopeEntity||
+     day?.type!=='int'||day.min!==openDay.min||day.max!==openDay.max||
+     new Set(fields).size!==fields.length||root.fields.length!==fields.length||fields.some(f=>!root.fields.includes(f))||
+     commands.some(o=>o!==creator&&allowed.has(o.behavior.atomicCommand.spec.name)&&o.capability===creator.capability))
+   throw Error('Unsafe mutable pool initialization profile');
+  for(const field of fields){
+   const effect=z.effects.find(e=>e.row===root.alias&&e.field===field);
+   const expected=field===v.business?{op:'param',name:day.name}:{op:'integer',value:field===v.closed?'-1':'0'};
+   if(JSON.stringify(effect?.value)!==JSON.stringify(expected))throw Error('Pool must initialize empty with unsealed period');
+  }
+  initializedPools.set(root.entity,allowed);
+ }
  // Both replay commands must agree on the entire immutable history profile,
  // including linked resource graph, parameter names and schedule bindings.
  for(const o of commands.filter(x=>x.behavior.atomicCommand.spec.version==='atomic-command/v4')){
@@ -611,6 +640,7 @@ export function validateAtomicCommandBindings(ir){
   }
   for(const x of commands.filter(x=>x!==o)){
    const z=x.behavior.atomicCommand.spec;
+   if(z.version==='atomic-command/create-v1'&&initializedPools.has(resource.entity)&&z.resources.find(a=>a.alias===z.creation.anchor)?.entity===resource.entity)continue;
    if(z.effects.some(e=>z.resources.find(a=>a.alias===e.row)?.entity===resource.entity&&[v.businessField,v.closedField,...Object.values(v.report?.outputs??{})].includes(e.field)))throw Error('Competing period mutation');
   }
  }
@@ -649,7 +679,7 @@ export function validateAtomicCommandBindings(ir){
   for(const o of creationCommands){const z=o.behavior.atomicCommand.spec,root=z.resources.find(r=>r.alias===z.creation.anchor);if(created.has(root.entity))throw Error('Duplicate creation path');created.set(root.entity,o);}
   for(const [entity,creator] of created){
    const transitions=commands.filter(o=>o.entity===entity&&o.behavior.atomicCommand.spec.version==='atomic-command/decision-v1');
-   if(!transitions.length&&commands.some(o=>o!==creator&&o.behavior.atomicCommand.spec.effects.some(e=>o.behavior.atomicCommand.spec.resources.find(r=>r.alias===e.row)?.entity===entity)))throw Error('Created registry must remain immutable');
+   if(!transitions.length&&commands.some(o=>o!==creator&&!initializedPools.get(entity)?.has(o.behavior.atomicCommand.spec.name)&&o.behavior.atomicCommand.spec.effects.some(e=>o.behavior.atomicCommand.spec.resources.find(r=>r.alias===e.row)?.entity===entity)))throw Error('Created registry must remain immutable');
   }
  }
  const histories=ir.operations.filter(x=>x.behavior?.kind==='atomicHistory');
