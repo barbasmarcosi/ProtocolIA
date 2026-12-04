@@ -24,9 +24,9 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 | C09 | PASS (bounded profile) | Immutable close reports and independent historical oracle, close/payment race, stale and sealed date rejection. |
 | C10 | PASS (bounded profile) | Posting, installment insertion and deferred commit faults; unchanged persisted snapshot, same-command recovery and DB restart replay on both targets. |
 | C11 | PASS (bounded profile) | Browser lifecycle and independent reader queries schedule/journal/closures on both targets; #222 and #223 merged. |
-| C12 | PARTIAL | Independent deterministic oracle, 1,308 differential cases plus actual persisted reconciliation. Automated minimization of failing traces not established. |
+| C12 | PASS (bounded profile) | 1,308 cases cross-checked against independent sequential reference and Python oracle; real SQL mutation reduced 5 events to 1 in 6 attempts, one-deletion minimal, original SQL passes. |
 | C13 | PASS on measured revision | 118,042 counted rows, 100 simultaneous logical clients, 10,000 financial events, 1,000 retries, zero failures/deadlocks; full independent reconciliation. |
-| C14 | PARTIAL | Both targets checkpoint, verified rehearsal, unsafe policy denial, unchanged old financial rows, V1 baseline and portable Passport. Separate distributable archive handoff/restore acceptance not established for this exact fixture. |
+| C14 | PASS (bounded profile) | Both targets checkpoint/evolution/unsafe-policy denial and portable archive recompile, restore into separate database, boot and compare 13 financial tables/views, exact retry, reader denial and independent reconciliation. |
 | C15 | NOT_RUN | No matched conventional implementation or prospective effort measurement. |
 
 ## Verified contention and fault probes
@@ -39,7 +39,11 @@ C03/C08 passed the bounded frozen criteria on #224 on both targets. New real HTT
 
 ## Next candidate — portable archive and isolated recovery (C14)
 
-NOT_RUN: package the sealed generated app and runnable binary without local credentials/caches, recompile extracted TypeSpec and compare canonical IR/OpenAPI, verify source and Passport, detect seal tampering, restore a verified database checkpoint into a fresh Compose project, boot from relocated files, repeat exact historical command and reader denial, compare 13 tables/views before and after restore and reconcile independently. Reuse existing credit replay runtime jobs. This verifies relocatable delivery, not signed provenance or bit-reproducible compilation of binaries. C14 remains partial pending both exact runtime results.
+Verified by #225: package the sealed generated app and runnable binary without local credentials/caches, recompile extracted TypeSpec and compare canonical IR/OpenAPI, verify source and Passport, detect seal tampering, restore a verified database checkpoint into a fresh Compose project, boot from relocated files, repeat exact historical command and reader denial, compare 13 tables/views before and after restore and reconcile independently. Reuse existing credit replay runtime jobs. This verifies relocatable delivery, not signed provenance or bit-reproducible compilation of binaries. C14 passed on both targets at 5b65a0611d5b3254938f6a57036bdb4a5a16ab6a (quality [47377937317](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47377937317), integration [47377937463](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47377937463)), merged as 88f9499da2c70753b260b260548c96bcad04449d with identical tree. Native minimizer control and all 1,308 differential vectors passed in the same integration run.
+
+## Next candidate — scoped zero-balance pool provisioning (C01)
+
+NOT_RUN: generate createCashPool using existing closed creation grammar with a composition guard tied to opening and period profiles. Only an empty pool, independent authority, immutable identity and unsealed period; no cash until opening posts the journal. Reject forged balance/date, unauthorized actor, duplicate and divergent retries. Browser and load create pools through generated commands. Institution/branch and identity provider provisioning remain operator-managed; currency and chart fixed for this profile. Do not promote C01 on unexecuted tests or imply administrative UI completeness.
 
 ## Comparison protocol (C15, registered before measurement)
 
