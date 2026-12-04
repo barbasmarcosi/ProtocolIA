@@ -1,6 +1,5 @@
 name: integration
 on:
-  pull_request:
   workflow_dispatch:
     inputs:
       full:
@@ -38,96 +37,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
         run: |
           node scripts/ci/select-suites.mjs
-  credit-foundation-oracle:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.credit == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      # Current-toolchain regression, not a frozen compiler holdout.
-      # The original exact freeze check runs in research/credit-frozen.
-      - name: Record current candidate and require a clean compiler checkout
-        run: |
-          git rev-parse HEAD
-          git diff --exit-code HEAD -- packages package.json package-lock.json
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: python experiments/fineract-credit-grand-challenge/credit_oracle.py
 
-  credit-foundation-foundation:
+  credit-native:
     needs: [scope]
     if: ${{ needs.scope.outputs.credit == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [nestjs, modular-spring]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-java@v4
-        if: matrix.target == 'modular-spring'
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      # Current-toolchain regression, not a frozen compiler holdout.
-      # The original exact freeze check runs in research/credit-frozen.
-      - name: Record current candidate and require a clean compiler checkout
-        run: |
-          git rev-parse HEAD
-          git diff --exit-code HEAD -- packages package.json package-lock.json
-      - run: npm ci
-      - run: npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
-      - run: node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
-
-  credit-foundation-exact-table:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.credit == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 10
-    services:
-      postgres:
-        image: postgres:16.15-alpine
-        env:
-          POSTGRES_PASSWORD: disposable-credit-test
-          POSTGRES_DB: boundary
-        options: >-
-          --health-cmd "pg_isready -U postgres -d boundary"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
-        ports:
-          - 5432/tcp
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - name: Compare compiled exact-integer SQL against Python schedule oracle
-        env:
-          PGPASSWORD: disposable-credit-test
-          PGPORT: ${{ job.services.postgres.ports[5432] }}
-        run: node experiments/fineract-credit-grand-challenge/probe-exact-table.mjs
-
-  credit-append-native:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.credit == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 35
     services:
       postgres:
         image: postgres:16.15-alpine
@@ -152,84 +67,40 @@ jobs:
           python-version: '3.12'
       - run: npm ci
       - run: npm run build:vnext
+      - name: Verify independent payment oracle
+        run: python experiments/fineract-credit-grand-challenge/credit_oracle.py
+      - name: Verify exact SQL against schedule oracle
+        env:
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: node experiments/fineract-credit-grand-challenge/probe-exact-table.mjs
       - name: Verify actual compiler and relationship-checked SQL
         env:
           PGPASSWORD: disposable-atomic-native
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: node scripts/vnext/probe-atomic-append-native.mjs
-
-  credit-append-runtime:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.credit == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 35
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [nestjs, modular-spring]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-java@v4
-        if: matrix.target == 'modular-spring'
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run app:build -- examples/vnext/credit-append-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-atomic" --passport
-      - run: npm install --no-save --ignore-scripts playwright@1.56.1
-      - run: npx playwright install --with-deps chromium
-      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-atomic"
-
-  credit-composed-native:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.credit == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    services:
-      postgres:
-        image: postgres:16.15-alpine
+      - name: Recreate disposable boundary database for independent composition test
         env:
-          POSTGRES_PASSWORD: disposable-atomic-native
-          POSTGRES_DB: boundary
-        options: >-
-          --health-cmd "pg_isready -U postgres -d boundary"
-          --health-interval 5s
-          --health-timeout 3s
-          --health-retries 15
-        ports:
-          - 5432/tcp
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-python@v5
-        with:
-          python-version: '3.12'
-      - run: npm ci
-      - run: npm run build:vnext
-      - name: Verify actual compiler and relationship-checked SQL
+          PGHOST: 127.0.0.1
+          PGUSER: postgres
+          PGPASSWORD: disposable-atomic-native
+          PGPORT: ${{ job.services.postgres.ports[5432] }}
+        run: |
+          set -euo pipefail
+          test -n "$PGPORT"
+          dropdb --force boundary
+          createdb boundary
+      - name: Verify actual compiler and composed command SQL
         env:
           PGPASSWORD: disposable-atomic-native
           PGPORT: ${{ job.services.postgres.ports[5432] }}
         run: node scripts/vnext/probe-atomic-command-composition.mjs
 
-  credit-composed-runtime:
-    needs: [scope]
+  credit-runtime:
+    needs: [scope, credit-native]
     if: ${{ needs.scope.outputs.credit == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 35
+    timeout-minutes: 85
     strategy:
       fail-fast: false
       matrix:
@@ -251,19 +122,31 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
+      - name: Record current candidate and require a clean compiler checkout
+        run: |
+          git rev-parse HEAD
+          git diff --exit-code HEAD -- packages package.json package-lock.json
       - run: npm ci
-      - run: npm run app:build -- examples/vnext/credit-composed-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-composed" --passport
+      - name: Generate foundation and prove independent HTTP/PostgreSQL behavior
+        run: |
+          npm run app:build -- examples/vnext/credit-foundation --target ${{ matrix.target }} --out "${{ runner.temp }}/credit" --passport
+          node scripts/vnext/run-credit-foundation.mjs "${{ runner.temp }}/credit"
+      - run: npm run app:build -- examples/vnext/credit-append-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-atomic" --passport
       - run: npm install --no-save --ignore-scripts playwright@1.56.1
       - run: npx playwright install --with-deps chromium
-      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-composed"
+      - run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-atomic"
+      - name: Generate composed credit app from separate contract
+        run: npm run app:build -- examples/vnext/credit-composed-boundary --target ${{ matrix.target }} --out "${{ runner.temp }}/credit-composed" --passport
+      - name: Exercise composed credit HTTP and browser on a fresh database
+        run: node scripts/vnext/run-atomic-append-disposable.mjs "${{ runner.temp }}/credit-composed"
         env:
           PROTOCOLIA_COMPOSITION_TEST: 'yes'
 
-  workshop-receipts-real-payment-guard:
+  workshop-runtime:
     needs: [scope]
     if: ${{ needs.scope.outputs.workshop == 'true' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
@@ -295,37 +178,12 @@ jobs:
           # Hosted Ubuntu runners may point apt to an unreachable Azure HTTP mirror.
           # Use the public HTTPS archive to keep browser prerequisites deterministic.
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          npm install --no-save --ignore-scripts playwright@1.56.1
+          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
           npx playwright install --with-deps chromium
       - name: Frozen exact multi-charge financial + mobile form/HTTP acceptance
         env:
           PROTOCOLIA_BROWSER_VERIFY: 'true'
         run: node scripts/vnext/probe-workshop-payment-guard.mjs "${{ runner.temp }}/v12h-s2a-drift-app"
-
-  workshop-lines-generated-itemized-acceptance:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.workshop == 'true' }}
-    runs-on: ubuntu-24.04
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [nestjs, modular-spring]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-java@v4
-        if: matrix.target == 'modular-spring'
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - run: npm ci
       - name: Compile original and new exact-typed contract tests
         run: npm run build:vnext && node --test tests/vnext/financial-itemized.test.mjs
       - name: Generate independent itemized workshop application
@@ -339,21 +197,13 @@ jobs:
           node protocolia-passport-verify.mjs verify --ir protocolia-contract-ir.json --out passport
       - name: Generic generated app conformance on isolated PostgreSQL
         run: npm run app:test -- "${{ runner.temp }}/itemized-app"
-      - name: Install deterministic Chromium
-        timeout-minutes: 12
-        run: |
-          # Hosted Ubuntu runners can use an unreachable Azure HTTP apt mirror.
-          # Match the already-verified drift-safe finance workflow's HTTPS source.
-          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
       - name: Verify immutable exact lines, finance, transactions and mobile UI
         env:
           PROTOCOLIA_BROWSER_VERIFY: 'true'
         run: node scripts/vnext/probe-workshop-itemized.mjs "${{ runner.temp }}/itemized-app"
 
   workshop-lines-verified-source-bundle:
-    needs: [scope, workshop-lines-generated-itemized-acceptance]
+    needs: [scope, workshop-runtime]
     if: ${{ needs.scope.outputs.workshop == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -937,7 +787,7 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
-  details-versioned-versioned-document:
+  details-runtime:
     needs: [scope]
     if: ${{ needs.scope.outputs.details == 'true' }}
     strategy:
@@ -945,7 +795,7 @@ jobs:
       matrix:
         target: [nestjs, modular-spring]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 80
     steps:
       - uses: actions/checkout@v4
         with:
@@ -984,31 +834,6 @@ jobs:
           path: ${{ runner.temp }}/b17-versioned/b17-versioned-mobile.png
           if-no-files-found: ignore
           retention-days: 7
-
-  details-append-bounded-append:
-    needs: [scope]
-    if: ${{ needs.scope.outputs.details == 'true' }}
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [nestjs, modular-spring]
-    runs-on: ubuntu-24.04
-    timeout-minutes: 40
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-node@v4
-        with:
-          node-version: '24'
-          cache: npm
-      - uses: actions/setup-java@v4
-        if: matrix.target == 'modular-spring'
-        with:
-          distribution: temurin
-          java-version: '21'
-          cache: maven
-      - run: npm ci
       - name: Compile TypeSpec and validate B12-B16 invariants
         run: |
           npm run build:vnext
@@ -1017,10 +842,6 @@ jobs:
         run: npm run app:build -- examples/vnext/dynamic-order-audited-append --target ${{ matrix.target }} --out "${RUNNER_TEMP}/b17-app"
       - name: Build generated app and exercise PostgreSQL conformance
         run: npm run app:test -- "${RUNNER_TEMP}/b17-app"
-      - name: Install pinned Chromium
-        run: |
-          npm install --no-save --ignore-scripts playwright@1.56.1
-          npx playwright install --with-deps chromium
       - name: Prove 20-row bound, last-slot contention and B16 UI regressions
         run: node scripts/vnext/probe-dynamic-order-multi-edit-http.mjs "${RUNNER_TEMP}/b17-app"
 
@@ -1028,7 +849,7 @@ jobs:
     name: integration-gate
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [scope, credit-foundation-oracle, credit-foundation-foundation, credit-foundation-exact-table, credit-append-native, credit-append-runtime, credit-composed-native, credit-composed-runtime, workshop-receipts-real-payment-guard, workshop-lines-generated-itemized-acceptance, workshop-lines-verified-source-bundle, security-jwt-real-human-jwt-postgres, security-rls-candidate-role-rls-real-postgres, security-p2-strict-grammar, security-p2-generated-runtime, security-r2-signature-and-boundary, security-r2-typed-state-review-independent-e2e, provider-cross-language-envelope-and-generated-app, cocome-cocome-enterprise-integrated, external-inventory, open311-holdout, details-versioned-versioned-document, details-append-bounded-append]
+    needs: [scope, credit-native, credit-runtime, workshop-runtime, workshop-lines-verified-source-bundle, security-jwt-real-human-jwt-postgres, security-rls-candidate-role-rls-real-postgres, security-p2-strict-grammar, security-p2-generated-runtime, security-r2-signature-and-boundary, security-r2-typed-state-review-independent-e2e, provider-cross-language-envelope-and-generated-app, cocome-cocome-enterprise-integrated, external-inventory, open311-holdout, details-runtime]
     steps:
       - name: Require every selected job to pass
         env:
@@ -1036,7 +857,7 @@ jobs:
         run: |
           node - <<'NODE'
           const results = JSON.parse(process.env.RESULTS);
-          const required = [{"id":"credit-foundation-oracle","group":"credit"},{"id":"credit-foundation-foundation","group":"credit"},{"id":"credit-foundation-exact-table","group":"credit"},{"id":"credit-append-native","group":"credit"},{"id":"credit-append-runtime","group":"credit"},{"id":"credit-composed-native","group":"credit"},{"id":"credit-composed-runtime","group":"credit"},{"id":"workshop-receipts-real-payment-guard","group":"workshop"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop"},{"id":"workshop-lines-verified-source-bundle","group":"workshop"},{"id":"security-jwt-real-human-jwt-postgres","group":"security"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security"},{"id":"security-p2-strict-grammar","group":"security"},{"id":"security-p2-generated-runtime","group":"security"},{"id":"security-r2-signature-and-boundary","group":"security"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome"},{"id":"external-inventory","group":"external"},{"id":"open311-holdout","group":"external"},{"id":"details-versioned-versioned-document","group":"details"},{"id":"details-append-bounded-append","group":"details"}];
+          const required = [{"id":"credit-native","group":"credit"},{"id":"credit-runtime","group":"credit"},{"id":"workshop-runtime","group":"workshop"},{"id":"workshop-lines-verified-source-bundle","group":"workshop"},{"id":"security-jwt-real-human-jwt-postgres","group":"security"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security"},{"id":"security-p2-strict-grammar","group":"security"},{"id":"security-p2-generated-runtime","group":"security"},{"id":"security-r2-signature-and-boundary","group":"security"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome"},{"id":"external-inventory","group":"external"},{"id":"open311-holdout","group":"external"},{"id":"details-runtime","group":"details"}];
           if (results.scope.result !== 'success') throw Error('Scope selection failed');
           for (const {id,group} of required) {
             const selected = results.scope.outputs[group];

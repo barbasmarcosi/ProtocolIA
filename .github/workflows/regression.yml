@@ -16,6 +16,7 @@ jobs:
     if: ${{ github.event_name != 'pull_request' }}
     uses: ./.github/workflows/ci.yml
   integration:
+    needs: core
     if: ${{ github.event_name != 'pull_request' }}
     uses: ./.github/workflows/integration.yml
     with:
