@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {createHash,randomBytes} from 'node:crypto';
-import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,existsSync} from 'node:fs';
+import {mkdtempSync,mkdirSync,readFileSync,writeFileSync,rmSync,openSync,closeSync,existsSync,cpSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createServer} from 'node:net';
@@ -50,6 +50,18 @@ try{
  assert.ok(!existsSync(join(delivery,'.env'))&&!existsSync(join(delivery,'node_modules')));
  assert.equal(JSON.parse(run(process.execPath,['protocolia-contract-source-verify.mjs','verify','protocolia-contract-source','protocolia-contract-source.lock.json'],{cwd:delivery})).status,'SOURCE_BYTES_REHYDRATABLE_NOT_ATTESTED');
  assert.match(run(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:delivery}),/PASS_PORTABLE_INTEGRITY_ONLY/);
+ // Recompile the packaged TypeSpec in a fresh workspace using the same
+ // pinned compiler/toolchain; compare the two canonical contract surfaces.
+ const rehydrated=mkdtempSync(resolve('examples/vnext/.credit-portable-'));
+ try{
+  cpSync(join(delivery,'protocolia-contract-source','contracts'),join(rehydrated,'contracts'),{recursive:true});
+  cpSync(join(delivery,'protocolia-contract-source','tspconfig.yaml'),join(rehydrated,'tspconfig.yaml'));
+  run(resolve('node_modules/.bin/tsp'),['compile',rehydrated]);
+  for(const [emitted,packaged] of [['@protocolia/compiler/ir.json','protocolia-contract-ir.json'],['@typespec/openapi3/openapi.json','protocolia-contract-openapi.json']]){
+   assert.deepEqual(JSON.parse(readFileSync(join(rehydrated,'tsp-output',emitted),'utf8')),JSON.parse(readFileSync(join(delivery,packaged),'utf8')),packaged);
+  }
+ }finally{rmSync(rehydrated,{recursive:true,force:true});}
+ console.log('CREDIT_PORTABLE_CONTRACT_RECOMPILE_PASS');
  // Seal must reject changes to the extracted application. Restore exact bytes
  // after the negative control so the runtime uses the original delivery.
  const managed=join(delivery,'protocolia-contract-ir.json'),original=readFileSync(managed);
