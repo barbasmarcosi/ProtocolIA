@@ -13,7 +13,7 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 
 | Gate | Observed state | Evidence / remaining gap |
 |---|---|---|
-| C01 | PARTIAL | HTTP customer/product/application, immutable versions, duplicate and cross-branch rejection. Structural branch/pool setup and demo credentials remain provisioned; no complete institution/role/currency administration. |
+| C01 | PARTIAL | HTTP customer/product/application, immutable versions, duplicate and cross-branch rejection. Pool provisioning verified on both backends in #226. Institution/branch/currency/chart and role installation candidate pending; demo identities only. |
 | C02 | PASS (bounded profile) | Independent submit/approve/reject actors, same actor denial, duplicate and premature disbursement denial. |
 | C03 | PASS (bounded profile) | Independent schedules and boundary vectors: minimum/maximum principal, rates/fees, half-up ties, 60 rows, dependent date overflow, exact wire and protected persisted pagination. Not exhaustive proof over all inputs. |
 | C04 | PASS (bounded profile) | Two independently approved loans raced for funds sufficient for one; one 200, one 409, one set of postings/installments, zero cash and exact retry on both targets. |
@@ -43,7 +43,11 @@ Verified by #225: package the sealed generated app and runnable binary without l
 
 ## Next candidate — scoped zero-balance pool provisioning (C01)
 
-NOT_RUN: generate createCashPool using existing closed creation grammar with a composition guard tied to opening and period profiles. Only an empty pool, independent authority, immutable identity and unsealed period; no cash until opening posts the journal. Reject forged balance/date, unauthorized actor, duplicate and divergent retries. Browser and load create pools through generated commands. Institution/branch and identity provider provisioning remain operator-managed; currency and chart fixed for this profile. Do not promote C01 on unexecuted tests or imply administrative UI completeness.
+Verified #226: generate createCashPool using existing closed creation grammar with a composition guard tied to opening and period profiles. Only an empty pool, independent authority, immutable identity and unsealed period; no cash until opening posts the journal. Reject forged balance/date, unauthorized actor, duplicate and divergent retries. Browser and load create pools through generated commands. Institution/branch and identity provider provisioning remain operator-managed; currency and chart fixed for this profile. Both targets emitted CREDIT_SCOPED_POOL_PROVISIONING_PASS at fd81d678bec1e26d0e5e6c38e6c3fdc17e3f6abf ([quality](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47379788634), [integration](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47379788838)); merged as 6f6f92ea0cc15b9f69683fdee2a1845caf2c0639 with identical tree.
+
+## Installation profile candidate (C01)
+
+NOT_RUN: explicit synthetic institution, fixed XTS currency/two minor digits, normalized chart, branch roots and role/scope declarations. Validate against sealed compiled IR, reject unsafe or mismatched profiles, install exact branch roots transactionally, require idempotent replay and all seven restrictive FKs, verify actor-specific scope over HTTP. Initial replay registry data now uses generated HTTP; historical approved loan vectors remain seeded, with full origination separately exercised through browser and load. Deployment profile is operator-managed, not a general production institution/identity administration UI. C01 stays PARTIAL until exact candidate passes and the bounded interpretation is reviewed.
 
 ## Comparison protocol (C15, registered before measurement)
 

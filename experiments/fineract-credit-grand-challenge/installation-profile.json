@@ -1,0 +1,80 @@
+{
+  "version": 1,
+  "institution": {
+    "id": "SYNTHETIC-CREDIT",
+    "name": "Synthetic Credit Institute"
+  },
+  "currency": {
+    "code": "XTS",
+    "minorUnits": 2
+  },
+  "accounts": [
+    {
+      "code": 1,
+      "name": "CASH"
+    },
+    {
+      "code": 2,
+      "name": "RECEIVABLE"
+    },
+    {
+      "code": 3,
+      "name": "INTEREST"
+    },
+    {
+      "code": 4,
+      "name": "FEES"
+    },
+    {
+      "code": 5,
+      "name": "EQUITY"
+    }
+  ],
+  "branches": [
+    {
+      "id": "b1",
+      "name": "Alpha"
+    },
+    {
+      "id": "b2",
+      "name": "Beta"
+    }
+  ],
+  "actors": {
+    "manager": {
+      "username": "cocome_manager",
+      "branch": "b1"
+    },
+    "reader": {
+      "username": "cocome_reader",
+      "branch": "b1"
+    },
+    "scoped": {
+      "username": "atomic_scoped",
+      "branch": "b2",
+      "capabilities": [
+        "branches.read",
+        "cases.read",
+        "pools.read",
+        "customers.read",
+        "products.read",
+        "credit.command",
+        "opening.command",
+        "pool.command",
+        "registry.command",
+        "product.command"
+      ]
+    },
+    "maker": {
+      "branch": "b1",
+      "capabilities": [
+        "branches.read",
+        "cases.read",
+        "pools.read",
+        "customers.read",
+        "products.read",
+        "submit.command"
+      ]
+    }
+  }
+}

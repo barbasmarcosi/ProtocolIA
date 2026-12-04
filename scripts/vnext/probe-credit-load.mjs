@@ -35,9 +35,8 @@ async function run(name,count,fn){
 }
 const stats=()=>JSON.parse(sql("SELECT jsonb_build_object('database_bytes',pg_database_size(current_database()),'commits',xact_commit,'rollbacks',xact_rollback,'deadlocks',deadlocks,'blocks_read',blks_read,'blocks_hit',blks_hit) FROM pg_stat_database WHERE datname=current_database();"));
 try{
- // Only structural institution/pool records are seeded. All customers,
- // versions, applications, approvals, disbursements and postings use HTTP.
- sql("INSERT INTO branch(id,name) VALUES ('b1','Load') ON CONFLICT DO NOTHING;");
+ // Scope roots are installed by the explicit disposable profile before the
+ // workload. All pools, customers, versions and financial writes use HTTP.
  await run('pool_provisioning',pools,i=>request('/api/create-cash-pool',{command:'L-P-'+i,pool_id:pool(i),business_day:'100'}));
  metrics.dbBefore=stats();
  await run('opening',pools,i=>request('/api/open-cash',{command:'L-O-'+i,pool_id:pool(i),effective_day:'100',amount:'1000000000'}));

@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
+import {loadProfile,installBranches,verifyInstalledScopes} from './credit-installation-profile.mjs';
 
 const loadOnly=process.argv[3]==='--load',evolutionOnly=process.argv[3]==='--evolution';
 const workloadOnly=loadOnly||evolutionOnly;
@@ -16,19 +17,21 @@ const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf
 assert.ok(metadata && typeof metadata === 'object');
 const project = 'pia_cocome_' + randomBytes(8).toString('hex');
 const scratch = mkdtempSync(join(tmpdir(),'pia-cocome-'));
+const profile=loadProfile(root);
+const actors=profile.actors;
 const env = {
   PROTOCOLIA_DB_PASSWORD: randomBytes(18).toString('hex'),
   PROTOCOLIA_ALLOW_DEMO_AUTH: 'true',
-  PROTOCOLIA_MANAGER_USERNAME: 'cocome_manager',
+  PROTOCOLIA_MANAGER_USERNAME: actors.manager.username,
   PROTOCOLIA_MANAGER_PASSWORD: randomBytes(18).toString('hex'),
-  PROTOCOLIA_READER_USERNAME: 'cocome_reader',
+  PROTOCOLIA_READER_USERNAME: actors.reader.username,
   PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex'),
-  PROTOCOLIA_SCOPED_USERNAME: 'atomic_scoped',
+  PROTOCOLIA_SCOPED_USERNAME: actors.scoped.username,
   PROTOCOLIA_SCOPED_PASSWORD: randomBytes(18).toString('hex'),
-  PROTOCOLIA_SCOPED_CAPABILITIES: 'branches.read,cases.read,pools.read,customers.read,products.read,credit.command,opening.command',
-  PROTOCOLIA_TEST_TENANT_MANAGER: 'b1',
-  PROTOCOLIA_TEST_TENANT_READER: 'b1',
-  PROTOCOLIA_TEST_TENANT_SCOPED: 'b2'
+  PROTOCOLIA_SCOPED_CAPABILITIES: actors.scoped.capabilities.join(','),
+  PROTOCOLIA_TEST_TENANT_MANAGER: actors.manager.branch,
+  PROTOCOLIA_TEST_TENANT_READER: actors.reader.branch,
+  PROTOCOLIA_TEST_TENANT_SCOPED: actors.scoped.branch
 };
 function docker(...args) {
   const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
@@ -63,6 +66,8 @@ try {
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
+  installBranches(root,project,join(scratch,'env'),profile);
+  await verifyInstalledScopes(base,profile,basic);
   if(!workloadOnly){
   const child=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-replay-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(child.error)throw child.error;assert.equal(child.status,0,'Credit replay HTTP acceptance failed');
@@ -71,8 +76,8 @@ try {
   }
   // Reuse the generated app and existing disposable database. Move the
   // second test identity to b1 with submit-only authority; no rebuild.
-  env.PROTOCOLIA_TEST_TENANT_SCOPED='b1';
-  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,customers.read,products.read,submit.command';
+  env.PROTOCOLIA_TEST_TENANT_SCOPED=actors.maker.branch;
+  env.PROTOCOLIA_SCOPED_CAPABILITIES=actors.maker.capabilities.join(',');
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
   docker('up','--detach','--no-build');
   await ready(base);
