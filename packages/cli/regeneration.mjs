@@ -28,6 +28,11 @@ const atomicOps=ir=>ir?.operations?.filter(o=>o.behavior?.kind==='atomicCommand'
 function diffAtomicMetadata(oldIr,nextIr){
  const blockers=[],changes=[];
  const oldOps=atomicOps(oldIr),newOps=atomicOps(nextIr);
+ // Earlier isolated atomic/append profiles retain their explicit fresh-build
+ // boundary. Only the reviewed composed immutable-history/period profile
+ // participates in checkpoint-backed metadata evolution.
+ const reviewed=oldOps.some(o=>o.behavior.atomicCommand.spec.version==='atomic-command/opening-v1')&&oldOps.some(o=>o.behavior.atomicCommand.spec.version==='atomic-command/period-v1'&&o.behavior.atomicCommand.spec.period?.report)&&oldOps.filter(o=>o.behavior.atomicCommand.spec.version==='atomic-command/v4').length===2;
+ if(!reviewed)throw Error("UNSUPPORTED_PRICED_DOCUMENT_EVOLUTION: fresh disposable build only");
  const scopes=new Set(oldOps.map(o=>o.behavior?.atomicCommand?.spec?.scopeEntity));
  if(!oldOps.length||!newOps.length||scopes.size!==1||!same(oldIr.operations,nextIr.operations))
   return {compatible:false,changes,blockers:['Atomic evolution forbids command, authority, routing or scope changes'],atomicMetadata:true};
