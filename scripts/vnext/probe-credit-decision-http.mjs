@@ -10,7 +10,23 @@ async function req(path,body,status=200,credential=auth){
 }
 const decision=(kind,command,case_id,c=auth,status=200)=>req('/api/'+kind+'-credit',{command,case_id,pool_id:'UI'},status,c);
 const dis=(command,case_id,status=200,c=auth)=>req('/api/disburse-credit',{command,case_id,pool_id:'UI'},status,c);
-sql("INSERT INTO credit_case(id,branch,pool,state,amount,allocated,received,priority,event_seq,last_day,count,period,rate,fee,day) VALUES ('ORIG','b1','UI','draft',10001,0,0,0,0,0,3,30,100,50,1001),('REJECT','b1','UI','draft',10001,0,0,0,0,0,3,30,100,50,1001),('SELF','b1','UI','draft',10001,0,0,0,0,0,3,30,100,50,1001);");
+const customer=(command,customer_id,label,c=auth,status=200)=>req('/api/create-customer',{command,customer_id,label},status,c);
+const version=(command,product_id,version,rate,status=200)=>req('/api/create-product-version',{command,product_id,family:'Standard',version:String(version),count:'3',period:'30',rate:String(rate),fee:'50',priority:'0'},status);
+const application=(command,case_id,product_id,c=beta,status=200,customer_id='NEW-CUSTOMER')=>req('/api/create-application',{command,case_id,pool_id:'UI',customer_id,product_id,amount:'10001'},status,c);
+await customer('CUST','NEW-CUSTOMER','Synthetic');
+await customer('CUST-DUP','NEW-CUSTOMER','Different',auth,409);
+await customer('CUST-DENY','NO','No',reader,403);
+await version('V1','STANDARD-1',1,100);
+await version('V1-DUP','STANDARD-X',1,200,409);
+const draft=(await application('CREATE','ORIG','STANDARD-1')).body;
+assert.equal(draft.effects.credit.state,'draft');assert.equal(draft.effects.credit.rate,'100');
+assert.deepEqual((await application('CREATE','ORIG','STANDARD-1')).body,draft);
+await version('V2','STANDARD-2',2,200);
+await application('CREATE2','REJECT','STANDARD-2');await application('CREATE3','SELF','STANDARD-2',auth);
+await application('BAD-CUST','BAD','STANDARD-2',beta,404,'LEGACY2');
+await application('BAD-PROD','BAD2','LEGACY2',beta,404);
+assert.equal(sql("SELECT rate FROM credit_case WHERE id='ORIG';"),'100');
+assert.equal(sql("SELECT rate FROM credit_case WHERE id='REJECT';"),'200');
 const before=sql("SELECT available FROM cash_pool WHERE id='UI';");
 await dis('PRE','ORIG',409);await decision('approve','NO-SUB','ORIG',auth,409);await decision('submit','NO-AUTH','ORIG',reader,403);
 const submit=(await decision('submit','SUB','ORIG',beta)).body;assert.equal(submit.actor,'atomic_scoped');assert.equal(submit.effects.credit.state,'submitted');
@@ -19,7 +35,8 @@ await decision('approve','NO-ROLE','ORIG',beta,403);await decision('submit','DUP
 const approved=(await decision('approve','APP','ORIG')).body;assert.equal(approved.actor,'cocome_manager');assert.equal(approved.effects.credit.state,'approved');
 assert.deepEqual((await decision('approve','APP','ORIG')).body,approved);
 await decision('reject','LATE-REJECT','ORIG',auth,409);
-await dis('ORIG-DIS','ORIG');assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI';"),String(BigInt(before)-10001n));
+await req('/api/close-period',{command:'NEXT-DAY',pool_id:'UI',through_day:'1001'});
+const disbursed=(await dis('ORIG-DIS','ORIG')).body;assert.equal(disbursed.effects.credit.day,'1002');assert.equal(disbursed.collections.installment[0].day,'1032');assert.equal(sql("SELECT available FROM cash_pool WHERE id='UI';"),String(BigInt(before)-10001n));
 await decision('submit','SUB2','REJECT',beta);await decision('reject','REJ','REJECT');await dis('REJECT-DIS','REJECT',409);
 await decision('submit','SELF-SUB','SELF');await decision('approve','SELF-APP','SELF',auth,409);await decision('reject','SELF-REJ','SELF',auth,409);
 assert.equal(sql("SELECT state FROM credit_case WHERE id='SELF';"),'submitted');

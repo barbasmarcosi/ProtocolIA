@@ -23,7 +23,7 @@ const env = {
   PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex'),
   PROTOCOLIA_SCOPED_USERNAME: 'atomic_scoped',
   PROTOCOLIA_SCOPED_PASSWORD: randomBytes(18).toString('hex'),
-  PROTOCOLIA_SCOPED_CAPABILITIES: 'branches.read,cases.read,pools.read,credit.command',
+  PROTOCOLIA_SCOPED_CAPABILITIES: 'branches.read,cases.read,pools.read,customers.read,products.read,credit.command',
   PROTOCOLIA_TEST_TENANT_MANAGER: 'b1',
   PROTOCOLIA_TEST_TENANT_READER: 'b1',
   PROTOCOLIA_TEST_TENANT_SCOPED: 'b2'
@@ -67,7 +67,7 @@ try {
   // Reuse the generated app and existing disposable database. Move the
   // second test identity to b1 with submit-only authority; no rebuild.
   env.PROTOCOLIA_TEST_TENANT_SCOPED='b1';
-  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,submit.command';
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,customers.read,products.read,submit.command';
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
   docker('up','--detach','--no-build');
   await ready(base);

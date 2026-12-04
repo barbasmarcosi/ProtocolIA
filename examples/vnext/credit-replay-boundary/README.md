@@ -9,3 +9,7 @@ The contract now declares a separate period command on the same scoped cash pool
 ## Originator / checker candidate
 
 The fixture now admits draft -> submitted -> approved/rejected using three declarative commands. The checker identity must differ from the immutable submit outcome actor. This is a preseeded draft boundary, not yet product-version or customer creation. Both generated targets use two distinct authenticated identities in the same scope; the existing cross-scope tests run before switching the disposable scoped credential. No new workflow.
+
+## Master data and creation candidate
+
+Generated atomic creation accepts synthetic customer, immutable product-version registry, and application with scoped linked customer/product/pool. Compound (branch,family,version) uniqueness and exact outcome replay; terms copied from locked product version in the fixture, never from applicant-controlled fields. Draft state and zero receipts/sequence are compiler-checked; disbursement initializes effective day from locked pool business day. The older replay vectors seed master records, while origin acceptance creates master records and drafts through actual HTTP. Still no initial institution/cash journal, unified ledger or delinquency report. Candidate unverified until both backends pass.
