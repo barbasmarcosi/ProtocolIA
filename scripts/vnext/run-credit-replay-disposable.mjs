@@ -23,7 +23,7 @@ const env = {
   PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex'),
   PROTOCOLIA_SCOPED_USERNAME: 'atomic_scoped',
   PROTOCOLIA_SCOPED_PASSWORD: randomBytes(18).toString('hex'),
-  PROTOCOLIA_SCOPED_CAPABILITIES: 'branches.read,cases.read,pools.read,credit.command',
+  PROTOCOLIA_SCOPED_CAPABILITIES: 'branches.read,cases.read,pools.read,customers.read,products.read,credit.command,opening.command',
   PROTOCOLIA_TEST_TENANT_MANAGER: 'b1',
   PROTOCOLIA_TEST_TENANT_READER: 'b1',
   PROTOCOLIA_TEST_TENANT_SCOPED: 'b2'
@@ -67,12 +67,14 @@ try {
   // Reuse the generated app and existing disposable database. Move the
   // second test identity to b1 with submit-only authority; no rebuild.
   env.PROTOCOLIA_TEST_TENANT_SCOPED='b1';
-  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,submit.command';
+  env.PROTOCOLIA_SCOPED_CAPABILITIES='branches.read,cases.read,pools.read,customers.read,products.read,submit.command';
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
   docker('up','--detach','--no-build');
   await ready(base);
   const decisions=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-decision-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(decisions.error)throw decisions.error;assert.equal(decisions.status,0,'Credit decision HTTP acceptance failed');
+  const ledger=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-ledger.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:120000});
+  if(ledger.error)throw ledger.error;assert.equal(ledger.status,0,'Generated ledger reconciliation failed');
 
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
