@@ -103,7 +103,7 @@ try {
   // retry the exact original committed command and compare against its result.
   const retryBody={command:'L-E-0-0',case_id:'LOAD-0',pool_id:'LP0',payment:String(100+923104%401),effective_day:'100'};
   async function retry(){
-   const res=await fetch(base+'/api/repay-credit',{method:'POST',headers:{authorization:basic('MANAGER'),'content-type':'application/json'},body:JSON.stringify(retryBody),signal:AbortSignal.timeout(60000)});
+   const res=await fetch(base+'/api/repay-credit',{method:'POST',headers:{connection:'close',authorization:basic('MANAGER'),'content-type':'application/json'},body:JSON.stringify(retryBody),signal:AbortSignal.timeout(60000)});
    assert.equal(res.status,200);return await res.json();
   }
   const beforeRestart=await retry();
