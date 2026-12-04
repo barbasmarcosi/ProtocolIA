@@ -18,11 +18,14 @@ export function select(paths,{full=false}={}){
   if(/^(examples\/vnext\/(odin-inventory|open311)|scripts\/vnext\/.*(open311|external-inventory))/.test(p)){mark('external','full');continue;}
   if(/^(examples\/vnext\/dynamic-order-|scripts\/vnext\/probe-(versioned-order|dynamic-order)|tests\/vnext\/dynamic-order)/.test(p)){mark('details','full');continue;}
   if(/^packages\/adapters\/provider-/.test(p)||/^tests\/vnext\/provider-/.test(p)||/^scripts\/vnext\/probe-provider-/.test(p)){mark('provider','full');mark('security','full');continue;}
+  // Orchestration edits (including retired historical YAML names) are not
+  // security-source edits. The archive checker independently verifies identity.
+  if(/^\.github\/(workflows\/|ci\/archive-manifest\.json$)/.test(p)||/^scripts\/ci\//.test(p)){all('smoke');continue;}
   // Security-sensitive source is never downgraded to a smoke-only suite.
   if(/(auth|jwt|rls|tenant|maker-checker|authority|session|oidc|oauth|security|role-guard|signed-decision)/i.test(p)){all('smoke');mark('security','full');continue;}
   // Known shared product or orchestration change: one maintained representative
   // per family on PR; full portfolio before critical merge via ci:full.
-  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||/^package(-lock)?\.json$/.test(p)||/^\.github\/workflows\//.test(p)||/^scripts\/ci\//.test(p)){all('smoke');continue;}
+  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||/^package(-lock)?\.json$/.test(p)){all('smoke');continue;}
   // Unknown executable source is not assumed safe.
   all('full');
  }
