@@ -22,3 +22,6 @@ Pinned 19 routes verified against source. Initial wire candidate includes incomp
 
 ## iTrust2 / TPC-C
 All original use cases/clauses retained. Full clause-by-clause inventories and independent acceptance mappings pending. Do not count scope inventory as completed translation.
+
+## Acquisition correction (48649225274, job 149519737469)
+Coffee and Wolf raw HTML hashes changed between runs; TPC-C PDF stayed exact. No previous raw content saved, so cannot prove old vs new prose equality. Re-acquire the requirements body twice with a defined normalization, check all UC headings and freeze canonical hash in a separate reviewed change. Keep original raw digests, do not report either HTML source as locked until canonical hash pinned. Independent source failures no longer block RealWorld compilation. Coffee/Wolf probes are exploratory until source lock. Wolf partial candidate covers course detail, add/remove, duplicate names and event add/remove only; tests also record overlap, invalid minute and reversed interval. Course fixture JSON replaces catalog import for this witness only, not UC1. Denormalized caller-provided courseName, integer times, surrogate IDs, missing arranged times and permissions are witness limitations; no full approval. No engine changes.

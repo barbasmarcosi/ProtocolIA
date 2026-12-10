@@ -11,8 +11,8 @@
       ],
       "scope": "All UC1–UC7 including alternative flows; no team-project additions",
       "acceptance": "independently derived from all source flows; public instructor executable suite not established",
-      "sourceLock": "sha256 pinned",
-      "sha256": "a27cb8962707b5b6e0d137f825f284c47ccbe6f1fa98a1f357e3eaac57484a06"
+      "sourceLock": "canonical requirements text digest pending; original raw HTML digests retained in evidence",
+      "previousRawSha256": "a27cb8962707b5b6e0d137f825f284c47ccbe6f1fa98a1f357e3eaac57484a06"
     },
     {
       "id": "realworld",
@@ -39,8 +39,8 @@
       ],
       "scope": "All UC1–UC10, course file ingestion, events, scheduling, conflict rules and export",
       "acceptance": "independently derived from all source flows; public instructor executable suite not established",
-      "sourceLock": "sha256 pinned",
-      "sha256": "fb98cc84aba3ed004fc88b8ee44481f94f04efbd829bea99bdb8a69753028d58"
+      "sourceLock": "canonical requirements text digest pending; original raw HTML digests retained in evidence",
+      "previousRawSha256": "fb98cc84aba3ed004fc88b8ee44481f94f04efbd829bea99bdb8a69753028d58"
     },
     {
       "id": "itrust",

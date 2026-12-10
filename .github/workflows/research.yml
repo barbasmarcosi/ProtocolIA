@@ -1488,6 +1488,9 @@ jobs:
         run: node experiments/five-system-holdout/probe-realworld.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/five-system-reports"
       - name: Generate CoffeeMaker partial native application
         run: node experiments/five-system-holdout/probe-coffee.mjs "${RUNNER_TEMP}/coffee-partial" "${RUNNER_TEMP}/five-system-reports"
+      - name: Generate WolfScheduler partial native application
+        if: success()
+        run: node experiments/five-system-holdout/probe-wolf.mjs "${RUNNER_TEMP}/wolf-partial" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
