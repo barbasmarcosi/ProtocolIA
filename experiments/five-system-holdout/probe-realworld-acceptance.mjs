@@ -51,9 +51,9 @@ async function runtime(root,entry,full){
  }catch(e){entry.runtimeError=String(e.message).slice(0,500);if(entry.runtime!=='DEPLOYED')entry.runtime='BLOCKED_RUNTIME';}
  finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}
 }
-for(const [name,namespace,full] of [['realworld-holdout','Conduit',true],['realworld-bound-attempt','ConduitBoundAttempt',false]]){
+for(const [name,namespace,full] of [['realworld-holdout','Conduit',true],['realworld-bound-attempt','ConduitBoundAttempt',false],['realworld-bound-health','ConduitBoundHealth',false]]){
  const output=join(out,name);
- const entry={name,scope:full?'complete API attempt':'four-route diagnostic subset',runtime:'NOT_RUN',hurl:hurl.map(path=>({path,status:'NOT_RUN'})),e2e:e2e.map(path=>({path,status:'NOT_RUN'}))};
+ const entry={name,scope:full?'complete API attempt':'four source routes, optional infrastructure health; diagnostic only',runtime:'NOT_RUN',hurl:hurl.map(path=>({path,status:'NOT_RUN'})),e2e:e2e.map(path=>({path,status:'NOT_RUN'}))};
  report.candidates.push(entry);
  const build=cmd('npm',['run','app:build','--','examples/vnext/'+name,'--target','nestjs','--out',output,'--passport']);
  writeFileSync(join(reports,name+'-actual-build.log'),build.stdout+build.stderr);

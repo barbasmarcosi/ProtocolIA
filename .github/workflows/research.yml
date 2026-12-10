@@ -1529,6 +1529,20 @@ jobs:
       - name: Evaluate full WolfScheduler normalized candidate
         if: success()
         run: node experiments/five-system-holdout/probe-wolf-complete.mjs "${RUNNER_TEMP}/wolf-full" "${RUNNER_TEMP}/five-system-reports"
+      - name: Inventory original iTrust2 scenarios
+        if: success()
+        run: |
+          git clone --no-checkout https://github.com/ncsu-csc326/iTrust2.git "${RUNNER_TEMP}/itrust-source"
+          git -C "${RUNNER_TEMP}/itrust-source" checkout --detach e8b26efce9bfc08c65150640f08fdeddcc08a96f
+          node experiments/five-system-holdout/probe-itrust-source.mjs "${RUNNER_TEMP}/itrust-source" "${RUNNER_TEMP}/five-system-reports"
+      - name: Exercise iTrust2 contextual authorization witness
+        if: success()
+        run: node experiments/five-system-holdout/probe-itrust-appointment.mjs "${RUNNER_TEMP}/itrust-appointment" "${RUNNER_TEMP}/five-system-reports"
+      - name: Validate independent TPC-C selected transaction witnesses and attempt actual full build
+        if: success()
+        run: |
+          python -m unittest discover -s experiments/five-system-holdout -p 'test_tpcc_oracle.py' -v
+          node experiments/five-system-holdout/probe-tpcc-full.mjs "${RUNNER_TEMP}/tpcc-full" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
