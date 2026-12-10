@@ -110,3 +110,61 @@ function compileReplayProjection(spec,totalsOnly){
  }
  return Object.freeze({sql,bind});
 }
+
+// Paired aggregate projection. Each scenario retains independent history
+// admission; only immutable slot parsing, ranges and limits are shared.
+// No inference that an invalid prefix becomes valid after appending an event.
+export function compileOrderedReplayPair(spec){
+ const single=compileOrderedReplayTotals(spec);
+ const sql=`WITH
+ slots AS MATERIALIZED (
+  SELECT ordinal::integer,bucket,amount::numeric FROM jsonb_to_recordset($1::jsonb)
+   AS s(ordinal text,bucket text,amount text)
+ ), scenarios AS (SELECT 'before'::text AS phase,$2::jsonb AS input UNION ALL SELECT 'after',$6::jsonb),
+ events AS (
+  SELECT v.phase,id,day::integer,sequence::numeric,kind,amount::numeric,target
+  FROM scenarios v CROSS JOIN LATERAL jsonb_to_recordset(v.input)
+   AS e(id text,day text,sequence text,kind text,amount text,target text)
+ ), matched AS (
+  SELECT e.*,p.amount AS target_amount,p.day AS target_day,p.sequence AS target_sequence
+  FROM events e LEFT JOIN events p ON p.phase=e.phase AND e.kind='reverse' AND p.id=e.target AND p.kind='pay'
+ ), limits AS (SELECT COALESCE(sum(amount),0) AS total FROM slots),
+ history AS (
+  SELECT *,sum(CASE WHEN kind='pay' THEN amount ELSE -target_amount END)
+  OVER (PARTITION BY phase ORDER BY sequence ROWS UNBOUNDED PRECEDING) AS cumulative FROM matched
+ ), invalid AS (
+  SELECT phase FROM history WHERE day<$3::integer OR day>$4::integer OR
+   (kind='reverse' AND (target_sequence IS NULL OR target_sequence>=sequence OR target_day>day
+     OR target_day<=$5::integer OR day<=$5::integer))
+   OR cumulative<0 OR cumulative>(SELECT total FROM limits)
+  UNION ALL SELECT phase FROM events WHERE kind='reverse' GROUP BY phase,target HAVING count(*)>1
+ ), active AS (
+  SELECT e.* FROM events e WHERE e.kind='pay'
+   AND NOT EXISTS(SELECT 1 FROM events r WHERE r.phase=e.phase AND r.kind='reverse' AND r.target=e.id)
+ ), received AS (
+  SELECT v.phase,COALESCE(sum(a.amount),0) AS amount FROM scenarios v
+   LEFT JOIN active a ON a.phase=v.phase GROUP BY v.phase
+ ), slot_ranges AS MATERIALIZED (
+  SELECT *,sum(amount) OVER (ORDER BY ordinal ROWS UNBOUNDED PRECEDING) AS finish FROM slots
+ ), balances AS (
+  SELECT r.phase,s.bucket,least(s.amount,greatest(0,r.amount-(s.finish-s.amount))) AS paid,
+   s.amount-least(s.amount,greatest(0,r.amount-(s.finish-s.amount))) AS remaining
+  FROM slot_ranges s CROSS JOIN received r
+ ), totals AS (
+  SELECT phase,bucket,sum(paid) AS paid,sum(remaining) AS remaining FROM balances GROUP BY phase,bucket
+ ), results AS (
+  SELECT r.phase,CASE WHEN EXISTS(SELECT 1 FROM invalid i WHERE i.phase=r.phase)
+   THEN jsonb_build_object('error','invalid_history')
+   ELSE jsonb_build_object('received',r.amount::text,
+    'totals',COALESCE((SELECT jsonb_object_agg(t.bucket,jsonb_build_object('paid',t.paid::text,'remaining',t.remaining::text)) FROM totals t WHERE t.phase=r.phase),'{}'::jsonb))
+   END AS result FROM received r
+ )
+ SELECT jsonb_object_agg(phase,result) AS result FROM results`;
+ function bind(input){
+  shape(input,['before','after']);
+  const a=single.bind(input.before),b=single.bind(input.after);
+  if(a[0]!==b[0]||a[2]!==b[2]||a[3]!==b[3]||a[4]!==b[4])throw Error('Paired replay requires identical slots and dates');
+  return [...a,b[1]];
+ }
+ return Object.freeze({sql,bind});
+}

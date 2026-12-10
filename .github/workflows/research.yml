@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, all]
 permissions:
   contents: read
 concurrency:
@@ -1350,3 +1350,51 @@ jobs:
         with:
           name: credit-generated-aggregate-reports
           path: ${{ runner.temp }}/credit-aggregate-reports/
+
+  credit-replay-pair-candidate:
+    if: ${{ inputs.suite == 'credit-replay-pair-candidate' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-replay-pair-candidate') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build aggregate reference and paired projection candidate
+        run: |
+          set -euo pipefail
+          git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
+          git worktree add --detach "${RUNNER_TEMP}/credit-reference-source" 4d2e664de8655c059a6c61ca17485f35eb07d55e
+          (cd "${RUNNER_TEMP}/credit-reference-source" && npm ci && npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-pair-baseline" --passport)
+          npm ci
+          npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-pair-candidate" --passport
+          cmp "${RUNNER_TEMP}/credit-pair-baseline/package-lock.json" "${RUNNER_TEMP}/credit-pair-candidate/package-lock.json"
+          node research/replay-performance/verify-generated-pair.mjs "${RUNNER_TEMP}/credit-pair-baseline" "${RUNNER_TEMP}/credit-pair-candidate"
+      - name: Alternate generated versions, same full workload and reconciliation
+        env:
+          CREDIT_LOAD_TARGET: nestjs
+          CREDIT_COMPARISON_SHARED: 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/credit-pair-reports"
+          for pair in 1 2; do
+            order=(baseline candidate)
+            if [[ "$pair" == 2 ]]; then order=(candidate baseline); fi
+            for mode in "${order[@]}"; do
+              export CREDIT_LOAD_REPORT="${RUNNER_TEMP}/credit-pair-reports/$pair-$mode.json"
+              echo "GENERATED_PAIRED_PROJECTION_PAIR $pair $mode"
+              node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-pair-$mode" --load
+            done
+          done
+          node research/replay-performance/summarize-pair.mjs "${RUNNER_TEMP}/credit-pair-reports"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: credit-generated-pair-reports
+          path: ${{ runner.temp }}/credit-pair-reports/
