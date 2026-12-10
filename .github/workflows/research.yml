@@ -1500,6 +1500,12 @@ jobs:
       - name: Record TPC-C five-transaction contract diagnostics
         if: success()
         run: node experiments/five-system-holdout/probe-tpcc.mjs "${RUNNER_TEMP}/five-system-reports"
+      - name: Compile full-use-case signature attempts and isolated RealWorld bindings
+        if: success()
+        run: node experiments/five-system-holdout/probe-contract-attempts.mjs "${RUNNER_TEMP}/five-system-reports"
+      - name: Test alternative native interval and rename bindings
+        if: success()
+        run: node experiments/five-system-holdout/probe-wolf-interval.mjs "${RUNNER_TEMP}/wolf-interval" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

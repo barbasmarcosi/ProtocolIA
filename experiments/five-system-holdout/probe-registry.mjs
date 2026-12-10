@@ -11,7 +11,7 @@ const save=()=>writeFileSync(join(reportDir,kind+'-registry.json'),JSON.stringif
 const run=spawnSync('npm',['run','app:build','--',example,'--target','nestjs','--out',out,'--passport'],{encoding:'utf8',timeout:300000,maxBuffer:16*1024*1024});
 if(run.error)throw run.error;
 writeFileSync(join(reportDir,kind+'-registry-build.log'),run.stdout+run.stderr);
-report.build=run.status===0?'pass':'blocked';report.compilerExit=run.status;save();
+report.build=run.status===0?'pass':'blocked';report.compilerExit=run.status;report.diagnostics=run.status===0?[]:(run.stdout+run.stderr).replace(/\x1b\[[0-9;]*m/g,'').split('\n').filter(x=>/error|unsafe|unsupported|invalid/i.test(x)).slice(-40);save();
 if(run.status!==0){console.log('REGISTRY_BUILD_BLOCKED '+JSON.stringify(report));process.exit(0);}
 assert.equal(JSON.parse(readFileSync(join(out,'protocolia-contract-ir.json'),'utf8')).namespace,kind==='itrust'?'ITrustPartial':'CoffeeIngredient');
 const project='pia_coffee_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-coffee-'));
