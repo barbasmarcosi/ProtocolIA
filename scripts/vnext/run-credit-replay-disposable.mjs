@@ -63,12 +63,20 @@ let started=false;
 try {
   env.PROTOCOLIA_HOST_PORT=String(await freePort());
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  if(process.env.CREDIT_CHANGE_PROBE==='yes'){
+   env.PROTOCOLIA_SCOPED_CAPABILITIES+=',submit.command';
+   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  }
   started=true;
   docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   await ready(base);
   installBranches(root,project,join(scratch,'env'),profile);
   await verifyInstalledScopes(base,profile,basic);
+  if(process.env.CREDIT_CHANGE_PROBE==='yes'){
+   const x=spawnSync(process.execPath,[resolve('research/credit-conventional/change/foreign.mjs'),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,CREDIT_FOREIGN_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:120000});
+   if(x.error)throw x.error;assert.equal(x.status,0,'Foreign scope change fixture failed');
+  }
   if(!workloadOnly){
   const child=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-replay-http.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(child.error)throw child.error;assert.equal(child.status,0,'Credit replay HTTP acceptance failed');
@@ -93,6 +101,10 @@ try {
   if(process.env.CREDIT_COMPARISON_SHARED==='yes'){
    const shared=spawnSync(process.execPath,[resolve('research/credit-conventional/probe-shared.mjs'),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
    if(shared.error)throw shared.error;assert.equal(shared.status,0,'Shared comparison acceptance failed');
+  }
+  if(process.env.CREDIT_CHANGE_PROBE==='yes'){
+   const x=spawnSync(process.execPath,[resolve('research/credit-conventional/change/probe.mjs'),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+   if(x.error)throw x.error;assert.equal(x.status,0,'Prospective repayment evidence failed');
   }
   function reconcile(){
    const ledger=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-ledger.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_DISPOSABLE:'yes',CREDIT_LOAD:workloadOnly?'full':'smoke'},stdio:'inherit',timeout:300000});

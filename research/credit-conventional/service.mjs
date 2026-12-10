@@ -128,6 +128,10 @@ export async function command(op,b,identity){
 export async function health(){await db.query('SELECT 1');return {status:'ok'};}
 
 const historyQueries={
+ repaymentEvidence:{
+  parent:'credit_case',
+  query:"SELECT j.command_key AS command,j.actor_key AS actor,j.account_code::text,j.signed_amount::text FROM journal j JOIN pia_atomic_command_outcome o USING(scope_key,command_key) WHERE j.scope_key=$1 AND j.operation='repay_credit' AND o.payload->>'case_id'=$2 ORDER BY j.command_key,j.ordinal LIMIT $3 OFFSET $4"
+ },
  schedule:{
   parent:'credit_case',
   query:"SELECT o.command_key AS command,o.actor_key AS actor,s.number::text,s.day::text,s.principal::text,s.interest::text,s.fee::text FROM pia_append_installment s JOIN pia_atomic_command_outcome o USING(scope_key,command_key) WHERE o.scope_key=$1 AND o.operation='disburse_credit' AND o.payload->>'case_id'=$2 ORDER BY o.command_key,s.ordinal LIMIT $3 OFFSET $4"
@@ -157,4 +161,11 @@ export async function historyRead(kind,key,url,identity){
   const rows=(await c.query(profile.query,[identity.branch,key,limit+1,offset])).rows;
   await c.query('COMMIT');return {items:rows.slice(0,limit),hasMore:rows.length>limit};
  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
+}
+
+const readResources={CashPool:'cash_pool',CreditCase:'credit_case',Customer:'customer',ProductVersion:'product_version'};
+export async function recordRead(resource,key,identity){
+ const table=readResources[resource];if(!table)fail('missing',404);
+ if(key!==null){id(key);return one(db,'SELECT * FROM '+table+' WHERE branch=$1 AND id=$2',[identity.branch,key]);}
+ return (await db.query('SELECT * FROM '+table+' WHERE branch=$1 ORDER BY id LIMIT 100',[identity.branch])).rows;
 }

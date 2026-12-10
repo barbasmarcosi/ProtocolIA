@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, all]
 permissions:
   contents: read
 concurrency:
@@ -1143,8 +1143,69 @@ jobs:
           git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- packages examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
           npm ci
           npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-portability-lock" --passport
-      - name: Conventional isolated backup, restore and metadata evolution
+      - run: npm install --no-save --ignore-scripts playwright@1.56.1
+      - run: npx playwright install --with-deps chromium
+      - name: Conventional browser, isolated backup, restore and metadata evolution
         env:
           CREDIT_CONTROL_PORTABILITY: 'yes'
+          CREDIT_CONTROL_BROWSER: 'yes'
           CREDIT_COMPARISON_LOCK_ROOT: ${{ runner.temp }}/credit-portability-lock
         run: node research/credit-conventional/run.mjs
+
+  credit-prospective-change:
+    if: ${{ inputs.suite == 'credit-prospective-change' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-prospective-change') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check frozen reference and registered change acceptance
+        run: |
+          git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- packages examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
+          git diff --exit-code 5e238dd54e3c8935c60c3289e581f8e2171556af HEAD -- research/credit-conventional/change/PROTOCOL.md research/credit-conventional/change/probe.mjs
+          git show --stat --oneline 339e1a31175ac83fe777e6e6a0af82e8d6aee764
+          git show --stat --oneline 3033bc67a87e7bc0b26459098953df2f56ba3e20
+          npm ci
+      - name: Build isolated contract extension
+        run: |
+          set -euo pipefail
+          variant=$(mktemp -d examples/vnext/.credit-prospective-XXXXXX)
+          trap 'rm -rf "$variant"' EXIT
+          cp -R examples/vnext/credit-replay-boundary/. "$variant/"
+          node --input-type=module - "$variant" <<'JS'
+          import {readFileSync,writeFileSync} from 'node:fs';
+          import {join} from 'node:path';
+          import assert from 'node:assert/strict';
+          const p=join(process.argv[2],'contracts/main.tsp'),s=readFileSync(p,'utf8'),anchor=' @route("/health")';
+          assert.equal(s.split(anchor).length,2);
+          writeFileSync(p,s.replace(anchor,readFileSync('research/credit-conventional/change/generated-addition.tsp','utf8')+anchor));
+          JS
+          time -p npm run app:build -- "$variant" --target nestjs --out "${RUNNER_TEMP}/credit-change" --passport
+      - name: Generated candidate common acceptance and recovery
+        env:
+          CREDIT_CHANGE_PROBE: 'yes'
+          CREDIT_COMPARISON_SHARED: 'yes'
+          CREDIT_LOAD_TARGET: nestjs
+          CREDIT_LOAD_REPORT: ${{ runner.temp }}/change-generated.json
+        run: time -p node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-change" --comparison-smoke
+      - name: Conventional candidate common acceptance and recovery
+        env:
+          CREDIT_CHANGE_PROBE: 'yes'
+          CREDIT_COMPARISON_LOCK_ROOT: ${{ runner.temp }}/credit-change
+          CREDIT_LOAD_REPORT: ${{ runner.temp }}/change-conventional.json
+        run: time -p node research/credit-conventional/run.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: credit-prospective-change-reports
+          path: |
+            ${{ runner.temp }}/change-generated.json
+            ${{ runner.temp }}/change-conventional.json
