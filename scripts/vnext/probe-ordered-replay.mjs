@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
-import {compileOrderedReplay} from '../../packages/adapters/ordered-replay.mjs';
+import {compileOrderedReplay,compileOrderedReplayTotals} from '../../packages/adapters/ordered-replay.mjs';
 import {compileExperimentalTotals} from '../../research/replay-performance/totals-only.mjs';
 const spec={version:'ordered-replay/v0',maxSlots:180,maxEvents:256,maxAmount:'1000000000000000'};
 const plan=compileOrderedReplay(spec);
@@ -161,7 +161,8 @@ for(let i=0;i<cases.length;i+=100){
 }
 // Separate experimental projection: no change to runtime or the existing
 // detailed oracle/minimizer. All original valid AND invalid vectors remain.
-const aggregatePlan=compileExperimentalTotals(spec);
+const aggregatePlan=compileOrderedReplayTotals(spec);
+assert.equal(aggregatePlan.sql,compileExperimentalTotals(spec).sql,'Runtime projection must match validated experimental SQL byte-for-byte');
 const aggregateExpected=x=>x.error?x:{received:x.received,totals:x.totals};
 for(let i=0;i<cases.length;i+=100){
  const batch=cases.slice(i,i+100);
@@ -171,7 +172,7 @@ for(let i=0;i<cases.length;i+=100){
 // Generic non-financial cases, zeros, sparse ordinals, repeated buckets,
 // max-sized slots/events, and amounts above JS safe integers in aggregate.
 const maxSpec={version:'ordered-replay/v0',maxSlots:256,maxEvents:256,maxAmount:'1000000000000000'};
-const maxFull=compileOrderedReplay(maxSpec),maxTotals=compileExperimentalTotals(maxSpec);
+const maxFull=compileOrderedReplay(maxSpec),maxTotals=compileOrderedReplayTotals(maxSpec);
 const generic=[
  {slots:[{ordinal:'2',bucket:'a',amount:'0'},{ordinal:'5',bucket:'b',amount:'13'},{ordinal:'9',bucket:'a',amount:'7'}],events:[{id:'x',day:'10',sequence:'1',kind:'pay',amount:'13'}],startDay:'0',businessDay:'30',closedThrough:'-1'},
  {slots:[{ordinal:'1',bucket:'zero',amount:'0'}],events:[],startDay:'0',businessDay:'30',closedThrough:'-1'},
@@ -187,7 +188,7 @@ const fullGeneric=genericEvaluate(maxFull,generic),totalsGeneric=genericEvaluate
 for(let i=0;i<generic.length;i++){
  const expected=reference(generic[i]);assert.deepEqual(fullGeneric[i],expected);assert.deepEqual(totalsGeneric[i],aggregateExpected(expected));
 }
-console.log('ORDERED_REPLAY_EXPERIMENTAL_TOTALS_EQUIVALENCE_PASS '+JSON.stringify({frozenCases:cases.length,genericCases:generic.length,scope:'same validity prefix, totals only; not integrated into transactions'}));
+console.log('ORDERED_REPLAY_EXPERIMENTAL_TOTALS_EQUIVALENCE_PASS '+JSON.stringify({frozenCases:cases.length,genericCases:generic.length,scope:'same validity prefix, totals only; actual runtime planner'}));
 // Positive control: inject a deliberate, test-only SQL defect in the reported
 // received amount when one specific active event exists. Execute against actual
 // disposable PostgreSQL, prove shrinking retains the defect and removes noise,

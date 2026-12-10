@@ -11,13 +11,19 @@ function integer(x,lo,hi){
 const ident=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(x);
 const bounded=(a,max)=>{if(!Array.isArray(a)||a.length>max)throw Error('Replay array bound');};
 export function compileOrderedReplay(spec){
+ return compileReplayProjection(spec,false);
+}
+export function compileOrderedReplayTotals(spec){
+ return compileReplayProjection(spec,true);
+}
+function compileReplayProjection(spec,totalsOnly){
  shape(spec,['version','maxSlots','maxEvents','maxAmount']);
  if(spec.version!=='ordered-replay/v0'||!Number.isInteger(spec.maxSlots)||spec.maxSlots<1||spec.maxSlots>256||!Number.isInteger(spec.maxEvents)||spec.maxEvents<1||spec.maxEvents>256)throw Error('Replay contract bound');
  const maxAmount=integer(spec.maxAmount,1n,LIMIT),maxSlots=spec.maxSlots,maxEvents=spec.maxEvents;
  // Slot intervals and effective event intervals form two ordered partitions.
  // Intersection lengths are exactly the allocations, independent of input order.
  // Reversal is represented by a new event; originals are never mutated.
- const sql=`WITH
+ const prefix=`WITH
  slots AS (
   SELECT ordinal::integer, bucket, amount::numeric FROM jsonb_to_recordset($1::jsonb)
    AS s(ordinal text,bucket text,amount text)
@@ -40,7 +46,8 @@ export function compileOrderedReplay(spec){
  ), active AS (
   SELECT e.* FROM events e WHERE e.kind='pay'
     AND NOT EXISTS(SELECT 1 FROM events r WHERE r.kind='reverse' AND r.target=e.id)
- ), slot_ranges AS (
+ )`;
+ const detailed=`, slot_ranges AS (
   SELECT *,sum(amount) OVER (ORDER BY ordinal ROWS UNBOUNDED PRECEDING) AS finish FROM slots
  ), event_ranges AS (
   SELECT *,sum(amount) OVER (ORDER BY day,sequence ROWS UNBOUNDED PRECEDING) AS finish FROM active
@@ -63,6 +70,23 @@ export function compileOrderedReplay(spec){
    'balances',COALESCE((SELECT jsonb_agg(jsonb_build_object('ordinal',ordinal,'bucket',bucket,'paid',paid::text,'remaining',remaining::text) ORDER BY ordinal) FROM balances),'[]'::jsonb),
    'totals',COALESCE((SELECT jsonb_object_agg(bucket,jsonb_build_object('paid',paid::text,'remaining',remaining::text)) FROM totals),'{}'::jsonb)
  ) END AS result`;
+ const aggregate=`, received AS (
+  SELECT COALESCE(sum(amount),0) AS amount FROM active
+ ), slot_ranges AS (
+  SELECT *,sum(amount) OVER (ORDER BY ordinal ROWS UNBOUNDED PRECEDING) AS finish FROM slots
+ ), balances AS (
+  SELECT bucket,least(s.amount,greatest(0,r.amount-(s.finish-s.amount))) AS paid,
+    s.amount-least(s.amount,greatest(0,r.amount-(s.finish-s.amount))) AS remaining
+  FROM slot_ranges s CROSS JOIN received r
+ ), totals AS (
+  SELECT bucket,sum(paid) AS paid,sum(remaining) AS remaining FROM balances GROUP BY bucket
+ )
+ SELECT CASE WHEN EXISTS(SELECT 1 FROM invalid) THEN jsonb_build_object('error','invalid_history')
+ ELSE jsonb_build_object(
+  'received',(SELECT amount FROM received)::text,
+  'totals',COALESCE((SELECT jsonb_object_agg(bucket,jsonb_build_object('paid',paid::text,'remaining',remaining::text)) FROM totals),'{}'::jsonb)
+ ) END AS result`;
+ const sql=prefix+(totalsOnly?aggregate:detailed);
  function bind(input){
   shape(input,['slots','events','startDay','businessDay','closedThrough']);
   bounded(input.slots,maxSlots);bounded(input.events,maxEvents);if(input.slots.length===0)throw Error('Replay requires slots');
