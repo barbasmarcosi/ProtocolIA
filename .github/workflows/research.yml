@@ -1425,8 +1425,8 @@ jobs:
           node --test research/credit-conventional/finance.test.mjs
           npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-final-optimized" --passport
           cmp "${RUNNER_TEMP}/credit-final-original/package-lock.json" "${RUNNER_TEMP}/credit-final-optimized/package-lock.json"
-          cmp "${RUNNER_TEMP}/credit-final-original/tsp-output/@protocolia/compiler/ir.json" "${RUNNER_TEMP}/credit-final-optimized/tsp-output/@protocolia/compiler/ir.json"
-          cmp "${RUNNER_TEMP}/credit-final-original/tsp-output/@typespec/openapi3/openapi.json" "${RUNNER_TEMP}/credit-final-optimized/tsp-output/@typespec/openapi3/openapi.json"
+          cmp "${RUNNER_TEMP}/credit-final-original/protocolia-contract-ir.json" "${RUNNER_TEMP}/credit-final-optimized/protocolia-contract-ir.json"
+          cmp "${RUNNER_TEMP}/credit-final-original/protocolia-contract-openapi.json" "${RUNNER_TEMP}/credit-final-optimized/protocolia-contract-openapi.json"
       - name: Three treatments in three balanced blocks
         env:
           CREDIT_COMPARISON_SHARED: 'yes'
