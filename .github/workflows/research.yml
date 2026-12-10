@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, all]
 permissions:
   contents: read
 concurrency:
@@ -1398,3 +1398,61 @@ jobs:
         with:
           name: credit-generated-pair-reports
           path: ${{ runner.temp }}/credit-pair-reports/
+
+  credit-optimized-comparison:
+    if: ${{ inputs.suite == 'credit-optimized-comparison' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-optimized-comparison') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build frozen original and optimized generator revisions
+        run: |
+          set -euo pipefail
+          git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
+          git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages research/credit-conventional scripts/vnext/run-credit-replay-disposable.mjs
+          git worktree add --detach "${RUNNER_TEMP}/credit-original-source" 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98
+          (cd "${RUNNER_TEMP}/credit-original-source" && npm ci && npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-final-original" --passport)
+          npm ci
+          node --test research/credit-conventional/finance.test.mjs
+          npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-final-optimized" --passport
+          cmp "${RUNNER_TEMP}/credit-final-original/package-lock.json" "${RUNNER_TEMP}/credit-final-optimized/package-lock.json"
+          cmp "${RUNNER_TEMP}/credit-final-original/protocolia-contract-ir.json" "${RUNNER_TEMP}/credit-final-optimized/protocolia-contract-ir.json"
+          cmp "${RUNNER_TEMP}/credit-final-original/protocolia-contract-openapi.json" "${RUNNER_TEMP}/credit-final-optimized/protocolia-contract-openapi.json"
+      - name: Three treatments in three balanced blocks
+        env:
+          CREDIT_COMPARISON_SHARED: 'yes'
+        run: |
+          set -euo pipefail
+          export CREDIT_COMPARISON_LOCK_ROOT="${RUNNER_TEMP}/credit-final-original"
+          mkdir -p "${RUNNER_TEMP}/credit-final-reports"
+          for block in 1 2 3; do
+            case "$block" in
+              1) order=(conventional original optimized);;
+              2) order=(original optimized conventional);;
+              3) order=(optimized conventional original);;
+            esac
+            for target in "${order[@]}"; do
+              export CREDIT_LOAD_REPORT="${RUNNER_TEMP}/credit-final-reports/$block-$target.json"
+              echo "CREDIT_OPTIMIZED_COMPARISON_BLOCK $block $target"
+              if [[ "$target" == conventional ]]; then
+                node research/credit-conventional/run.mjs --full
+              else
+                CREDIT_LOAD_TARGET=nestjs node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-final-$target" --load
+              fi
+            done
+          done
+          node research/replay-performance/summarize-final.mjs "${RUNNER_TEMP}/credit-final-reports"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: credit-optimized-comparison-reports
+          path: ${{ runner.temp }}/credit-final-reports/
