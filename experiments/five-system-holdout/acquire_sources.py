@@ -9,7 +9,9 @@ for item in manifest["systems"]:
             with urllib.request.urlopen(request,timeout=40) as response:
                 content=response.read(25*1024*1024+1)
                 if len(content)>25*1024*1024: raise ValueError("source exceeds bound")
-                records.append({"system":item["id"],"url":url,"finalUrl":response.url,"bytes":len(content),"sha256":hashlib.sha256(content).hexdigest(),"status":"retrieved"})
+                digest=hashlib.sha256(content).hexdigest()
+                if item.get("sha256") != digest: raise ValueError("source hash changed: "+digest)
+                records.append({"system":item["id"],"url":url,"finalUrl":response.url,"bytes":len(content),"sha256":digest,"status":"retrieved"})
         except Exception as e:
             records.append({"system":item["id"],"url":url,"status":"blocked","reason":str(e)})
 (out/"source-hashes.json").write_text(json.dumps(records,indent=2)+"\n")

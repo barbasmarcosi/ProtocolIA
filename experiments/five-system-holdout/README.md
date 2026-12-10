@@ -9,3 +9,5 @@ R1: after all five R0 reports frozen, cluster recurring gaps by reusable abstrac
 
 ## Current state
 Source acquisition and initial RealWorld wire-contract translation only. No applications yet approved. Full RealWorld contract includes all 19 method/path pairs; behavior binding candidate only where plausible, not invented for unsupported operations. Compiler preflight produces diagnostics and separate system status. An expected refusal is a valid experiment result, not an acceptance pass. Upstream Hurl/E2E must run unchanged against any actual generated complete candidate. If no build, no runtime pass. For other four, source lock and traceability required before complete translations. No new workflow file, opt-in research job only.
+
+Source locks acquired 48647907531. Initial RealWorld attempt failed because local TypeScript packages were not built; no semantic result. Corrected runner and added CoffeeMaker partial witness; independent source-linked inventory in TRACEABILITY.md. Remaining complete systems are not implemented.

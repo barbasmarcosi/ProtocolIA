@@ -1482,9 +1482,12 @@ jobs:
           git -C "${RUNNER_TEMP}/realworld-source" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
           test "$(git -C "${RUNNER_TEMP}/realworld-source" rev-parse HEAD)" = 4248dbe042138a357578c15a655a38c12abba353
           npm ci
+          npm run build:vnext
       - name: Record full API route inventory and actual compiler diagnostics
         if: success()
         run: node experiments/five-system-holdout/probe-realworld.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/five-system-reports"
+      - name: Generate CoffeeMaker partial native application
+        run: node experiments/five-system-holdout/probe-coffee.mjs "${RUNNER_TEMP}/coffee-partial" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
