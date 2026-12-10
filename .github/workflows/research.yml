@@ -1506,6 +1506,12 @@ jobs:
       - name: Test alternative native interval and rename bindings
         if: success()
         run: node experiments/five-system-holdout/probe-wolf-interval.mjs "${RUNNER_TEMP}/wolf-interval" "${RUNNER_TEMP}/five-system-reports"
+      - name: Isolate exact secondary-reference compiler restriction
+        if: success()
+        run: node experiments/five-system-holdout/probe-coffee-composition.mjs "${RUNNER_TEMP}/five-system-reports"
+      - name: Run complete CoffeeMaker acceptance gate
+        if: success()
+        run: node experiments/five-system-holdout/probe-coffee-complete.mjs "${RUNNER_TEMP}/coffee-full" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:

@@ -87,12 +87,13 @@ namespace CoffeeFullAttempt {
   model InventoryUpdate { additions:InventoryAddition[]; }
   model BeverageOrder { recipe:string; @minValue(0) payment:int32; }
   model BeverageResult { change:int32; message:string; }
+  @error model PaymentRejected {@statusCode _:409;message:string;refund:numeric;}
   model Menu { actions:string[]; }
   @route("/api/menu") @get op menu():Menu;
   @route("/api/recipes/delete") @post op deleteRecipes(@body input:RecipeDeletion):{@statusCode _:204;}|Invalid|Missing|Conflict|Unauthorized|Forbidden;
   @route("/api/recipes/{code}") @put op editRecipe(@path code:string,@body input:RecipeEdit):Recipe|Invalid|Missing|Conflict|Unauthorized|Forbidden;
   @route("/api/inventory") @post op addInventory(@body input:InventoryUpdate):IngredientPage|Invalid|Conflict|Unauthorized|Forbidden;
-  @route("/api/beverage-orders") @post op orderBeverage(@body input:BeverageOrder):BeverageResult|Invalid|Missing|Conflict|Unauthorized|Forbidden;
+  @route("/api/beverage-orders") @post op orderBeverage(@body input:BeverageOrder):BeverageResult|Invalid|Missing|PaymentRejected|Unauthorized|Forbidden;
   @route("/health") @get @behavior("health","Recipe") @capability("public")
   op health():Health;
 }
