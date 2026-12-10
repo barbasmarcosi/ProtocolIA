@@ -5,7 +5,7 @@ const [root,project,envFile]=process.argv.slice(2),base=process.env.COCOME_URL,m
 assert.ok(root&&/^pia_cocome_[a-f0-9]{16}$/.test(project)&&envFile&&manager&&reader&&maker&&process.env.COCOME_DISPOSABLE==='yes'&&new URL(base).hostname==='127.0.0.1');
 function sql(statement){const r=spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,'exec','-T','db','psql','-X','-qAt','-U','protocolia','-d','protocolia','-v','ON_ERROR_STOP=1'],{cwd:root,input:statement+'\n',encoding:'utf8',timeout:120000});assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
 async function request(path,{body,credential=reader,status=200}={}){
- const r=await fetch(base+path,{method:body?'POST':'GET',headers:{...(credential?{authorization:credential}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});
+ const r=await fetch(base+path,{method:body?'POST':'GET',headers:{connection:'close',...(credential?{authorization:credential}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(20000)});
  const text=await r.text();if(Array.isArray(status))assert.ok(status.includes(r.status),path+' '+r.status);else assert.equal(r.status,status,path+' '+text.slice(0,400));
  return r.ok?JSON.parse(text):null;
 }
