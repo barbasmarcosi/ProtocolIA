@@ -88,6 +88,9 @@ try{
  assert.deepEqual(recovered,original);assert.equal(snapshot(),before);
  console.log('CONVENTIONAL_ACCEPTANCE_PHASE reconcile-after-restart');
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
+ if(process.env.CREDIT_CONTROL_PORTABILITY==='yes'){
+  probe('research/credit-conventional/probe-portability.mjs');
+ }
  if(process.env.CREDIT_LOAD_REPORT){
   const report=JSON.parse(readFileSync(process.env.CREDIT_LOAD_REPORT,'utf8'));
   report.status='reconciled_after_restart';report.recoveryVerified=true;

@@ -1,0 +1,21 @@
+# Full matched workload — observed result
+
+Frozen ProtocolIA candidate 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98. Tested comparison head be5c353569bac4ade6678ec8b48908b041259253, [research run 47399481154](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/47399481154), job 145273717260. Quality 47399465335 and integration 47399481488 passed; merged 985a2e7c3fc5f0454c0fcdc0221137f25a8667d1 with identical tree.
+
+| Pair | Order | Conventional ms | Generated ms | Ratio |
+|---|---|---:|---:|---:|
+| 1 | conventional, generated | 14759 | 42873 | 2.904872 |
+| 2 | generated, conventional | 14091 | 42962 | 3.048896 |
+
+Mean of paired ratios 2.97688403125; means 14425 and 42917.5 ms. Each of four fresh runs: 1000 loans, 100 simultaneous logical clients, 10 pools, 10000 events, 1000 exact retries, 60000 schedules, 42020 journal rows, 15032 outcomes, 118052 counted rows. Zero failed workload requests or deadlocks. Independent reconciliations before and after restart, shared read/wire/role/fault checks and app process continuity all passed. Total across runs 472208 counted rows; not one database.
+
+| p95 mean across the two runs (ms) | Conventional | Generated |
+|---|---:|---:|
+| Disbursement | 275.95 | 254.83 |
+| First event round | 110.66 | 400.90 |
+| Reversal round | 95.45 | 440.20 |
+| Last event round | 95.61 | 533.70 |
+| Close | 133.91 | 40.99 |
+| Exact retries | 47.02 | 37.96 |
+
+The frozen generated implementation is slower on this workload, particularly replay. Both use the same locked runtime dependencies, but different auth, data model and transaction implementation; two pairs are not a universal performance estimate. Do not infer causality from latency alone. The first full attempt failed outside timed load and is retained in FIRST_SMOKE.md. No frozen engine optimization. No measured human productivity comparison; same-agent non-blinded design. C15 matched-workload subset PASS, overall PARTIAL. Conventional portability/evolution candidate is separate and not yet verified.

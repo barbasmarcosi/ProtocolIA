@@ -27,7 +27,7 @@ No changes to the frozen README or criteria. This is an evidence inventory, not 
 | C12 | PASS (bounded profile) | 1,308 cases cross-checked against independent sequential reference and Python oracle; real SQL mutation reduced 5 events to 1 in 6 attempts, one-deletion minimal, original SQL passes. |
 | C13 | PASS on measured revision | 118,042 counted rows, 100 simultaneous logical clients, 10,000 financial events, 1,000 retries, zero failures/deadlocks; full independent reconciliation. |
 | C14 | PASS (bounded profile) | Both targets checkpoint/evolution/unsafe-policy denial and portable archive recompile, restore into separate database, boot and compare 13 financial tables/views, exact retry, reader denial and independent reconciliation. |
-| C15 | PARTIAL | First same-runner 10-loan/5-client smoke passed both independent reconciliations and restart. 842 rows each, no failures/deadlocks, 1016 vs 1271 ms. See research/credit-conventional/FIRST_SMOKE.md. Repeated full load, feature parity and comparable effort remain outstanding. |
+| C15 | PARTIAL (matched workload PASS) | Two full same-runner pairs: 1000 loans/100 clients/10000 events and 118052 counted rows each; all shared checks, reconciliation and restart passed, zero failed workload requests/deadlocks. Mean paired duration ratio 2.9769 generated/control. See research/credit-conventional/FULL_COMPARISON.md. Browser, portable/evolution and comparable effort parity remain outstanding. |
 
 ## Verified contention and fault probes
 
