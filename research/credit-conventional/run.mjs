@@ -56,7 +56,9 @@ try{
  await request('/api/create-cash-pool',{...body,business_day:'01'},400);
  await request('/api/open-cash',{command:'CROSS',pool_id:'MISSING',effective_day:'100',amount:'1'},404);
  assert.equal(snapshot(),empty);
+ if(process.env.CREDIT_CHANGE_PROBE==='yes')probe('research/credit-conventional/change/foreign.mjs',{CREDIT_FOREIGN_AUTH:basic('BETA')});
  probe('scripts/vnext/probe-credit-load.mjs');
+ if(process.env.CREDIT_CHANGE_PROBE==='yes')probe('research/credit-conventional/change/probe.mjs');
  probe('research/credit-conventional/probe-shared.mjs');
  const retry={command:'L-E-0-0',case_id:'LOAD-0',pool_id:'LP0',payment:String(100+923104%401),effective_day:'100'};
  console.log('CONVENTIONAL_ACCEPTANCE_PHASE retry-and-denial');
