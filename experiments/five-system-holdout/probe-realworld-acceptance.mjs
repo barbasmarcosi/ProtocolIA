@@ -15,7 +15,7 @@ assert.equal(cmd('git',['-C',source,'status','--porcelain','--untracked-files=no
 const digest=p=>createHash('sha256').update(readFileSync(join(source,p))).digest('hex');
 const hurl=readdirSync(join(source,'specs/api/hurl')).filter(x=>x.endsWith('.hurl')).sort().map(x=>'specs/api/hurl/'+x);
 const e2e=readdirSync(join(source,'specs/e2e')).filter(x=>x.endsWith('.spec.ts')).sort().map(x=>'specs/e2e/'+x);
-assert.equal(hurl.length,12);assert.equal(e2e.length,12);
+assert.equal(hurl.length,13);assert.equal(e2e.length,12);
 const files=[...hurl,...e2e,'specs/api/run-api-tests-hurl.sh','specs/api/openapi.yml','specs/e2e/SELECTORS.md','specs/e2e/playwright.base.ts'];
 const report={system:'realworld',revision,sourceFiles:files.map(path=>({path,sha256:digest(path)})),candidates:[],fullSystem:'NOT_APPROVED'};
 const save=()=>writeFileSync(join(reports,'realworld-external-acceptance.json'),JSON.stringify(report,null,2)+'\n');

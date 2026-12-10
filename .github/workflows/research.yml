@@ -1515,10 +1515,20 @@ jobs:
       - name: Attempt full and isolated RealWorld generated builds against frozen external suite
         if: success()
         run: |
-          if ! command -v hurl >/dev/null; then
-            sudo apt-get update -qq && sudo apt-get install -y hurl || echo "Hurl package unavailable; runner records tool blocker"
+          hurl_dir="${RUNNER_TEMP}/hurl-7.1.0"
+          mkdir -p "$hurl_dir"
+          if curl -fL --retry 2 --connect-timeout 15 --max-time 120 "https://github.com/Orange-OpenSource/hurl/releases/download/7.1.0/hurl-7.1.0-x86_64-unknown-linux-gnu.tar.gz" -o "$hurl_dir/hurl.tar.gz" &&
+             echo "bed802fea307d330d899935e76614ae1d9bdd1b3139e5cf77cb717033260880c  $hurl_dir/hurl.tar.gz" | sha256sum --check &&
+             tar -xzf "$hurl_dir/hurl.tar.gz" -C "$hurl_dir"; then
+            hurl_bin="$(find "$hurl_dir" -type f -name hurl -print -quit)"
+            if test -n "$hurl_bin"; then export PATH="$(dirname "$hurl_bin"):$PATH"; fi
+          else
+            echo "Pinned Hurl binary unavailable; record tool blocker if deployment succeeds"
           fi
           node experiments/five-system-holdout/probe-realworld-acceptance.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/realworld-apps" "${RUNNER_TEMP}/five-system-reports"
+      - name: Evaluate full WolfScheduler normalized candidate
+        if: success()
+        run: node experiments/five-system-holdout/probe-wolf-complete.mjs "${RUNNER_TEMP}/wolf-full" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
