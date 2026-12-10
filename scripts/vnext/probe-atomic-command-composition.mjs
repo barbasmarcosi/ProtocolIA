@@ -41,6 +41,7 @@ assert.deepEqual(composition.scopeColumns,{Branch:'id',CreditCase:'branch',CashP
 const byName=Object.fromEntries(composition.commands.map(c=>[c.name,c]));
 assert.deepEqual(byName.disburseCredit.plan.lockOrder,byName.reviewCredit.plan.lockOrder);
 assert.equal(composition.ddl.filter(s=>s.startsWith('CREATE TABLE public.pia_atomic_command_outcome')).length,1);
+assert.equal(composition.ddl.filter(s=>s.startsWith('CREATE INDEX ')).length,0,'Non-replay composition must not gain a replay index');
 assert.throws(()=>atomicCommandRuntime(ir,api),/exactly one command/);
 const out=mkdtempSync(resolve('examples/vnext/.composition-denial-'));
 try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,join(out,name));}

@@ -1,5 +1,6 @@
 import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplay} from "./ordered-replay.mjs";
+import {createHash} from "node:crypto";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -827,11 +828,26 @@ export function atomicCommandComposition(ir,api){
   // outcomes and explicit source-to-chart account mapping.
   ledgerDdl=['CREATE VIEW public.pia_journal AS '+union.join(' UNION ALL ')+';','CREATE VIEW public.pia_journal_balance AS SELECT scope_key,pool_key,account_code,sum(signed_amount) AS balance FROM public.pia_journal GROUP BY scope_key,pool_key,account_code;'];
  }
+ // Outcome lookup keys are derived solely from the already validated replay
+ // resource binding. Both halves of a replay pair use the same anchor;
+ // deduplicate and sort for stable DDL and identical metadata evolution.
+ // Non-replay command graphs gain no new indexes. No untrusted SQL.
+ const replayIdentityKeys=new Set();
+ for(const op of ir.operations){
+  const spec=op.behavior?.atomicCommand?.spec;
+  if(spec?.version!=='atomic-command/v4')continue;
+  const anchor=spec.resources.find(r=>r.alias===spec.replay.anchor);
+  if(!anchor||!id(anchor.parameter)||!spec.parameters.some(p=>p.name===anchor.parameter&&p.type==='id'))throw Error('Invalid replay index binding');
+  replayIdentityKeys.add(anchor.parameter);
+ }
+ const replayIndexes=[...replayIdentityKeys].sort().map(key=>
+  'CREATE INDEX '+q('pia_rh_'+createHash('sha256').update(key).digest('hex').slice(0,24))+' ON public.pia_atomic_command_outcome (scope_key, (payload->>'+text(key)+'), operation);');
  const ddl=[
   'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
   "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
   'CREATE TRIGGER pia_atomic_outcome_immutable BEFORE UPDATE OR DELETE ON public.pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION public.pia_atomic_immutable();',
   'CREATE TRIGGER pia_atomic_outcome_truncate BEFORE TRUNCATE ON public.pia_atomic_command_outcome FOR EACH STATEMENT EXECUTE FUNCTION public.pia_atomic_immutable();',
+  ...replayIndexes,
   ...atomicAppendStorage({appendCollections:collections,allowOpening:ledgerCommands.length===1}),
   ...ledgerDdl,
   ...commands.map(c=>c.plan.ddl)

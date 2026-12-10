@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+const [baseline,candidate]=process.argv.slice(2);
+const read=root=>readFileSync(join(root,'src/schema.sql'),'utf8');
+const a=read(baseline),b=read(candidate);
+const pattern=/^CREATE INDEX "pia_rh_[a-f0-9]{24}" ON public\.pia_atomic_command_outcome \(scope_key, \(payload->>'case_id'\), operation\);\r?\n?/gm;
+assert.equal([...a.matchAll(pattern)].length,0);
+const matches=[...b.matchAll(pattern)];assert.equal(matches.length,1);
+assert.equal(b.replace(pattern,''),a,'Only the derived index may change baseline schema');
+console.log('GENERATED_REPLAY_INDEX_SCHEMA_DELTA_PASS '+matches[0][0].trim());

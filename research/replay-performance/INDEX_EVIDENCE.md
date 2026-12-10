@@ -1,0 +1,14 @@
+# History index evidence and generic candidate
+
+PR #235 exact head 100bb0aef941266b00f0a225b9fc980410d6e914; [research 48593113437](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/48593113437), job 149318225452. Quality 48593106919 and integration 48593113749 passed; merged 69b4d7e7a35b9d7906901d92f2beaabbd7f65210 with identical tree.
+
+| Pair | Baseline ms | Disposable index ms | Ratio | Baseline event ms | Index event ms |
+|---|---:|---:|---:|---:|---:|
+| 1 | 41965 | 36974 | .881068 | 36702 | 32160 |
+| 2 | 41929 | 35833 | .854611 | 36714 | 31028 |
+
+Mean paired ratio .86783946 (13.216% lower duration). All four full loads and independent pre/post-restart reconciliations passed, same rows, zero workload failures/deadlocks. Post-load history aggregation median 4.187/4.331 ms baseline vs .175/.175 indexed, 1129/1128 vs 17 shared hit blocks, sequential scan discards 15022 records vs index scan discards zero, 392–416 KiB index. Sample first-round p95 worsened in pair 1; last round improved in both. Plans and raw metrics stored in run artifact. Isolated lookup speedup is not whole-system speedup.
+
+Promote a single expression index per validated replay anchor parameter, sorted and deduplicated; deterministic safe bounded name derived from SHA256. No domain names in generator. Non-replay graphs unchanged. Fresh generated NestJS and Spring schema only; existing sealed deployments do not automatically receive it. No claim of approved in-place migration. Existing metadata-only evolution within the same new generator revision must still pass; explicit upgrade path for previously built artifacts is separate. Historical frozen research jobs intentionally refuse source drift; rerun at historical revisions or use new candidate benchmark which builds a detached frozen worktree. No alteration of earlier reference.
+
+New candidate benchmark verifies exact schema delta, dependency lock and same full workload on same runner, two alternating pairs. Candidate not yet measured. No new workflow; opt-in job in research.
