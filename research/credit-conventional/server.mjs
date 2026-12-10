@@ -2,11 +2,11 @@ import 'reflect-metadata';
 import {Controller,Get,Post,Req,Body,Param,HttpCode,Module,HttpException} from '@nestjs/common';
 import {NestFactory} from '@nestjs/core';
 import {timingSafeEqual} from 'node:crypto';
-import {command,operations,health,historyRead,branchRead} from './service.mjs';
-const credentials=['MANAGER','READER','MAKER'].map(role=>{
+import {command,operations,health,historyRead,branchRead,recordRead} from './service.mjs';
+const credentials=['MANAGER','READER','MAKER','BETA'].map(role=>{
  const user=process.env['CONTROL_'+role+'_USERNAME'],pass=process.env['CONTROL_'+role+'_PASSWORD'];
  if(!user||!pass||pass.length<20)throw Error('missing disposable identity');
- return {role:role.toLowerCase(),username:user,branch:'b1',credential:'Basic '+Buffer.from(user+':'+pass).toString('base64')};
+ return {role:role==='BETA'?'manager':role.toLowerCase(),username:user,branch:role==='BETA'?'b2':'b1',credential:'Basic '+Buffer.from(user+':'+pass).toString('base64')};
 });
 if(process.env.CONTROL_DISPOSABLE!=='yes')throw Error('Disposable control only');
 function identity(request){
@@ -40,8 +40,24 @@ for(const [name,path,kind] of [['creditSchedule','/api/credit-cases/:id/schedule
  const d=Object.getOwnPropertyDescriptor(CreditController.prototype,name);
  Get(path)(CreditController.prototype,name,d);Req()(CreditController.prototype,name,0);Param('id')(CreditController.prototype,name,1);
 }
+Object.defineProperty(CreditController.prototype,'session',{configurable:true,value:function(req){
+ const {role,username,branch}=identity(req);return {role,username,branch};
+}});
+Get('/control/session')(CreditController.prototype,'session',Object.getOwnPropertyDescriptor(CreditController.prototype,'session'));Req()(CreditController.prototype,'session',0);
+for(const [resource,path] of [['CreditCase','credit-cases'],['CashPool','cash-pools'],['Customer','customers'],['ProductVersion','product-versions']]){
+ for(const detail of [false,true]){
+  const name=resource+(detail?'Detail':'List');
+  Object.defineProperty(CreditController.prototype,name,{configurable:true,value:async function(req,key){
+   try{return await recordRead(resource,detail?key:null,identity(req));}
+   catch(e){if(e instanceof HttpException)throw e;throw new HttpException({message:e.status?e.message:'internal error'},e.status??500);}
+  }});
+  Get('/api/'+path+(detail?'/:id':''))(CreditController.prototype,name,Object.getOwnPropertyDescriptor(CreditController.prototype,name));
+  Req()(CreditController.prototype,name,0);if(detail)Param('id')(CreditController.prototype,name,1);
+ }
+}
 Controller()(CreditController);
 class AppModule{}
 Module({controllers:[CreditController]})(AppModule);
 const app=await NestFactory.create(AppModule,{logger:['error','warn']});
+app.useStaticAssets(new URL('./public/',import.meta.url).pathname);
 await app.listen(8080,'0.0.0.0');

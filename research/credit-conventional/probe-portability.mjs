@@ -39,7 +39,7 @@ function reconcile(){
 let started=false;
 try{
  const before=snapshot(source),original=await retry(base,manager);
- const files=['Dockerfile','compose.yaml','schema.sql','finance.mjs','service.mjs','server.mjs','package.json','package-lock.json'];
+ const files=['Dockerfile','compose.yaml','schema.sql','finance.mjs','service.mjs','server.mjs','package.json','package-lock.json','public/index.html','public/app.js','public/style.css'];
  const hashes=Object.fromEntries(files.map(f=>[f,hash(readFileSync(join(root,f)))]));
  const archive=join(scratch,'app.tar.gz');
  run('tar',['-czf',archive,'-C',root,...files]);const digest=hash(readFileSync(archive));

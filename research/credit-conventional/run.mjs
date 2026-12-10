@@ -12,8 +12,8 @@ assert.ok(locked,'Use the exact generated dependency lock for comparison');
 const scratch=mkdtempSync(join(tmpdir(),'credit-control-')),envFile=join(scratch,'env'),root=join(scratch,'app');
 cpSync(source,root,{recursive:true});
 for(const file of ['package.json','package-lock.json'])cpSync(join(locked,file),join(root,file));
-const env={PROTOCOLIA_DB_PASSWORD:randomBytes(24).toString('hex'),CONTROL_MANAGER_USERNAME:'cocome_manager',CONTROL_READER_USERNAME:'cocome_reader',CONTROL_MAKER_USERNAME:'atomic_scoped'};
-for(const role of ['MANAGER','READER','MAKER'])env['CONTROL_'+role+'_PASSWORD']=randomBytes(24).toString('hex');
+const env={PROTOCOLIA_DB_PASSWORD:randomBytes(24).toString('hex'),CONTROL_MANAGER_USERNAME:'cocome_manager',CONTROL_READER_USERNAME:'cocome_reader',CONTROL_MAKER_USERNAME:'atomic_scoped',CONTROL_BETA_USERNAME:'control_beta'};
+for(const role of ['MANAGER','READER','MAKER','BETA'])env['CONTROL_'+role+'_PASSWORD']=randomBytes(24).toString('hex');
 const server=createServer();
 const port=await new Promise((ok,fail)=>{server.once('error',fail);server.listen(0,'127.0.0.1',()=>{const n=server.address().port;server.close(e=>e?fail(e):ok(n));});});
 env.PROTOCOLIA_HOST_PORT=String(port);
@@ -88,6 +88,21 @@ try{
  assert.deepEqual(recovered,original);assert.equal(snapshot(),before);
  console.log('CONVENTIONAL_ACCEPTANCE_PHASE reconcile-after-restart');
  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
+ if(process.env.CREDIT_CONTROL_BROWSER==='yes'){
+  // Actual foreign records, not just an unknown ID. No fixture SQL.
+  const beta=basic('BETA');
+  await request('/api/create-cash-pool',{command:'X-P',pool_id:'X',business_day:'100'},200,beta);
+  await request('/api/open-cash',{command:'X-O',pool_id:'X',effective_day:'100',amount:'100000'},200,beta);
+  await request('/api/create-customer',{command:'X-C',customer_id:'X',label:'BetaClient'},200,beta);
+  await request('/api/create-product-version',{command:'X-V',product_id:'X',family:'BetaProduct',version:'1',count:'3',period:'30',rate:'100',fee:'50',priority:'0'},200,beta);
+  await request('/api/create-application',{command:'X-A',case_id:'X',pool_id:'X',customer_id:'X',product_id:'X',amount:'10001'},200,beta);
+  const foreign=await fetch(base+'/api/credit-cases/X',{headers:{authorization:beta,connection:'close'}});
+  assert.equal(foreign.status,200);assert.equal((await foreign.json()).branch,'b2');
+  await request('/api/submit-credit',{command:'X-DENY',case_id:'X',pool_id:'X'},404,basic('MAKER'));
+  probe('scripts/vnext/probe-credit-lifecycle-browser.mjs');
+  probe('scripts/vnext/probe-credit-ledger.mjs',{CREDIT_LOAD:'full'});
+  console.log('CONVENTIONAL_CREDIT_BROWSER_AND_FOREIGN_SCOPE_PASS');
+ }
  if(process.env.CREDIT_CONTROL_PORTABILITY==='yes'){
   probe('research/credit-conventional/probe-portability.mjs');
  }

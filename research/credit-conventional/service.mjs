@@ -158,3 +158,10 @@ export async function historyRead(kind,key,url,identity){
   await c.query('COMMIT');return {items:rows.slice(0,limit),hasMore:rows.length>limit};
  }catch(e){await c.query('ROLLBACK').catch(()=>{});throw e;}finally{c.release();}
 }
+
+const readResources={CashPool:'cash_pool',CreditCase:'credit_case',Customer:'customer',ProductVersion:'product_version'};
+export async function recordRead(resource,key,identity){
+ const table=readResources[resource];if(!table)fail('missing',404);
+ if(key!==null){id(key);return one(db,'SELECT * FROM '+table+' WHERE branch=$1 AND id=$2',[identity.branch,key]);}
+ return (await db.query('SELECT * FROM '+table+' WHERE branch=$1 ORDER BY id LIMIT 100',[identity.branch])).rows;
+}
