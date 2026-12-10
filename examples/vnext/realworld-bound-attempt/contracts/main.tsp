@@ -24,7 +24,8 @@ namespace ConduitBoundAttempt {
  model UserResponse {user:User;}
  model ProfileResponse {profile:Profile;}
  model ArticleResponse {article:Article;}
- model ArticlesResponse {articles:Article[];articlesCount:int32;}
+ model ArticleSummary {slug:string;title:string;description:string;tagList:string[];createdAt:utcDateTime;updatedAt:utcDateTime;favorited:boolean;favoritesCount:int32;author:Profile;}
+ model ArticlesResponse {articles:ArticleSummary[];articlesCount:int32;}
  model CommentResponse {comment:Comment;}
  model CommentsResponse {comments:Comment[];}
  model TagsResponse {tags:string[];}

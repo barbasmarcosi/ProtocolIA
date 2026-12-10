@@ -1512,6 +1512,13 @@ jobs:
       - name: Run complete CoffeeMaker acceptance gate
         if: success()
         run: node experiments/five-system-holdout/probe-coffee-complete.mjs "${RUNNER_TEMP}/coffee-full" "${RUNNER_TEMP}/five-system-reports"
+      - name: Attempt full and isolated RealWorld generated builds against frozen external suite
+        if: success()
+        run: |
+          if ! command -v hurl >/dev/null; then
+            sudo apt-get update -qq && sudo apt-get install -y hurl || echo "Hurl package unavailable; runner records tool blocker"
+          fi
+          node experiments/five-system-holdout/probe-realworld-acceptance.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/realworld-apps" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
