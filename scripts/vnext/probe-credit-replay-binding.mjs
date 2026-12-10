@@ -12,7 +12,7 @@ const c=atomicCommandComposition(ir,api);assert.equal(c.commands.length,12);asse
 assert.equal(validateIr(ir),ir);
 const replayIndex=c.ddl.filter(s=>s.startsWith('CREATE INDEX '));
 assert.equal(replayIndex.length,1,'Deduplicate payment/reversal binding');
-assert.match(replayIndex[0],/^CREATE INDEX "pia_rh_[a-f0-9]{24}" ON public\.pia_atomic_command_outcome \(scope_key, \(payload->>'case_id'\), operation\);$/);
+assert.match(replayIndex[0],/^CREATE INDEX "pia_rh_case_id" ON public\.pia_atomic_command_outcome \(scope_key, \(payload->>'case_id'\), operation\);$/);
 assert.deepEqual(atomicCommandComposition(ir,api).ddl.filter(s=>s.startsWith('CREATE INDEX ')),replayIndex);
 assert.ok(c.ddl.indexOf(replayIndex[0])>c.ddl.findIndex(s=>s.startsWith('CREATE TABLE public.pia_atomic_command_outcome')));
 console.log('CREDIT_REPLAY_HISTORY_INDEX_BINDING_PASS');

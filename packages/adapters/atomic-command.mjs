@@ -1,6 +1,5 @@
 import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplay} from "./ordered-replay.mjs";
-import {createHash} from "node:crypto";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -841,7 +840,10 @@ export function atomicCommandComposition(ir,api){
   replayIdentityKeys.add(anchor.parameter);
  }
  const replayIndexes=[...replayIdentityKeys].sort().map(key=>
-  'CREATE INDEX '+q('pia_rh_'+createHash('sha256').update(key).digest('hex').slice(0,24))+' ON public.pia_atomic_command_outcome (scope_key, (payload->>'+text(key)+'), operation);');
+  // key already passed id(): ASCII, <=31 characters, no quotes. Prefix + key
+  // <=38 bytes, below PostgreSQL's 63-byte limit; injective and collision-free
+  // across validated keys, no hash dependency in the sealed Passport planner.
+  'CREATE INDEX "pia_rh_'+key+'" ON public.pia_atomic_command_outcome (scope_key, (payload->>'+text(key)+'), operation);');
  const ddl=[
   'CREATE TABLE public.pia_atomic_command_outcome (scope_key VARCHAR(40) NOT NULL REFERENCES public.'+q(snake(scope.name))+'('+q(snake(scope.publicIdentity))+'),command_key VARCHAR(40) NOT NULL,actor_key VARCHAR(40) NOT NULL,operation VARCHAR(40) NOT NULL,payload jsonb NOT NULL,result jsonb NOT NULL,PRIMARY KEY(scope_key,command_key),UNIQUE(scope_key,command_key,actor_key));',
   "CREATE FUNCTION public.pia_atomic_immutable() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $$ BEGIN RAISE EXCEPTION 'Immutable command outcome' USING ERRCODE='23514'; END; $$;",
