@@ -1,5 +1,5 @@
 import {compileExactTable} from "./exact-table.mjs";
-import {compileOrderedReplay} from "./ordered-replay.mjs";
+import {compileOrderedReplayTotals} from "./ordered-replay.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -85,7 +85,7 @@ export function compileAtomicCommand(spec){
   if(![r.pay.operation,r.reverse.operation,r.pay.amount,r.reverse.target].every(id)||r.pay.operation===r.reverse.operation||spec.name!==r[r.kind].operation)throw Error('Replay operation identity');
   const value=params.get(r.kind==='pay'?r.pay.amount:r.reverse.target);
   if(r.kind==='pay'?(value?.type!=='int'||value.lo<1n):!value?.id)throw Error('Replay event input');
-  const plan=compileOrderedReplay(r.bounds);
+  const plan=compileOrderedReplayTotals(r.bounds);
   if(seq.lo!==0n||seq.hi!==BigInt(r.bounds.maxEvents)||received.lo!==0n||priority.lo!==0n||priority.hi!==BigInt(r.orders.length-1)||start.lo<0n||start.hi>100000n||business.lo<0n||business.hi>100000n||closed.lo< -1n||closed.hi>100000n)throw Error('Replay field bounds');
   shape(r.schedule,['projection','bindings']);
   const schedule=compileExactTable(r.schedule.projection);

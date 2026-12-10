@@ -67,7 +67,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/ordered-replay.mjs",name:"ordered-replay.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
-      ['import {compileOrderedReplay} from "./ordered-replay.mjs";',"ordered-replay.mjs"]
+      ['import {compileOrderedReplayTotals} from "./ordered-replay.mjs";',"ordered-replay.mjs"]
     ]}
   ];
   let verifierSource=checkedInput(verifier,"Passport verifier").toString("utf8");

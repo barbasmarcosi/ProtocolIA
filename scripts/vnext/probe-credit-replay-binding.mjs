@@ -16,6 +16,13 @@ assert.match(replayIndex[0],/^CREATE INDEX "pia_rh_case_id" ON public\.pia_atomi
 assert.deepEqual(atomicCommandComposition(ir,api).ddl.filter(s=>s.startsWith('CREATE INDEX ')),replayIndex);
 assert.ok(c.ddl.indexOf(replayIndex[0])>c.ddl.findIndex(s=>s.startsWith('CREATE TABLE public.pia_atomic_command_outcome')));
 console.log('CREDIT_REPLAY_HISTORY_INDEX_BINDING_PASS');
+for(const cmd of c.commands.filter(x=>['repayCredit','reverseCredit'].includes(x.name))){
+ assert.match(cmd.plan.ddl,/received AS \(/);
+ assert.doesNotMatch(cmd.plan.ddl,/event_ranges AS \(|intersections AS \(|'allocations',COALESCE/);
+ assert.match(cmd.plan.ddl,/cumulative<0 OR cumulative>\(SELECT total FROM limits\)/);
+ assert.match(cmd.plan.ddl,/replay_before IS NOT NULL AND replay_after IS NOT NULL/);
+}
+console.log('CREDIT_ATOMIC_AGGREGATE_PROJECTION_BINDING_PASS');
 const passportDenied=structuredClone(ir);passportDenied.operations.find(o=>o.name==='creditSchedule').behavior.field='missing_command';assert.throws(()=>validateIr(passportDenied),/Invalid atomic history source/);
 const invalidHistory=structuredClone(ir);invalidHistory.operations.find(o=>o.name==='creditSchedule').behavior.input='reversal_posting';assert.throws(()=>atomicCommandComposition(invalidHistory,api),/Unbound immutable history/);
 const badHistoryWire=structuredClone(api);badHistoryWire.paths['/api/cash-pools/{id}/journal'].get.parameters.find(p=>p.name==='limit').schema.maximum=51;assert.throws(()=>atomicCommandComposition(ir,badHistoryWire),/History page bound/);

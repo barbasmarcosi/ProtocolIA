@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {join} from 'node:path';
+import {compileOrderedReplay,compileOrderedReplayTotals} from '../../packages/adapters/ordered-replay.mjs';
+const [baseline,candidate]=process.argv.slice(2);
+const read=root=>readFileSync(join(root,'src/schema.sql'),'utf8');
+const a=read(baseline),b=read(candidate),spec={version:'ordered-replay/v0',maxSlots:180,maxEvents:256,maxAmount:'1000000000000000'};
+const detailed=compileOrderedReplay(spec).sql,aggregate=compileOrderedReplayTotals(spec).sql;
+assert.notEqual(detailed,aggregate);
+const marker=s=>'$replay$'+s+'$replay$';
+assert.equal(a.split(marker(detailed)).length,5,'Two before/after invocations in two replay commands');
+assert.equal(b.split(marker(aggregate)).length,5);
+assert.equal(b.split(marker(aggregate)).join(marker(detailed)),a,'Only replay SQL projection may change');
+assert.ok(a.includes('CREATE INDEX "pia_rh_case_id"'));
+console.log('GENERATED_REPLAY_AGGREGATE_SCHEMA_DELTA_PASS');
