@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, all]
 permissions:
   contents: read
 concurrency:
@@ -1456,3 +1456,37 @@ jobs:
         with:
           name: credit-optimized-comparison-reports
           path: ${{ runner.temp }}/credit-final-reports/
+
+  five-system-round0:
+    if: ${{ inputs.suite == 'five-system-round0' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:five-system-round0') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Verify generator is frozen
+        run: git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
+      - name: Acquire public document hashes
+        run: python experiments/five-system-holdout/acquire_sources.py "${RUNNER_TEMP}/five-system-reports"
+      - name: Fetch immutable external RealWorld specification and tests
+        run: |
+          git clone --no-checkout https://github.com/realworld-apps/realworld.git "${RUNNER_TEMP}/realworld-source"
+          git -C "${RUNNER_TEMP}/realworld-source" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
+          test "$(git -C "${RUNNER_TEMP}/realworld-source" rev-parse HEAD)" = 4248dbe042138a357578c15a655a38c12abba353
+          npm ci
+      - name: Record full API route inventory and actual compiler diagnostics
+        if: success()
+        run: node experiments/five-system-holdout/probe-realworld.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/five-system-reports"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: five-system-round0-evidence
+          path: ${{ runner.temp }}/five-system-reports/
