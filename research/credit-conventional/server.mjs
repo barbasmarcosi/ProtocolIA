@@ -32,7 +32,7 @@ for(const op of operations){
  HttpCode(200)(CreditController.prototype,op,descriptor);
  Req()(CreditController.prototype,op,0);Body()(CreditController.prototype,op,1);
 }
-for(const [name,path,kind] of [['creditSchedule','/api/credit-cases/:id/schedule','schedule'],['cashJournal','/api/cash-pools/:id/journal','journal'],['cashClosures','/api/cash-pools/:id/closures','closures'],['getBranch','/api/branches/:id',null]]){
+for(const [name,path,kind] of [['creditSchedule','/api/credit-cases/:id/schedule','schedule'],['repaymentEvidence','/api/credit-cases/:id/repayment-postings','repaymentEvidence'],['cashJournal','/api/cash-pools/:id/journal','journal'],['cashClosures','/api/cash-pools/:id/closures','closures'],['getBranch','/api/branches/:id',null]]){
  Object.defineProperty(CreditController.prototype,name,{configurable:true,value:async function(req,key){
   try{return kind?await historyRead(kind,key,req.originalUrl,identity(req)):await branchRead(key,identity(req));}
   catch(e){if(e instanceof HttpException)throw e;throw new HttpException({message:e.status?e.message:'internal error'},e.status??500);}
