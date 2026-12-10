@@ -25,3 +25,41 @@ All original use cases/clauses retained. Full clause-by-clause inventories and i
 
 ## Acquisition correction (48649225274, job 149519737469)
 Coffee and Wolf raw HTML hashes changed between runs; TPC-C PDF stayed exact. No previous raw content saved, so cannot prove old vs new prose equality. Re-acquire the requirements body twice with a defined normalization, check all UC headings and freeze canonical hash in a separate reviewed change. Keep original raw digests, do not report either HTML source as locked until canonical hash pinned. Independent source failures no longer block RealWorld compilation. Coffee/Wolf probes are exploratory until source lock. Wolf partial candidate covers course detail, add/remove, duplicate names and event add/remove only; tests also record overlap, invalid minute and reversed interval. Course fixture JSON replaces catalog import for this witness only, not UC1. Denormalized caller-provided courseName, integer times, surrogate IDs, missing arranged times and permissions are witness limitations; no full approval. No engine changes.
+
+## First actual run 48649851813, job 149521979204
+Canonical Coffee and Wolf texts equal on two downloads despite raw HTML hash drift; canonical digests now pinned in sources.json, require next successful re-verification. TPC-C raw digest unchanged. RealWorld actual compiler: 15 missing-behavior diagnostics, 19 routes present, no full build. Missing translation is not evidence of impossibility. Coffee original recipe partial blocked, build log retained in artifact; existing assertCreateDetails explicitly rejects a child FK other than parent relation (secondary ingredient FK), relevant source packages/adapters/create-details.mjs; exact diagnostic not in console, do not claim confirmed causal attribution until log inspected. Separate ingredient witness retains original blocked candidate and isolates UC7. Wolf generated NestJS ran 13 checks, 10 passed (3 fixture checks), failures: inclusive event/course overlap, reversed time, invalid minute accepted (201). No full UCs passed based on HTTP-only partial witness. Existing greaterThanField is strict while source permits equal start/end, so don't change rule to strict. Investigate minute-of-day encoding and same-minute conflict with separate acceptance tests. All full systems remain NOT_APPROVED.
+
+## iTrust2 complete UC inventory (source pinned docs/UC1.md through UC14.md)
+| UC | Required scope / acceptance focus | Current evidence |
+|---|---|---|
+| 1 | Admin lifecycle, role/active status, credential confirmation and log codes | pending |
+| 2 | Login/logout, inactivity, account/IP temporary locks and repeat bans, logs | pending |
+| 3 | Read/write/auth transaction codes, actor, secondary subject, timestamp | pending |
+| 4 | Self and contextual HCP demographics, field validation, logging | pending |
+| 5 | Add/delete/view hospital, formats, role and logs | partial registry candidate |
+| 6 | Patient requests/list/delete; HCP approve/decline/upcoming; role and notification | pending |
+| 7 | HCP document visits with related patient/hospital and metrics; patient read-only | pending; source references absent UC21/22 must be resolved, not discarded |
+| 8 | Calendar-age-dependent required metrics, exact ranges, edit, patient read | pending |
+| 9 | Drug catalog, visit prescriptions, dosage/date/renewals, patient history, logs | partial registry candidate |
+| 10 | ICD catalog, visit diagnosis, patient history, logs | pending |
+| 11 | Password change/confirmation, email reset, expiration/errors | pending |
+| 12 | HCP patient edit, unsaved-change warning, valid/invalid fields | pending |
+| 13 | Recent ten and date-filtered personal access log, invalid range | pending |
+| 14 | Tracked email for password/appointment/lockout events | pending |
+Global Requirements.md NFR1–5, C1–8 remain separate open gates (including stack deviation, private MID not URL, validation aggregation, coverage, deployed tests). Only synthetic data. Registry surrogate code and generic Basic demo auth are witness deviations, not UC1–3 implementation. No audit acceptance yet.
+
+## TPC-C 5.11, February 2010
+Source https://www.tpc.org/tpc_documents_current_versions/pdf/tpc-c_v5.11.0.pdf. Logical contract draft includes all nine table categories and five transaction signatures; incomplete table layouts/keys, tax/customer fields, generated IDs, terminal I/O and semantics; do not treat this as full translation. Detailed original clauses remain mandatory; no substitute transaction.
+| Clause | Acceptance intent | Current evidence |
+|---|---|---|
+| 1 | Full logical schema and referential invariants | initial model |
+| 2.1–2.3 | Terminal inputs/outputs, transaction requirements | pending |
+| 2.4 | Atomic order creation with 5–15 lines, remote stock and invalid-item rollback | signature only |
+| 2.5 | Payment updates customer, district and warehouse, history and name resolution | signature only |
+| 2.6 | Read latest order and lines via ID or name | signature only |
+| 2.7 | Deferred per-district oldest-order delivery, effects and completion log | signature only |
+| 2.8 | Count distinct low-stock items from last 20 orders | signature only |
+| 3 | Atomicity, consistency, isolation, durability tests | pending |
+| 4–6 | Population, scale, workload, latency, terminal/driver profile | pending |
+| 7–9 | Pricing, disclosure, audit | pending; separate from functional approval, no official metric claim |
+No normative TPC-C compliance or throughput claim. All five signatures explicitly unbound rather than assigned a misleading CRUD behavior.

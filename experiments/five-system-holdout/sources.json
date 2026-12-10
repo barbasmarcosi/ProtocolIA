@@ -11,8 +11,9 @@
       ],
       "scope": "All UC1–UC7 including alternative flows; no team-project additions",
       "acceptance": "independently derived from all source flows; public instructor executable suite not established",
-      "sourceLock": "canonical requirements text digest pending; original raw HTML digests retained in evidence",
-      "previousRawSha256": "a27cb8962707b5b6e0d137f825f284c47ccbe6f1fa98a1f357e3eaac57484a06"
+      "sourceLock": "canonical requirements text SHA256 pinned from 48649851813; subsequent verification required",
+      "previousRawSha256": "a27cb8962707b5b6e0d137f825f284c47ccbe6f1fa98a1f357e3eaac57484a06",
+      "canonicalSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
     },
     {
       "id": "realworld",
@@ -39,8 +40,9 @@
       ],
       "scope": "All UC1–UC10, course file ingestion, events, scheduling, conflict rules and export",
       "acceptance": "independently derived from all source flows; public instructor executable suite not established",
-      "sourceLock": "canonical requirements text digest pending; original raw HTML digests retained in evidence",
-      "previousRawSha256": "fb98cc84aba3ed004fc88b8ee44481f94f04efbd829bea99bdb8a69753028d58"
+      "sourceLock": "canonical requirements text SHA256 pinned from 48649851813; subsequent verification required",
+      "previousRawSha256": "fb98cc84aba3ed004fc88b8ee44481f94f04efbd829bea99bdb8a69753028d58",
+      "canonicalSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
     },
     {
       "id": "itrust",

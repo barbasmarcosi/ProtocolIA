@@ -1491,6 +1491,15 @@ jobs:
       - name: Generate WolfScheduler partial native application
         if: success()
         run: node experiments/five-system-holdout/probe-wolf.mjs "${RUNNER_TEMP}/wolf-partial" "${RUNNER_TEMP}/five-system-reports"
+      - name: Isolate native ingredient registry
+        if: success()
+        run: node experiments/five-system-holdout/probe-registry.mjs coffee "${RUNNER_TEMP}/coffee-ingredient" "${RUNNER_TEMP}/five-system-reports"
+      - name: Run iTrust2 administrative registry witness
+        if: success()
+        run: node experiments/five-system-holdout/probe-registry.mjs itrust "${RUNNER_TEMP}/itrust-registry" "${RUNNER_TEMP}/five-system-reports"
+      - name: Record TPC-C five-transaction contract diagnostics
+        if: success()
+        run: node experiments/five-system-holdout/probe-tpcc.mjs "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
