@@ -18,6 +18,11 @@ assert.ok(c.ddl.indexOf(replayIndex[0])>c.ddl.findIndex(s=>s.startsWith('CREATE 
 console.log('CREDIT_REPLAY_HISTORY_INDEX_BINDING_PASS');
 for(const cmd of c.commands.filter(x=>['repayCredit','reverseCredit'].includes(x.name))){
  assert.match(cmd.plan.ddl,/received AS \(/);
+ assert.match(cmd.plan.ddl,/PARTITION BY phase ORDER BY sequence/);
+ assert.match(cmd.plan.ddl,/p.phase=e.phase/);
+ assert.match(cmd.plan.ddl,/r.phase=e.phase/);
+ assert.equal((cmd.plan.ddl.match(/EXECUTE \$replay\$/g)??[]).length,1);
+ assert.match(cmd.plan.ddl,/replay_before:=replay_pair->'before'; replay_after:=replay_pair->'after';/);
  assert.doesNotMatch(cmd.plan.ddl,/event_ranges AS \(|intersections AS \(|'allocations',COALESCE/);
  assert.match(cmd.plan.ddl,/cumulative<0 OR cumulative>\(SELECT total FROM limits\)/);
  assert.match(cmd.plan.ddl,/replay_before IS NOT NULL AND replay_after IS NOT NULL/);

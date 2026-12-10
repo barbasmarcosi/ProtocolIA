@@ -1,5 +1,5 @@
 import {compileExactTable} from "./exact-table.mjs";
-import {compileOrderedReplayTotals} from "./ordered-replay.mjs";
+import {compileOrderedReplayPair} from "./ordered-replay.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -85,7 +85,7 @@ export function compileAtomicCommand(spec){
   if(![r.pay.operation,r.reverse.operation,r.pay.amount,r.reverse.target].every(id)||r.pay.operation===r.reverse.operation||spec.name!==r[r.kind].operation)throw Error('Replay operation identity');
   const value=params.get(r.kind==='pay'?r.pay.amount:r.reverse.target);
   if(r.kind==='pay'?(value?.type!=='int'||value.lo<1n):!value?.id)throw Error('Replay event input');
-  const plan=compileOrderedReplayTotals(r.bounds);
+  const plan=compileOrderedReplayPair(r.bounds);
   if(seq.lo!==0n||seq.hi!==BigInt(r.bounds.maxEvents)||received.lo!==0n||priority.lo!==0n||priority.hi!==BigInt(r.orders.length-1)||start.lo<0n||start.hi>100000n||business.lo<0n||business.hi>100000n||closed.lo< -1n||closed.hi>100000n)throw Error('Replay field bounds');
   shape(r.schedule,['projection','bindings']);
   const schedule=compileExactTable(r.schedule.projection);
@@ -100,7 +100,7 @@ export function compileAtomicCommand(spec){
   if(countMax*buckets.length>r.bounds.maxSlots)throw Error('Replay slot bound');
   for(const n of buckets){const col=schedule.columns.find(c=>c.name===n);if(!col||num(col.min)<0n||num(col.max)>num(r.bounds.maxAmount))throw Error('Replay bucket column');}
   const args=bindings.map((_,i)=>'replay_arg_'+i);
-  const declarations=['replay_slots jsonb','replay_rows jsonb','replay_events jsonb','replay_before jsonb','replay_after jsonb','replay_new jsonb','replay_count integer',...args.map(n=>n+' numeric')];
+  const declarations=['replay_slots jsonb','replay_rows jsonb','replay_events jsonb','replay_before jsonb','replay_after jsonb','replay_pair jsonb','replay_new jsonb','replay_count integer',...args.map(n=>n+' numeric')];
   const lines=[];
   const reject=(condition)=>unless(condition,'GUARD_FAILED');
   lines.push(reject(day.sql+'>='+start.sql+' AND '+day.sql+'<='+business.sql+' AND '+day.sql+'>'+closed.sql));
@@ -117,8 +117,8 @@ export function compileAtomicCommand(spec){
   lines.push(reject('replay_count='+seq.sql+" AND NOT EXISTS(SELECT 1 FROM jsonb_array_elements(replay_events) e WHERE e->>'sequence' IS NULL)"));
   if(r.kind==='reverse')lines.push(reject("EXISTS(SELECT 1 FROM jsonb_array_elements(replay_events) e WHERE e->>'id'="+value.sql+" AND e->>'kind'='pay' AND (e->>'day')::integer>"+closed.sql+")"));
   lines.push("replay_new:=jsonb_build_object('id',p_command,'day',"+day.sql+"::text,'sequence',("+seq.sql+"+1)::text,'kind',"+text(r.kind)+","+text(r.kind==='pay'?'amount':'target')+","+value.sql+"::text);");
-  lines.push("EXECUTE $replay$"+plan.sql+"$replay$ INTO replay_before USING replay_slots,replay_events,"+start.sql+","+business.sql+",-1;");
-  lines.push("EXECUTE $replay$"+plan.sql+"$replay$ INTO replay_after USING replay_slots,replay_events||jsonb_build_array(replay_new),"+start.sql+","+business.sql+",-1;");
+  lines.push("EXECUTE $replay$"+plan.sql+"$replay$ INTO replay_pair USING replay_slots,replay_events,"+start.sql+","+business.sql+",-1,replay_events||jsonb_build_array(replay_new);");
+  lines.push("replay_before:=replay_pair->'before'; replay_after:=replay_pair->'after';");
   lines.push(reject("replay_before IS NOT NULL AND replay_after IS NOT NULL AND NOT (replay_before?'error') AND NOT (replay_after?'error') AND (replay_before->>'received')::numeric="+received.sql));
   const amount="(replay_after->>'received')::numeric",prior="(replay_before->>'received')::numeric";
   const values={received:amount,sequence:'('+seq.sql+'+1)',cash_delta:'('+amount+'-'+prior+')',remaining:"(SELECT sum((v->>'remaining')::numeric) FROM jsonb_each(replay_after->'totals') t(k,v))"};

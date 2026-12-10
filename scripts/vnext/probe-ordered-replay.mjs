@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
-import {compileOrderedReplay,compileOrderedReplayTotals} from '../../packages/adapters/ordered-replay.mjs';
+import {compileOrderedReplay,compileOrderedReplayTotals,compileOrderedReplayPair} from '../../packages/adapters/ordered-replay.mjs';
 import {compileExperimentalTotals} from '../../research/replay-performance/totals-only.mjs';
 const spec={version:'ordered-replay/v0',maxSlots:180,maxEvents:256,maxAmount:'1000000000000000'};
 const plan=compileOrderedReplay(spec);
@@ -189,6 +189,30 @@ for(let i=0;i<generic.length;i++){
  const expected=reference(generic[i]);assert.deepEqual(fullGeneric[i],expected);assert.deepEqual(totalsGeneric[i],aggregateExpected(expected));
 }
 console.log('ORDERED_REPLAY_EXPERIMENTAL_TOTALS_EQUIVALENCE_PASS '+JSON.stringify({frozenCases:cases.length,genericCases:generic.length,scope:'same validity prefix, totals only; actual runtime planner'}));
+// Paired results must equal independent single-history oracle values,
+// even when the before history is invalid and the after one is valid.
+function checkPairs(plan,inputs){
+ const pairs=inputs.map(after=>{
+  const sorted=[...after.events].sort((a,b)=>Number(a.sequence)-Number(b.sequence));
+  return {before:{...after,events:sorted.slice(0,-1)},after};
+ });
+ // Include reverse direction (including invalid -> valid) and equal snapshots.
+ const all=[...pairs,...pairs.map(p=>({before:p.after,after:p.before})),...pairs.map(p=>({before:p.after,after:p.after}))];
+ for(let i=0;i<all.length;i+=100){
+  const batch=all.slice(i,i+100);
+  const sql='PREPARE paired(jsonb,jsonb,integer,integer,integer,jsonb) AS '+plan.sql+';\n'+batch.map(input=>'EXECUTE paired('+plan.bind(input).map(arg).join(',')+');').join('\n')+'\n';
+  const pg=spawnSync('psql',['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'],{input:sql,encoding:'utf8',timeout:120000,maxBuffer:32*1024*1024});
+  assert.equal(pg.status,0,pg.stderr);
+  const rows=pg.stdout.trim().split('\n').map(JSON.parse);assert.equal(rows.length,batch.length);
+  for(let j=0;j<batch.length;j++)assert.deepEqual(rows[j],{before:aggregateExpected(reference(batch[j].before)),after:aggregateExpected(reference(batch[j].after))},'paired case '+(i+j));
+ }
+ return all.length;
+}
+const pairPlan=compileOrderedReplayPair(spec),genericPair=compileOrderedReplayPair(maxSpec);
+assert.throws(()=>pairPlan.bind({before:input,after:{...input,businessDay:'31'}}));
+assert.throws(()=>pairPlan.bind({before:input,after:{...input,slots:[{...slot,amount:'9'}]}}));
+const pairedCases=checkPairs(pairPlan,cases.map(c=>c.input))+checkPairs(genericPair,generic);
+console.log('ORDERED_REPLAY_PAIR_EQUIVALENCE_PASS '+JSON.stringify({cases:pairedCases,scope:'independent before/after validity and totals, shared slot ranges'}));
 // Positive control: inject a deliberate, test-only SQL defect in the reported
 // received amount when one specific active event exists. Execute against actual
 // disposable PostgreSQL, prove shrinking retains the defect and removes noise,
