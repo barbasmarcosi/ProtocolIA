@@ -96,8 +96,18 @@ try {
   const lifecycle=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-lifecycle-browser.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
   if(lifecycle.error)throw lifecycle.error;assert.equal(lifecycle.status,0,'Credit browser lifecycle failed');
   }
+  const profileMode=process.env.CREDIT_REPLAY_PROFILE;
+  if(profileMode){
+   assert.ok(loadOnly&&['baseline','index'].includes(profileMode),'Replay profile requires isolated full workload');
+   const p=spawnSync(process.execPath,[resolve('research/replay-performance/profile.mjs'),root,project,join(scratch,'env'),'prepare'],{env:{...process.env,COCOME_URL:base,COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+   if(p.error)throw p.error;assert.equal(p.status,0,'Replay profile preparation failed');
+  }
   const load=spawnSync(process.execPath,[fileURLToPath(new URL('./probe-credit-load.mjs',import.meta.url)),root,project,join(scratch,'env')],{env:{...process.env,CREDIT_LOAD:loadOnly?'full':'smoke',COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:loadOnly?3300000:180000});
   if(load.error)throw load.error;assert.equal(load.status,0,'Credit load workload failed');
+  if(profileMode){
+   const p=spawnSync(process.execPath,[resolve('research/replay-performance/profile.mjs'),root,project,join(scratch,'env'),'measure'],{env:{...process.env,COCOME_URL:base,COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
+   if(p.error)throw p.error;assert.equal(p.status,0,'Replay profile measurement failed');
+  }
   if(process.env.CREDIT_COMPARISON_SHARED==='yes'){
    const shared=spawnSync(process.execPath,[resolve('research/credit-conventional/probe-shared.mjs'),root,project,join(scratch,'env')],{env:{...process.env,COCOME_URL:base,COCOME_AUTH:basic('MANAGER'),COCOME_READER_AUTH:basic('READER'),COCOME_SCOPED_AUTH:basic('SCOPED'),COCOME_DISPOSABLE:'yes'},stdio:'inherit',timeout:180000});
    if(shared.error)throw shared.error;assert.equal(shared.status,0,'Shared comparison acceptance failed');

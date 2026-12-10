@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, all]
 permissions:
   contents: read
 concurrency:
@@ -1209,3 +1209,48 @@ jobs:
           path: |
             ${{ runner.temp }}/change-generated.json
             ${{ runner.temp }}/change-conventional.json
+
+  credit-replay-profile:
+    if: ${{ inputs.suite == 'credit-replay-profile' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:credit-replay-profile') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Build unchanged frozen NestJS candidate
+        run: |
+          git diff --exit-code 79a8b57cc5e48055368e5c0b0d0b45945cc7dd98 HEAD -- packages examples/vnext/credit-replay-boundary scripts/vnext/probe-credit-load.mjs scripts/vnext/probe-credit-ledger.mjs experiments/fineract-credit-grand-challenge/credit_oracle.py experiments/fineract-credit-grand-challenge/reconcile_generated.py package.json package-lock.json
+          npm ci
+          npm run app:build -- examples/vnext/credit-replay-boundary --target nestjs --out "${RUNNER_TEMP}/credit-profile" --passport
+      - name: Alternate baseline and experimental index on fresh databases
+        env:
+          CREDIT_LOAD_TARGET: nestjs
+          CREDIT_COMPARISON_SHARED: 'yes'
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/replay-profile"
+          for pair in 1 2; do
+            order=(baseline index)
+            if [[ "$pair" == 2 ]]; then order=(index baseline); fi
+            for mode in "${order[@]}"; do
+              export CREDIT_REPLAY_PROFILE="$mode"
+              export CREDIT_LOAD_REPORT="${RUNNER_TEMP}/replay-profile/$pair-$mode-load.json"
+              export CREDIT_REPLAY_PROFILE_REPORT="${RUNNER_TEMP}/replay-profile/$pair-$mode-plan.json"
+              echo "REPLAY_PROFILE_PAIR $pair $mode"
+              node scripts/vnext/run-credit-replay-disposable.mjs "${RUNNER_TEMP}/credit-profile" --load
+            done
+          done
+          node research/replay-performance/summarize.mjs "${RUNNER_TEMP}/replay-profile"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: replay-profile-reports
+          path: ${{ runner.temp }}/replay-profile/
