@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, ocpp-registry-baseline, all]
 permissions:
   contents: read
 concurrency:
@@ -1456,3 +1456,23 @@ jobs:
         with:
           name: credit-optimized-comparison-reports
           path: ${{ runner.temp }}/credit-final-reports/
+
+  ocpp-registry-baseline:
+    if: ${{ inputs.suite == 'ocpp-registry-baseline' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:ocpp-registry-baseline') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Verify frozen generator and build reduced native registry
+        run: |
+          git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
+          npm ci
+          npm run app:build -- examples/vnext/ocpp-event-registry-baseline --target nestjs --out "${RUNNER_TEMP}/ocpp-registry" --passport
+      - name: Witness capabilities and explicit missing cross-event invariants
+        run: node experiments/ocpp-session-holdout/probe-native-registry.mjs "${RUNNER_TEMP}/ocpp-registry"
