@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {isDeepStrictEqual} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {compileOrderedReplay} from '../../packages/adapters/ordered-replay.mjs';
+import {compileExperimentalTotals} from '../../research/replay-performance/totals-only.mjs';
 const spec={version:'ordered-replay/v0',maxSlots:180,maxEvents:256,maxAmount:'1000000000000000'};
 const plan=compileOrderedReplay(spec);
 for(const bad of [{...spec,maxEvents:257},{...spec,maxAmount:'01'},{...spec,sql:'select 1'},{...spec,version:'raw'}])assert.throws(()=>compileOrderedReplay(bad));
@@ -158,6 +159,35 @@ for(let i=0;i<cases.length;i+=100){
   }
  }
 }
+// Separate experimental projection: no change to runtime or the existing
+// detailed oracle/minimizer. All original valid AND invalid vectors remain.
+const aggregatePlan=compileExperimentalTotals(spec);
+const aggregateExpected=x=>x.error?x:{received:x.received,totals:x.totals};
+for(let i=0;i<cases.length;i+=100){
+ const batch=cases.slice(i,i+100);
+ const got=evaluate(batch.map(c=>c.input),aggregatePlan.sql);
+ for(let j=0;j<batch.length;j++)assert.deepEqual(got[j],aggregateExpected(batch[j].expected),'aggregate case '+(i+j));
+}
+// Generic non-financial cases, zeros, sparse ordinals, repeated buckets,
+// max-sized slots/events, and amounts above JS safe integers in aggregate.
+const maxSpec={version:'ordered-replay/v0',maxSlots:256,maxEvents:256,maxAmount:'1000000000000000'};
+const maxFull=compileOrderedReplay(maxSpec),maxTotals=compileExperimentalTotals(maxSpec);
+const generic=[
+ {slots:[{ordinal:'2',bucket:'a',amount:'0'},{ordinal:'5',bucket:'b',amount:'13'},{ordinal:'9',bucket:'a',amount:'7'}],events:[{id:'x',day:'10',sequence:'1',kind:'pay',amount:'13'}],startDay:'0',businessDay:'30',closedThrough:'-1'},
+ {slots:[{ordinal:'1',bucket:'zero',amount:'0'}],events:[],startDay:'0',businessDay:'30',closedThrough:'-1'},
+ {slots:Array.from({length:256},(_,i)=>({ordinal:String(256-i),bucket:'bucket'+i%4,amount:'1000000000000000'})),events:Array.from({length:256},(_,i)=>({id:'event'+i,day:String(i%31),sequence:String(i+1),kind:'pay',amount:'1000000000000000'})).reverse(),startDay:'0',businessDay:'30',closedThrough:'-1'},
+ {slots:[{ordinal:'1',bucket:'a',amount:'10'}],events:[{id:'x',day:'10',sequence:'1',kind:'pay',amount:'11'},{id:'y',day:'20',sequence:'2',kind:'reverse',target:'x'}],startDay:'0',businessDay:'30',closedThrough:'-1'}
+];
+function genericEvaluate(plan,inputs){
+ const sql='PREPARE projection(jsonb,jsonb,integer,integer,integer) AS '+plan.sql+';\n'+inputs.map(input=>'EXECUTE projection('+plan.bind(input).map(arg).join(',')+');').join('\n')+'\n';
+ const pg=spawnSync('psql',['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'],{input:sql,encoding:'utf8',timeout:120000,maxBuffer:32*1024*1024});
+ assert.equal(pg.status,0,pg.stderr);return pg.stdout.trim().split('\n').map(JSON.parse);
+}
+const fullGeneric=genericEvaluate(maxFull,generic),totalsGeneric=genericEvaluate(maxTotals,generic);
+for(let i=0;i<generic.length;i++){
+ const expected=reference(generic[i]);assert.deepEqual(fullGeneric[i],expected);assert.deepEqual(totalsGeneric[i],aggregateExpected(expected));
+}
+console.log('ORDERED_REPLAY_EXPERIMENTAL_TOTALS_EQUIVALENCE_PASS '+JSON.stringify({frozenCases:cases.length,genericCases:generic.length,scope:'same validity prefix, totals only; not integrated into transactions'}));
 // Positive control: inject a deliberate, test-only SQL defect in the reported
 // received amount when one specific active event exists. Execute against actual
 // disposable PostgreSQL, prove shrinking retains the defect and removes noise,
