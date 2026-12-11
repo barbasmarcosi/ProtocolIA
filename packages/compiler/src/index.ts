@@ -10,6 +10,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
+import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
@@ -19,7 +20,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -537,6 +538,27 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-atomic-history",op.name+" requires protected bounded read wire and immutable source binding",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"atomicHistory",field:behavior.field,input:behavior.input},capability:cap.name,statuses});continue;
+    }
+    const related=metadata(p,"relatedEffect",op);
+    if(kind==="atomicRelatedDecrement"||related){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const key=dto?.kind==="Model"&&dto.properties.size===1?[...dto.properties.values()][0]:undefined;
+      const identity=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>{if(v.kind!=="Model"||v.properties.size!==1)return false;
+        const f=v.properties.get("updated");return !!f&&!f.optional&&typeOfField(f)?.type==="int32"&&!typeOfField(f)?.nullable&&getMinValue(p,f)===1&&getMaxValue(p,f)===20;});
+      const extras=["atomicCommand","exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(kind!=="atomicRelatedDecrement"||!related||typeof related.targetRef!=="string"||typeof related.amountField!=="string"||typeof related.targetField!=="string"||
+         behavior.field!==undefined||behavior.input!==undefined||diagnostics.length||http.verb!=="post"||dto?.kind!=="Model"||
+         http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||
+         !key||key.optional||typeOfField(key)?.type!=="string"||typeOfField(key)?.nullable||typeOfField(key)?.choices||
+         getMinLength(p,key)!==identity?.minLength||getMaxLength(p,key)!==identity?.maxLength||getPattern(p,key)!==undefined||
+         !success||statuses.join(",")!=="200,400,401,403,409"||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-related-decrement",op.name+" requires a bounded parent identity, exact result count and explicit related effect",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicRelatedDecrement",relatedEffect:{targetRef:related.targetRef,amountField:related.amountField,targetField:related.targetField,input:key.name}},capability:cap.name,statuses,request:dto.name});continue;
     }
     if(kind==="atomicBatchIncrement"){
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -2642,6 +2664,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   try{batchIncrementPlans({entities,operations});}
   catch(e){reject("invalid-batch-increment",String(e),models[0]);}
+  try{relatedDecrementPlans({entities,operations});}
+  catch(e){reject("invalid-related-decrement",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

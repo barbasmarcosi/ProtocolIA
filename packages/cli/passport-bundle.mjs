@@ -65,6 +65,9 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   const dependencies=[
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/batch-increment.mjs",name:"batch-increment.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/related-collection-candidate.mjs",name:"related-collection-candidate.mjs",direct:true,edges:[
+      ['import {assertIntegerCollectionGraph,batchIncrementPlans,integerCollectionBody} from "./batch-increment.mjs";',"batch-increment.mjs"]
+    ]},
     {from:"../../packages/adapters/ordered-replay.mjs",name:"ordered-replay.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],

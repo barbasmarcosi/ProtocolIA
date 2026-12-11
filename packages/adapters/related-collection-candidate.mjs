@@ -1,7 +1,7 @@
 /** Experimental relational source binding. Not exposed by TypeSpec, HTTP or Passport.
  * Resolve a bounded canonical child set from an existing checked createDetails edge.
  * Reuse the same integer effect as the caller-supplied collection. */
-import {batchIncrementPlans,integerCollectionBody} from "./batch-increment.mjs";
+import {assertIntegerCollectionGraph,batchIncrementPlans,integerCollectionBody} from "./batch-increment.mjs";
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
 const q=x=>{if(!id(x))throw Error("Unsafe relational identifier");return '"'+x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
 const plain=f=>f&&f.required===true&&f.nullable===false&&!f.ownerManaged&&!f.readCapability&&!f.choices&&!f.pattern&&f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
@@ -12,19 +12,33 @@ export function planRelatedDecrement(ir,spec){
  const plans=batchIncrementPlans(ir);
  const batch=ir.operations.find(o=>o.name===spec.batchOperation),parent=ir.entities.find(e=>e.name===spec.parent);
  if(!parent||!batch||!plans.has(batch.name))throw Error("Missing checked collection effect");
- const target=ir.entities.find(e=>e.name===batch.entity),wire=batch.behavior.batchIncrement;
+ const plan=bindRelated(ir,{parent:parent.name,targetRef:spec.targetRef,amountField:spec.amountField,targetField:batch.behavior.field},batch.behavior.batchIncrement,"pia_related_decrement_candidate");
+ if(plan.target!==batch.entity||plan.requiredWrite!==batch.capability)throw Error("Mismatched related target");
+ const {target,...result}=plan;return result;
+}
+function bindRelated(ir,spec,wire,fn){
+ assertIntegerCollectionGraph(ir);
+ const parent=ir.entities.find(e=>e.name===spec.parent);
+ if(!parent)throw Error("Unknown related parent");
  const creators=ir.operations.filter(o=>o.entity===parent.name&&o.behavior.kind==="create"&&o.behavior.createDetails);
  if(creators.length!==1)throw Error("Missing bounded parent-detail edge");
  const d=creators[0].behavior.createDetails,child=ir.entities.find(e=>e.name===d.childEntity);
- if(!child||new Set([parent.name,child.name,target.name]).size!==3)throw Error("Invalid related collection entities");
+ const target=ir.entities.find(e=>e.name===child?.fields.find(f=>f.name===spec.targetRef)?.reference?.target);
+ if(!child||!target||new Set([parent.name,child.name,target.name]).size!==3)throw Error("Invalid related collection entities");
  const field=(e,n)=>e.fields.find(f=>f.name===n);
- const pkey=field(parent,parent.publicIdentity),ckey=field(child,child.publicIdentity),tkey=field(target,target.publicIdentity),value=field(target,batch.behavior.field);
+ const pkey=field(parent,parent.publicIdentity),ckey=field(child,child.publicIdentity),tkey=field(target,target.publicIdentity),value=field(target,spec.targetField);
  const parentRef=field(child,d.parentField),targetRef=field(child,spec.targetRef),amount=field(child,spec.amountField);
- if(!identity(pkey)||!identity(ckey)||!identity(tkey)||!ref(parentRef,parent,pkey)||!ref(targetRef,target,tkey)||
+ const targetCreate=ir.operations.filter(o=>o.entity===target.name&&o.behavior.kind==="create");
+ const targetWrite=targetCreate[0]?.capability;
+ if(!wire)wire={key:"key",amount:"delta",maxRows:d.maxRows,amountMax:amount?.max};
+ if(targetCreate.length!==1||targetCreate[0].method!=="POST"||![201,400,401,403,409].every(n=>targetCreate[0].statuses?.includes(n))||typeof targetWrite!=="string"||targetWrite==="public"||
+    ir.operations.some(o=>o.behavior.createDetails?.childEntity===target.name)||
+    target.uniqueTogether?.includes(spec.targetField)||target.fields.some(f=>f.greaterThanField===spec.targetField||f.computedSum?.includes(spec.targetField)||f.computedProduct?.includes(spec.targetField)||f.computedRoundedProduct||f.computedDiscountedTotal)||
+    !identity(pkey)||!identity(ckey)||!identity(tkey)||!ref(parentRef,parent,pkey)||!ref(targetRef,target,tkey)||
     new Set([d.parentField,spec.targetRef,spec.amountField,child.publicIdentity]).size!==4||
     child.uniqueTogether?.length!==2||!child.uniqueTogether.includes(d.parentField)||!child.uniqueTogether.includes(spec.targetRef)||
     !plain(amount)||amount.type!=="int32"||amount.reference||amount.unique!==false||
-    !Number.isInteger(amount.min)||amount.min<1||!Number.isInteger(amount.max)||amount.max>wire.amountMax||
+    !Number.isInteger(amount.min)||amount.min<1||!Number.isInteger(amount.max)||amount.max<amount.min||amount.max>wire.amountMax||
     d.maxRows<1||d.maxRows>wire.maxRows||
     ir.operations.some(o=>o.entity===child.name&&!["create","get","listPage"].includes(o.behavior.kind)))
    throw Error("Unproven bounded relational collection");
@@ -36,11 +50,42 @@ export function planRelatedDecrement(ir,spec){
  }))].sort();
  const sourceLimit=d.maxRows;
  const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Related collection unavailable or unbounded';";
- const sql="CREATE FUNCTION public.pia_related_decrement_candidate(parent_key text) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; BEGIN "+
+ const sql="CREATE FUNCTION public."+fn+"(parent_key text) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; BEGIN "+
   "IF parent_key IS NULL OR length(btrim(parent_key))=0 OR length(parent_key) NOT BETWEEN "+pkey.minLength+" AND "+pkey.maxLength+" THEN RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid parent identity'; END IF; "+
   "PERFORM 1 FROM public."+q(parent.name)+" WHERE "+q(pkey.name)+"=parent_key FOR UPDATE; IF NOT FOUND THEN "+conflict+" END IF; "+
   "SELECT jsonb_agg(jsonb_build_object('"+wire.key+"',src.target_key,'"+wire.amount+"',src.quantity)) INTO entries FROM (SELECT "+q(targetRef.name)+" AS target_key,"+q(amount.name)+" AS quantity FROM public."+q(child.name)+" WHERE "+q(parentRef.name)+"=parent_key ORDER BY "+q(ckey.name)+" COLLATE \"C\" LIMIT "+(sourceLimit+1)+" FOR SHARE) src; "+
   "IF entries IS NULL OR jsonb_array_length(entries)>"+sourceLimit+" THEN "+conflict+" END IF; "+
   integerCollectionBody({entity:target,key:tkey,value,wire:{...wire,maxRows:sourceLimit},direction:"decrement"})+" END; $pia$;";
- return {functionName:"pia_related_decrement_candidate",sql,requiredRead,requiredWrite:batch.capability,maxRows:sourceLimit};
+ return {functionName:fn,sql,requiredRead,requiredWrite:targetWrite,maxRows:sourceLimit,target:target.name};
+}
+
+/** Native operation binding: no dependency on a caller-supplied increment operation. */
+export function relatedDecrementPlans(ir,api){
+ const ops=ir.operations.filter(o=>o.behavior?.kind==="atomicRelatedDecrement"||o.behavior?.relatedEffect!==undefined);
+ const result=new Map();
+ if(!ops.length)return result;
+ const seen=new Set();
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z][A-Za-z0-9_]*)$/.exec(x.$ref);return m?api.components?.schemas?.[m[1]]:undefined;};
+ const object=(s,key)=>s?.type==="object"&&s.properties&&Object.keys(s.properties).join(",")===key&&Array.isArray(s.required)&&s.required.join(",")===key&&!s.allOf&&!s.oneOf&&!s.anyOf;
+ for(const [i,o] of ops.entries()){
+  const b=o.behavior,m=b.relatedEffect,entity=ir.entities.find(e=>e.name===o.entity);
+  if(b.kind!=="atomicRelatedDecrement"||Object.keys(b).sort().join(",")!=="kind,relatedEffect"||
+     !m||Object.getPrototypeOf(m)!==Object.prototype||Object.keys(m).sort().join(",")!=="amountField,input,targetField,targetRef"||
+     ![o.name,o.entity,...Object.values(m)].every(id)||!entity||seen.has(o.entity)||result.has(o.name)||
+     o.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)||o.path.startsWith("/api/_protocolia")||o.path.startsWith("/api/auth")||
+     o.statuses?.join(",")!=="200,400,401,403,409")throw Error("Invalid related decrement operation");
+  seen.add(o.entity);
+  const plan=bindRelated(ir,{parent:o.entity,targetRef:m.targetRef,amountField:m.amountField,targetField:m.targetField},undefined,"pia_related_decrement_"+i);
+  if(o.capability!==plan.requiredWrite)throw Error("Related decrement requires target write authority");
+  const key=entity.fields.find(f=>f.name===entity.publicIdentity);
+  if(api){
+   const ep=api.paths?.[o.path]?.post,body=ep?.requestBody,dto=resolve(body?.content?.["application/json"]?.schema),k=resolve(dto?.properties?.[m.input]);
+   const out=resolve(ep?.responses?.["200"]?.content?.["application/json"]?.schema),updated=resolve(out?.properties?.updated);
+   if(!body?.required||ep.parameters?.length||!object(dto,m.input)||k?.type!=="string"||k.minLength!==key.minLength||k.maxLength!==key.maxLength||k.pattern!==undefined||
+      !object(out,"updated")||updated?.type!=="integer"||updated.minimum!==1||updated.maximum!==plan.maxRows||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403,409")
+    throw Error("Related decrement OpenAPI mismatch");
+  }
+  result.set(o.name,{...plan,input:m.input});
+ }
+ return result;
 }

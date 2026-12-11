@@ -35,7 +35,7 @@ type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
-type Operation={batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={relatedDecrement?:{functionName:string;input:string;requiredRead:string[]};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1616,6 +1616,13 @@ class RuntimeService{
     if(!changed.rowCount)throw new Problem(404,"Not found");
     return this.row(e,key,subject);
   }
+  private async relatedDecrement(op:Operation,body:unknown,capabilities:string[]):Promise<Record<string,unknown>>{
+    const p=op.relatedDecrement;if(!p)throw new Error("Unbound related decrement");
+    if(p.requiredRead.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient related read authority");
+    if(!isRecord(body)||Object.keys(body).length!==1||typeof body[p.input]!=="string")throw new Problem(400,"Invalid parent identity");
+    try{const r=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+"($1::text) AS updated",[body[p.input]]);return {updated:r.rows[0].updated};}
+    catch(error){const code=(error as {code?:string})?.code;if(code==="PZ400")throw new Problem(400,"Invalid parent identity");if(code==="PZ409")throw new Problem(409,"Related decrement conflict");throw error;}
+  }
   private async batchIncrement(op:Operation,body:unknown):Promise<Record<string,unknown>>{
     if(!op.batchIncrement||!isRecord(body))throw new Problem(400,"Invalid batch input");
     try{const result=await this.sqlPool().query("SELECT public."+safeIdentifier(op.batchIncrement.functionName)+"($1::jsonb) AS updated",[JSON.stringify(body)]);return {updated:result.rows[0].updated};}
@@ -2234,6 +2241,7 @@ class RuntimeService{
         case "replaceDetails":data=await this.replaceDetails(entity,identity,req.body,
           session.username,session.capabilities,req.headers["if-match"]);break;
         case "patchTogether":data=await this.patchTogether(entity,op,identity,req.body,session.username);break;
+        case "atomicRelatedDecrement":data=await this.relatedDecrement(op,req.body,session.capabilities);break;
         case "atomicBatchIncrement":data=await this.batchIncrement(op,req.body);break;
         case "atomicIncrement":data=await this.increment(entity,op,identity,req.body);break;
         case "transition":data=await this.transition(entity,op,identity,req.body,session.username,

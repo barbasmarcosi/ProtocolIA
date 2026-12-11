@@ -5,15 +5,18 @@ const q=x=>'"'+snake(x)+'"';
 const lit=x=>{if(!id(x))throw Error("Invalid batch field");return "'"+x+"'";};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const clean=f=>f&&f.required===true&&f.nullable===false&&!f.reference&&!f.ownerManaged&&!f.readCapability&&f.initial===undefined&&!f.fixedInitial&&!f.choices&&!f.pattern&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
-export function batchIncrementPlans(ir,api){
- const commands=ir.operations.filter(o=>o.behavior?.kind==="atomicBatchIncrement"||o.behavior?.batchIncrement!==undefined);
- if(!commands.length)return new Map();
+export function assertIntegerCollectionGraph(ir){
  if(ir.entities.some(e=>e.nonOverlapping||e.referenceTogether||e.uniqueWhen||e.recipientIdentity||e.overdueAlert||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ir.operations.some(o=>!["create","get","listPage","delete","health","atomicBatchIncrement"].includes(o.behavior?.kind)||
-      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:["kind"]).includes(k))||
+    ir.operations.some(o=>!["create","get","listPage","delete","health","atomicBatchIncrement","atomicRelatedDecrement"].includes(o.behavior?.kind)||
+      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
       (o.behavior.createDetails!==undefined&&(!o.behavior.createDetails||Object.keys(o.behavior.createDetails).some(k=>!["childEntity","parentField","rowsField","maxRows"].includes(k))||o.behavior.createDetails.maxRows!==20))))
   throw Error("Unsupported mixed collection write/authorization profile");
+}
+export function batchIncrementPlans(ir,api){
+ const commands=ir.operations.filter(o=>o.behavior?.kind==="atomicBatchIncrement"||o.behavior?.batchIncrement!==undefined);
+ if(!commands.length)return new Map();
+ assertIntegerCollectionGraph(ir);
  const result=new Map(),seen=new Set();
  const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z][A-Za-z0-9_]*)$/.exec(x.$ref);return m?api.components?.schemas?.[m[1]]:undefined;};
  const object=(s,keys)=>s?.type==="object"&&s.properties&&Object.keys(s.properties).sort().join(",")===keys.slice().sort().join(",")&&Array.isArray(s.required)&&s.required.slice().sort().join(",")===keys.slice().sort().join(",")&&!s.allOf&&!s.oneOf&&!s.anyOf;
