@@ -1214,15 +1214,34 @@ export function compileDomain(p: Program): IrDocument | undefined {
           a.pattern===parsed.pattern&&
           JSON.stringify(a.decimal)===JSON.stringify(parsed.decimal)&&
           JSON.stringify(a.choices)===JSON.stringify(parsed.choices);};
+      // Ordinary shared catalog identities may participate in a bounded,
+      // non-versioned header/detail create. Keep ownership, tenant and exact
+      // ledger composition out of this profile; PostgreSQL enforces every FK.
+      const extraReferences=child?.fields.filter(x=>x.reference&&x.name!==details.parentField)??[];
+      const secondarySafe=extraReferences.length===0||(
+        !versioned&&!itemized&&extraReferences.length<=2&&
+        !entity.fields.some(x=>x.ownerManaged||x.readCapability)&&
+        !child?.fields.some(x=>x.ownerManaged||x.readCapability)&&
+        !ops.some(candidate=>String(metadata(p,"capability",candidate)?.name??"").endsWith(".tenant"))&&
+        extraReferences.every(x=>{
+          const target=declared.get(x.reference!.target);
+          const key=target?.fields.find(f=>f.name===target.publicIdentity);
+          return !!target&&target!==entity&&target!==child&&
+            !target.fields.some(f=>f.ownerManaged||f.readCapability||f.reference)&&
+            !!key&&key.type==="string"&&key.required&&!key.nullable&&key.unique&&
+            x.type==="string"&&x.required&&!x.nullable&&
+            x.reference?.onDelete==="restrict"&&
+            (x.maxLength??255)>=(key.maxLength??255);
+        })
+      );
       const valid=kind==="create"&&f===undefined&&input===undefined&&
-        itemizedSafe&&
+        itemizedSafe&&secondarySafe&&
         /^[A-Za-z][A-Za-z0-9_]*$/.test(rowName)&&
         !!child&&child!==entity&&!!relation&&
         relation.type==="string"&&relation.required&&!relation.nullable&&
         relation.reference?.target===entity.name&&relation.reference?.onDelete==="restrict"&&
         !entity.fields.some(x=>x.name===rowName||x.ownerManaged)&&
-        !child.fields.some(x=>x.ownerManaged||x.initial!==undefined||
-          x.reference&&x.name!==details.parentField)&&
+        !child.fields.some(x=>x.ownerManaged||x.initial!==undefined)&&
         !!props&&props.size===reqFields.length+1&&
         reqFields.every(x=>sameField(x,props.get(x.name)))&&
         !!rowProp&&!rowProp.optional&&!!itemProps&&

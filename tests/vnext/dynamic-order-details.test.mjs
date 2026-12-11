@@ -53,3 +53,37 @@ test("B12 fails closed for unbounded, missing FK, wrong row DTO, or weakened amo
    '    @minValue(1) @maxValue(100) units:int32;\n  }\n  model PurchaseOrderRequest',
    '    @minValue(0) @maxValue(100) units:int32;\n  }\n  model PurchaseOrderRequest'));
 });
+
+test("bounded shared catalog reference: original CoffeeMaker contract and fail-closed mutations",()=>{
+ const example="examples/vnext/coffee-holdout-partial";
+ const result=compile(example);assert.equal(result.status,0,result.stdout+result.stderr);
+ const ir=JSON.parse(readFileSync(join(example,"tsp-output","@protocolia","compiler","ir.json"),"utf8"));
+ const parent=ir.entities.find(x=>x.name==="Recipe"),op=ir.operations.find(x=>x.name==="createRecipe");
+ assert.ok(parent&&op);
+ const plan=assertCreateDetails(ir,parent,op);
+ assert.equal(plan.fields.find(f=>f.name==="ingredient").reference.target,"Ingredient");
+ const source=readFileSync(join(example,"contracts/main.tsp"),"utf8");
+ const bad=(change)=>{
+  const tmp=mkdtempSync(join("examples/vnext",".details-catalog-negative-"));
+  try{
+   cpSync(join(example,"contracts"),join(tmp,"contracts"),{recursive:true});
+   cpSync(join(example,"tspconfig.yaml"),join(tmp,"tspconfig.yaml"));
+   const modified=change(source);assert.notEqual(modified,source);
+   writeFileSync(join(tmp,"contracts/main.tsp"),modified);
+   const c=compile(tmp);assert.notEqual(c.status,0,c.stdout+c.stderr);
+   assert.match(c.stdout+c.stderr,/protocolia-invalid-create-details|protocolia-owner-|protocolia-invalid-reference/);
+  }finally{rmSync(tmp,{recursive:true,force:true});}
+ };
+ bad(s=>s.replace('@reference("Ingredient","restrict")','@reference("RecipeIngredient","restrict")'));
+ bad(s=>s.replace('@reference("Ingredient","restrict")','@reference("Recipe","restrict")'));
+ for(const mutate of [
+  x=>{x.entities.find(e=>e.name==="Ingredient").fields.push({name:"owner",type:"string",ownerManaged:true,required:true,nullable:false});},
+  x=>{x.entities.find(e=>e.name==="Ingredient").fields.find(f=>f.name==="units").readCapability="ingredients.private.read";},
+  x=>{x.operations.find(o=>o.name==="getIngredient").capability="ingredient.read.tenant";},
+  x=>{x.operations.find(o=>o.name==="createRecipe").behavior.createDetails.versioned=true;},
+  x=>{x.entities.find(e=>e.name==="RecipeIngredient").fields.find(f=>f.name==="ingredient").reference.onDelete="cascade";}
+ ]){
+  const copy=structuredClone(ir);mutate(copy);
+  assert.throws(()=>assertCreateDetails(copy,copy.entities.find(e=>e.name==="Recipe"),copy.operations.find(o=>o.name==="createRecipe")),/Unsafe bounded relational header\/detail contract/);
+ }
+});

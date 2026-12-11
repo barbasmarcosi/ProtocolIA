@@ -86,6 +86,25 @@ export function assertCreateDetails(ir,parent,op){
     !ir.operations.some(x=>x.entity===parent.name&&
       ["delete","patchTogether"].includes(x.behavior.kind))
   );
+  // Independent IR boundary: do not trust a compiler annotation to make
+  // an ownership-sensitive lookup safe. Ordinary shared references are
+  // real restrict FKs; header and every detail commit on one transaction.
+  const extraReferences=child?.fields.filter(f=>f.reference&&f.name!==meta?.parentField)??[];
+  const secondarySafe=extraReferences.length===0||(
+    !meta?.versioned&&!itemized&&extraReferences.length<=2&&
+    !parent?.fields.some(f=>f.ownerManaged||f.readCapability)&&
+    !child?.fields.some(f=>f.ownerManaged||f.readCapability)&&
+    !ir.operations.some(o=>o.capability?.endsWith(".tenant"))&&
+    extraReferences.every(f=>{
+      const target=ir.entities.find(e=>e.name===f.reference.target);
+      const key=target?.fields.find(x=>x.name===target.publicIdentity);
+      return !!target&&target!==parent&&target!==child&&
+        !target.fields.some(x=>x.ownerManaged||x.readCapability||x.reference)&&
+        !!key&&key.type==="string"&&key.required&&!key.nullable&&key.unique&&
+        f.type==="string"&&f.required&&!f.nullable&&f.reference.onDelete==="restrict"&&
+        (f.maxLength??255)>=(key.maxLength??255);
+    })
+  );
   const unsafePatches=patches.length>3||
     new Set(patches.map(x=>x.behavior.field)).size!==patches.length||
     new Set(patches.map(x=>x.capability)).size!==patches.length||
@@ -98,7 +117,7 @@ export function assertCreateDetails(ir,parent,op){
     parent.fields.some(f=>f.ownerManaged)||
     !relation||relation.type!=="string"||!relation.required||relation.nullable||
     relation.reference?.target!==parent.name||relation.reference?.onDelete!=="restrict"||
-    child.fields.some(f=>f.reference&&f.name!==meta.parentField)||
+    !secondarySafe||
     !allowed.length||allowed.some(f=>f.type!=="string"&&f.type!=="int32"&&f.type!=="decimal"&&f.type!=="utcDateTime")||
     childCreate.length!==1||parentCreate.length!==1||parentCreate[0].name!==op.name||
     !childCreate[0].capability||childCreate[0].capability==="public"||
