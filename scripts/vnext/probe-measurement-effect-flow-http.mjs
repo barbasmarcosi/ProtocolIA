@@ -68,9 +68,9 @@ try {
     const raw=await r.text();assert.equal(r.status,status,method+' '+path+' '+raw.slice(0,300));
     if(r.ok)return JSON.parse(raw);
   }
-  const input=(command,delta,meter_id='M1',summary_id='A1',expected_source=3,expected_sink=0)=>({command,delta:String(delta),meter_id,summary_id,expected_source:String(expected_source),expected_sink:String(expected_sink)});
+  const input=(command,delta,meter_id='M1',summary_id='A1',expected_source=3,expected_sink=0,revision_source=0,revision_sink=0)=>({command,delta:String(delta),meter_id,summary_id,expected_source:String(expected_source),expected_sink:String(expected_sink),revision_source:String(revision_source),revision_sink:String(revision_sink)});
   const execute=(body,status=200,credential=basic('MANAGER'),extra={})=>request('POST','/api/record-measurement',body,status,credential,extra);
-  sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units) VALUES ('A1','b1',0),('A2','b1',0),('A3','b2',0); INSERT INTO meter(id,site,summary,units) VALUES ('M1','b1','A1',3),('M2','b2','A3',3);");
+  sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units,revision) VALUES ('A1','b1',0,0),('A2','b1',0,0),('A3','b2',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M1','b1','A1',3,0),('M2','b2','A3',3,0);");
   const snap=()=>sql("SELECT jsonb_build_object('meters',(SELECT jsonb_agg(t ORDER BY id) FROM meter t),'aggregates',(SELECT jsonb_agg(t ORDER BY id) FROM aggregate t),'outcomes',(SELECT COALESCE(jsonb_agg(t ORDER BY scope_key,command_key),'[]'::jsonb) FROM pia_atomic_command_outcome t))::text;");
   const before=snap();
   await execute(input('ANON',5),401,'');
@@ -88,7 +88,7 @@ try {
   await execute({...input('BAD-EXPECTED',5),expected_source:'101'},400);
   assert.equal(snap(),before);
   const body=input('OK',5);
-  const result={command:'OK',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'8'},consumer:{units:'11'}}};
+  const result={command:'OK',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'8',revision:'1'},consumer:{units:'11',revision:'1'}}};
   const accepted=await Promise.all(Array.from({length:4},()=>execute(body)));
   for(const r of accepted)assert.deepEqual(r,result);
   const after=snap();
@@ -105,16 +105,31 @@ try {
   assert.equal(snap(),persisted);
   // Distinct command keys, same observed state: at most one may change
   // the rows. This races the actual generated HTTP and DB lock path.
-  sql("INSERT INTO aggregate(id,site,units) VALUES ('A4','b1',0); INSERT INTO meter(id,site,summary,units) VALUES ('M3','b1','A4',3);");
+  sql("INSERT INTO aggregate(id,site,units,revision) VALUES ('A4','b1',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M3','b1','A4',3,0);");
   const race=await Promise.all(['RACE-A','RACE-B'].map(command=>fetch(base+'/api/record-measurement',{method:'POST',headers:{'content-type':'application/json',authorization:basic('MANAGER')},body:JSON.stringify(input(command,1,'M3','A4')),signal:AbortSignal.timeout(15000)})));
   assert.deepEqual(race.map(r=>r.status).sort(),[200,409]);
   await Promise.all(race.map(r=>r.text()));
   assert.equal(sql("SELECT units FROM meter WHERE id='M3'"),'4');
   assert.equal(sql("SELECT units FROM aggregate WHERE id='A4'"),'7');
   assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key IN ('RACE-A','RACE-B')"),'1');
+  assert.equal(sql("SELECT revision FROM meter WHERE id='M3'"),'1');
+  assert.equal(sql("SELECT revision FROM aggregate WHERE id='A4'"),'1');
+  // Actual API ABA: both business values return to their original values,
+  // but both versions have advanced. The original request must fail.
+  sql("INSERT INTO aggregate(id,site,units,revision) VALUES ('A5','b1',7,0),('A6','b1',0,2147483647); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M4','b1','A5',3,0),('M5','b1','A6',3,2147483647);");
+  await execute(input('ABA-UP',1,'M4','A5',3,7,0,0));
+  await execute(input('ABA-DOWN',-1,'M4','A5',4,7,1,1));
+  assert.equal(sql("SELECT units||':'||revision FROM meter WHERE id='M4'"),'3:2');
+  assert.equal(sql("SELECT units||':'||revision FROM aggregate WHERE id='A5'"),'7:2');
+  const aba=snap();
+  await execute(input('ABA-STALE',1,'M4','A5',3,7,0,0),409);
+  await execute(input('REVISION-EXHAUSTED',1,'M5','A6',3,0,2147483647,2147483647),409);
+  assert.equal(snap(),aba);
+  assert.deepEqual(await execute(input('ABA-UP',1,'M4','A5',3,7,0,0)),{command:'ABA-UP',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'4',revision:'1'},consumer:{units:'7',revision:'1'}}});
+  assert.equal(snap(),aba);
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
