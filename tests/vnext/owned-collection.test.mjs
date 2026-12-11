@@ -31,6 +31,9 @@ test("contract lifecycle retains bounded source shape and original authority",()
  assert.equal(del.input,"codes");
  assert.deepEqual(del.authorities,["lines.read","lines.write","recipes.read","recipes.write"]);
  assert.deepEqual(replace.authorities,del.authorities);
+ assert.ok(del.sql.includes('DELETE FROM public."recipe_ingredient" WHERE "recipe_code"=parent_key; DELETE FROM public."recipe" WHERE "code"=parent_key;'));
+ assert.ok(replace.sql.includes('INSERT INTO public."recipe_ingredient" ("recipe_code","line_code","ingredient","units") VALUES (parent_key,'));
+ assert.match(replace.sql,/LIMIT 21\) existing\)>20/);
  assert.match(del.sql,/PZ404/);assert.match(replace.sql,/RETURNS jsonb/);assert.match(replace.sql,/jsonb_build_object\('code',"code",'price',"price"\)/);
  assert.equal(validateIr(ir),ir);
  const bad=fn=>{const x=structuredClone(ir);fn(x);assert.throws(()=>ownedCollectionPlans(x));assert.throws(()=>validateIr(x));};

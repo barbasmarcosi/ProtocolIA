@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {bindIntegerAssignment,bindIntegerAdjustment} from "../../packages/adapters/integer-effect.mjs";
 import {integerBinaryRange} from "../../packages/adapters/integer-expression.mjs";
+import {bindRowCreate,bindRowDelete} from "../../packages/adapters/row-effect.mjs";
 import {integerCollectionBody} from "../../packages/adapters/batch-increment.mjs";
 const int=(lo,hi)=>({type:"int",lo:BigInt(lo),hi:BigInt(hi)});
 test("scalar and collection integer effects share one serializable assignment representation",()=>{
@@ -42,4 +43,17 @@ test("existing SQL lowering uses the same bound destination and directional guar
  const sql=direction=>integerCollectionBody({entity:{name:"Stock"},key,value,wire,direction});
  assert.ok(sql("increment").includes('UPDATE public."stock" SET "units"="units"+amount::integer WHERE "code"=item->>\'key\' AND "units"<=(100::bigint-amount)'));
  assert.ok(sql("decrement").includes('UPDATE public."stock" SET "units"="units"-amount::integer WHERE "code"=item->>\'key\' AND "units">=(3::bigint+amount)'));
+});
+
+test("row existence effects have closed destinations, sources and cardinality",()=>{
+ const single={resource:"Asset",fields:["id","scope","value"],source:"bound-values",maxRows:1};
+ const many={resource:"Part",fields:["assetId","id","units"],source:"input-rows",maxRows:20};
+ const del={resource:"Part",field:"assetId",selector:"owned-reference",maxRows:20};
+ assert.deepEqual(bindRowCreate(single),{kind:"create",destination:{resource:"Asset"},fields:single.fields,source:"bound-values",maxRows:1,evaluation:"locked-state",onViolation:"reject-transaction"});
+ assert.deepEqual(bindRowDelete(del),{kind:"delete",destination:{resource:"Part"},selection:{kind:"owned-reference",field:"assetId"},maxRows:20,evaluation:"locked-state",onViolation:"reject-transaction"});
+ assert.equal(bindRowCreate(many).maxRows,20);
+ assert.equal(bindRowDelete({resource:"Asset",field:"id",selector:"identity",maxRows:1}).maxRows,1);
+ const bound=bindRowCreate(many);many.fields.push("extra");assert.equal(bound.fields.length,3);
+ for(const bad of [{...single,maxRows:2},{...single,fields:["id","id"]},{...single,fields:["bad;drop"]},{...single,source:"sql"},{...single,sql:"select 1"},{...many,maxRows:101}])assert.throws(()=>bindRowCreate(bad));
+ for(const bad of [{...del,selector:"all"},{...del,selector:"identity"},{...del,maxRows:0},{...del,field:"id;drop"},{...del,where:"true"}])assert.throws(()=>bindRowDelete(bad));
 });
