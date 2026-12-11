@@ -21,7 +21,8 @@ const inputShared=new Set([
 const routingProfile=new Set([
  'scripts/ci/select-suites.mjs',
  '.github/workflows/integration.yml',
- 'tests/vnext/ci-semantic-scope.test.mjs'
+ 'tests/vnext/ci-semantic-scope.test.mjs',
+ 'scripts/ci/select-suites.test.mjs'
 ]);
 const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 export function select(paths,{full=false}={}){
