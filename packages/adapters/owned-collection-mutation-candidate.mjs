@@ -2,7 +2,8 @@
  * Not a public operation or generated schema until separately admitted. */
 import {assertCreateDetails} from "./create-details.mjs";
 import {assertIntegerCollectionGraph} from "./batch-increment.mjs";
-import {bindRowCreate,bindRowDelete} from "./row-effect.mjs";
+import {bindRowCreate,bindRowDelete,bindRowAssignment} from "./row-effect.mjs";
+import {planEffectOrder} from "./effect-composition.mjs";
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
 const snake=x=>{if(!id(x))throw Error("Unsafe collection lifecycle identifier");return x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const q=x=>'"'+snake(x)+'"';
@@ -51,9 +52,26 @@ export function planOwnedCollectionMutation(ir,parentName){
  const deleteChildren=bindRowDelete({resource:child.name,field:d.parentField,selector:"owned-reference",maxRows:checked.maxRows});
  const deleteParent=bindRowDelete({resource:parent.name,field:pkey.name,selector:"identity",maxRows:1});
  const createChildren=bindRowCreate({resource:child.name,fields:[d.parentField,...childFields.map(f=>f.name)],source:"input-rows",maxRows:checked.maxRows});
+ const updateParent=bindRowAssignment({resource:parent.name,fields:parentFields.map(f=>f.name),source:"input-fields"});
+ const deleteEffects=planEffectOrder([
+  {id:"deleteParent",effect:deleteParent,after:["deleteChildren"]},
+  {id:"deleteChildren",effect:deleteChildren,after:[]}
+ ]);
+ const replaceEffects=planEffectOrder([
+  {id:"createChildren",effect:createChildren,after:["deleteChildren"]},
+  {id:"deleteChildren",effect:deleteChildren,after:["updateParent"]},
+  {id:"updateParent",effect:updateParent,after:[]}
+ ]);
  const pt="public."+q(deleteParent.destination.resource),ct="public."+q(deleteChildren.destination.resource),pk=q(deleteParent.selection.field),rel=q(deleteChildren.selection.field);
  const remove=e=>"DELETE FROM public."+q(e.destination.resource)+" WHERE "+q(e.selection.field)+"=parent_key; ";
- const insertTable="public."+q(createChildren.destination.resource),insertFields=createChildren.fields.map(q).join(",");
+ const lower=step=>{
+  const e=step.effect;
+  if(e.kind==="delete")return remove(e);
+  if(e.kind==="assign")return "UPDATE public."+q(e.destination.resource)+" SET "+e.fields.map(n=>q(n)+"="+scalar("payload",parentFields.find(f=>f.name===n))).join(",")+" WHERE "+pk+"=parent_key; ";
+  if(e.kind==="create")return "FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+lit(ckey.name)+") COLLATE \"C\" LOOP INSERT INTO public."+q(e.destination.resource)+" ("+e.fields.map(q).join(",")+") VALUES (parent_key,"+childFields.map(f=>scalar("item",f)).join(",")+"); END LOOP; ";
+  throw Error("Unsupported owned lifecycle effect");
+ };
+ const deleteBody=deleteEffects.steps.map(lower).join(""),replaceBody=replaceEffects.steps.map(lower).join("");
  const lock="PERFORM 1 FROM "+pt+" WHERE "+pk+"=parent_key FOR UPDATE; IF NOT FOUND THEN "+conflict+" END IF; ";
  const boundedExisting="IF (SELECT count(*) FROM (SELECT 1 FROM "+ct+" WHERE "+rel+"=parent_key LIMIT "+(deleteChildren.maxRows+1)+") existing)>"+deleteChildren.maxRows+" THEN "+conflict+" END IF; ";
  const keyCheck="IF parent_key IS NULL OR length(btrim(parent_key))=0 OR length(parent_key) NOT BETWEEN "+pkey.minLength+" AND "+pkey.maxLength+" THEN "+invalid+" END IF; ";
@@ -63,15 +81,14 @@ export function planOwnedCollectionMutation(ir,parentName){
   "FOR item IN SELECT value FROM jsonb_array_elements(payload) LOOP IF jsonb_typeof(item) IS DISTINCT FROM 'string' THEN "+invalid+" END IF; parent_key:=item#>>'{}'; "+keyCheck+" END LOOP; "+
   "IF (SELECT count(DISTINCT value) FROM jsonb_array_elements_text(payload))<>n THEN "+invalid+" END IF; "+
   "FOR parent_key IN SELECT value FROM jsonb_array_elements_text(payload) ORDER BY value COLLATE \"C\" LOOP "+lock+boundedExisting+" END LOOP; "+
-  "FOR parent_key IN SELECT value FROM jsonb_array_elements_text(payload) ORDER BY value COLLATE \"C\" LOOP "+remove(deleteChildren)+remove(deleteParent)+"IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN n; END; $pia$;";
+  "FOR parent_key IN SELECT value FROM jsonb_array_elements_text(payload) ORDER BY value COLLATE \"C\" LOOP "+deleteBody+"IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN n; END; $pia$;";
  const rows="payload->"+lit(d.rowsField);
  const replaceSql="CREATE FUNCTION public."+replaceName+"(parent_key text,payload jsonb) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; number_value numeric; BEGIN "+
   keyCheck+"IF jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN "+invalid+" END IF; IF (SELECT count(*) FROM jsonb_object_keys(payload))<>"+(parentFields.length+1)+" THEN "+invalid+" END IF; "+
   parentFields.map(f=>validate("payload",f)).join("")+"entries:="+rows+"; IF jsonb_typeof(entries) IS DISTINCT FROM 'array' THEN "+invalid+" END IF; n:=jsonb_array_length(entries); IF n<1 OR n>"+createChildren.maxRows+" THEN "+invalid+" END IF; "+
   "FOR item IN SELECT value FROM jsonb_array_elements(entries) LOOP IF jsonb_typeof(item) IS DISTINCT FROM 'object' THEN "+invalid+" END IF; IF (SELECT count(*) FROM jsonb_object_keys(item))<>"+childFields.length+" THEN "+invalid+" END IF; "+childFields.map(f=>validate("item",f)).join("")+" END LOOP; "+
-  lock+boundedExisting+"UPDATE "+pt+" SET "+parentFields.map(f=>q(f.name)+"="+scalar("payload",f)).join(",")+" WHERE "+pk+"=parent_key; "+
-  remove(deleteChildren)+"FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+lit(ckey.name)+") COLLATE \"C\" LOOP INSERT INTO "+insertTable+" ("+insertFields+") VALUES (parent_key,"+childFields.map(f=>scalar("item",f)).join(",")+"); END LOOP; RETURN n; END; $pia$;";
- return {deleteName,replaceName,deleteSql,replaceSql,authorities,maxRows:20,semantics:"locked-unversioned-whole-collection"};
+  lock+boundedExisting+replaceBody+"RETURN n; END; $pia$;";
+ return {deleteName,replaceName,deleteSql,replaceSql,deleteEffects,replaceEffects,authorities,maxRows:20,semantics:"locked-unversioned-whole-collection"};
 }
 
 /** Bind only declared lifecycle commands; native functions remain test-only. */
