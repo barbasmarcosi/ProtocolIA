@@ -250,8 +250,8 @@ export function compileAtomicCommand(spec){
    // assignment. Counters never wrap and remain in the same transaction.
    const rows=new Set([...effects.values()].map(e=>e.row)),revisionRows=new Set();
    array(policy.revisions,rows.size,rows.size);
-   for(const x of [...policy.revisions].sort((a,b)=>String(a?.row).localeCompare(String(b?.row),'en'))){
-    shape(x,['row','field','parameter']);
+   for(const x of policy.revisions){shape(x,['row','field','parameter']);if(!id(x.row)||!id(x.field)||!id(x.parameter))throw Error('Invalid revision identifiers');}
+   for(const x of [...policy.revisions].sort((a,b)=>a.row<b.row?-1:a.row>b.row?1:0)){
     const f=resources.get(x.row)?.fields.get(x.field),p=params.get(x.parameter);
     if(!id(x.row)||!id(x.field)||!id(x.parameter)||!rows.has(x.row)||revisionRows.has(x.row)||
        effects.has(x.row+'.'+x.field)||f?.type!=='int'||f.lo!==0n||f.hi!==2147483647n||
