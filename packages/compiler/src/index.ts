@@ -449,6 +449,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     const interval=metadata(p,"nonOverlapping",m);
     const compound=metadata(p,"referenceTogether",m);
+    if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
       ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),

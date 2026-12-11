@@ -402,7 +402,7 @@ export function generate(ir, openapi, outDir) {
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
     "  public record DerivedReference(String key,String table,String identity,String readCapability,List<String> fields,List<String> columns) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
-    "  public static final Map<String,DerivedReference> DERIVED_REFERENCES=Map.ofEntries("+[...derivedReferences].map(([name,p])=>"Map.entry("+j(name)+",new DerivedReference("+[p.key,p.table,p.identity,p.readCapability].map(j).join(",")+",List.of("+p.fields.map(j).join(",")+"),List.of("+p.columns.map(j).join(",")+")))").join(",")+");",
+    "  public static final java.util.Map<String,DerivedReference> DERIVED_REFERENCES=java.util.Map.ofEntries("+[...derivedReferences].map(([name,p])=>"java.util.Map.entry("+j(name)+",new DerivedReference("+[p.key,p.table,p.identity,p.readCapability].map(j).join(",")+",List.of("+p.fields.map(j).join(",")+"),List.of("+p.columns.map(j).join(",")+")))").join(",")+");",
     "  public record Reserve(String stockTable,String stockKeyColumn,String availableColumn,String referenceField,String amountField,String stockWriteCapability) {}",
     "  public record MoveUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceField,String targetField,String amountField,int maxBalance,String parentWriteCapability) {}",
     "  public record MoveLeg(String sourceField,String targetField,String quantityField) {}",
