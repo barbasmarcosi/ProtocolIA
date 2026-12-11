@@ -35,7 +35,7 @@ type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
-type Operation={relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1616,6 +1616,17 @@ class RuntimeService{
     if(!changed.rowCount)throw new Problem(404,"Not found");
     return this.row(e,key,subject);
   }
+  private async ownedCollection(op:Operation,key:string|undefined,body:unknown,capabilities:string[]):Promise<unknown>{
+    const p=op.ownedCollection;
+    if(!p||!/^pia_owned_(delete|replace)_[0-9]+$/.test(p.functionName))throw new Error("Unbound collection lifecycle");
+    if(p.authorities.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient collection authority");
+    if(!isRecord(body)||p.input&&(Object.keys(body).length!==1||!Array.isArray(body[p.input])))throw new Problem(400,"Invalid collection input");
+    try{
+      const result=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+(p.input?"($1::jsonb)":"($1::text,$2::jsonb)")+" AS value",
+        p.input?[JSON.stringify(body[p.input])]:[key,JSON.stringify(body)]);
+      return result.rows[0].value;
+    }catch(error){const code=(error as {code?:string})?.code;if(code==="PZ404")throw new Problem(404,"Collection parent missing");if(["PZ400","23503","23514","23502","22003"].includes(code??""))throw new Problem(400,"Invalid collection input");if(["PZ409","23505"].includes(code??""))throw new Problem(409,"Collection lifecycle conflict");throw error;}
+  }
   private async relatedDecrement(op:Operation,body:unknown,capabilities:string[]):Promise<Record<string,unknown>>{
     const p=op.relatedDecrement;if(!p)throw new Error("Unbound related decrement");
     if(p.requiredRead.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient related read authority");
@@ -2254,6 +2265,8 @@ class RuntimeService{
         case "replaceDetails":data=await this.replaceDetails(entity,identity,req.body,
           session.username,session.capabilities,req.headers["if-match"]);break;
         case "patchTogether":data=await this.patchTogether(entity,op,identity,req.body,session.username);break;
+        case "ownedCollectionDelete":await this.ownedCollection(op,undefined,req.body,session.capabilities);res.status(204).send();return;
+        case "ownedCollectionReplace":data=await this.ownedCollection(op,identity,req.body,session.capabilities);break;
         case "atomicRelatedDecrement":data=await this.relatedDecrement(op,req.body,session.capabilities);break;
         case "atomicBatchIncrement":data=await this.batchIncrement(op,req.body);break;
         case "atomicIncrement":data=await this.increment(entity,op,identity,req.body);break;

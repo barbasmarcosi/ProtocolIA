@@ -29,6 +29,7 @@ import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
 import {batchIncrementPlans} from "../batch-increment.mjs";
 import {relatedDecrementPlans} from "../related-collection-candidate.mjs";
+import {ownedCollectionPlans} from "../owned-collection-mutation-candidate.mjs";
 import {compoundReferenceSql,derivedReferencePlans} from "../compound-reference.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
 import {assertMoveBatch,assertReverseBatch} from "../multi-leg-transfer.mjs";
@@ -68,6 +69,7 @@ export function generate(ir,spec,out){
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,spec);
   const relatedDecrements=relatedDecrementPlans(ir,spec);
+  const ownedCollections=ownedCollectionPlans(ir,spec);
   const compoundReferences=compoundReferenceSql(ir);
   const derivedReferences=derivedReferencePlans(ir,spec);
   const atomic=atomicCommandComposition(ir,spec);
@@ -179,9 +181,9 @@ export function generate(ir,spec,out){
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
   const methods={atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
-    atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+    atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
   const ok={atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
-    atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+    atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
@@ -189,7 +191,7 @@ export function generate(ir,spec,out){
     const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
       if(of(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
-    for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
+    for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
     const associated=ir.operations.some(op=>op.behavior.createDetails?.childEntity===e.name);
@@ -234,7 +236,7 @@ export function generate(ir,spec,out){
           throw Error("Unsafe compound-key PATCH "+op.name);
       }
       const cap=kind==="health"?"public":kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
-        ["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","transition","replaceDetails","delete"].includes(kind)?write:read;
+        ["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
       if(reviewedAdjustment){
@@ -263,7 +265,7 @@ export function generate(ir,spec,out){
         throw Error("Duplicate/invalid route "+op.name);
       routeKeys.add(op.method+" "+op.path);
       const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]);
-      const keyed=["atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","replaceDetails","delete"].includes(kind);
+      const keyed=["atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
       if(kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           keyed?(tokens.length!==1||tokens[0]!==e.publicIdentity):tokens.length>0&&kind!=="ackNotification")
@@ -457,6 +459,7 @@ export function generate(ir,spec,out){
       if(kind==="sumRelated")item.relatedSum=relatedSums.get(op.name);
       if(kind==="sumDetails")item.detailSum=detailSums.get(op.name);
       if(kind==="reconcileExact")item.exactReconciliation=exactReconciliations.get(op.name);
+      if(["ownedCollectionDelete","ownedCollectionReplace"].includes(kind)){const p=ownedCollections.get(op.name);item.ownedCollection={functionName:p.functionName,authorities:p.authorities,...(p.input?{input:p.input}:{})};}
       if(kind==="atomicRelatedDecrement"){const p=relatedDecrements.get(op.name);item.relatedDecrement={functionName:p.functionName,input:p.input,requiredRead:p.requiredRead,...(p.difference?{difference:p.difference}:{})};}
       if(kind==="atomicBatchIncrement")item.batchIncrement={functionName:batchIncrements.get(op.name).functionName};
       if(kind==="atomicIncrement"){
@@ -553,7 +556,7 @@ export function generate(ir,spec,out){
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
-  schema.push(...intervals,...compoundReferences,...cardinalities,...[...batchIncrements.values(),...relatedDecrements.values()].map(p=>p.sql));
+  schema.push(...intervals,...compoundReferences,...cardinalities,...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const parent=entities.get(f.reference.target);
