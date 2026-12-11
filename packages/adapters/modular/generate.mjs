@@ -1,3 +1,4 @@
+import {createIntegerBounds} from "../create-integer-bounds.mjs";
 import {compileExactTableOperations} from "../exact-table.mjs";
 import {atomicCommandComposition} from "../atomic-command.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
@@ -407,6 +408,11 @@ export function generate(ir, openapi, outDir) {
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
     "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability) {}",
+    "  public record CreateIntegerBound(String field,int min,int max) {}",
+    "  public static final java.util.Map<String,List<CreateIntegerBound>> CREATE_INTEGER_BOUNDS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="create").flatMap(o=>{
+      const bounds=createIntegerBounds(openapi,o,entityMap.get(o.entity));
+      return bounds.length?["java.util.Map.entry("+j(o.name)+",List.of("+bounds.map(b=>"new CreateIntegerBound("+j(b.field)+","+b.min+","+b.max+")").join(",")+"))"]:[];
+    }).join(",")+");",
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
     "  public record DerivedReference(String key,String table,String identity,String readCapability,List<String> fields,List<String> columns) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
