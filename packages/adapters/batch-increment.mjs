@@ -1,5 +1,6 @@
 /** Bounded collection lift of scalar increment; one shared SQL transaction. */
 import {compileGuardedInt32Difference} from "./integer-expression.mjs";
+import {bindIntegerAdjustment} from "./integer-effect.mjs";
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
 const snake=x=>{if(!id(x))throw Error("Invalid batch identifier");return x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const q=x=>'"'+snake(x)+'"';
@@ -66,7 +67,10 @@ export function integerCollectionBody({entity,key,value,wire:m,direction,result=
     !Number.isInteger(value.max)||value.max>2147483647||value.min>value.max||
     !Number.isInteger(m.maxRows)||m.maxRows<1||m.maxRows>100||!Number.isInteger(m.amountMax)||m.amountMax<1||m.amountMax>2147483647||m.key===m.amount)
    throw Error("Invalid bound integer effect");
- const k=lit(m.key),a=lit(m.amount),table=q(entity.name),col=q(value.name),keyCol=q(key.name);
+ const mutation=bindIntegerAdjustment({resource:entity.name,field:value.name,min:value.min,max:value.max,amountMax:m.amountMax,direction});
+ const k=lit(m.key),a=lit(m.amount),table=q(mutation.effect.destination.resource),col=q(mutation.effect.destination.field),keyCol=q(key.name);
+ const sign=mutation.expression.op==="add"?"+":"-";
+ const bound=mutation.guard.op==="lte"?"<=("+mutation.guard.bound+"::bigint-amount)":">=("+mutation.guard.bound+"::bigint+amount)";
  const invalid="RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid batch input';";
  const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Batch conflicts with current state';";
  return "IF jsonb_typeof(entries) IS DISTINCT FROM 'array' THEN "+invalid+" END IF; n:=jsonb_array_length(entries); IF n<1 OR n>"+m.maxRows+" THEN "+invalid+" END IF; "+
@@ -76,5 +80,5 @@ export function integerCollectionBody({entity,key,value,wire:m,direction,result=
    "amount:=(item->>"+a+")::numeric; IF amount<>trunc(amount) OR amount<1 OR amount>"+m.amountMax+" THEN "+invalid+" END IF; END LOOP; "+
    "IF (SELECT count(DISTINCT value->>"+k+") FROM jsonb_array_elements(entries))<>n THEN "+invalid+" END IF; "+
    "FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+k+") COLLATE \"C\" LOOP amount:=(item->>"+a+")::numeric; "+
-   "UPDATE public."+table+" SET "+col+"="+col+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN "+resultSql+";";
+   "UPDATE public."+table+" SET "+col+"="+col+sign+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+bound+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN "+resultSql+";";
 }
