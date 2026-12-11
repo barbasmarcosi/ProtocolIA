@@ -1,9 +1,10 @@
 import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplayPair} from "./ordered-replay.mjs";
+import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
-const LIMIT=10n**30n;
+const LIMIT=INTEGER_EXPRESSION_LIMIT;
 const id=x=>typeof x==='string'&&/^[a-z][a-z0-9_]{0,30}$/.test(x)&&!/[^a-z0-9_]/.test(x)&&!['__proto__','constructor','prototype'].includes(x);
 const symbol=x=>typeof x==='string'&&/^[A-Za-z0-9_-]{1,40}$/.test(x)&&!/[^A-Za-z0-9_-]/.test(x);
 const q=x=>{if(!id(x))throw Error('Unsafe identifier');return '"'+x+'"';};
@@ -166,18 +167,7 @@ export function compileAtomicCommand(spec){
    return {type:'int',lo,hi,sql:'(SELECT COALESCE(sum((r->>'+text(c.name)+')::numeric),0) FROM jsonb_array_elements(projected_'+prior.index+') r)'};
   }
   shape(x,['op','a','b']);const a=expression(x.a,depth+1,allowProjection),b=expression(x.b,depth+1,allowProjection);
-  if(a.type!=='int'||b.type!=='int')throw Error('Numeric expression type');
-  const A='('+a.sql+'::numeric)',B='('+b.sql+'::numeric)';
-  let lo,hi,sql;
-  switch(x.op){
-   case 'add':lo=a.lo+b.lo;hi=a.hi+b.hi;sql=A+'+'+B;break;
-   case 'sub':lo=a.lo-b.hi;hi=a.hi-b.lo;sql=A+'-'+B;break;
-   case 'min':lo=min(a.lo,b.lo);hi=min(a.hi,b.hi);sql='least('+A+','+B+')';break;
-   case 'max':lo=max(a.lo,b.lo);hi=max(a.hi,b.hi);sql='greatest('+A+','+B+')';break;
-   default:throw Error('Unknown expression');
-  }
-  if(lo< -LIMIT||hi>LIMIT)throw Error('Intermediate bound');
-  return {type:'int',lo,hi,sql};
+  return compileIntegerBinary(x.op,a,b);
  }
  // Boolean composition is deliberately bounded and opt-in to the ordinary
  // command profile; existing comparison SQL stays byte-identical.
