@@ -44,3 +44,7 @@ test("gate requires exactly the chosen witnesses and preserves full regression",
 test("shared integer assignment effects run both technical consumers only",()=>{
  selected(["packages/adapters/integer-effect.mjs","packages/adapters/atomic-command.mjs","packages/adapters/batch-increment.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic"]);
 });
+
+test("projection dataflow selects its real dependent projection witness without full credit",()=>{
+ selected(["packages/adapters/projection-dataflow.mjs","packages/adapters/atomic-command.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic","replay"]);
+});
