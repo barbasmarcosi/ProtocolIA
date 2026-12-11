@@ -286,8 +286,11 @@ export function compileAtomicCommand(spec){
  if(hasAuthorization){
   if(!idempotency)throw Error('Contextual authorization requires explicit idempotency');
   const policy=spec.authorization;shape(policy,['mode','bindings','links']);
-  if(policy.mode!=='actor-match')throw Error('Unsupported authorization policy');
-  array(policy.bindings,resources.size,resources.size);array(policy.links,resources.size-1,resources.size-1);
+  const inherited=policy.mode==='related-actor';
+  if(policy.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
+  if(inherited&&resources.size<2)throw Error('Related authorization requires an authority resource');
+  const required=inherited?resources.size-1:resources.size;
+  array(policy.bindings,required,required);array(policy.links,resources.size-1,resources.size-1);
   const covered=new Set(),linked=new Set();
   for(const b of policy.bindings){
    shape(b,['row','field']);
@@ -304,8 +307,13 @@ export function compileAtomicCommand(spec){
    if(![l.from,l.field,l.to].every(id)||l.from===l.to||!f?.id||!target||linked.has(l.to)||
       effects.has(l.from+'.'+l.field)||(anchor!==undefined&&anchor!==l.from))throw Error('Unsafe authorization link');
    anchor=l.from;linked.add(l.to);
-   authorityChecks.push(unless(f.sql+'=v_'+target.parameter,'GUARD_FAILED'));
+   authorityChecks.push(unless(f.sql+'=v_'+target.parameter,inherited?'ROW_NOT_FOUND':'GUARD_FAILED'));
   }
+  // Every related target must grant authority, not merely any one of them.
+  // The only unbound resource is the anchor and every path is a proven
+  // direct reference from it. Caller-selected unrelated parents cannot grant.
+  if(inherited&&(!anchor||covered.has(anchor)||[...linked].some(row=>!covered.has(row))))
+   throw Error('Incomplete inherited authority coverage');
  }
  // Scoped sibling aggregate. The linked parent must be written and locked
  // by every admitted command; the logical binder proves the restrictive FK.
@@ -597,8 +605,11 @@ export function bindAtomicCommand(entities,spec,anchor){
  let actorBindings;
  if(hasAuthorization){
   shape(spec.authorization,['mode','bindings']);
-  if(spec.authorization.mode!=='actor-match')throw Error('Unsupported authorization policy');
-  array(spec.authorization.bindings,spec.resources.length,spec.resources.length);
+  const inherited=spec.authorization.mode==='related-actor';
+  if(spec.authorization.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
+  const required=spec.resources.length-(inherited?1:0);
+  if(required<1)throw Error('Missing authority resource');
+  array(spec.authorization.bindings,required,required);
   actorBindings=new Map();
   for(const b of spec.authorization.bindings){
    shape(b,['row','field']);
