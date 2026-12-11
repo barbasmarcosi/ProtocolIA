@@ -37,7 +37,8 @@ export function compoundReferenceSql(ir){
  for(const child of rules){
   const r=child.referenceTogether;
   if(!r||Object.getPrototypeOf(r)!==Object.prototype||
-     Object.keys(r).sort().join(",")!=="local,remote,target"||
+     !["local,remote,target","local,mode,remote,target"].includes(Object.keys(r).sort().join(","))||
+     (Object.hasOwn(r,"mode")&&r.mode!=="derive")||
      !Array.isArray(r.local)||!Array.isArray(r.remote)||r.local.length<2||
      r.local.length>4||r.local.length!==r.remote.length||!id(r.target))
    throw Error("Invalid compound reference shape");
@@ -61,6 +62,7 @@ export function compoundReferenceSql(ir){
       ![201,400,401,403,409].every(n=>creates[0].statuses?.includes(n)))
     throw Error("Compound reference requires protected ordinary create");
   }
+  if(r.mode==="derive")derivePlan(ir,child);
   protect(child,r.local);protect(target,r.remote);
   const key=target.name+":"+r.remote.join(",");
   if(!uniques.has(key)){
@@ -75,4 +77,46 @@ export function compoundReferenceSql(ir){
  if(ops.some(o=>o.behavior.kind==="patchFields"&&(!id(o.behavior.field)||!id(o.behavior.input)||locked.get(o.entity)?.has(o.behavior.field))))
   throw Error("Compound reference fields are immutable through the initial profile");
  return [...uniques.values(),...fks];
+}
+
+/** Bound source authority, identifiers and target fields; never caller SQL. */
+function derivePlan(ir,child){
+ const r=child.referenceTogether,target=ir.entities.find(e=>e.name===r.target);
+ if(!target||target.referenceTogether?.mode==="derive")throw Error("Chained derived reference unsupported");
+ const reads=ir.operations.filter(o=>o.entity===target.name&&["get","listPage"].includes(o.behavior.kind));
+ if(reads.length!==2||new Set(reads.map(o=>o.behavior.kind)).size!==2||
+    new Set(reads.map(o=>o.capability)).size!==1||reads[0].capability==="public")
+  throw Error("Derived reference requires one explicit target read authority");
+ const childReads=ir.operations.filter(o=>o.entity===child.name&&["get","listPage"].includes(o.behavior.kind));
+ if(childReads.length!==2||new Set(childReads.map(o=>o.behavior.kind)).size!==2||
+    childReads.some(o=>o.capability!==reads[0].capability))
+  throw Error("Derived reference result must preserve target read authority");
+ return {key:r.local[0],table:snake(target.name),identity:snake(r.remote[0]),
+   readCapability:reads[0].capability,fields:r.local.slice(1),
+   columns:r.remote.slice(1).map(snake)};
+}
+export function derivedReferencePlans(ir,api){
+ const plans=new Map();
+ const resolve=x=>{
+  if(x?.$ref){
+   const m=/^#\/components\/schemas\/([A-Za-z][A-Za-z0-9_]*)$/.exec(x.$ref);
+   if(!m)throw Error("Unsupported derived reference wire");
+   return api.components?.schemas?.[m[1]];
+  }
+  return x;
+ };
+ for(const child of ir.entities.filter(e=>e.referenceTogether?.mode==="derive")){
+  const plan=derivePlan(ir,child);
+  const op=ir.operations.find(o=>o.entity===child.name&&o.behavior.kind==="create");
+  const body=api.paths?.[op.path]?.post?.requestBody;
+  const dto=resolve(body?.content?.["application/json"]?.schema);
+  const key=child.fields.find(f=>f.name===plan.key),prop=resolve(dto?.properties?.[plan.key]);
+  if(!body?.required||dto?.type!=="object"||!dto.properties||!Array.isArray(dto.required)||
+     plan.fields.some(n=>Object.hasOwn(dto.properties,n)||dto.required.includes(n))||
+     dto.allOf||dto.anyOf||dto.oneOf||!dto.required.includes(plan.key)||
+     prop?.type!=="string"||prop.minLength!==key.minLength||prop.maxLength!==key.maxLength)
+   throw Error("Derived reference request wire mismatch");
+  plans.set(child.name,plan);
+ }
+ return plans;
 }

@@ -28,7 +28,7 @@ import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-re
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
-import {compoundReferenceSql} from "../compound-reference.mjs";
+import {compoundReferenceSql,derivedReferencePlans} from "../compound-reference.mjs";
 import {assertPatchTogether} from "../compound-patch.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
 import {assertMoveBatch,assertReverseBatch} from "../multi-leg-transfer.mjs";
@@ -73,6 +73,7 @@ export function generate(ir, openapi, outDir) {
     throw Error("Modular A4 supports 1–8 entities");
   const intervals=intervalExclusionSql(ir);
   const compoundReferences=compoundReferenceSql(ir);
+  const derivedReferences=derivedReferencePlans(ir,openapi);
   const atomic=atomicCommandComposition(ir,openapi);
   const exactTables=compileExactTableOperations(ir,openapi);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
@@ -399,7 +400,9 @@ export function generate(ir, openapi, outDir) {
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
     "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability) {}",
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
+    "  public record DerivedReference(String key,String table,String identity,String readCapability,List<String> fields,List<String> columns) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
+    "  public static final java.util.Map<String,DerivedReference> DERIVED_REFERENCES=java.util.Map.ofEntries("+[...derivedReferences].map(([name,p])=>"java.util.Map.entry("+j(name)+",new DerivedReference("+[p.key,p.table,p.identity,p.readCapability].map(j).join(",")+",List.of("+p.fields.map(j).join(",")+"),List.of("+p.columns.map(j).join(",")+")))").join(",")+");",
     "  public record Reserve(String stockTable,String stockKeyColumn,String availableColumn,String referenceField,String amountField,String stockWriteCapability) {}",
     "  public record MoveUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceField,String targetField,String amountField,int maxBalance,String parentWriteCapability) {}",
     "  public record MoveLeg(String sourceField,String targetField,String quantityField) {}",
@@ -605,6 +608,7 @@ export function generate(ir, openapi, outDir) {
     const internal=new Set(ledger?.serverOnly===true?
       [ledger.openingField,ledger.availableField,
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
+    for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
     return {
     entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})

@@ -449,9 +449,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     const interval=metadata(p,"nonOverlapping",m);
     const compound=metadata(p,"referenceTogether",m);
+    if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
-      ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim())}}:{}),
+      ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),
       ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive)}}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
@@ -1959,13 +1960,27 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
     }
+    if(kind==="create"&&entity.referenceTogether?.mode==="derive"){
+      const request=op.parameters.properties.get("input")?.type;
+      const props=request?.kind==="Model"?request.properties:undefined;
+      const derived=entity.referenceTogether.local.slice(1);
+      if(!props||derived.some(n=>props.has(n))){
+        reject("derived-reference-request",op.name+" must omit server-derived reference attributes",op);continue;
+      }
+      const key=entity.referenceTogether.local[0],expected=entity.fields.find(f=>f.name===key);
+      const prop=props.get(key),actual=prop?field(p,prop):undefined;
+      if(!expected||!actual||actual.type!=="string"||!actual.required||actual.nullable||
+         actual.minLength!==expected.minLength||actual.maxLength!==expected.maxLength){
+        reject("derived-reference-request",op.name+" must preserve the identity reference input",op);continue;
+      }
+    }
     if(kind==="create"&&entity.uniqueTogether){
       const request=op.parameters.properties.get("input")?.type;
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       for(const name of entity.uniqueTogether){
         const expected=entity.fields.find(x=>x.name===name)!;
-        if(expected.ownerManaged)continue; // Server binds authenticated owner.
+        if(expected.ownerManaged||entity.referenceTogether?.mode==="derive"&&entity.referenceTogether.local.slice(1).includes(name))continue; // Server binds trusted attributes.
         const actualProp=props?.get(name);
         const actual=actualProp?field(p,actualProp):undefined;
         if(!actual||actual.type!==expected.type||!actual.required||actual.nullable||

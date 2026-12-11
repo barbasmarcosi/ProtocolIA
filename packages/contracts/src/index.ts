@@ -78,8 +78,8 @@ function unique(context: DecoratorContext, target: ModelProperty): void {
 }
 
 function referenceTogether(context: DecoratorContext, target: Model,
-  local: string, entity: string, remote: string): void {
-  context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote});
+  local: string, entity: string, remote: string, mode?: string): void {
+  context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
 }
 
 function nonOverlapping(context: DecoratorContext, target: Model,

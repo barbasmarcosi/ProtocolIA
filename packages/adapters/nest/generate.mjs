@@ -26,7 +26,7 @@ import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-re
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
-import {compoundReferenceSql} from "../compound-reference.mjs";
+import {compoundReferenceSql,derivedReferencePlans} from "../compound-reference.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
 import {assertMoveBatch,assertReverseBatch} from "../multi-leg-transfer.mjs";
 import {assertCreateDetails} from "../create-details.mjs";
@@ -63,6 +63,7 @@ export function generate(ir,spec,out){
     throw Error("Unsupported canonical contract IR for NestJS");
   const intervals=intervalExclusionSql(ir);
   const compoundReferences=compoundReferenceSql(ir);
+  const derivedReferences=derivedReferencePlans(ir,spec);
   const atomic=atomicCommandComposition(ir,spec);
   const exactTables=compileExactTableOperations(ir,spec);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
@@ -573,6 +574,7 @@ export function generate(ir,spec,out){
   if(atomic)schema.push(...atomic.ddl);
   const manifest={...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
+    ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name)}))})),
     operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
@@ -626,6 +628,7 @@ export function generate(ir,spec,out){
     const internal=new Set(ledger?.serverOnly===true?
       [ledger.openingField,ledger.availableField,
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
+    for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
     return {entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,
