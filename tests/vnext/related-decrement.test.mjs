@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
 import {relatedDecrementPlans} from "../../packages/adapters/related-collection-candidate.mjs";
+import {bindRelationSelection} from "../../packages/adapters/relation-selection.mjs";
 import {diffContracts} from "../../packages/cli/regeneration.mjs";
 import {validateIr} from "../../scripts/research/project-passport.mjs";
 
@@ -58,4 +59,28 @@ test("invalid source declaration and request types fail closed",()=>{
  ]){
   assert.ok(source.includes(a));compile(source.replace(a,b),/protocolia-invalid-related-decrement/);
  }
+});
+
+
+test("bounded relation selection is independent of effect, with stable SQL lowering",()=>{
+ const {ir,api}=compile(source);
+ const plan=bindRelationSelection(ir,{parent:"Recipe",targetRef:"ingredient"});
+ assert.deepEqual(plan,{profile:"owned-relation-selection/v1",parent:{entity:"Recipe",key:"code"},child:{entity:"RecipeIngredient",key:"lineCode",parentRef:"recipeCode",targetRef:"ingredient"},target:{entity:"Ingredient",key:"name"},maxRows:20,requiredRead:["ingredients.read","lines.read","recipes.read"]});
+ const pure=structuredClone(ir);pure.operations=pure.operations.filter(o=>!["atomicRelatedDecrement","atomicBatchIncrement"].includes(o.behavior.kind));
+ assert.deepEqual(bindRelationSelection(pure,{parent:"Recipe",targetRef:"ingredient"}),plan);
+ assert.ok(relatedDecrementPlans(ir,api).get("consume").sql.includes('SELECT "ingredient" AS target_key,"units" AS quantity FROM public."recipe_ingredient" WHERE "recipe_code"=parent_key ORDER BY "line_code" COLLATE "C" LIMIT 21 FOR SHARE'));
+ const bad=fn=>{const x=structuredClone(ir);fn(x);assert.throws(()=>bindRelationSelection(x,{parent:"Recipe",targetRef:"ingredient"}));};
+ bad(x=>delete x.entities.find(e=>e.name==="RecipeIngredient").uniqueTogether);
+ bad(x=>x.entities.find(e=>e.name==="RecipeIngredient").fields.find(f=>f.name==="ingredient").nullable=true);
+ bad(x=>x.operations.find(o=>o.name==="getRecipe").capability="other.read");
+ bad(x=>x.operations.find(o=>o.name==="createRecipe").behavior.createDetails.maxRows=0);
+ assert.throws(()=>bindRelationSelection(ir,{parent:"Recipe",targetRef:"recipeCode"}));
+ assert.throws(()=>bindRelationSelection(ir,{parent:"Recipe",targetRef:"ingredient",sql:"SELECT 1"}));
+ // Structural transfer: rename the same bounded graph without an effect or domain name.
+ const names={Recipe:"Assembly",RecipeIngredient:"PartAllocation",Ingredient:"Component"};
+ const renamed=structuredClone(pure);
+ for(const e of renamed.entities){e.name=names[e.name]??e.name;for(const f of e.fields)if(f.reference)f.reference.target=names[f.reference.target]??f.reference.target;}
+ for(const o of renamed.operations){o.entity=names[o.entity]??o.entity;if(o.behavior.createDetails)o.behavior.createDetails.childEntity=names[o.behavior.createDetails.childEntity]??o.behavior.createDetails.childEntity;}
+ const transferred=bindRelationSelection(renamed,{parent:"Assembly",targetRef:"ingredient"});
+ assert.equal(transferred.parent.entity,"Assembly");assert.equal(transferred.child.entity,"PartAllocation");assert.equal(transferred.target.entity,"Component");
 });
