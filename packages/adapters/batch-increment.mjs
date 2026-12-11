@@ -1,4 +1,5 @@
 /** Bounded collection lift of scalar increment; one shared SQL transaction. */
+import {compileGuardedInt32Difference} from "./integer-expression.mjs";
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
 const snake=x=>{if(!id(x))throw Error("Invalid batch identifier");return x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const q=x=>'"'+snake(x)+'"';
@@ -56,8 +57,9 @@ export function batchIncrementPlans(ir,api){
 }
 
 /** Shared bounded integer collection effect. Internal SQL fragment; callers must bind IR first. */
-export function integerCollectionBody({entity,key,value,wire:m,direction,result="count"}){
- if(!["count","difference"].includes(result))throw Error("Unknown collection result");
+export function integerCollectionBody({entity,key,value,wire:m,direction,result="count",difference}){
+ if(!["count","difference"].includes(result)||(result==="count"&&difference!==undefined))throw Error("Unknown collection result");
+ const resultSql=result==="difference"?compileGuardedInt32Difference(difference).resultSql:"n";
  if(!["increment","decrement"].includes(direction)||!clean(key)||key.type!=="string"||key.unique!==true||
     !Number.isInteger(key.minLength)||key.minLength<1||!Number.isInteger(key.maxLength)||key.maxLength>120||
     !clean(value)||value.type!=="int32"||value.unique!==false||!Number.isInteger(value.min)||value.min<0||
@@ -74,5 +76,5 @@ export function integerCollectionBody({entity,key,value,wire:m,direction,result=
    "amount:=(item->>"+a+")::numeric; IF amount<>trunc(amount) OR amount<1 OR amount>"+m.amountMax+" THEN "+invalid+" END IF; END LOOP; "+
    "IF (SELECT count(DISTINCT value->>"+k+") FROM jsonb_array_elements(entries))<>n THEN "+invalid+" END IF; "+
    "FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+k+") COLLATE \"C\" LOOP amount:=(item->>"+a+")::numeric; "+
-   "UPDATE public."+table+" SET "+col+"="+col+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN "+(result==="difference"?"supplied-parent_value":"n")+";";
+   "UPDATE public."+table+" SET "+col+"="+col+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN "+resultSql+";";
 }
