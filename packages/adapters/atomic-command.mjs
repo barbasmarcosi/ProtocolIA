@@ -179,13 +179,26 @@ export function compileAtomicCommand(spec){
   if(lo< -LIMIT||hi>LIMIT)throw Error('Intermediate bound');
   return {type:'int',lo,hi,sql};
  }
- const guards=spec.guards.map(g=>{
+ // Boolean composition is deliberately bounded and opt-in to the ordinary
+ // command profile; existing comparison SQL stays byte-identical.
+ let guardNodes=0;
+ function guardSql(g,depth=0){
+  if(depth>8||++guardNodes>96)throw Error('Predicate bound');
+  if(['and','or','not'].includes(g?.op)){
+   if(spec.version!=='atomic-command/v0')throw Error('Boolean predicate profile');
+   if(g.op==='not'){
+    shape(g,['op','arg']);return 'NOT ('+guardSql(g.arg,depth+1)+')';
+   }
+   shape(g,['op','args']);array(g.args,2,8);
+   return g.args.map(x=>'('+guardSql(x,depth+1)+')').join(g.op==='and'?' AND ':' OR ');
+  }
   shape(g,['op','a','b']);
   const a=expression(g.a),b=expression(g.b);
   if(a.type!==b.type||!['eq','ne','lte','gte'].includes(g.op)||(['lte','gte'].includes(g.op)&&a.type!=='int'))throw Error('Guard type');
   const cmp={eq:'=',ne:'<>',lte:'<=',gte:'>='}[g.op];
-  return unless('('+a.sql+') '+cmp+' ('+b.sql+')','GUARD_FAILED');
- });
+  return '('+a.sql+') '+cmp+' ('+b.sql+')';
+ }
+ const guards=spec.guards.map(g=>unless(guardSql(g),'GUARD_FAILED'));
  replayExpressions=true;
  for(const e of spec.effects){
   shape(e,['row','field','value']);
@@ -423,6 +436,21 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
   shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
  }
+ // Recursively bind only predicates, never arbitrary SQL or boolean-valued
+ // mutation expressions. Engine-injected link guards remain separate conjuncts.
+ let logicalGuardNodes=0;
+ function bindGuard(g,depth=0){
+  if(depth>8||++logicalGuardNodes>96)throw Error('Predicate bound');
+  if(['and','or','not'].includes(g?.op)){
+   if(spec.version!=='atomic-command/v1')throw Error('Boolean predicate profile');
+   if(g.op==='not'){
+    shape(g,['op','arg']);return {op:g.op,arg:bindGuard(g.arg,depth+1)};
+   }
+   shape(g,['op','args']);array(g.args,2,8);
+   return {op:g.op,args:g.args.map(x=>bindGuard(x,depth+1))};
+  }
+  return expr(g);
+ }
  array(spec.guards,creating?0:1,24);array(spec.effects,1,24);
  const effects=spec.effects.map(e=>{
   shape(e,['row','field','value']);const f=resolveField(e.row,e.field);
@@ -502,7 +530,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>expr(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
+ })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};

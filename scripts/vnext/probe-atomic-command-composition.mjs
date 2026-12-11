@@ -110,3 +110,65 @@ assert.equal(sql("SELECT available FROM cash_pool WHERE id='P1';"),'88999');
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='RACE';"),'1');
 assert.equal(sql("SELECT count(*) FROM pia_append_installment WHERE command_key='RACE';"),'3');
 console.log('ATOMIC_COMPOSITION_NATIVE_PASS (actual TypeSpec and PostgreSQL, two commands share scope, immutable outcome and stable lock order; concurrent cross-command ID collision, replay after state change, scope denial, duplicate collection rejection and both adapters emit the shared command graph)');
+
+// Composable predicates, separately derived candidate. Historical assertions
+// above remain unchanged. The reference relation guard must stay outside OR.
+const predicate=structuredClone(second);
+predicate.name='review_predicates';
+const F=field=>({op:'field',row:'credit',field});
+const I=value=>({op:'integer',value:String(value)});
+const T=value=>({op:'text',value});
+const eq=(a,b)=>({op:'eq',a,b});
+predicate.guards=[{op:'and',args:[
+ eq(F('state'),T('active')),
+ {op:'or',args:[
+  eq(F('amount'),I(1000)),
+  {op:'and',args:[eq(F('amount'),I(2000)),{op:'not',arg:eq(F('allocated'),I(0))}]}
+ ]}
+]}];
+const candidate=compile(addOp(expanded,predicate));
+validateIr(candidate.ir);
+const candidatePlan=atomicCommandComposition(candidate.ir,candidate.api);
+const nested=candidatePlan.commands.find(c=>c.name==='reviewCredit');
+assert.ok(nested);
+const dir=mkdtempSync(resolve('examples/vnext/.predicate-generated-'));
+try{
+ for(const [name,generate] of [['nest',nest],['spring',spring]])generate(candidate.ir,candidate.api,join(dir,name));
+}finally{rmSync(dir,{recursive:true,force:true});}
+function denyPredicate(fn){
+ const bad=structuredClone(predicate);fn(bad);
+ compile(addOp(expanded,bad),'protocolia-invalid-atomic-command');
+ const direct=structuredClone(candidate.ir);
+ direct.operations.find(o=>o.name==='reviewCredit').behavior.atomicCommand.spec=bad;
+ assert.throws(()=>atomicCommandComposition(direct,candidate.api));
+}
+denyPredicate(x=>x.guards=[{op:'or',args:[]}]);
+denyPredicate(x=>x.guards=[{op:'not',arg:eq(F('unknown'),I(1))}]);
+denyPredicate(x=>x.guards=[{op:'and',args:[eq(F('amount'),I(1)),eq(F('state'),I(1))]}]);
+denyPredicate(x=>x.guards=[{op:'or',args:[eq(F('amount'),I(1)),{op:'raw',sql:'true'}]}]);
+denyPredicate(x=>x.guards=[{op:'not',arg:eq(F('amount'),I(1)),extra:true}]);
+denyPredicate(x=>{let g=eq(F('amount'),I(1));for(let i=0;i<9;i++)g={op:'not',arg:g};x.guards=[g];});
+denyPredicate(x=>x.guards=[{op:'or',args:Array.from({length:9},()=>eq(F('amount'),I(1)))}]);
+denyPredicate(x=>{const leaf=eq(F('amount'),I(1));const group={op:'or',args:Array.from({length:8},()=>leaf)};x.guards=[{op:'and',args:Array.from({length:8},()=>group)},{op:'and',args:Array.from({length:8},()=>group)}];});
+// The older append profile cannot opt into the new predicate syntax.
+const oldProfile=structuredClone(original);oldProfile.name='review_credit';oldProfile.guards=predicate.guards;
+compile(addOp(expanded,oldProfile,'AllocationResult'),'protocolia-invalid-atomic-command');
+sql(nested.plan.ddl);
+sql("INSERT INTO cash_pool VALUES ('P2','B1',100000); INSERT INTO credit_case VALUES ('G1','B1','P1','active',1000,0,3,30,100,50,100),('G2','B1','P1','active',2000,2000,3,30,100,50,100),('G3','B1','P1','active',2000,0,3,30,100,50,100),('G4','B1','P1','approved',1000,0,3,30,100,50,100),('G5','B1','P1','active',3000,3000,3,30,100,50,100);");
+const guarded=(id,key,pool='P1',scope='B1',error)=>sql("SELECT public."+nested.functionName+"('"+scope+"','CLERK','"+key+"','"+JSON.stringify({case_id:id,pool_id:pool})+"'::jsonb);",error);
+const unchanged=snapshot();
+for(const id of ['G3','G4','G5'])guarded(id,id+'-DENY','P1','B1','GUARD_FAILED');
+guarded('G1','WRONG-LINK','P2','B1','GUARD_FAILED');
+guarded('G1','WRONG-SCOPE','P1','B2','ROW_NOT_FOUND');
+assert.equal(snapshot(),unchanged);
+for(const id of ['G1','G2']){
+ const result=guarded(id,id+'-PASS');
+ assert.deepEqual(JSON.parse(result).effects,{credit:{state:'reviewed'}});
+ assert.equal(guarded(id,id+'-PASS'),result);
+}
+const accepted=snapshot();
+guarded('G1','AFTER','P1','B1','GUARD_FAILED');
+assert.equal(snapshot(),accepted);
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='review_predicates';"),'2');
+assert.equal(sql("SELECT available FROM cash_pool WHERE id='P2';"),'100000');
+console.log('BOUNDED_BOOLEAN_PREDICATES_PASS (real TypeSpec, both adapters emit, PostgreSQL nested AND/OR/NOT, fail-closed shape and profile, link/scope denial, no rejected mutation, replay)');
