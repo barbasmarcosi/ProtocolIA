@@ -52,3 +52,7 @@ test("projection dataflow selects its real dependent projection witness without 
 test("native written effect flow selects only atomic capability and its unit coverage",()=>{
  selected(["packages/adapters/atomic-command.mjs","scripts/vnext/probe-atomic-command-composition.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic"]);
 });
+
+test("contractual written effect flow selects real runtime and atomic witnesses",()=>{
+ selected(["packages/adapters/atomic-command.mjs","examples/vnext/measurement-effect-flow/contracts/main.tsp","examples/vnext/measurement-effect-flow/tspconfig.yaml","scripts/vnext/probe-measurement-effect-flow-http.mjs","scripts/vnext/probe-atomic-command-composition.mjs",".github/workflows/integration.yml","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic"]);
+});
