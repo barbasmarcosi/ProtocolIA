@@ -1,7 +1,7 @@
 name: integration
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
     inputs:
       full:
@@ -29,6 +29,7 @@ jobs:
       cocome: ${{ steps.select.outputs.cocome }}
       external: ${{ steps.select.outputs.external }}
       details: ${{ steps.select.outputs.details }}
+      semantic: ${{ steps.select.outputs.semantic }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -1138,11 +1139,45 @@ jobs:
       - run: npx playwright install --with-deps chromium
       - run: node scripts/vnext/run-credit-replay-disposable.mjs "${{ runner.temp }}/credit-replay"
 
+  semantic-operation-input-runtime:
+    needs: [scope]
+    if: ${{ needs.scope.outputs.semantic != 'none' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run original frozen API acceptance
+        run: |
+          npm ci
+          node experiments/five-system-holdout/probe-coffee-round1.mjs "${RUNNER_TEMP}/coffee-round1" "${RUNNER_TEMP}/coffee-report" ${{ matrix.target }}
+      - name: Verify generated collection lifecycle and cross-operation invariants
+        run: node experiments/five-system-holdout/probe-owned-collection-http.mjs "${RUNNER_TEMP}/coffee-round1" ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semantic-operation-input-${{ matrix.target }}
+          path: ${{ runner.temp }}/coffee-report
+          if-no-files-found: warn
+
   integration-gate:
     name: integration-gate
     runs-on: ubuntu-latest
     if: ${{ always() }}
-    needs: [scope, credit-replay-runtime, credit-repayment-native, credit-repayment-runtime, credit-foundation-oracle, credit-foundation-foundation, credit-foundation-exact-table, credit-append-native, credit-append-runtime, credit-composed-native, credit-composed-runtime, workshop-receipts-real-payment-guard, workshop-lines-generated-itemized-acceptance, workshop-lines-verified-source-bundle, security-jwt-real-human-jwt-postgres, security-rls-candidate-role-rls-real-postgres, security-p2-strict-grammar, security-p2-generated-runtime, security-r2-signature-and-boundary, security-r2-typed-state-review-independent-e2e, provider-cross-language-envelope-and-generated-app, cocome-cocome-enterprise-integrated, external-inventory, open311-holdout, details-versioned-versioned-document, details-append-bounded-append]
+    needs: [scope, semantic-operation-input-runtime, credit-replay-runtime, credit-repayment-native, credit-repayment-runtime, credit-foundation-oracle, credit-foundation-foundation, credit-foundation-exact-table, credit-append-native, credit-append-runtime, credit-composed-native, credit-composed-runtime, workshop-receipts-real-payment-guard, workshop-lines-generated-itemized-acceptance, workshop-lines-verified-source-bundle, security-jwt-real-human-jwt-postgres, security-rls-candidate-role-rls-real-postgres, security-p2-strict-grammar, security-p2-generated-runtime, security-r2-signature-and-boundary, security-r2-typed-state-review-independent-e2e, provider-cross-language-envelope-and-generated-app, cocome-cocome-enterprise-integrated, external-inventory, open311-holdout, details-versioned-versioned-document, details-append-bounded-append]
     steps:
       - name: Require every selected job to pass
         env:
@@ -1150,7 +1185,7 @@ jobs:
         run: |
           node - <<'NODE'
           const results = JSON.parse(process.env.RESULTS);
-          const required = [{"id":"credit-replay-runtime","group":"credit","level":"smoke"},{"id":"credit-repayment-native","group":"credit","level":"smoke"},{"id":"credit-repayment-runtime","group":"credit","level":"smoke"},{"id":"credit-foundation-oracle","group":"credit","level":"full"},{"id":"credit-foundation-foundation","group":"credit","level":"full"},{"id":"credit-foundation-exact-table","group":"credit","level":"smoke"},{"id":"credit-append-native","group":"credit","level":"smoke"},{"id":"credit-append-runtime","group":"credit","level":"full"},{"id":"credit-composed-native","group":"credit","level":"smoke"},{"id":"credit-composed-runtime","group":"credit","level":"smoke"},{"id":"workshop-receipts-real-payment-guard","group":"workshop","level":"full"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop","level":"smoke"},{"id":"workshop-lines-verified-source-bundle","group":"workshop","level":"full"},{"id":"security-jwt-real-human-jwt-postgres","group":"security","level":"full"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security","level":"smoke"},{"id":"security-p2-strict-grammar","group":"security","level":"smoke"},{"id":"security-p2-generated-runtime","group":"security","level":"smoke"},{"id":"security-r2-signature-and-boundary","group":"security","level":"full"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security","level":"full"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider","level":"smoke"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome","level":"smoke"},{"id":"external-inventory","group":"external","level":"smoke"},{"id":"open311-holdout","group":"external","level":"full"},{"id":"details-versioned-versioned-document","group":"details","level":"full"},{"id":"details-append-bounded-append","group":"details","level":"smoke"}];
+          const required = [{"id":"semantic-operation-input-runtime","group":"semantic","level":"smoke"},{"id":"credit-replay-runtime","group":"credit","level":"smoke"},{"id":"credit-repayment-native","group":"credit","level":"smoke"},{"id":"credit-repayment-runtime","group":"credit","level":"smoke"},{"id":"credit-foundation-oracle","group":"credit","level":"full"},{"id":"credit-foundation-foundation","group":"credit","level":"full"},{"id":"credit-foundation-exact-table","group":"credit","level":"smoke"},{"id":"credit-append-native","group":"credit","level":"smoke"},{"id":"credit-append-runtime","group":"credit","level":"full"},{"id":"credit-composed-native","group":"credit","level":"smoke"},{"id":"credit-composed-runtime","group":"credit","level":"smoke"},{"id":"workshop-receipts-real-payment-guard","group":"workshop","level":"full"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop","level":"smoke"},{"id":"workshop-lines-verified-source-bundle","group":"workshop","level":"full"},{"id":"security-jwt-real-human-jwt-postgres","group":"security","level":"full"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security","level":"smoke"},{"id":"security-p2-strict-grammar","group":"security","level":"smoke"},{"id":"security-p2-generated-runtime","group":"security","level":"smoke"},{"id":"security-r2-signature-and-boundary","group":"security","level":"full"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security","level":"full"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider","level":"smoke"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome","level":"smoke"},{"id":"external-inventory","group":"external","level":"smoke"},{"id":"open311-holdout","group":"external","level":"full"},{"id":"details-versioned-versioned-document","group":"details","level":"full"},{"id":"details-append-bounded-append","group":"details","level":"smoke"}];
           if (results.scope.result !== 'success') throw Error('Scope selection failed');
           for (const {id,group,level} of required) {
             const selected = results.scope.outputs[group];
