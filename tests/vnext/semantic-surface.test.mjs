@@ -84,14 +84,19 @@ test("IR ownership is neutral, legacy adapter retains type-only compatibility", 
   assert.ok(!adapter.statements.some(n => ts.isInterfaceDeclaration(n) &&
     n.name.text.startsWith("Ir")));
   const reexport = only(adapter.statements.filter(n => ts.isExportDeclaration(n) &&
-    n.moduleSpecifier?.text === "@protocolia/domain"), "legacy type reexport");
+    n.moduleSpecifier?.text === "@protocolia/domain/ir"), "legacy type reexport");
   assert.ok(reexport.isTypeOnly);
   const compiler = parse("../../packages/compiler/src/index.ts");
   const imports = compiler.statements.filter(ts.isImportDeclaration);
   const from = name => only(imports.filter(n => n.moduleSpecifier.text === name), name);
-  const domain = from("@protocolia/domain").importClause.namedBindings;
+  const irImport = from("@protocolia/domain/ir").importClause;
+  assert.ok(irImport.isTypeOnly);
+  const domain = irImport.namedBindings;
   assert.ok(ts.isNamedImports(domain));
-  const types = domain.elements.filter(n => n.isTypeOnly).map(n => n.name.text).sort();
+  const types = domain.elements.map(n => n.name.text).sort();
+  const packageJson = JSON.parse(readFileSync(new URL("../../packages/contracts/package.json", import.meta.url), "utf8"));
+  assert.equal(packageJson.exports["./ir"].types, "./dist/ir.d.ts");
+  assert.equal(packageJson.exports["./ir"].default, "./dist/ir.js");
   assert.deepEqual(types, ["IrDocument", "IrEntity", "IrField", "IrOperation"]);
   const projection = from("@protocolia/jhipster").importClause.namedBindings;
   assert.ok(ts.isNamedImports(projection));

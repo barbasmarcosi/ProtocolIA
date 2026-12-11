@@ -23,3 +23,9 @@ generator source identities, nor prove byte equality of every possible app.
 Do not claim passing results until CI finishes. The next step is extracting
 an explicit composition/guard inventory and evaluating a reusable predicate
 or command primitive; do not relax safety guards to simplify the architecture.
+
+Initial candidate failed TypeScript build (quality 48692047080, research
+48692056540): importing the domain root from JHipster pulled TypeSpec's
+language-server declarations into a previously independent typecheck.
+Use an explicit dependency-free @protocolia/domain/ir subpath instead of
+weakening strict typechecking or introducing new dependencies. CI pending.

@@ -2,8 +2,8 @@
  * Adapter projection from the technology-neutral ProtocolIA IR.
  * A JDL entity is ONLY a persistence/CRUD scaffold, not a faithful HTTP/domain app.
  */
-import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain";
-export type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain";
+import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
+export type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
 
 export interface AdapterDecision {
   adapter: "jhipster-spring";
