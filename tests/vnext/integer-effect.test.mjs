@@ -176,3 +176,26 @@ test("compare-state expectations are complete, typed and evaluated under locks b
  reject(x=>x.concurrency.expectations[0].sql="true");
  reject(x=>x.version="atomic-command/v0");
 });
+
+test("monotonic revision policy reserves and increments one counter per written row",()=>{
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},{name:"revision",type:"int",min:"0",max:"2147483647"}]}));
+ const literal={op:"integer",value:"1"};
+ const spec={version:"atomic-effect-flow/v1",name:"revision_flow",parameters:[...resources.map(r=>({name:r.parameter,type:"id"})),...resources.map(r=>({name:"expect_"+r.alias,type:"int",min:"0",max:"100"})),...resources.map(r=>({name:"rev_"+r.alias,type:"int",min:"0",max:"2147483647"}))],resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ concurrency:{mode:"compare-state-and-revision",expectations:resources.map(r=>({row:r.alias,field:"units",parameter:"expect_"+r.alias})),revisions:resources.map(r=>({row:r.alias,field:"revision",parameter:"rev_"+r.alias}))}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.includes('r_source."revision"=v_rev_source'));
+ assert.ok(p.ddl.includes('REVISION_EXHAUSTED'));
+ assert.ok(p.ddl.includes('"revision"=next_'));
+ assert.ok(p.ddl.includes('SELECT * INTO w_source'));
+ const reverse=structuredClone(spec);reverse.concurrency.revisions.reverse();assert.equal(compileAtomicCommand(reverse).ddl,p.ddl);
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.concurrency.revisions.pop());
+ reject(x=>x.concurrency.revisions[1]=x.concurrency.revisions[0]);
+ reject(x=>x.concurrency.revisions[0].field="units");
+ reject(x=>x.concurrency.revisions[0].parameter="rev_sink");
+ reject(x=>x.parameters.find(p=>p.name==="rev_source").max="100");
+ reject(x=>x.resources[0].fields[1].max="2147483646");
+ reject(x=>x.effects.push({row:"source",field:"revision",value:literal}));
+ reject(x=>x.concurrency.mode="compare-state");
+});

@@ -18,12 +18,14 @@ namespace Measurement {
   @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
   @reference("Site","restrict") @minLength(1) @maxLength(40) site:string;
   @minValue(0) @maxValue(20) units:int32;
+  @minValue(0) @maxValue(2147483647) revision:int32;
  }
  @entity model Meter {
   @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
   @reference("Site","restrict") @minLength(1) @maxLength(40) site:string;
   @reference("Aggregate","restrict") @minLength(1) @maxLength(40) summary:string;
   @minValue(0) @maxValue(100) units:int32;
+  @minValue(0) @maxValue(2147483647) revision:int32;
  }
  model SitePage {items:Site[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/sites/{id}") @get @behavior("get","Site") @capability("sites.read")
@@ -47,8 +49,10 @@ namespace Measurement {
   @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) delta:string;
   @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) expected_source:string;
   @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) expected_sink:string;
+  @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) revision_source:string;
+  @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) revision_sink:string;
  }
- model UnitsEffect {@minLength(1) @maxLength(40) units:string;}
+ model UnitsEffect {@minLength(1) @maxLength(40) units:string; @minLength(1) @maxLength(40) revision:string;}
  model Effects {producer:UnitsEffect;consumer:UnitsEffect;}
  model Result {
   @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string;
@@ -56,7 +60,7 @@ namespace Measurement {
   effects:Effects;
  }
  @route("/api/record-measurement") @post @behavior("atomicCommand","Meter") @capability("measurements.command")
- @atomicCommand("{\"version\":\"atomic-command/effect-flow-v1\",\"name\":\"record_measurement\",\"scopeEntity\":\"Site\",\"parameters\":[{\"name\":\"meter_id\",\"type\":\"id\"},{\"name\":\"summary_id\",\"type\":\"id\"},{\"name\":\"delta\",\"type\":\"int\",\"min\":\"1\",\"max\":\"20\"},{\"name\":\"expected_source\",\"type\":\"int\",\"min\":\"0\",\"max\":\"100\"},{\"name\":\"expected_sink\",\"type\":\"int\",\"min\":\"0\",\"max\":\"20\"}],\"resources\":[{\"alias\":\"producer\",\"entity\":\"Meter\",\"scope\":\"site\",\"parameter\":\"meter_id\",\"fields\":[\"summary\",\"units\"]},{\"alias\":\"consumer\",\"entity\":\"Aggregate\",\"scope\":\"site\",\"parameter\":\"summary_id\",\"fields\":[\"units\"]}],\"links\":[{\"from\":\"producer\",\"field\":\"summary\",\"to\":\"consumer\"}],\"guards\":[{\"op\":\"gte\",\"a\":{\"op\":\"param\",\"name\":\"delta\"},\"b\":{\"op\":\"integer\",\"value\":\"1\"}}],\"effects\":[{\"row\":\"producer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"param\",\"name\":\"delta\"}}},{\"row\":\"consumer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"effect_result\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"}}}],\"postconditions\":[{\"op\":\"lte\",\"a\":{\"op\":\"final_field\",\"row\":\"consumer\",\"field\":\"units\"},\"b\":{\"op\":\"integer\",\"value\":\"15\"}},{\"op\":\"eq\",\"a\":{\"op\":\"final_field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"add\",\"a\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"param\",\"name\":\"delta\"}}}],\"concurrency\":{\"mode\":\"compare-state\",\"expectations\":[{\"row\":\"producer\",\"field\":\"units\",\"parameter\":\"expected_source\"},{\"row\":\"consumer\",\"field\":\"units\",\"parameter\":\"expected_sink\"}]}}")
+ @atomicCommand("{\"version\":\"atomic-command/effect-flow-v1\",\"name\":\"record_measurement\",\"scopeEntity\":\"Site\",\"parameters\":[{\"name\":\"meter_id\",\"type\":\"id\"},{\"name\":\"summary_id\",\"type\":\"id\"},{\"name\":\"delta\",\"type\":\"int\",\"min\":\"-20\",\"max\":\"20\"},{\"name\":\"expected_source\",\"type\":\"int\",\"min\":\"0\",\"max\":\"100\"},{\"name\":\"expected_sink\",\"type\":\"int\",\"min\":\"0\",\"max\":\"20\"},{\"name\":\"revision_source\",\"type\":\"int\",\"min\":\"0\",\"max\":\"2147483647\"},{\"name\":\"revision_sink\",\"type\":\"int\",\"min\":\"0\",\"max\":\"2147483647\"}],\"resources\":[{\"alias\":\"producer\",\"entity\":\"Meter\",\"scope\":\"site\",\"parameter\":\"meter_id\",\"fields\":[\"summary\",\"units\",\"revision\"]},{\"alias\":\"consumer\",\"entity\":\"Aggregate\",\"scope\":\"site\",\"parameter\":\"summary_id\",\"fields\":[\"units\",\"revision\"]}],\"links\":[{\"from\":\"producer\",\"field\":\"summary\",\"to\":\"consumer\"}],\"guards\":[{\"op\":\"ne\",\"a\":{\"op\":\"param\",\"name\":\"delta\"},\"b\":{\"op\":\"integer\",\"value\":\"0\"}}],\"effects\":[{\"row\":\"producer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"param\",\"name\":\"delta\"}}},{\"row\":\"consumer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"effect_result\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"}}}],\"postconditions\":[{\"op\":\"lte\",\"a\":{\"op\":\"final_field\",\"row\":\"consumer\",\"field\":\"units\"},\"b\":{\"op\":\"integer\",\"value\":\"15\"}},{\"op\":\"eq\",\"a\":{\"op\":\"final_field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"add\",\"a\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"param\",\"name\":\"delta\"}}}],\"concurrency\":{\"mode\":\"compare-state-and-revision\",\"expectations\":[{\"row\":\"producer\",\"field\":\"units\",\"parameter\":\"expected_source\"},{\"row\":\"consumer\",\"field\":\"units\",\"parameter\":\"expected_sink\"}],\"revisions\":[{\"row\":\"producer\",\"field\":\"revision\",\"parameter\":\"revision_source\"},{\"row\":\"consumer\",\"field\":\"revision\",\"parameter\":\"revision_sink\"}]}}")
  op recordMeasurement(@body input:Input):Result | Invalid | Unauthenticated | Forbidden | Missing | Conflict;
  @route("/health") @get @behavior("health","Site") @capability("public")
  op health():Health;
