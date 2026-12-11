@@ -265,6 +265,42 @@ strictCall('ALREADY_COMMITTED');assert.equal(revSnapshot(),strictFinal);
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='STRICT'"),'1');
 console.log('DECLARED_IDEMPOTENCY_NATIVE_PASS: key collision, JSON equivalence, failed key release, seal verification, replay and conflict modes');
 console.log('MONOTONIC_REVISION_NATIVE_PASS: real ABA, stale rejection, no wrap, immutable retry');
+// Domain-neutral concurrent sibling writes without compare-state or revision
+// policy, so aggregate rejection is attributable to the invariant itself.
+const aggregateSpec={version:'atomic-effect-flow/v1',name:'sibling_sum',
+ parameters:[{name:'child_id',type:'id'},{name:'parent_id',type:'id'}],
+ resources:[
+  {alias:'child',table:'z_sum_child',key:'id',scope:'scope',parameter:'child_id',fields:[{name:'parent_id',type:'id'},{name:'units',type:'int',min:'0',max:'100'}]},
+  {alias:'parent',table:'a_sum_parent',key:'id',scope:'scope',parameter:'parent_id',fields:[{name:'units',type:'int',min:'0',max:'100'}]}
+ ],
+ guards:[{op:'eq',a:I(1),b:I(1)}],
+ effects:[{row:'child',field:'units',value:{op:'add',a:{op:'field',row:'child',field:'units'},b:I(3)}},{row:'parent',field:'units',value:{op:'sub',a:{op:'effect_result',row:'child',field:'units'},b:{op:'effect_result',row:'child',field:'units'}}}],
+ idempotency:{identity:'scope-command',equivalence:'actor-operation-payload',onRepeat:'replay',onFailure:'release'},
+ collectionInvariants:[{kind:'sum',child:'child',parent:'parent',reference:'parent_id',field:'units',maxRows:4,min:'0',max:'15'}]};
+sql("CREATE TABLE a_sum_parent(id text PRIMARY KEY,scope text NOT NULL,units numeric NOT NULL); CREATE TABLE z_sum_child(id text PRIMARY KEY,scope text NOT NULL,parent_id text NOT NULL REFERENCES a_sum_parent(id),units numeric NOT NULL); INSERT INTO a_sum_parent VALUES ('P','B1',0),('Q','B1',0); INSERT INTO z_sum_child VALUES ('C1','B1','P',5),('C2','B1','P',5),('C3','B2','P',99); INSERT INTO z_sum_child SELECT 'CAP'||i,'B1','Q',0 FROM generate_series(1,5)i;"+compileAtomicCommand(aggregateSpec).ddl);
+const aggregateCall=(key,child,parent)=>"SELECT public.pia_cmd_sibling_sum('B1','CLERK','"+key+"','"+JSON.stringify({child_id:child,parent_id:parent})+"'::jsonb);";
+const aggSnap=()=>sql("SELECT jsonb_build_object('children',(SELECT jsonb_agg(t ORDER BY id) FROM z_sum_child t),'parents',(SELECT jsonb_agg(t ORDER BY id) FROM a_sum_parent t),'outcomes',(SELECT COALESCE(jsonb_agg(t ORDER BY command_key),'[]'::jsonb) FROM pia_atomic_command_outcome t WHERE operation='sibling_sum'))::text;");
+const aggBefore=aggSnap();
+sql(aggregateCall('BAD-LINK','C1','Q'),'GUARD_FAILED');
+sql(aggregateCall('OVER-ROWS','CAP1','Q'),'COLLECTION_INVARIANT_FAILED');
+sql("BEGIN ISOLATION LEVEL REPEATABLE READ; "+aggregateCall('BAD-ISO','C1','P'),'UNSUPPORTED_ISOLATION');
+assert.equal(aggSnap(),aggBefore);
+function aggregateRace(key,child){
+ return new Promise((resolve,reject)=>{
+  const p=spawn('psql',args,{stdio:['pipe','pipe','pipe']});
+  let out='',err='';const timer=setTimeout(()=>{p.kill('SIGKILL');reject(Error('aggregate race timeout'));},30000);
+  p.stdout.on('data',s=>out+=s);p.stderr.on('data',s=>err+=s);
+  p.on('error',e=>{clearTimeout(timer);reject(e);});
+  p.on('close',code=>{clearTimeout(timer);resolve({code,out,err});});
+  p.stdin.end(aggregateCall(key,child,'P')+'\n');
+ });
+}
+const aggRace=await Promise.all([aggregateRace('SUM-1','C1'),aggregateRace('SUM-2','C2')]);
+assert.equal(aggRace.filter(x=>x.code===0).length,1);
+assert.match(aggRace.find(x=>x.code!==0).err,/COLLECTION_INVARIANT_FAILED/);
+assert.equal(sql("SELECT sum(units) FROM z_sum_child WHERE scope='B1' AND parent_id='P'"),'13');
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='sibling_sum'"),'1');
+console.log('SCOPED_COLLECTION_INVARIANT_NATIVE_PASS: concurrent distinct children, aggregate rollback, bounded rows, relationship and isolation denial');
 const measurementSource=readFileSync(resolve('examples/vnext/measurement-effect-flow/contracts/main.tsp'),'utf8');
 const measurement=compile(measurementSource);
 validateIr(measurement.ir);
@@ -309,6 +345,13 @@ rejectFlow(x=>x.idempotency.equivalence='payload-only');
 rejectFlow(x=>x.idempotency.onRepeat='execute');
 rejectFlow(x=>x.idempotency.onFailure='reserve');
 rejectFlow(x=>x.idempotency.ttl=60);
+rejectFlow(x=>delete x.idempotency);
+rejectFlow(x=>x.collectionInvariants[0].reference='site');
+rejectFlow(x=>x.collectionInvariants[0].child='consumer');
+rejectFlow(x=>x.collectionInvariants[0].field='summary');
+rejectFlow(x=>x.collectionInvariants[0].maxRows=101);
+rejectFlow(x=>x.collectionInvariants[0].min='16');
+rejectFlow(x=>x.collectionInvariants.push(x.collectionInvariants[0]));
 const strictLogical=structuredClone(logical);strictLogical.idempotency.onRepeat='conflict';
 const strictContract=compile(measurementSource.replace(JSON.stringify(JSON.stringify(logical)),JSON.stringify(JSON.stringify(strictLogical))));
 validateIr(strictContract.ir);
