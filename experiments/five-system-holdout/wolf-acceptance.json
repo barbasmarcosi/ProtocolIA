@@ -1,0 +1,230 @@
+{
+  "scope": "WolfScheduler UC1–UC10",
+  "notes": "Source-derived grouped acceptance inventory. Desktop interactions evaluated separately; HTTP is candidate transport. Only all criteria passing can approve complete system.",
+  "criteria": [
+    {
+      "id": "UC1.import",
+      "uc": "UC1",
+      "channel": "api",
+      "intent": "Valid catalog rows loaded, invalid rows skipped, arranged courses preserved.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC1.file",
+      "uc": "UC1",
+      "channel": "browser",
+      "intent": "Missing file prompts retry or exit; valid catalog available on start.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC2.rename",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Change title and preserve schedule.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC2.empty",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Empty title accepted.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC2.ui",
+      "uc": "UC2",
+      "channel": "browser",
+      "intent": "Title change shown in interface.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC3.detail",
+      "uc": "UC3",
+      "channel": "api",
+      "intent": "Selected catalog course displays exact metadata, including arranged time.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC3.ui",
+      "uc": "UC3",
+      "channel": "browser",
+      "intent": "Selection displays course details.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC4.add",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Add a catalog course, retain exact canonical details.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC4.duplicate",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Same course name in another section rejected; state unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC4.conflict",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Inclusive endpoint conflict and shared-day conflict rejected for course/event and course/course; distinct day permitted.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC4.arranged",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Arranged course added without meeting conflict.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC4.ui",
+      "uc": "UC4",
+      "channel": "browser",
+      "intent": "Selection, add and errors as specified.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC5.remove",
+      "uc": "UC5",
+      "channel": "api",
+      "intent": "Remove selected scheduled course only.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC5.ui",
+      "uc": "UC5",
+      "channel": "browser",
+      "intent": "Removal reflected in schedule.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.add",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Valid event with title, days, times and details added.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.duplicate",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Duplicate title rejected; state unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.conflict",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Overlapping event/event and event/course rejected including touching inclusive endpoints.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.times",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Invalid hour/minute and reversed interval rejected; single-minute event accepted.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.days",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Invalid and duplicate day codes rejected.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC6.ui",
+      "uc": "UC6",
+      "channel": "browser",
+      "intent": "Event creation, validation and schedule display.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC7.remove",
+      "uc": "UC7",
+      "channel": "api",
+      "intent": "Remove selected event only.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC7.ui",
+      "uc": "UC7",
+      "channel": "browser",
+      "intent": "Removal reflected in schedule.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC8.reset",
+      "uc": "UC8",
+      "channel": "api",
+      "intent": "Reset removes all scheduled courses and events, restores default title, preserves catalog.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC8.ui",
+      "uc": "UC8",
+      "channel": "browser",
+      "intent": "Reset displays empty schedule and default title.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC9.final",
+      "uc": "UC9",
+      "channel": "api",
+      "intent": "Final schedule contains full course and event details and exact total credits.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC9.ui",
+      "uc": "UC9",
+      "channel": "browser",
+      "intent": "Final schedule view and return.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC10.export",
+      "uc": "UC10",
+      "channel": "api",
+      "intent": "Export exact mixed CSV rows for scheduled courses/events without extra items.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    },
+    {
+      "id": "UC10.file",
+      "uc": "UC10",
+      "channel": "browser",
+      "intent": "Save file, retry on failure and cancel without mutation.",
+      "source": "https://courses.csc.ncsu.edu/csc216/wolf-scheduler/ws-requirements/",
+      "sourceSha256": "1b3453b9dbe7c7d941ab37e741d59e8a36852054d8573c3904cbb08ad874fe80"
+    }
+  ]
+}

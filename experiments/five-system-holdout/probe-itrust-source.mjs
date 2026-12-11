@@ -1,0 +1,15 @@
+import assert from 'node:assert/strict';
+import {readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {createHash} from 'node:crypto';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+const [root,out]=process.argv.slice(2);
+const revision='e8b26efce9bfc08c65150640f08fdeddcc08a96f';
+assert.equal(spawnSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).stdout.trim(),revision);
+const base='iTrust2/src/test/resources/edu/ncsu/csc/itrust/cucumber';
+const features=readdirSync(join(root,base)).filter(x=>x.endsWith('.feature')).sort().map(x=>base+'/'+x);
+assert.equal(features.length,11);
+const paths=['docs/Requirements.md',...Array.from({length:14},(_,i)=>'docs/UC'+(i+1)+'.md'),...features];
+const items=paths.map(path=>{const bytes=readFileSync(join(root,path));const s=bytes.toString('utf8');return {path,sha256:createHash('sha256').update(bytes).digest('hex'),scenarioDeclarations:path.endsWith('.feature')?[...s.matchAll(/^\s*Scenario(?: Outline)?:/gm)].length:undefined,status:'NOT_RUN'};});
+const result={system:'itrust',revision,useCases:14,featureFiles:11,scenarioDeclarations:items.reduce((n,x)=>n+(x.scenarioDeclarations??0),0),files:items,externalAcceptance:'NOT_RUN',fullSystem:'NOT_APPROVED',note:'Original Cucumber/Selenium steps target reference UI; no adapter or generated full candidate yet. Counts are scenario declarations, not expanded examples.'};
+writeFileSync(join(out,'itrust-external-inventory.json'),JSON.stringify(result,null,2)+'\n');console.log('ITRUST_SOURCE_INVENTORY '+JSON.stringify({useCases:result.useCases,featureFiles:result.featureFiles,scenarioDeclarations:result.scenarioDeclarations,externalAcceptance:result.externalAcceptance}));

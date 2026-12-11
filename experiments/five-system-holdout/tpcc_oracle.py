@@ -1,0 +1,35 @@
+"""Pure independent selected TPC-C 5.11 clause witnesses. Not an implementation.
+Integer cents and integer quantities; no generator imports or database side effects.
+"""
+def stock_after(quantity, ordered):
+    if type(quantity) is not int or type(ordered) is not int or not 0 <= quantity <= 100 or not 1 <= ordered <= 10:
+        raise ValueError("bounded witness input")
+    return quantity - ordered if quantity >= ordered + 10 else quantity - ordered + 91
+
+def customer_by_last_name(customers, last_name):
+    """2.5/2.6: ascending first name; lower middle when count is even."""
+    matches = sorted((c for c in customers if c["last"] == last_name), key=lambda c: (c["first"],c["id"]))
+    if not matches: raise ValueError("no customer")
+    return matches[(len(matches)-1)//2]["id"]
+
+def low_stock_count(next_order, order_lines, stock, threshold):
+    """2.8: distinct items in district's last twenty orders; local warehouse stock."""
+    if type(threshold) is not int or not 10 <= threshold <= 20: raise ValueError("threshold")
+    ids={item for order,item in order_lines if next_order-20 <= order < next_order}
+    return sum(stock[i] < threshold for i in ids)
+
+def order_status(customer, orders, lines):
+    """2.6: latest order for selected customer, not globally latest."""
+    matching=[o for o in orders if o["customer"]==customer]
+    if not matching:return None,[]
+    latest=max(matching,key=lambda o:o["number"])
+    return latest["number"], sorted((line for line in lines if line["order"]==latest["number"]),key=lambda l:l["number"])
+
+def delivery_plan(districts, new_orders):
+    """2.7: lowest order number per district, skip empty districts."""
+    return [(d,min(new_orders[d])) for d in districts if new_orders.get(d)]
+
+def payment_after(warehouse_ytd,district_ytd,balance,ytd_payment,payment_count,amount):
+    """2.5: independent monetary state deltas in integer cents."""
+    if type(amount) is not int or not 100 <= amount <= 500000:raise ValueError("payment bound")
+    return warehouse_ytd+amount,district_ytd+amount,balance-amount,ytd_payment+amount,payment_count+1

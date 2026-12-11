@@ -1,0 +1,246 @@
+{
+  "scope": "CoffeeMaker 2.0 UC1–UC7",
+  "notes": "Independent source-derived grouped assertions; not instructor tests; browser checks pending implementation. No full approval unless every criterion passes. Refund representation is a project API binding, not source wire.",
+  "criteria": [
+    {
+      "id": "UC1.menu",
+      "uc": "UC1",
+      "channel": "browser",
+      "intent": "All six actions visible and navigate to the intended forms; successful return to main menu.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.create",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Create a named positive-price recipe with two existing ingredients; read back exact amounts.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.duplicate",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Duplicate recipe name rejected with original recipe unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.price",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Zero, negative, fractional and nonnumeric price rejected.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.units",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Zero, negative, fractional and nonnumeric ingredient amounts rejected.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.empty",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "No ingredients rejected; no header or lines persisted.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.limit",
+      "uc": "UC2",
+      "channel": "api",
+      "intent": "Three recipes accepted; fourth rejected and count stays three.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC2.form",
+      "uc": "UC2",
+      "channel": "browser",
+      "intent": "Add two ingredient selections, remove one, edit amounts; invalid submissions stay in form with errors.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC3.multi",
+      "uc": "UC3",
+      "channel": "api",
+      "intent": "Delete two selected recipes; unselected recipe remains.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC3.stale",
+      "uc": "UC3",
+      "channel": "api",
+      "intent": "Second user attempts deletion of already removed recipe; rejected and current list is consistent.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC3.form",
+      "uc": "UC3",
+      "channel": "browser",
+      "intent": "Multiple selection, confirmation, success/menu, stale deletion refresh and error.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.edit",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Existing recipe retains its identity; edit price, remove existing ingredient, add another and change remaining amount.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.invalidPrice",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Reject invalid price; original price and composition unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.invalidUnits",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Reject invalid units; original price and composition unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.empty",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Reject empty composition; original state unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.stale",
+      "uc": "UC4",
+      "channel": "api",
+      "intent": "Edit after concurrent deletion fails; does not resurrect recipe.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC4.form",
+      "uc": "UC4",
+      "channel": "browser",
+      "intent": "Prefill current values; allow selection, edits and errors; stale refresh and success return.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC5.add",
+      "uc": "UC5",
+      "channel": "api",
+      "intent": "Add inventory to multiple ingredients; exact quantities increase.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC5.atomic",
+      "uc": "UC5",
+      "channel": "api",
+      "intent": "One invalid amount in a multi-ingredient update rejects entire update; no ingredient changes.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC5.form",
+      "uc": "UC5",
+      "channel": "browser",
+      "intent": "Show current amounts; add and return; invalid submission stays in form.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.success",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Valid purchase removes exact recipe ingredient amounts and returns exact change.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.exact",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Exact payment gives zero change; correct stock deduction.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.stock",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Insufficient stock rejects purchase; stock unchanged; payment returned.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.payment",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Insufficient money rejects purchase; stock unchanged; payment returned.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.invalid",
+      "uc": "UC6",
+      "channel": "api",
+      "intent": "Nonnumeric or fractional payment rejects purchase; stock unchanged; numeric payment returned.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC6.form",
+      "uc": "UC6",
+      "channel": "browser",
+      "intent": "Select beverage, enter money, success/change and menu; error, refund and stay on purchase page.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC7.add",
+      "uc": "UC7",
+      "channel": "api",
+      "intent": "Add named ingredient with positive integer inventory; retrieve exact quantity.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC7.duplicate",
+      "uc": "UC7",
+      "channel": "api",
+      "intent": "Duplicate ingredient rejected with existing quantity unchanged.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC7.invalid",
+      "uc": "UC7",
+      "channel": "api",
+      "intent": "Invalid units rejected and ingredient not created.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    },
+    {
+      "id": "UC7.form",
+      "uc": "UC7",
+      "channel": "browser",
+      "intent": "Add ingredient repeatedly, show errors, return to menu.",
+      "source": "https://courses.csc.ncsu.edu/csc326/onboarding/requirements-updated/",
+      "sourceSha256": "c52bc1d924bbc1b2b33f22fbc3a1d86e8d00903346286585f5234c6d5baefadf"
+    }
+  ]
+}

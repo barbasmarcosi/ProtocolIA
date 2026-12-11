@@ -1,0 +1,11 @@
+import assert from 'node:assert/strict';
+import {readFileSync,writeFileSync} from 'node:fs';
+import {spawnSync} from 'node:child_process';
+import {join} from 'node:path';
+const out=process.argv[2],root='examples/vnext/tpcc-holdout',tsp=readFileSync(join(root,'contracts/main.tsp'),'utf8');
+assert.equal([...tsp.matchAll(/@entity\b/g)].length,9);assert.equal([...tsp.matchAll(/@route\b/g)].length,5);
+const start=Date.now(),r=spawnSync('node_modules/.bin/tsp',['compile',root],{encoding:'utf8',timeout:120000,maxBuffer:8*1024*1024});
+if(r.error)throw r.error;
+const log=r.stdout+r.stderr;writeFileSync(join(out,'tpcc-compile.log'),log);
+const result={system:'tpcc',entities:9,transactions:5,fullTableLayouts:false,semanticBindings:false,compilerExit:r.status,elapsedMs:Date.now()-start,fullSystem:'NOT_APPROVED',runtime:'not run',diagnostics:log.replace(/\x1b\[[0-9;]*m/g,'').split('\n').filter(x=>/error/i.test(x)).slice(0,80)};
+writeFileSync(join(out,'tpcc-round0.json'),JSON.stringify(result,null,2)+'\n');console.log('TPCC_ROUND0 '+JSON.stringify(result));
