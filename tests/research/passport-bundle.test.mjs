@@ -200,3 +200,22 @@ test("portable Passport seals the transitive replay dependency even for legacy a
  writeFileSync(join(app,path),readFileSync(join(app,path),"utf8")+"\n// drift\n");
  assert.throws(()=>verifyApp(app),/Managed files modified/);
 }));
+
+test("portable batch verifier contains checked planner and rejects unsafe IR",()=>fixture(({app,options})=>{
+ const contract=ir(),product=contract.entities[0];
+ Object.assign(product.fields[0],{minLength:1,maxLength:40});
+ Object.assign(product.fields[1],{unique:false,max:100});
+ contract.operations[0].statuses=[201,400,401,403,409];
+ contract.operations.push({name:"replenish",entity:"Product",method:"POST",path:"/api/replenish",capability:"product.write",statuses:[200,400,401,403,409],
+  behavior:{kind:"atomicBatchIncrement",field:"quantity",input:"rows",batchIncrement:{key:"sku",amount:"delta",maxRows:20,amountMax:100}}});
+ const irPath=join(app,"protocolia-contract-ir.json");writeFileSync(irPath,JSON.stringify(contract));
+ bundlePassport(app,options);const seal=sealApp(app);verifyApp(app);
+ const dep="protocolia-passport-runtime/batch-increment.mjs";
+ assert.ok(seal.files[dep]);assert.deepEqual(readFileSync(join(app,dep)),readFileSync(resolve("packages/adapters/batch-increment.mjs")));
+ const run=()=>spawnSync(process.execPath,["protocolia-passport-verify.mjs","verify","--ir","protocolia-contract-ir.json","--out","passport"],{cwd:app,encoding:"utf8"});
+ const ok=run();assert.equal(ok.status,0,ok.stderr);assert.match(ok.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+ contract.operations.at(-1).behavior.batchIncrement.maxRows=0;writeFileSync(irPath,JSON.stringify(contract));
+ const bad=run();assert.notEqual(bad.status,0);assert.match(bad.stderr,/Invalid bound collection increment/);
+ writeFileSync(join(app,dep),readFileSync(join(app,dep),"utf8")+"\n// drift\n");
+ assert.throws(()=>verifyApp(app),/Managed files modified/);
+}));
