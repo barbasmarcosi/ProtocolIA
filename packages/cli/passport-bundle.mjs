@@ -80,10 +80,14 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {assertIntegerCollectionGraph,batchIncrementPlans,integerCollectionBody} from "./batch-increment.mjs";',"batch-increment.mjs"]
     ]},
     {from:"../../packages/adapters/row-effect.mjs",name:"row-effect.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/effect-composition.mjs",name:"effect-composition.mjs",direct:false,edges:[
+      ['import {bindRowCreate,bindRowDelete,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"]
+    ]},
     {from:"../../packages/adapters/create-details.mjs",name:"create-details.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/owned-collection-mutation-candidate.mjs",name:"owned-collection-mutation-candidate.mjs",direct:true,edges:[
       ['import {assertCreateDetails} from "./create-details.mjs";',"create-details.mjs"],
-      ['import {bindRowCreate,bindRowDelete} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {bindRowCreate,bindRowDelete,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {planEffectOrder} from "./effect-composition.mjs";',"effect-composition.mjs"],
       ['import {assertIntegerCollectionGraph} from "./batch-increment.mjs";',"batch-increment.mjs"]
     ]},
     {from:"../../packages/adapters/ordered-replay.mjs",name:"ordered-replay.mjs",direct:false,edges:[]},
@@ -91,7 +95,8 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
       ['import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"],
       ['import {bindIntegerAssignment} from "./integer-effect.mjs";',"integer-effect.mjs"],
-      ['import {bindRowCreate} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {planEffectOrder} from "./effect-composition.mjs";',"effect-composition.mjs"],
       ['import {compileOrderedReplayPair} from "./ordered-replay.mjs";',"ordered-replay.mjs"]
     ]}
   ];
