@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {bindIntegerAssignment,bindIntegerAdjustment} from "../../packages/adapters/integer-effect.mjs";
 import {integerBinaryRange} from "../../packages/adapters/integer-expression.mjs";
-import {bindRowCreate,bindRowDelete} from "../../packages/adapters/row-effect.mjs";
+import {bindRowCreate,bindRowDelete,bindRowAssignment} from "../../packages/adapters/row-effect.mjs";
+import {planEffectOrder} from "../../packages/adapters/effect-composition.mjs";
 import {integerCollectionBody} from "../../packages/adapters/batch-increment.mjs";
 const int=(lo,hi)=>({type:"int",lo:BigInt(lo),hi:BigInt(hi)});
 test("scalar and collection integer effects share one serializable assignment representation",()=>{
@@ -56,4 +57,23 @@ test("row existence effects have closed destinations, sources and cardinality",(
  const bound=bindRowCreate(many);many.fields.push("extra");assert.equal(bound.fields.length,3);
  for(const bad of [{...single,maxRows:2},{...single,fields:["id","id"]},{...single,fields:["bad;drop"]},{...single,source:"sql"},{...single,sql:"select 1"},{...many,maxRows:101}])assert.throws(()=>bindRowCreate(bad));
  for(const bad of [{...del,selector:"all"},{...del,selector:"identity"},{...del,maxRows:0},{...del,field:"id;drop"},{...del,where:"true"}])assert.throws(()=>bindRowDelete(bad));
+});
+
+test("effect ordering is deterministic, explicit and rejects cycles or unordered writes",()=>{
+ const update=bindRowAssignment({resource:"Assembly",fields:["price"],source:"input-fields"});
+ const remove=bindRowDelete({resource:"Part",field:"assemblyId",selector:"owned-reference",maxRows:20});
+ const add=bindRowCreate({resource:"Part",fields:["assemblyId","id"],source:"input-rows",maxRows:20});
+ const a={id:"header",effect:update,after:[]},b={id:"remove",effect:remove,after:["header"]},c={id:"create",effect:add,after:["remove"]};
+ const expected=planEffectOrder([a,b,c]);
+ assert.deepEqual(expected.steps.map(s=>s.id),["header","remove","create"]);
+ for(const order of [[a,c,b],[b,a,c],[b,c,a],[c,a,b],[c,b,a]])assert.deepEqual(planEffectOrder(order),expected);
+ assert.deepEqual(JSON.parse(JSON.stringify(expected)),expected);
+ assert.throws(()=>planEffectOrder([a,{...b,after:["create"]},c]),/Cyclic/);
+ assert.throws(()=>planEffectOrder([a,b,{...c,after:["unknown"]}]),/Unknown transaction dependency/);
+ assert.throws(()=>planEffectOrder([a,b,{...c,after:["header"]}]),/Unordered transaction writes/);
+ assert.throws(()=>planEffectOrder([a,{...b,id:"header"}]),/Invalid transaction step/);
+ assert.throws(()=>planEffectOrder([{...a,effect:{...update,onViolation:"continue"}}]),/policy/);
+ assert.throws(()=>planEffectOrder([{...a,effect:{...update,sql:"UPDATE anything"}}]),/malformed/);
+ assert.throws(()=>planEffectOrder([{...a,effect:{...update,maxRows:2}}]),/malformed/);
+ const copy=planEffectOrder([a,b,c]);a.effect.fields.push("other");assert.deepEqual(copy.steps[0].effect.fields,["price"]);
 });

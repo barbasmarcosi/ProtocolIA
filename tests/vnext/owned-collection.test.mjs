@@ -5,7 +5,7 @@ import {readFileSync,writeFileSync,mkdtempSync,rmSync,cpSync} from "node:fs";
 import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
-import {ownedCollectionPlans} from "../../packages/adapters/owned-collection-mutation-candidate.mjs";
+import {ownedCollectionPlans,planOwnedCollectionMutation} from "../../packages/adapters/owned-collection-mutation-candidate.mjs";
 import {relatedDecrementPlans} from "../../packages/adapters/related-collection-candidate.mjs";
 import {diffContracts} from "../../packages/cli/regeneration.mjs";
 import {validateIr} from "../../scripts/research/project-passport.mjs";
@@ -28,6 +28,12 @@ const compile=(src,diagnostic,fixture=root)=>{
 test("contract lifecycle retains bounded source shape and original authority",()=>{
  const {ir,api}=compile(source),plans=ownedCollectionPlans(ir,api);
  const del=plans.get("deleteRecipes"),replace=plans.get("editRecipe");
+ const lifecycle=planOwnedCollectionMutation(ir,"Recipe");
+ assert.deepEqual(lifecycle.deleteEffects.steps.map(s=>[s.effect.kind,s.effect.destination.resource]),[["delete","RecipeIngredient"],["delete","Recipe"]]);
+ assert.deepEqual(lifecycle.replaceEffects.steps.map(s=>[s.effect.kind,s.effect.destination.resource]),[["assign","Recipe"],["delete","RecipeIngredient"],["create","RecipeIngredient"]]);
+ assert.deepEqual(lifecycle.replaceEffects.steps.map(s=>s.after),[[],["updateParent"],["deleteChildren"]]);
+ assert.ok(replace.sql.indexOf('UPDATE public."recipe"')<replace.sql.indexOf('DELETE FROM public."recipe_ingredient"'));
+ assert.ok(replace.sql.indexOf('DELETE FROM public."recipe_ingredient"')<replace.sql.indexOf('INSERT INTO public."recipe_ingredient"'));
  assert.equal(del.input,"codes");
  assert.deepEqual(del.authorities,["lines.read","lines.write","recipes.read","recipes.write"]);
  assert.deepEqual(replace.authorities,del.authorities);
