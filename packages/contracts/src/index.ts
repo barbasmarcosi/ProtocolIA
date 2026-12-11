@@ -83,8 +83,8 @@ function referenceTogether(context: DecoratorContext, target: Model,
 }
 
 function nonOverlapping(context: DecoratorContext, target: Model,
-  partition: string, start: string, endExclusive: string): void {
-  context.program.stateMap($lib.stateKeys.nonOverlapping).set(target,{partition,start,endExclusive});
+  partition: string, start: string, endExclusive: string, group?: string, members?: string): void {
+  context.program.stateMap($lib.stateKeys.nonOverlapping).set(target,{partition,start,endExclusive,...(group===undefined?{}:{group}),...(members===undefined?{}:{members})});
 }
 
 function uniqueWhen(context: DecoratorContext, target: Model,
