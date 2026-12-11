@@ -10,6 +10,7 @@ import {validateAtomicCommandBindings} from "../../packages/adapters/atomic-comm
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
 import {relatedDecrementPlans} from "../../packages/adapters/related-collection-candidate.mjs";
 import {ownedCollectionPlans} from "../../packages/adapters/owned-collection-mutation-candidate.mjs";
+import {validateCreateIntegerBounds} from "../../packages/adapters/create-integer-bounds.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const KINDS=new Set("atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
@@ -39,6 +40,7 @@ export function validateIr(ir){
  for(const e of ir.entities)for(const f of e.fields)if(f.reference)check(names.has(f.reference.target),"unresolved FK");
  for(const op of ir.operations){
   id(op.name,"operation");id(op.entity,"operation entity");check(names.has(op.entity),"unknown operation entity");
+  validateCreateIntegerBounds(op,ir.entities.find(e=>e.name===op.entity));
   check(obj(op.behavior)&&KINDS.has(op.behavior.kind),"unsupported behavior");
   check(["GET","POST","PUT","PATCH","DELETE"].includes(op.method),"invalid method");
   check(typeof op.path==="string"&&/^\/[A-Za-z0-9_{}\/.-]*$/.test(op.path),"unsafe path");
