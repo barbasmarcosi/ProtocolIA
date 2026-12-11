@@ -187,11 +187,13 @@ const flowSpec={version:'atomic-effect-flow/v1',name:'written_flow',
   {row:'consumer',field:'units',value:{op:'add',a:{op:'effect_result',row:'producer',field:'units'},b:{op:'field',row:'producer',field:'units'}}}
  ]};
 flowSpec.postconditions=[{"op":"lte","a":{"op":"final_field","row":"consumer","field":"units"},"b":{"op":"integer","value":"15"}},{"op":"eq","a":{"op":"final_field","row":"producer","field":"units"},"b":{"op":"add","a":{"op":"field","row":"producer","field":"units"},"b":{"op":"param","name":"delta"}}}];
+flowSpec.concurrency={"mode":"compare-state","expectations":[{"row":"producer","field":"units","parameter":"expected_source"},{"row":"consumer","field":"units","parameter":"expected_sink"}]};
+flowSpec.parameters.push(...[{"name":"expected_source","type":"int","min":"0","max":"100"},{"name":"expected_sink","type":"int","min":"0","max":"20"}]);
 const flow=compileAtomicCommand(flowSpec);
 assert.deepEqual(flow.lockOrder,['a_flow_sink','z_flow_source']);
 assert.deepEqual(flow.writeOrder,['producer','consumer']);
 sql("CREATE TABLE z_flow_source(id text PRIMARY KEY,scope text NOT NULL,units numeric NOT NULL); CREATE TABLE a_flow_sink(id text PRIMARY KEY,scope text NOT NULL,units numeric NOT NULL CHECK(units<>18)); INSERT INTO z_flow_source VALUES ('S','B1',3); INSERT INTO a_flow_sink VALUES ('T','B1',0);"+flow.ddl);
-const invoke=(key,delta,error,scope='B1')=>sql("SELECT public.pia_cmd_written_flow('"+scope+"','CLERK','"+key+"','"+JSON.stringify({source_id:'S',sink_id:'T',delta:String(delta)})+"'::jsonb);",error);
+const invoke=(key,delta,error,scope='B1')=>sql("SELECT public.pia_cmd_written_flow('"+scope+"','CLERK','"+key+"','"+JSON.stringify({source_id:'S',sink_id:'T',delta:String(delta),expected_source:'3',expected_sink:'0'})+"'::jsonb);",error);
 const snapFlow=()=>sql("SELECT jsonb_build_object('source',(SELECT units FROM z_flow_source WHERE id='S'),'sink',(SELECT units FROM a_flow_sink WHERE id='T'),'outcomes',(SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='written_flow'))::text;");
 const initialFlow=snapFlow();
 invoke('FLOW-BOUND',20,'EFFECT_BOUND');assert.equal(snapFlow(),initialFlow);
@@ -206,6 +208,7 @@ assert.deepEqual(JSON.parse(successFlow).effects,{producer:{units:'8'},consumer:
 assert.equal(invoke('FLOW-OK',5),successFlow);
 assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
 invoke('FLOW-OK',6,'IDEMPOTENCY_CONFLICT');
+invoke('FLOW-STALE',1,'STALE_STATE');
 assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
 console.log('WRITTEN_EFFECT_FLOW_NATIVE_PASS: checked RETURNING value, original snapshot, independent lock order, late bounds/DB failure rollback and replay');
 
@@ -239,6 +242,12 @@ rejectFlow(x=>x.postconditions[0].a={op:'field',row:'consumer',field:'units'});
 rejectFlow(x=>x.postconditions[0].a={op:'final_field',row:'producer',field:'summary'});
 rejectFlow(x=>x.guards[0].a=x.postconditions[0].a);
 rejectFlow(x=>x.effects[1].value=x.postconditions[0].a);
+rejectFlow(x=>x.concurrency.mode='last-writer-wins');
+rejectFlow(x=>x.concurrency.expectations.pop());
+rejectFlow(x=>x.concurrency.expectations[0].parameter='delta');
+rejectFlow(x=>x.concurrency.expectations[1].parameter='expected_source');
+rejectFlow(x=>x.concurrency.expectations[0].field='summary');
+rejectFlow(x=>x.concurrency.expectations[1]=x.concurrency.expectations[0]);
 const measurementOut=mkdtempSync(resolve('examples/vnext/.measurement-generated-'));
 try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(measurement.ir,measurement.api,join(measurementOut,name));}
 finally{rmSync(measurementOut,{recursive:true,force:true});}

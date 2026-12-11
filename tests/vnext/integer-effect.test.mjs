@@ -151,3 +151,28 @@ test("postconditions observe persisted final state only after all writes",()=>{
  reject(x=>x.version="atomic-command/v0");
  reject(x=>x.postconditions=Array.from({length:17},()=>x.postconditions[0]));
 });
+
+test("compare-state expectations are complete, typed and evaluated under locks before mutation",()=>{
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"}]}));
+ const literal={op:"integer",value:"1"};
+ const spec={version:"atomic-effect-flow/v1",name:"cas",parameters:[...resources.map(r=>({name:r.parameter,type:"id"})),...resources.map(r=>({name:"expect_"+r.alias,type:"int",min:"0",max:"100"}))],resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ concurrency:{mode:"compare-state",expectations:resources.map(r=>({row:r.alias,field:"units",parameter:"expect_"+r.alias}))}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.indexOf("RETURN prior.result")<p.ddl.lastIndexOf("FOR UPDATE"));
+ assert.ok(p.ddl.lastIndexOf("FOR UPDATE")<p.ddl.indexOf("STALE_STATE"));
+ assert.ok(p.ddl.lastIndexOf("STALE_STATE")<p.ddl.indexOf('UPDATE public."source"'));
+ assert.ok(p.ddl.includes('r_source."units"=v_expect_source'));
+ const reversed=structuredClone(spec);reversed.concurrency.expectations.reverse();
+ assert.equal(compileAtomicCommand(reversed).ddl,p.ddl);
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.concurrency.expectations.pop());
+ reject(x=>x.concurrency.mode="none");
+ reject(x=>x.concurrency.expectations[1]=x.concurrency.expectations[0]);
+ reject(x=>x.concurrency.expectations[0].parameter="source_id");
+ reject(x=>x.concurrency.expectations[0].parameter="expect_sink");
+ reject(x=>x.parameters[2].max="99");
+ reject(x=>x.concurrency.expectations[0].field="id");
+ reject(x=>x.concurrency.expectations[0].sql="true");
+ reject(x=>x.version="atomic-command/v0");
+});
