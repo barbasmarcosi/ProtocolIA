@@ -18,7 +18,7 @@ const literal=n=>'('+n.toString()+'::numeric)';
 const min=(a,b)=>a<b?a:b,max=(a,b)=>a>b?a:b;
 function shape(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');}
 function array(x,lo,hi){if(!Array.isArray(x)||x.length<lo||x.length>hi)throw Error('Array bound');}
-const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409",POSTCONDITION_FAILED:"PZ409",STALE_STATE:"PZ409",REVISION_EXHAUSTED:"PZ409",PROJECTION_INPUT_BOUND:"PZ409",PROJECTION_ROW_COUNT:"PZ409",PROJECTION_OUTPUT_BOUND:"PZ409",PROJECTION_INVARIANT:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
+const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",ALREADY_COMMITTED:"PZ409",EFFECT_BOUND:"PZ409",POSTCONDITION_FAILED:"PZ409",STALE_STATE:"PZ409",REVISION_EXHAUSTED:"PZ409",PROJECTION_INPUT_BOUND:"PZ409",PROJECTION_ROW_COUNT:"PZ409",PROJECTION_OUTPUT_BOUND:"PZ409",PROJECTION_INVARIANT:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
 const unless=(sql,code)=>'IF ('+sql+') IS DISTINCT FROM TRUE THEN '+fail(code)+' END IF;';
 function integerRange(x){
  shape(x,['name','type','min','max']);
@@ -42,6 +42,15 @@ function validValue(sql,t){
  if(t.id)return x+" IS NOT NULL AND length("+x+") BETWEEN 1 AND 40 AND "+x+" !~ '[^A-Za-z0-9_-]'";
  return x+' IS NOT NULL AND '+x+' IN ('+t.values.map(text).join(',')+')';
 }
+// Closed contract for durable command identity. Other policies are not
+// silently approximated by this implementation.
+function bindIdempotency(policy){
+ shape(policy,['identity','equivalence','onRepeat','onFailure']);
+ if(policy.identity!=='scope-command'||policy.equivalence!=='actor-operation-payload'||
+    !['replay','conflict'].includes(policy.onRepeat)||policy.onFailure!=='release')
+  throw Error('Unsupported idempotency policy');
+ return {identity:policy.identity,equivalence:policy.equivalence,onRepeat:policy.onRepeat,onFailure:policy.onFailure};
+}
 export function compileAtomicCommand(spec){
  const reporting=spec?.version==='atomic-period-report/v1';
  const opening=spec?.version==='atomic-opening/v1';
@@ -49,11 +58,13 @@ export function compileAtomicCommand(spec){
  const writtenFlow=spec?.version==='atomic-effect-flow/v1';
  const hasPost=writtenFlow&&Object.hasOwn(spec,'postconditions');
  const hasConcurrency=writtenFlow&&Object.hasOwn(spec,'concurrency');
+ const hasIdempotency=writtenFlow&&Object.hasOwn(spec,'idempotency');
  const decision=spec?.version==='atomic-decision/v1';
  const replaying=spec?.version==='atomic-replay/v1';
  const dependent=replaying||spec?.version==='atomic-append/v1';
  const appended=opening||dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[]),...(reporting?['report']:[])]);
+ shape(spec,['version','name','parameters','resources','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[]),...(reporting?['report']:[])]);
+ const idempotency=hasIdempotency?bindIdempotency(spec.idempotency):null;
  if(appended)array(spec.appends,1,4);
  if((!appended&&!decision&&!creating&&!reporting&&!writtenFlow&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
  array(spec.parameters,1,12);array(spec.resources,1,8);array(spec.guards,creating?0:1,24);array(spec.effects,1,24);
@@ -355,7 +366,7 @@ export function compileAtomicCommand(spec){
  // collisions only serialize additional commands, not change identity.
  lines.push("PERFORM pg_advisory_xact_lock(745293001, hashtext(p_scope||':'||p_command));");
  lines.push('SELECT * INTO prior FROM public.pia_atomic_command_outcome WHERE scope_key=p_scope AND command_key=p_command;');
- lines.push("IF FOUND THEN "+unless("prior.actor_key=p_actor AND prior.operation="+text(spec.name)+" AND prior.payload=p_payload",'IDEMPOTENCY_CONFLICT')+" RETURN prior.result; END IF;");
+ lines.push("IF FOUND THEN "+unless("prior.actor_key=p_actor AND prior.operation="+text(spec.name)+" AND prior.payload=p_payload",'IDEMPOTENCY_CONFLICT')+(idempotency?.onRepeat==='conflict'?' '+fail('ALREADY_COMMITTED'):' RETURN prior.result;')+" END IF;");
  // A globally stable table order, one locked row per table in this profile.
  for(const r of ordered){
   if(creating&&r.alias===creation.anchor)continue;
@@ -443,7 +454,7 @@ export function compileAtomicCommand(spec){
   lines.push(unless(actual+"="+rows,'APPEND_MISMATCH'));
   lines.push(unless("(SELECT count(*) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor AND ordinal BETWEEN 1 AND jsonb_array_length("+rows+"))=jsonb_array_length("+rows+")",'APPEND_ORDINAL'));
  }
- if(hasPost||revisionMode){
+ const verifyFinal=()=>{
   // Re-read all bound rows before sealing the outcome. Even a later write
   // that changes an earlier row through an immediate trigger cannot make
   // a stale RETURNING record look like a valid final state.
@@ -458,7 +469,8 @@ export function compileAtomicCommand(spec){
    }
   }
   lines.push(...postconditions);
- }
+ };
+ if(hasPost||revisionMode||idempotency)verifyFinal();
  const result=ordered.flatMap(r=>{
   const list=[...effects.values()].filter(e=>e.row===r.alias);
   return list.length?[text(r.alias)+',jsonb_build_object('+list.map(e=>text(e.field)+','+(writtenFlow?'w_':'r_')+r.alias+'.'+q(e.field)+'::text').join(',')+')']:[];
@@ -466,10 +478,19 @@ export function compileAtomicCommand(spec){
  const collections=appends.map((a,i)=>text(a.table.slice('pia_append_'.length))+',projected_'+i).join(',');
  lines.push("outcome:=jsonb_build_object('command',p_command,'actor',p_actor,'effects',jsonb_build_object("+result+")"+(appended?",'collections',jsonb_build_object("+collections+")":"")+");");
  lines.push("INSERT INTO public.pia_atomic_command_outcome(scope_key,command_key,actor_key,operation,payload,result) VALUES(p_scope,p_command,p_actor,"+text(spec.name)+",p_payload,outcome);");
+ if(idempotency){
+  // Verify the persisted seal, not the caller's cached intended result.
+  lines.push('SELECT * INTO prior FROM public.pia_atomic_command_outcome WHERE scope_key=p_scope AND command_key=p_command;');
+  lines.push(unless('FOUND','OUTCOME_MISMATCH'));
+  lines.push(unless('prior.actor_key IS NOT DISTINCT FROM p_actor AND prior.operation IS NOT DISTINCT FROM '+text(spec.name)+' AND prior.payload IS NOT DISTINCT FROM p_payload AND prior.result IS NOT DISTINCT FROM outcome','OUTCOME_MISMATCH'));
+  // An immediate outcome trigger could have modified a previously checked
+  // row. Check the locked graph once more before returning to the caller.
+  verifyFinal();
+ }
  lines.push('RETURN outcome;');
  const ddl='CREATE FUNCTION public.'+q(fn)+'(p_scope text,p_actor text,p_command text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE\n'+declarations.join(';\n')+';\nBEGIN\n'+lines.join('\n')+'\nEND;\n$pia$;\nREVOKE ALL ON FUNCTION public.'+q(fn)+'(text,text,text,jsonb) FROM PUBLIC;\n';
  if(ddl.length>(appended?160000:64000))throw Error('Expanded command bound');
- return Object.freeze({functionName:fn,ddl,...(writtenFlow?{writeOrder:Object.freeze(writePlan.steps.map(s=>s.id))}:{}),lockOrder:Object.freeze(ordered.map(r=>r.table)),appendCollections:Object.freeze(appends.map(a=>Object.freeze({table:a.table,columns:a.projection.columns,countMax:Number(a.projection.parameters.find(p=>p.name===a.projection.count).max)})))});
+ return Object.freeze({functionName:fn,ddl,...(idempotency?{idempotency:Object.freeze(idempotency)}:{}),...(writtenFlow?{writeOrder:Object.freeze(writePlan.steps.map(s=>s.id))}:{}),lockOrder:Object.freeze(ordered.map(r=>r.table)),appendCollections:Object.freeze(appends.map(a=>Object.freeze({table:a.table,columns:a.projection.columns,countMax:Number(a.projection.parameters.find(p=>p.name===a.projection.count).max)})))});
 }
 
 // Lower a closed logical binding to SQL identifiers exclusively from canonical IR.
@@ -495,12 +516,13 @@ export function bindAtomicCommand(entities,spec,anchor){
  const writtenFlow=spec?.version==='atomic-command/effect-flow-v1';
  const hasPost=writtenFlow&&Object.hasOwn(spec,'postconditions');
  const hasConcurrency=writtenFlow&&Object.hasOwn(spec,'concurrency');
+ const hasIdempotency=writtenFlow&&Object.hasOwn(spec,'idempotency');
  const decision=spec?.version==='atomic-command/decision-v1';
  const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
  const dependent=replaying||spec?.version==='atomic-command/v3';
  const appended=opening||dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&!period&&!decision&&!creating&&!writtenFlow&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,period||creating||opening?1:2,period||opening?1:8);array(spec.links,period||creating||opening?0:1,period||opening?0:7);
@@ -662,7 +684,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  }
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
+ })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(hasIdempotency?{idempotency:spec.idempotency}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,[...spec.effects.filter(e=>e.row===alias).map(e=>e.field),
   ...(concurrency?.revisions??[]).filter(e=>e.row===alias).map(e=>e.field)]]).filter(([,fields])=>fields.length));
