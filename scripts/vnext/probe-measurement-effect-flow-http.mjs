@@ -70,17 +70,17 @@ try {
   }
   const input=(command,delta,meter_id='M1',summary_id='A1',expected_source=3,expected_sink=0,revision_source=0,revision_sink=0)=>({command,delta:String(delta),meter_id,summary_id,expected_source:String(expected_source),expected_sink:String(expected_sink),revision_source:String(revision_source),revision_sink:String(revision_sink)});
   const execute=(body,status=200,credential=basic('MANAGER'),extra={})=>request('POST','/api/record-measurement',body,status,credential,extra);
-  sql("ALTER TABLE aggregate ALTER COLUMN operator SET DEFAULT 'cocome_manager'; ALTER TABLE meter ALTER COLUMN operator SET DEFAULT 'cocome_manager';");
-  sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units,revision) VALUES ('A1','b1',0,0),('A2','b1',0,0),('A3','b2',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M1','b1','A1',3,0),('M2','b2','A3',3,0); UPDATE meter SET operator='atomic_scoped' WHERE id='M2'; UPDATE aggregate SET operator='atomic_scoped' WHERE id='A3';");
+  sql("ALTER TABLE aggregate ALTER COLUMN operator SET DEFAULT 'cocome_manager';");
+  sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units,revision) VALUES ('A1','b1',0,0),('A2','b1',0,0),('A3','b2',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M1','b1','A1',3,0),('M2','b2','A3',3,0); UPDATE aggregate SET operator='atomic_scoped' WHERE id='A3';");
   const snap=()=>sql("SELECT jsonb_build_object('meters',(SELECT jsonb_agg(t ORDER BY id) FROM meter t),'aggregates',(SELECT jsonb_agg(t ORDER BY id) FROM aggregate t),'outcomes',(SELECT COALESCE(jsonb_agg(t ORDER BY scope_key,command_key),'[]'::jsonb) FROM pia_atomic_command_outcome t))::text;");
-  sql("INSERT INTO aggregate(id,site,units,revision,operator) VALUES ('AUTH-P','b1',0,0,'other_operator'); INSERT INTO meter(id,site,summary,units,revision,operator) VALUES ('AUTH-C','b1','A2',3,0,'other_operator'),('AUTH-M','b1','AUTH-P',3,0,'cocome_manager');");
+  sql("INSERT INTO aggregate(id,site,units,revision,operator) VALUES ('AUTH-P','b1',0,0,'other_operator'); INSERT INTO meter(id,site,summary,units,revision) VALUES ('AUTH-C','b1','AUTH-P',3,0);");
   const before=snap();
-  await execute(input('ACTOR-CHILD',5,'AUTH-C','A2'),404);
-  await execute(input('ACTOR-PARENT',5,'AUTH-M','AUTH-P'),404);
+  await execute(input('ACTOR-SPOOF-PARENT',5,'AUTH-C','A2'),404);
+  await execute(input('ACTOR-PARENT',5,'AUTH-C','AUTH-P'),404);
   await execute({...input('ACTOR-FORGE',5,'AUTH-C','A2'),operator:'cocome_manager'},400);
   await execute(input('ANON',5),401,'');
   await execute(input('READER',5),403,basic('READER'));
-  await execute(input('LINK',5,'M1','A2'),409);
+  await execute(input('LINK',5,'M1','A2'),404);
   await execute(input('SCOPE',5,'M2','A3'),404);
   await execute(input('SCOPE',5,'M1','A1'),404,basic('SCOPED'));
   await execute(input('SCOPE',5,'M2','A3'),404,basic('MANAGER'),{'X-ProtocolIA-Tenant':'b2'});
@@ -110,11 +110,15 @@ try {
   assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='OK'"),'2');
   // Current authorization is checked even for a committed exact retry.
   // Privileged operator simulates revocation; no public owner mutator exists.
-  sql("UPDATE meter SET operator='other_operator' WHERE id='M1';");
+  sql("UPDATE aggregate SET operator='other_operator' WHERE id='A1';");
   const revoked=snap();
   await execute(body,404);
   assert.equal(snap(),revoked);
-  sql("UPDATE meter SET operator='cocome_manager' WHERE id='M1';");
+  sql("UPDATE aggregate SET operator='cocome_manager' WHERE id='A1'; UPDATE meter SET summary='A2' WHERE id='M1';");
+  const relinked=snap();
+  await execute(body,404);
+  assert.equal(snap(),relinked);
+  sql("UPDATE meter SET summary='A1' WHERE id='M1';");
   const persisted=snap();
   docker('restart','app');await ready(base);
   assert.deepEqual(await execute(body),result);
@@ -166,7 +170,7 @@ try {
   assert.equal(sql("SELECT sum(units) FROM meter WHERE site='b1' AND summary='A8'"),'15');
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,relatedActor:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
