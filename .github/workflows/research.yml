@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, all]
 permissions:
   contents: read
 concurrency:
@@ -1548,3 +1548,26 @@ jobs:
         with:
           name: five-system-round0-evidence
           path: ${{ runner.temp }}/five-system-reports/
+
+  secondary-reference:
+    if: ${{ inputs.suite == 'secondary-reference' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:secondary-reference') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - name: Compile and test unchanged external contract
+        run: |
+          npm ci
+          npm run build:vnext
+          node --test tests/vnext/dynamic-order-details.test.mjs
+          npm run app:build -- examples/vnext/coffee-holdout-partial --target ${{ matrix.target }} --out "${RUNNER_TEMP}/coffee-fk" --passport
+      - name: Run actual generated PostgreSQL acceptance
+        run: node experiments/five-system-holdout/probe-secondary-reference.mjs "${RUNNER_TEMP}/coffee-fk" ${{ matrix.target }}
