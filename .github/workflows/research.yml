@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, all]
 permissions:
   contents: read
 concurrency:
@@ -1624,3 +1624,30 @@ jobs:
           npm run app:build -- examples/vnext/partitioned-interval --target ${{ matrix.target }} --out "${RUNNER_TEMP}/interval" --passport
       - name: Verify concurrent exclusion against real generated API and PostgreSQL
         run: node experiments/five-system-holdout/probe-partitioned-interval.mjs "${RUNNER_TEMP}/interval" ${{ matrix.target }}
+
+  compound-reference:
+    if: ${{ inputs.suite == 'compound-reference' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:compound-reference') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate original Wolf interval contract with one invariant added
+        run: |
+          npm ci
+          npm run app:build -- examples/vnext/wolf-compound-reference --target ${{ matrix.target }} --out "${RUNNER_TEMP}/tuple" --passport
+      - name: Verify exact identity binding and concurrency in generated APIs
+        run: node experiments/five-system-holdout/probe-compound-reference.mjs "${RUNNER_TEMP}/tuple" ${{ matrix.target }}
