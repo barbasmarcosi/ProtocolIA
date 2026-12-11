@@ -544,21 +544,28 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const dto=op.parameters.properties.get("input")?.type;
-      const key=dto?.kind==="Model"&&dto.properties.size===1?[...dto.properties.values()][0]:undefined;
+      const rawDiff=related?.difference;
+      if(rawDiff!==undefined&&(!rawDiff||typeof rawDiff!=="object"||!["compareField","suppliedField","resultField"].every(k=>typeof (rawDiff as Record<string,unknown>)[k]==="string"))){
+        reject("invalid-related-decrement",op.name+" requires a complete typed difference binding",op);continue;
+      }
+      const diff=rawDiff as {compareField:string;suppliedField:string;resultField:string}|undefined;
+      const key=dto?.kind==="Model"&&dto.properties.size===(diff?2:1)?[...dto.properties.values()].find(f=>typeOfField(f)?.type==="string"):undefined;
+      const supplied=diff&&dto?.kind==="Model"?dto.properties.get(diff.suppliedField):undefined;
       const identity=entity.fields.find(f=>f.name===entity.publicIdentity);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
       const success=variants.some(v=>{if(v.kind!=="Model"||v.properties.size!==1)return false;
-        const f=v.properties.get("updated");return !!f&&!f.optional&&typeOfField(f)?.type==="int32"&&!typeOfField(f)?.nullable&&getMinValue(p,f)===1&&getMaxValue(p,f)===20;});
+        const f=v.properties.get(diff?diff.resultField:"updated");return !!f&&!f.optional&&typeOfField(f)?.type==="int32"&&!typeOfField(f)?.nullable&&getMinValue(p,f)===(diff?0:1)&&getMaxValue(p,f)===(diff?2147483647:20);});
       const extras=["atomicCommand","exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
       if(kind!=="atomicRelatedDecrement"||!related||typeof related.targetRef!=="string"||typeof related.amountField!=="string"||typeof related.targetField!=="string"||
          behavior.field!==undefined||behavior.input!==undefined||diagnostics.length||http.verb!=="post"||dto?.kind!=="Model"||
+         (diff&&(![diff.compareField,diff.suppliedField,diff.resultField].every(x=>typeof x==="string")||!supplied||supplied.optional||typeOfField(supplied)?.type!=="int32"||typeOfField(supplied)?.nullable||getMinValue(p,supplied)!==0||getMaxValue(p,supplied)!==2147483647))||
          http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||
          !key||key.optional||typeOfField(key)?.type!=="string"||typeOfField(key)?.nullable||typeOfField(key)?.choices||
          getMinLength(p,key)!==identity?.minLength||getMaxLength(p,key)!==identity?.maxLength||getPattern(p,key)!==undefined||
          !success||statuses.join(",")!=="200,400,401,403,409"||extras.some(k=>!!metadata(p,k,op))){
         reject("invalid-related-decrement",op.name+" requires a bounded parent identity, exact result count and explicit related effect",op);continue;
       }
-      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicRelatedDecrement",relatedEffect:{targetRef:related.targetRef,amountField:related.amountField,targetField:related.targetField,input:key.name}},capability:cap.name,statuses,request:dto.name});continue;
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicRelatedDecrement",relatedEffect:{targetRef:related.targetRef,amountField:related.amountField,targetField:related.targetField,input:key.name,...(diff?{difference:{compareField:diff.compareField,suppliedField:diff.suppliedField,resultField:diff.resultField}}:{})}},capability:cap.name,statuses,request:dto.name});continue;
     }
     if(kind==="atomicBatchIncrement"){
       const [http,diagnostics]=getHttpOperation(p,op);
