@@ -215,8 +215,8 @@ function detailSum(context: DecoratorContext, target: Operation, childEntity: st
 function groupedPlacement(context: DecoratorContext,target: Operation,bindings:string):void {
   context.program.stateMap($lib.stateKeys.groupedPlacement).set(target,{bindings});
 }
-function relatedEffect(context: DecoratorContext,target: Operation,targetRef:string,amountField:string,targetField:string):void {
-  context.program.stateMap($lib.stateKeys.relatedEffect).set(target,{targetRef,amountField,targetField});
+function relatedEffect(context: DecoratorContext,target: Operation,targetRef:string,amountField:string,targetField:string,compareField?:string,suppliedField?:string,resultField?:string):void {
+  context.program.stateMap($lib.stateKeys.relatedEffect).set(target,{targetRef,amountField,targetField,...([compareField,suppliedField,resultField].some(x=>x!==undefined)?{difference:{compareField,suppliedField,resultField}}:{})});
 }
 function atomicCommand(context: DecoratorContext,target: Operation,plan:string):void {
   context.program.stateMap($lib.stateKeys.atomicCommand).set(target,{plan});

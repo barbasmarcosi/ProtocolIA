@@ -56,7 +56,8 @@ export function batchIncrementPlans(ir,api){
 }
 
 /** Shared bounded integer collection effect. Internal SQL fragment; callers must bind IR first. */
-export function integerCollectionBody({entity,key,value,wire:m,direction}){
+export function integerCollectionBody({entity,key,value,wire:m,direction,result="count"}){
+ if(!["count","difference"].includes(result))throw Error("Unknown collection result");
  if(!["increment","decrement"].includes(direction)||!clean(key)||key.type!=="string"||key.unique!==true||
     !Number.isInteger(key.minLength)||key.minLength<1||!Number.isInteger(key.maxLength)||key.maxLength>120||
     !clean(value)||value.type!=="int32"||value.unique!==false||!Number.isInteger(value.min)||value.min<0||
@@ -73,5 +74,5 @@ export function integerCollectionBody({entity,key,value,wire:m,direction}){
    "amount:=(item->>"+a+")::numeric; IF amount<>trunc(amount) OR amount<1 OR amount>"+m.amountMax+" THEN "+invalid+" END IF; END LOOP; "+
    "IF (SELECT count(DISTINCT value->>"+k+") FROM jsonb_array_elements(entries))<>n THEN "+invalid+" END IF; "+
    "FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+k+") COLLATE \"C\" LOOP amount:=(item->>"+a+")::numeric; "+
-   "UPDATE public."+table+" SET "+col+"="+col+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN n;";
+   "UPDATE public."+table+" SET "+col+"="+col+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN "+(result==="difference"?"supplied-parent_value":"n")+";";
 }
