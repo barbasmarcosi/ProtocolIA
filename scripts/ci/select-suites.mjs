@@ -30,6 +30,7 @@ export function select(paths,{full=false}={}){
   if(routing.has(p)){mark('semantic');continue;}
   if(p==='scripts/vnext/probe-credit-repayment-native.mjs'){mark('replay');continue;}
   if(p==='scripts/vnext/probe-atomic-command-composition.mjs'){mark('atomic');continue;}
+  if(p.startsWith('examples/vnext/measurement-effect-flow/')||p==='scripts/vnext/probe-measurement-effect-flow-http.mjs'){mark('semantic');mark('atomic');continue;}
   if(/^packages\/adapters\/projection-dataflow\.(mjs|d\.mts)$/.test(p)){mark('atomic');mark('replay');continue;}
   if(/^packages\/adapters\/integer-(expression|effect)\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('atomic');continue;}
   if(collection.test(p)||collectionTests.test(p)||/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic');continue;}
