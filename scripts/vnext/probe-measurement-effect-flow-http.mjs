@@ -144,9 +144,17 @@ try {
   assert.deepEqual(await execute(Object.fromEntries(Object.entries(corrected).reverse())),correctedResult);
   await execute(input('RELEASED',6,'M6','A7'),409);
   assert.equal(snap(),sealed);
+  // Individual row bounds and postconditions pass, but sibling sum fails.
+  sql("INSERT INTO aggregate(id,site,units,revision) VALUES ('A8','b1',0,0),('A9','b1',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M7','b1','A8',3,0),('M8','b1','A8',10,0); INSERT INTO meter(id,site,summary,units,revision) SELECT 'CAP'||i,'b1','A9',0,0 FROM generate_series(1,5)i;");
+  const preSum=snap();
+  await execute(input('SUM-OVER',3,'M7','A8'),409);
+  await execute(input('ROW-CAP',1,'CAP1','A9',0,0),409);
+  assert.equal(snap(),preSum);
+  await execute(input('SUM-EXACT',2,'M7','A8'));
+  assert.equal(sql("SELECT sum(units) FROM meter WHERE site='b1' AND summary='A8'"),'15');
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
