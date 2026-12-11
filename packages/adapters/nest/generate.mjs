@@ -457,7 +457,7 @@ export function generate(ir,spec,out){
       if(kind==="sumRelated")item.relatedSum=relatedSums.get(op.name);
       if(kind==="sumDetails")item.detailSum=detailSums.get(op.name);
       if(kind==="reconcileExact")item.exactReconciliation=exactReconciliations.get(op.name);
-      if(kind==="atomicRelatedDecrement"){const p=relatedDecrements.get(op.name);item.relatedDecrement={functionName:p.functionName,input:p.input,requiredRead:p.requiredRead};}
+      if(kind==="atomicRelatedDecrement"){const p=relatedDecrements.get(op.name);item.relatedDecrement={functionName:p.functionName,input:p.input,requiredRead:p.requiredRead,...(p.difference?{difference:p.difference}:{})};}
       if(kind==="atomicBatchIncrement")item.batchIncrement={functionName:batchIncrements.get(op.name).functionName};
       if(kind==="atomicIncrement"){
         const n=numberSchema(spec,op);

@@ -2002,13 +2002,31 @@ public class DomainRuntime {
     return row(e,id);
   }
 
+  private static final class RelatedInputRejected extends RuntimeException {
+    final int status;final Number refund;
+    RelatedInputRejected(int status,Number refund){this.status=status;this.refund=refund;}
+  }
+  @ExceptionHandler(RelatedInputRejected.class)
+  public ResponseEntity<Map<String,Object>> handleRelatedInputRejected(RelatedInputRejected ex){
+    Map<String,Object> result=new java.util.LinkedHashMap<>();result.put("statusCode",ex.status);result.put("message",ex.status==400?"Invalid related input":"Related decrement conflict");
+    if(ex.refund!=null)result.put("refund",ex.refund);return ResponseEntity.status(ex.status).body(result);
+  }
   private Map<String,Object> relatedDecrement(Manifest.Op op,Map<String,Object> body,Authentication user){
     var p=Manifest.RELATED_DECREMENTS.get(op.name());
     if(p==null||!p.functionName().matches("pia_related_decrement_[0-9]+"))throw new IllegalStateException("Unbound related decrement");
     if(user==null||p.requiredRead().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-    if(body==null||body.size()!=1||!(body.get(p.input()) instanceof String key))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    try{Integer updated=jdbc.queryForObject("SELECT public."+p.functionName()+"(:key)",Map.of("key",key),Integer.class);return Map.of("updated",updated);}
-    catch(DataAccessException ex){if(constraintSqlState(ex,"PZ400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);if(constraintSqlState(ex,"PZ409"))throw new ResponseStatusException(HttpStatus.CONFLICT);throw ex;}
+    boolean diff=p.suppliedField()!=null;
+    Object raw=diff&&body!=null?body.get(p.suppliedField()):null;
+    Number refund=raw instanceof Number n&&Double.isFinite(n.doubleValue())?n:null;
+    Integer supplied=null;
+    if(diff&&refund!=null)try{supplied=new BigDecimal(refund.toString()).intValueExact();}catch(ArithmeticException|NumberFormatException ignored){}
+    if(body==null||body.size()!=(diff?2:1)||!(body.get(p.input()) instanceof String key)||(diff&&(supplied==null||supplied<0)))
+      throw new RelatedInputRejected(400,refund);
+    try{
+      Integer updated=jdbc.queryForObject("SELECT public."+p.functionName()+(diff?"(:key,CAST(:supplied AS integer))":"(:key)"),diff?Map.of("key",key,"supplied",supplied):Map.of("key",key),Integer.class);
+      return Map.of(diff?p.resultField():"updated",updated);
+    }
+    catch(DataAccessException ex){if(constraintSqlState(ex,"PZ400"))throw new RelatedInputRejected(400,refund);if(constraintSqlState(ex,"PZ409"))throw new RelatedInputRejected(409,refund);throw ex;}
   }
   private Map<String,Object> batchIncrement(Manifest.Op op,Map<String,Object> body){
     String fn=Manifest.BATCH_INCREMENTS.get(op.name());

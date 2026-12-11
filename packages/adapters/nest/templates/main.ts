@@ -35,7 +35,7 @@ type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
-type Operation={relatedDecrement?:{functionName:string;input:string;requiredRead:string[]};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -52,7 +52,7 @@ function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
 }
 type FieldIssue={field:string;code:string};
 class Problem extends Error{
-  constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[]){super(message);}
+  constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number){super(message);}
 }
 function invalidField(field:Field,code:string):Problem{
   return new Problem(400,"Validation failed",[{field:field.name,code}]);
@@ -60,7 +60,7 @@ function invalidField(field:Field,code:string):Problem{
 function sendProblem(res:any,error:unknown):void{
   if(error instanceof Problem){
     res.status(error.status).json({statusCode:error.status,message:error.message,
-      ...(error.issues?{issues:error.issues}:{})});
+      ...(error.issues?{issues:error.issues}:{}),...(error.refund!==undefined?{refund:error.refund}:{})});
     return;
   }
   const pgError=error as {code?:string};
@@ -1619,9 +1619,17 @@ class RuntimeService{
   private async relatedDecrement(op:Operation,body:unknown,capabilities:string[]):Promise<Record<string,unknown>>{
     const p=op.relatedDecrement;if(!p)throw new Error("Unbound related decrement");
     if(p.requiredRead.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient related read authority");
-    if(!isRecord(body)||Object.keys(body).length!==1||typeof body[p.input]!=="string")throw new Problem(400,"Invalid parent identity");
-    try{const r=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+"($1::text) AS updated",[body[p.input]]);return {updated:r.rows[0].updated};}
-    catch(error){const code=(error as {code?:string})?.code;if(code==="PZ400")throw new Problem(400,"Invalid parent identity");if(code==="PZ409")throw new Problem(409,"Related decrement conflict");throw error;}
+    const diff=p.difference;
+    const supplied=diff&&isRecord(body)?body[diff.suppliedField]:undefined;
+    const refund=typeof supplied==="number"&&Number.isFinite(supplied)?supplied:undefined;
+    if(!isRecord(body)||Object.keys(body).length!==(diff?2:1)||typeof body[p.input]!=="string"||
+      (diff&&(refund===undefined||!Number.isInteger(refund)||refund<0||refund>2147483647)))
+      throw new Problem(400,"Invalid related input",undefined,refund);
+    try{
+      const r=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+(diff?"($1::text,$2::integer)":"($1::text)")+" AS value",diff?[body[p.input],refund]:[body[p.input]]);
+      return {[diff?diff.resultField:"updated"]:r.rows[0].value};
+    }
+    catch(error){const code=(error as {code?:string})?.code;if(code==="PZ400")throw new Problem(400,"Invalid related input",undefined,refund);if(code==="PZ409")throw new Problem(409,"Related decrement conflict",undefined,refund);throw error;}
   }
   private async batchIncrement(op:Operation,body:unknown):Promise<Record<string,unknown>>{
     if(!op.batchIncrement||!isRecord(body))throw new Problem(400,"Invalid batch input");
