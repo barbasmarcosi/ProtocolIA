@@ -129,6 +129,8 @@ function sharedIntervals(ir,participants){
   sql.push("ALTER TABLE "+q(source.name)+" ADD CONSTRAINT "+constraint+" CHECK (length("+col+")>0 AND translate("+col+","+literal(alphabet)+",'')='' AND "+unique.join(" AND ")+");");
  }
  const tableNames=new Set(entities.map(e=>snake(e.name)));
+ if(tableNames.size!==entities.length||entities.some(e=>snake(e.name).length>63||new Set(e.fields.map(f=>snake(f.name))).size!==e.fields.length||e.fields.some(f=>snake(f.name).length>63)))
+  throw Error("Shared interval identifier collision");
  let idx=0;
  for(const [group,g] of groups){
   if(g.items.length<2)throw Error("Shared interval group requires multiple entities");
@@ -140,8 +142,9 @@ function sharedIntervals(ir,participants){
    const extract=link?
      "SELECT "+q(days.name)+","+q(start.name)+","+q(end.name)+" INTO v_members,v_start,v_end FROM public."+q(source.name)+" WHERE "+q(source.publicIdentity)+"=NEW."+q(link.name)+" FOR SHARE; IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23503', MESSAGE='Interval source missing'; END IF;":
      "v_members:=NEW."+q(days.name)+"; v_start:=NEW."+q(start.name)+"; v_end:=NEW."+q(end.name)+";";
-   const insert="FOR i IN 1..length("+literal(g.members)+") LOOP v_member:=substring("+literal(g.members)+" from i for 1); IF position(v_member in v_members)>0 THEN INSERT INTO public."+table+" VALUES ("+kind+",NEW."+key+",NEW."+q(scope.name)+",v_member,int4range(v_start,v_end,'[)')); END IF; END LOOP;";
-   sql.push("CREATE FUNCTION public."+fn+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE v_members text; v_member text; v_start integer; v_end integer; i integer; BEGIN IF TG_OP='DELETE' THEN DELETE FROM public."+table+" WHERE source_type="+kind+" AND source_id=OLD."+key+"; IF NOT FOUND THEN RAISE EXCEPTION 'Interval projection missing'; END IF; RETURN OLD; END IF; "+extract+" "+insert+" RETURN NEW; END; $pia$;");
+   const lock=scopeExpr=>"PERFORM pg_advisory_xact_lock(hashtext("+literal(table)+"),hashtext("+scopeExpr+")); ";
+   const insert=lock("NEW."+q(scope.name))+"FOR i IN 1..length("+literal(g.members)+") LOOP v_member:=substring("+literal(g.members)+" from i for 1); IF position(v_member in v_members)>0 THEN INSERT INTO public."+table+" VALUES ("+kind+",NEW."+key+",NEW."+q(scope.name)+",v_member,int4range(v_start,v_end,'[)')); END IF; END LOOP;";
+   sql.push("CREATE FUNCTION public."+fn+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE v_members text; v_member text; v_start integer; v_end integer; i integer; BEGIN IF TG_OP='DELETE' THEN "+lock("OLD."+q(scope.name))+"DELETE FROM public."+table+" WHERE source_type="+kind+" AND source_id=OLD."+key+"; IF NOT FOUND THEN RAISE EXCEPTION 'Interval projection missing'; END IF; RETURN OLD; END IF; "+extract+" "+insert+" RETURN NEW; END; $pia$;");
    sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
   }
  }
