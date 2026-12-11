@@ -13,6 +13,8 @@ test("operation input profile and CI routing run the two-target semantic suite o
  onlySemantic(profile);
  onlySemantic(["scripts/ci/select-suites.mjs",".github/workflows/integration.yml","tests/vnext/ci-semantic-scope.test.mjs","docs/CI.md"]);
  onlySemantic(["examples/vnext/coffee-round1/contracts/main.tsp"]);
+ onlySemantic(["packages/adapters/relation-selection.mjs","packages/adapters/related-collection-candidate.mjs","packages/cli/passport-bundle.mjs","tests/vnext/related-decrement.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"]);
+ assert.equal(select(["packages/adapters/relation-selection.mjs","packages/adapters/auth-runtime.mjs"]).security,"full");
  assert.ok(Object.values(select(profile,{full:true})).every(v=>v==="full"));
 });
 test("unclassified and mixed sensitive changes cannot opt into narrow selection",()=>{
