@@ -98,7 +98,11 @@ try {
   assert.equal((await request('GET','/api/meters/M1',undefined,200)).units,8);
   assert.equal((await request('GET','/api/aggregates/A1',undefined,200)).units,11);
   assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='OK'"),'1');
-  await execute(input('OTHER',5,'M2','A3'),200,basic('SCOPED'));
+  assert.deepEqual(await execute(Object.fromEntries(Object.entries(body).reverse())),result);
+  // Same command key in a different verified scope is an independent operation.
+  const other=await execute(input('OK',5,'M2','A3'),200,basic('SCOPED'));
+  assert.equal(other.actor,env.PROTOCOLIA_SCOPED_USERNAME);
+  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='OK'"),'2');
   const persisted=snap();
   docker('restart','app');await ready(base);
   assert.deepEqual(await execute(body),result);
@@ -127,9 +131,22 @@ try {
   assert.equal(snap(),aba);
   assert.deepEqual(await execute(input('ABA-UP',1,'M4','A5',3,7,0,0)),{command:'ABA-UP',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'4',revision:'1'},consumer:{units:'7',revision:'1'}}});
   assert.equal(snap(),aba);
+  // A failed command never reserves a durable key. Corrected input may
+  // succeed with that key, then exact retry returns the committed result.
+  sql("INSERT INTO aggregate(id,site,units,revision) VALUES ('A7','b1',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M6','b1','A7',3,0);");
+  const preFailure=snap();
+  await execute(input('RELEASED',10,'M6','A7'),409);
+  assert.equal(snap(),preFailure);
+  const corrected=input('RELEASED',5,'M6','A7');
+  const correctedResult=await execute(corrected);
+  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='RELEASED'"),'1');
+  const sealed=snap();
+  assert.deepEqual(await execute(Object.fromEntries(Object.entries(corrected).reverse())),correctedResult);
+  await execute(input('RELEASED',6,'M6','A7'),409);
+  assert.equal(snap(),sealed);
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }

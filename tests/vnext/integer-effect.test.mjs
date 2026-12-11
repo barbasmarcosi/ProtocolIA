@@ -199,3 +199,29 @@ test("monotonic revision policy reserves and increments one counter per written 
  reject(x=>x.effects.push({row:"source",field:"revision",value:literal}));
  reject(x=>x.concurrency.mode="compare-state");
 });
+
+test("declared idempotency binds identity, equivalence, repeat mode and failure policy",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"}]}));
+ const spec={version:"atomic-effect-flow/v1",name:"idem",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ idempotency:{"identity":"scope-command","equivalence":"actor-operation-payload","onRepeat":"replay","onFailure":"release"}};
+ const replay=compileAtomicCommand(spec);
+ assert.deepEqual(replay.idempotency,spec.idempotency);
+ assert.ok(replay.ddl.includes("RETURN prior.result"));
+ const seal=replay.ddl.indexOf("INSERT INTO public.pia_atomic_command_outcome");
+ assert.ok(seal<replay.ddl.indexOf("OUTCOME_MISMATCH"));
+ assert.ok(seal<replay.ddl.lastIndexOf("SELECT * INTO w_source"));
+ const strict=structuredClone(spec);strict.idempotency.onRepeat="conflict";
+ const plan=compileAtomicCommand(strict);
+ assert.ok(plan.ddl.includes("ALREADY_COMMITTED"));assert.ok(!plan.ddl.includes("RETURN prior.result"));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.idempotency.identity="global");
+ reject(x=>x.idempotency.equivalence="payload-only");
+ reject(x=>x.idempotency.onRepeat="execute");
+ reject(x=>x.idempotency.onFailure="reserve");
+ reject(x=>x.idempotency.ttl=100);
+ reject(x=>x.idempotency=null);
+ reject(x=>delete x.idempotency.identity);
+ reject(x=>x.version="atomic-command/v0");
+});
