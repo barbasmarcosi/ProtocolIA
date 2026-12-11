@@ -4,6 +4,7 @@ import {bindIntegerAssignment,bindIntegerAdjustment} from "../../packages/adapte
 import {integerBinaryRange} from "../../packages/adapters/integer-expression.mjs";
 import {bindRowCreate,bindRowDelete,bindRowAssignment} from "../../packages/adapters/row-effect.mjs";
 import {planEffectOrder} from "../../packages/adapters/effect-composition.mjs";
+import {compileAtomicCommand,bindAtomicCommand} from "../../packages/adapters/atomic-command.mjs";
 import {bindProjectionSum,planProjectionDataflow} from "../../packages/adapters/projection-dataflow.mjs";
 import {integerCollectionBody} from "../../packages/adapters/batch-increment.mjs";
 const int=(lo,hi)=>({type:"int",lo:BigInt(lo),hi:BigInt(hi)});
@@ -104,4 +105,26 @@ test("projection dataflow binds typed aggregate outputs before writes",()=>{
   assert.equal(BigInt(r.min),BigInt(Math.min(0,min*n)));
   assert.equal(BigInt(r.max),BigInt(Math.max(0,max*n)));
  }
+});
+
+test("written effect references remain native-only, bounded and cross-row",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"}]}));
+ const spec={version:"atomic-effect-flow/v1",name:"flow",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}]};
+ const p=compileAtomicCommand(spec);
+ assert.deepEqual(p.lockOrder,["sink","source"]);assert.deepEqual(p.writeOrder,["source","sink"]);
+ assert.ok(p.ddl.indexOf('UPDATE public."source"')<p.ddl.indexOf('next_1:=(w_source."units")'));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.version="atomic-command/v0");
+ reject(x=>x.effects.reverse());
+ reject(x=>x.effects[1].value.row="unknown");
+ reject(x=>x.effects[1].value.field="unknown");
+ reject(x=>x.effects[0].value={op:"effect_result",row:"source",field:"units"});
+ reject(x=>x.guards[0].a=x.effects[1].value);
+ reject(x=>x.effects[1].value=literal);
+ reject(x=>x.effects[1].value.sql="SELECT 1");
+ reject(x=>{x.resources[0].fields.push({name:"second",type:"int",min:"0",max:"100"});x.effects.push({row:"source",field:"second",value:{op:"effect_result",row:"sink",field:"units"}});});
+ reject(x=>x.resources[0].fields[0]={name:"units",type:"enum",values:["a","b"]});
+ assert.throws(()=>bindAtomicCommand([],{...spec,scopeEntity:"Scope",links:[]},"Source"),/Unsupported logical command/);
 });
