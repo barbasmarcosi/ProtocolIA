@@ -63,6 +63,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   const verifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "../../scripts/research/project-passport.mjs");
   const dependencies=[
+    {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/batch-increment.mjs",name:"batch-increment.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/related-collection-candidate.mjs",name:"related-collection-candidate.mjs",direct:true,edges:[
