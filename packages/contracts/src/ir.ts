@@ -1,0 +1,108 @@
+/** Technology-neutral semantic IR. Wire format and constraints unchanged. */
+export interface IrField {
+  name: string;
+  ownerManaged?: boolean;
+  readCapability?: string;
+  type: "string" | "int32" | "utcDateTime" | "decimal";
+  required: boolean;
+  nullable: boolean;
+  unique: boolean;
+  min?: number;
+  max?: number;
+  /** Exact decimal semantic constraints; values never pass through JS Number. */
+  decimal?: {precision:number;scale:number;min?:string;max?:string};
+  minLength?: number;
+  maxLength?: number;
+  /** Portable authoritative year-month pattern from standard TypeSpec. */
+  pattern?: string;
+  /** Source-declared TypeSpec string enum values and display labels; not arbitrary UI hints. */
+  choices?: Array<{value:string;label:string}>;
+  /** A sibling enum and value that conditionally require this otherwise-optional field. */
+  requiredWhen?: {field:string;equals:string};
+  forbidWhen?: {field:string;equals:string};
+  /** Portable strict chronological order after a required sibling. */
+  afterField?: string;
+  /** Strict ordering against a required sibling int32 or exact decimal; scales may differ. */
+  greaterThanField?: string;
+  reference?: {target: string; onDelete: "restrict"};
+  initial?: string;
+  /** Immutable, server-only string constant; checked in SQL and both HTTP adapters. */
+  fixedInitial?: boolean;
+  computedSum?: string[];
+  /** Database-generated exact product of two required source decimals. */
+  computedProduct?: [string,string];
+  /** Exact decimal multiplication rounded at the output scale with an explicit mode. */
+  computedRoundedProduct?: {left:string;right:string;mode:"half_up"};
+  /** Total = round(price * quantity * (100 - discount)/100, scale). */
+  computedDiscountedTotal?: {price:string;quantity:string;discount:string;mode:"half_up"};
+  /** Display-only hints. Domain semantics and server validations remain authoritative. */
+  uiLabel?: string;
+  uiHelp?: string;
+  uiControl?: "month" | "textarea";
+  /** Presentation-only grouping of editable inputs. */
+  uiSection?: string;
+  /** Sample text only; never persisted as a default. */
+  uiPlaceholder?: string;
+}
+export interface IrEntity {
+  name: string;
+  /** Compound business identity invariant enforced atomically by PostgreSQL. */
+  uniqueTogether?: string[];
+  /** PostgreSQL partial uniqueness for one declared terminal-intermediate state. */
+  uniqueWhen?: {fields:string[];stateField:string;activeState:string};
+  publicIdentity: string;
+  fields: IrField[];
+  view?: string;
+  recipientIdentity?: boolean;
+  overdueAlert?: {
+    dueField:string;stateField:string;terminalState:string;recipientField:string;channel:"inbox";
+  };
+}
+export interface IrOperation {
+  name: string;
+  entity: string;
+  method: string;
+  path: string;
+  behavior: {
+    kind: "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    field?: string;
+    input?: string;
+    from?: string;
+    to?: string;
+    groupedPlacement?: {enterprise:string;store:string;supplier:string;product:string;enrollment:string;stock:string;storeEnterprise:string;productSupplier:string;enrollmentEnterprise:string;enrollmentSupplier:string;stockStore:string;stockProduct:string;quantity:string;minimum:string;maximum:string;line:string;batch:string;orderStore:string;orderSupplier:string;orderedAt:string;lineParent:string;lineProduct:string;lineUnits:string;profile:"local-grouped-placement-v0"};
+    atomicCommand?: {profile:"atomic-command-v1";spec:unknown};
+    exactTable?: {profile:"exact-table-v1";spec:unknown};
+    durationReport?: {profile:"local-completed-order-duration-v0";placement:string;receipt:string};
+    groupedStock?: {enterprise:string;store:string;stock:string;enterpriseRef:string;storeRef:string;group:string;quantity:string;profile:"grouped-stock-local-v0"};
+    frozenReceipt?: {order:string;line:string;stock:string;scope:string;orderScope:string;stockScope:string;lineParent:string;lineProduct:string;stockProduct:string;lineQuantity:string;stockQuantity:string;state:string;receiptOrder:string;reviewedVersion:string;receivedAt:string;confirmation:string;profile:"local-frozen-v1"} | { order:string;line:string;stock:string;scope:string;orderScope:string;stockScope:string;lineParent:string;lineProduct:string;stockProduct:string;lineQuantity:string;stockQuantity:string;orderedAt:string;receiptOrder:string;receivedAt:string;confirmation:string;profile:"local-placed-v1"};
+    pricedDocument?: {catalogEntity:string;childEntity:string;catalogScope:string;catalogUnits:string;catalogPrice:string;
+      documentScope:string;tender:string;total:string;change:string;parentRef:string;catalogRef:string;
+      lineUnits:string;linePrice:string;subtotal:string;rows:string;maxRows:20;profile:"local-int32-v0"|"local-int32-scoped-v1"|"local-int32-normalized-v2";scopeEntity?:string;lookupField?:string;expectedPrice?:string};
+    reserve?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
+    moveUnits?: {stockEntity:string;availableField:string;sourceField:string;targetField:string;quantityField:string};
+    moveBatch?: {stockEntity:string;availableField:string;legs:{sourceField:string;targetField:string;quantityField:string}[]};
+    createDetails?: {childEntity:string;parentField:string;rowsField:string;maxRows:number;
+      versioned?:boolean;closeField?:string;closeState?:string;
+      chargeAmountField?:string;chargeTotalField?:string};
+    detailSum?: {childEntity:string;parentField:string;quantityField:string};
+    reverseBatch?: {stockEntity:string;availableField:string;legs:{sourceField:string;targetField:string;quantityField:string}[]};
+    reverseUnits?: {stockEntity:string;availableField:string;sourceField:string;targetField:string;quantityField:string};
+    debitExact?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
+    reverseExact?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
+    relatedSum?: {childEntity:string;referenceField:string;quantityField:string;stateField:string;activeState:string};
+    reconcileExact?: {openingField:string;availableField:string;childEntity:string;referenceField:string;amountField:string;stateField:string;postedState:string;reversedState:string;chargeSource?:string;chargeSources?:string[];serverOnly?:boolean;lifecycle?:boolean;adjustmentPreview?:boolean;adjustmentJournal?:boolean};
+    release?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
+    audit?: string[];
+    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"]}[];
+    sort?: {field:string;direction:"asc"|"desc"};
+  };
+  capability: string;
+  request?: string;
+  statuses: number[];
+}
+export interface IrDocument {
+  irVersion: "vnext-a0.1";
+  namespace: string;
+  entities: IrEntity[];
+  operations: IrOperation[];
+}

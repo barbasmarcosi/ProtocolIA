@@ -364,3 +364,6 @@ export function readDomainDecorator(program: Program, name: string, target: Type
   if (!key) throw new Error("Unknown ProtocolIA decorator: " + name);
   return program.stateMap(key).get(target) as Record<string, unknown> | undefined;
 }
+
+// Technology-neutral semantic IR; type-only public API.
+export type { IrDocument, IrEntity, IrField, IrOperation } from "./ir.js";
