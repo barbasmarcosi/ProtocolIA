@@ -82,6 +82,7 @@ try {
   await execute({...input('FORGE',5),actor:'forged'},400);
   await execute({...input('TYPE',5),delta:5},400);
   await execute(input('LATE',20),409);
+  await execute(input('POSTCONDITION',10),409);
   assert.equal(snap(),before);
   const body=input('OK',5);
   const result={command:'OK',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'8'},consumer:{units:'11'}}};
@@ -100,7 +101,7 @@ try {
   assert.equal(snap(),persisted);
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }

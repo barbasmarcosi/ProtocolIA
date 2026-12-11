@@ -186,6 +186,7 @@ const flowSpec={version:'atomic-effect-flow/v1',name:'written_flow',
   {row:'producer',field:'units',value:{op:'add',a:{op:'field',row:'producer',field:'units'},b:{op:'param',name:'delta'}}},
   {row:'consumer',field:'units',value:{op:'add',a:{op:'effect_result',row:'producer',field:'units'},b:{op:'field',row:'producer',field:'units'}}}
  ]};
+flowSpec.postconditions=[{"op":"lte","a":{"op":"final_field","row":"consumer","field":"units"},"b":{"op":"integer","value":"15"}},{"op":"eq","a":{"op":"final_field","row":"producer","field":"units"},"b":{"op":"add","a":{"op":"field","row":"producer","field":"units"},"b":{"op":"param","name":"delta"}}}];
 const flow=compileAtomicCommand(flowSpec);
 assert.deepEqual(flow.lockOrder,['a_flow_sink','z_flow_source']);
 assert.deepEqual(flow.writeOrder,['producer','consumer']);
@@ -195,6 +196,10 @@ const snapFlow=()=>sql("SELECT jsonb_build_object('source',(SELECT units FROM z_
 const initialFlow=snapFlow();
 invoke('FLOW-BOUND',20,'EFFECT_BOUND');assert.equal(snapFlow(),initialFlow);
 invoke('FLOW-DB',12,'check constraint');assert.equal(snapFlow(),initialFlow);
+invoke('FLOW-POST',10,'POSTCONDITION_FAILED');assert.equal(snapFlow(),initialFlow);
+sql("CREATE FUNCTION flow_drift() RETURNS trigger LANGUAGE plpgsql AS $drift$ BEGIN UPDATE z_flow_source SET units=units+1 WHERE id='S'; RETURN NEW; END; $drift$; CREATE TRIGGER flow_drift AFTER UPDATE ON a_flow_sink FOR EACH ROW EXECUTE FUNCTION flow_drift();");
+invoke('FLOW-DRIFT',5,'POSTCONDITION_FAILED');assert.equal(snapFlow(),initialFlow);
+sql("DROP TRIGGER flow_drift ON a_flow_sink; DROP FUNCTION flow_drift();");
 invoke('FLOW-SCOPE',5,'ROW_NOT_FOUND','B2');assert.equal(snapFlow(),initialFlow);
 const successFlow=invoke('FLOW-OK',5);
 assert.deepEqual(JSON.parse(successFlow).effects,{producer:{units:'8'},consumer:{units:'11'}});
@@ -228,6 +233,12 @@ rejectFlow(x=>x.links=[]);
 rejectFlow(x=>x.version='atomic-command/v1');
 rejectFlow(x=>x.effects[1].value.a.field='summary');
 rejectFlow(x=>x.guards[0].a=x.effects[1].value.a);
+rejectFlow(x=>x.postconditions=[]);
+rejectFlow(x=>x.postconditions[0].a.field='unknown');
+rejectFlow(x=>x.postconditions[0].a={op:'field',row:'consumer',field:'units'});
+rejectFlow(x=>x.postconditions[0].a={op:'final_field',row:'producer',field:'summary'});
+rejectFlow(x=>x.guards[0].a=x.postconditions[0].a);
+rejectFlow(x=>x.effects[1].value=x.postconditions[0].a);
 const measurementOut=mkdtempSync(resolve('examples/vnext/.measurement-generated-'));
 try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(measurement.ir,measurement.api,join(measurementOut,name));}
 finally{rmSync(measurementOut,{recursive:true,force:true});}
