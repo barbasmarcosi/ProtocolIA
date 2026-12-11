@@ -225,3 +225,28 @@ test("declared idempotency binds identity, equivalence, repeat mode and failure 
  reject(x=>delete x.idempotency.identity);
  reject(x=>x.version="atomic-command/v0");
 });
+
+test("scoped collection invariant binds a written child to a locked written parent",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},...(alias==="source"?[{name:"parent",type:"id"}]:[])]}));
+ const spec={version:"atomic-effect-flow/v1",name:"aggregate",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ idempotency:{identity:"scope-command",equivalence:"actor-operation-payload",onRepeat:"replay",onFailure:"release"},
+ collectionInvariants:[{kind:"sum",child:"source",parent:"sink",reference:"parent",field:"units",maxRows:4,min:"0",max:"15"}]};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.includes("current_setting('transaction_isolation')='read committed'"));
+ assert.ok(p.ddl.includes('WHERE "scope"=p_scope AND "parent"=v_sink_id LIMIT 5'));
+ assert.ok(p.ddl.includes('r_source."parent"=v_sink_id'));
+ assert.equal(p.ddl.split("COLLECTION_INVARIANT_FAILED").length-1,2);
+ assert.ok(p.ddl.lastIndexOf("COLLECTION_INVARIANT_FAILED")>p.ddl.indexOf("INSERT INTO public.pia_atomic_command_outcome"));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>delete x.idempotency);
+ reject(x=>x.collectionInvariants[0].kind="sql");
+ reject(x=>x.collectionInvariants[0].maxRows=0);
+ reject(x=>x.collectionInvariants[0].maxRows=101);
+ reject(x=>x.collectionInvariants[0].reference="units");
+ reject(x=>x.collectionInvariants[0].field="parent");
+ reject(x=>x.collectionInvariants[0].parent="source");
+ reject(x=>x.collectionInvariants[0].min="16");
+ reject(x=>x.collectionInvariants.push(x.collectionInvariants[0]));
+});
