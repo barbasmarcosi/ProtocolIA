@@ -14,6 +14,7 @@ import contract from "./manifest.json";
 
 type Field={name:string;column:string;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
+ derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
 type Reserve={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceField:string;quantityField:string;stockWriteCapability:string};
 type MoveUnits={stockTable:string;stockKeyColumn:string;availableColumn:string;sourceField:string;targetField:string;quantityField:string;maxBalance:number;parentWriteCapability:string};
@@ -1323,6 +1324,17 @@ class RuntimeService{
     // Validate sources with safe zero placeholders first, before converting to
     // BigInt, so invalid JSON wire types and malformed strings get HTTP 400.
     let enriched=body;
+    if(e.derivedReference){
+      const p=e.derivedReference;
+      if(!capabilities.includes(p.readCapability))throw new Problem(403,"Reference read capability required");
+      if(!isRecord(body)||p.fields.some(n=>Object.hasOwn(body,n))||!Object.hasOwn(body,p.key))
+        throw new Problem(400,"Server-derived reference attributes cannot be supplied");
+      const clean=validateInput(e,body,writable.filter(n=>!p.fields.includes(n)),false);
+      const result=await this.sqlPool().query("SELECT "+p.columns.map(safeIdentifier).join(",")+
+        " FROM "+safeIdentifier(p.table)+" WHERE "+safeIdentifier(p.identity)+"=$1",[clean[p.key]]);
+      if(result.rows.length!==1)throw new Problem(400,"Referenced resource unavailable");
+      enriched={...clean,...Object.fromEntries(p.fields.map((n,i)=>[n,result.rows[0][p.columns[i]]]))};
+    }
     if(reconciled?.serverOnly&&isRecord(body)){
       const zeros={...body,[reconciled.openingField]:"0",[reconciled.availableField]:"0"};
       const initial=owner?{...zeros,[owner.name]:actor}:zeros;

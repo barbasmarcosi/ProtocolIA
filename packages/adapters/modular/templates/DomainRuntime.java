@@ -1115,6 +1115,20 @@ public class DomainRuntime {
     for(var field:e.fields())if(field.fixedInitial()&&body.containsKey(field.name()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Server-owned fixed field cannot be supplied");
     Set<String> fields = e.fields().stream().filter(f -> !f.computed()).map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet());
+    var derivedReference=Manifest.DERIVED_REFERENCES.get(e.name());
+    if(derivedReference!=null){
+      if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(derivedReference.readCapability())))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Reference read capability required");
+      if(!body.containsKey(derivedReference.key())||derivedReference.fields().stream().anyMatch(body::containsKey))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Server-derived reference attributes cannot be supplied");
+      var clientFields=new java.util.HashSet<>(fields);clientFields.removeAll(derivedReference.fields());
+      validate(e,body,false,clientFields);
+      var related=jdbc.queryForList("SELECT "+String.join(",",derivedReference.columns())+
+        " FROM "+derivedReference.table()+" WHERE "+derivedReference.identity()+"=:key",Map.of("key",body.get(derivedReference.key())));
+      if(related.size()!=1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource unavailable");
+      body=new java.util.LinkedHashMap<>(body);
+      for(int i=0;i<derivedReference.fields().size();i++)body.put(derivedReference.fields().get(i),related.get(0).get(derivedReference.columns().get(i)));
+    }
     validate(e, body, true, fields);
     if(derivedLedger!=null&&derivedLedger.serverOnly()){
       BigDecimal total=BigDecimal.ZERO;

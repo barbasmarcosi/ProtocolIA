@@ -53,7 +53,7 @@ export interface IrEntity {
   /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
   nonOverlapping?: {partition:string[];start:string;endExclusive:string};
   /** Identity-anchored tuple must match one referenced row. */
-  referenceTogether?: {local:string[];target:string;remote:string[]};
+  referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
   publicIdentity: string;
   fields: IrField[];
   view?: string;
