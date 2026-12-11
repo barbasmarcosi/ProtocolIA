@@ -1,14 +1,47 @@
 import {execFileSync} from 'node:child_process';
 import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-export const groups=['credit','workshop','security','provider','cocome','external','details'];
+export const groups=['credit','workshop','security','provider','cocome','external','details','semantic'];
 const ranks={none:0,smoke:1,full:2};
+// Exact reviewed operation-input profile. Shared entrypoints are eligible
+// only together with a profile anchor and no unrelated executable change.
+const inputProfile=new Set([
+ 'packages/adapters/create-integer-bounds.mjs',
+ 'packages/adapters/create-integer-bounds.d.mts',
+ 'tests/vnext/owned-collection.test.mjs'
+]);
+const inputShared=new Set([
+ 'packages/contracts/src/ir.ts',
+ 'packages/compiler/src/index.ts',
+ 'packages/adapters/nest/generate.mjs',
+ 'packages/adapters/modular/generate.mjs',
+ 'scripts/research/project-passport.mjs',
+ 'packages/cli/passport-bundle.mjs'
+]);
+const routingProfile=new Set([
+ 'scripts/ci/select-suites.mjs',
+ '.github/workflows/integration.yml',
+ 'tests/vnext/ci-semantic-scope.test.mjs',
+ 'scripts/ci/select-suites.test.mjs'
+]);
+const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
  const mark=(g,level)=>{if(ranks[level]>ranks[result[g]])result[g]=level;};
  const all=level=>groups.forEach(g=>mark(g,level));
+ if(full)return result;
+ const executable=paths.filter(p=>!nonExecutable(p));
+ // Narrow scope is opt-in via exact changed paths, never via a PR label.
+ // Mixed changes, dependency changes and unknown code use existing broad routing.
+ if(executable.length&&(
+   (executable.some(p=>inputProfile.has(p))&&executable.every(p=>inputProfile.has(p)||inputShared.has(p)))||
+   executable.every(p=>routingProfile.has(p))
+ )){
+  mark('semantic','smoke');return result;
+ }
  for(const p of paths){
-  if(p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/'))continue;
+  if(nonExecutable(p))continue;
+  if(/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic','smoke');continue;}
   // The cumulative atomic scenario plus native append and exact arithmetic
   // cover the focused engine change. Older isolated app variants run in full.
   if(/^packages\/adapters\/(atomic-command|exact-table|ordered-replay|replay-transaction)\.(mjs|d\.mts)$/.test(p)){mark('credit','smoke');continue;}
@@ -25,7 +58,7 @@ export function select(paths,{full=false}={}){
   if(/(auth|jwt|rls|tenant|maker-checker|authority|session|oidc|oauth|security|role-guard|signed-decision)/i.test(p)){all('smoke');mark('security','full');continue;}
   // Known shared product or orchestration change: one maintained representative
   // per family on PR; full portfolio before critical merge via ci:full.
-  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||/^package(-lock)?\.json$/.test(p)){all('smoke');continue;}
+  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||p==='scripts/research/project-passport.mjs'||/^package(-lock)?\.json$/.test(p)){all('smoke');continue;}
   // Unknown executable source is not assumed safe.
   all('full');
  }

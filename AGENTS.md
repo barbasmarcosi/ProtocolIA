@@ -38,7 +38,9 @@ research, release). Add tests to an existing family, never a milestone-specific
 workflow. See [CI policy](docs/CI.md). Preserve exact historical workflow blobs
 in .github/ci/archive; do not weaken authorization, transaction or frozen
 acceptance checks to make a candidate green. A shared generator change must
-pass broader integration; focused changes may select a narrower suite. Review
+pass broader integration unless a reviewed exact-path profile in the CI policy
+requires a focused two-target runtime matrix. Unknown, mixed or sensitive
+changes retain broader checks; full regression remains scheduled. Review
 required check settings before retiring historical job contexts.
 
 ## Historical context (2026-10-30)
