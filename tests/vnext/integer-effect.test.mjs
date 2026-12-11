@@ -274,3 +274,24 @@ test("actor-match covers the locked graph and reauthorizes before replay",()=>{
  reject(x=>x.authorization.links[0].to="source");
  reject(x=>x.authorization.actor="CLERK");
 });
+
+test("related actor authorization covers every proven authority target and not the anchor",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink","supervisor"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},...(alias==="source"?[{name:"parent",type:"id"},{name:"supervisor",type:"id"}]:[{name:"operator",type:"id"}])]}));
+ const spec={version:"atomic-effect-flow/v1",name:"related_actor",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ idempotency:{identity:"scope-command",equivalence:"actor-operation-payload",onRepeat:"replay",onFailure:"release"},
+ authorization:{mode:"related-actor",bindings:[{row:"sink",field:"operator"},{row:"supervisor",field:"operator"}],links:[{from:"source",field:"parent",to:"sink"},{from:"source",field:"supervisor",to:"supervisor"}]}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(!p.ddl.includes('r_source."operator"'));
+ assert.ok(p.ddl.indexOf('r_sink."operator"=p_actor')<p.ddl.indexOf("RETURN prior.result"));
+ assert.ok(p.ddl.indexOf('r_supervisor."operator"=p_actor')<p.ddl.indexOf("RETURN prior.result"));
+ assert.ok(p.ddl.indexOf('r_source."supervisor"=v_supervisor_id')<p.ddl.indexOf("RETURN prior.result"));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.authorization.bindings.pop());
+ reject(x=>x.authorization.bindings[1]={row:"source",field:"parent"});
+ reject(x=>x.authorization.bindings[1]=x.authorization.bindings[0]);
+ reject(x=>x.authorization.links[1].from="sink");
+ reject(x=>x.authorization.links[1].to="sink");
+ reject(x=>x.authorization.mode="actor-match");
+});
