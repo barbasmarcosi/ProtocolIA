@@ -63,7 +63,7 @@ function sendProblem(res:any,error:unknown):void{
     return;
   }
   const pgError=error as {code?:string};
-  const status=pgError?.code==="23505"?409:
+  const status=["23505","23P01"].includes(pgError?.code??"")?409:
     pgError?.code==="23503"?400:
     ["23502","23514","22P02","22008"].includes(pgError?.code??"")?400:500;
   if(status===500)console.error("PROTOCOLIA_NEST_UNEXPECTED_ERROR",error);

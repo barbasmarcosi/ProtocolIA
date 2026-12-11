@@ -48,6 +48,8 @@ function diffAtomicMetadata(oldIr,nextIr){
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
 export function diffContracts(oldIr,nextIr){
+  if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.nonOverlapping!==undefined)))
+    throw Error("UNSUPPORTED_INTERVAL_EVOLUTION: fresh disposable build only");
   if(atomicOps(oldIr).length||atomicOps(nextIr).length)return diffAtomicMetadata(oldIr,nextIr);
   if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>o.behavior?.kind==="atomicCommand"||o.behavior?.atomicCommand!==undefined||o.behavior?.kind==="exactTablePreview"||o.behavior?.exactTable!==undefined||o.behavior?.kind==="completedOrderDurationPage"||o.behavior?.durationReport||o.behavior?.kind==="commitPricedDocument"||o.behavior?.pricedDocument||o.behavior?.kind==="receiveFrozenOrder"||o.behavior?.frozenReceipt||o.behavior?.kind==="placeGroupedDocument"||o.behavior?.groupedPlacement)))
     throw Error("UNSUPPORTED_PRICED_DOCUMENT_EVOLUTION: fresh disposable build only");
