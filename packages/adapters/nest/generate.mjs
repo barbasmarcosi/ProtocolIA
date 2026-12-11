@@ -1,3 +1,4 @@
+import {createIntegerBounds} from "../create-integer-bounds.mjs";
 import {compileExactTableOperations} from "../exact-table.mjs";
 import {atomicCommandComposition} from "../atomic-command.mjs";
 import {runtimeGroupedPlacement} from "../grouped-placement.mjs";
@@ -465,6 +466,10 @@ export function generate(ir,spec,out){
       if(kind==="atomicIncrement"){
         const n=numberSchema(spec,op);
         Object.assign(item,{inputMin:n.minimum,inputMax:n.maximum});
+      }
+      if(kind==="create"){
+        const bounds=createIntegerBounds(spec,op,e);
+        if(bounds.length)item.createIntegerBounds=bounds;
       }
       compiled.push(item);
     }
