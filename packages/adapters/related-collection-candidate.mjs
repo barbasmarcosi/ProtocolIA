@@ -3,6 +3,7 @@
  * Reuse the same integer effect as the caller-supplied collection. */
 import {assertIntegerCollectionGraph,batchIncrementPlans,integerCollectionBody} from "./batch-increment.mjs";
 import {bindRelationSelection,plainRelationField as plain} from "./relation-selection.mjs";
+import {compileGuardedInt32Difference} from "./integer-expression.mjs";
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x);
 const q=x=>{if(!id(x))throw Error("Unsafe relational identifier");return '"'+x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
 
@@ -38,15 +39,17 @@ function bindRelated(ir,spec,wire,fn){
  const requiredRead=selection.requiredRead;
  const diff=spec.difference,compare=diff?field(parent,diff.compareField):undefined;
  if(diff&&(!plain(compare)||compare.type!=="int32"||compare.reference||compare.unique!==false||!Number.isInteger(compare.min)||compare.min<0||!Number.isInteger(compare.max)||compare.max<compare.min||compare.max>2147483647))throw Error("Related comparison requires a bounded nonnegative persisted integer");
+ const difference=diff?{min:compare.min,max:compare.max}:undefined;
+ const differencePlan=diff?compileGuardedInt32Difference(difference):undefined;
  const sourceLimit=selection.maxRows;
  const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Related collection unavailable or unbounded';";
  const sql="CREATE FUNCTION public."+fn+"(parent_key text"+(diff?", supplied integer":"")+") RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; "+(diff?"parent_value integer; ":"")+"BEGIN "+
   "IF parent_key IS NULL OR length(btrim(parent_key))=0 OR length(parent_key) NOT BETWEEN "+pkey.minLength+" AND "+pkey.maxLength+" THEN RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid parent identity'; END IF; "+
   (diff?"IF supplied IS NULL OR supplied<0 THEN RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid supplied integer'; END IF; SELECT "+q(compare.name)+" INTO parent_value":"PERFORM 1")+" FROM public."+q(parent.name)+" WHERE "+q(pkey.name)+"=parent_key FOR UPDATE; IF NOT FOUND THEN "+conflict+" END IF; "+
-  (diff?"IF supplied<parent_value THEN "+conflict+" END IF; ":"")+
+  (diff?"IF "+differencePlan.guardSql+" THEN "+conflict+" END IF; ":"")+
   "SELECT jsonb_agg(jsonb_build_object('"+wire.key+"',src.target_key,'"+wire.amount+"',src.quantity)) INTO entries FROM (SELECT "+q(selection.child.targetRef)+" AS target_key,"+q(amount.name)+" AS quantity FROM public."+q(selection.child.entity)+" WHERE "+q(selection.child.parentRef)+"=parent_key ORDER BY "+q(selection.child.key)+" COLLATE \"C\" LIMIT "+(sourceLimit+1)+" FOR SHARE) src; "+
   "IF entries IS NULL OR jsonb_array_length(entries)>"+sourceLimit+" THEN "+conflict+" END IF; "+
-  integerCollectionBody({entity:target,key:tkey,value,wire:{...wire,maxRows:sourceLimit},direction:"decrement",result:diff?"difference":"count"})+" END; $pia$;";
+  integerCollectionBody({entity:target,key:tkey,value,wire:{...wire,maxRows:sourceLimit},direction:"decrement",result:diff?"difference":"count",difference})+" END; $pia$;";
  return {functionName:fn,sql,requiredRead,requiredWrite:targetWrite,maxRows:sourceLimit,target:target.name};
 }
 
