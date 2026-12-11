@@ -48,7 +48,7 @@ function diffAtomicMetadata(oldIr,nextIr){
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
 export function diffContracts(oldIr,nextIr){
-  if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>["atomicBatchIncrement","atomicRelatedDecrement"].includes(o.behavior?.kind))))
+  if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>["atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind))))
     throw Error("UNSUPPORTED_BATCH_INCREMENT_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.maxCardinality!==undefined)))
     throw Error("UNSUPPORTED_CARDINALITY_EVOLUTION: fresh disposable build only");
