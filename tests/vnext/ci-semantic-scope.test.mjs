@@ -18,7 +18,8 @@ test("operation input profile and CI routing run the two-target semantic suite o
 test("unclassified and mixed sensitive changes cannot opt into narrow selection",()=>{
  assert.ok(Object.values(select([...profile,"unknown-executable.mjs"])).every(v=>v==="full"));
  assert.equal(select([...profile,"packages/adapters/auth-runtime.mjs"]).security,"full");
- assert.equal(select([...profile,"packages/adapters/atomic-command.mjs"]).credit,"smoke");
+ assert.ok(Object.values(select([...profile,"packages/adapters/atomic-command.mjs"])).every(v=>v==="full"));
+ assert.equal(select(["packages/adapters/atomic-command.mjs"]).credit,"smoke");
  assert.equal(select(["packages/compiler/src/index.ts"]).credit,"smoke");
  assert.ok(Object.values(select(["docs/CI.md"])).every(v=>v==="none"));
 });
