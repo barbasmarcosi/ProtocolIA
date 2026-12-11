@@ -1,4 +1,5 @@
 import test from "node:test";
+import {createIntegerBounds} from "../../packages/adapters/create-integer-bounds.mjs";
 import assert from "node:assert/strict";
 import {readFileSync,writeFileSync,mkdtempSync,rmSync,cpSync} from "node:fs";
 import {join} from "node:path";
@@ -48,4 +49,18 @@ test("source rejects unbounded deletion and replacement with mismatched fields",
  ['@behavior("ownedCollectionDelete","Recipe","codes")','@behavior("ownedCollectionDelete","Recipe","unknown")'],
  ['@behavior("ownedCollectionReplace","Recipe") @capability("recipes.write")','@behavior("ownedCollectionReplace","Recipe") @capability("recipes.read")']
  ]){assert.ok(source.includes(a));compile(source.replace(a,b),/protocolia-invalid-owned-collection/);}
+});
+
+test("create request integer bounds remain distinct from persisted entity bounds",()=>{
+ const {ir,api}=compile(source);
+ const op=ir.operations.find(o=>o.name==="createIngredient"),entity=ir.entities.find(e=>e.name==="Ingredient");
+ assert.equal(entity.fields.find(f=>f.name==="units").min,0);
+ assert.deepEqual(createIntegerBounds(api,op,entity),[{field:"units",min:1,max:2147483647}]);
+ const wire=structuredClone(api);wire.components.schemas.IngredientInput.properties.units.maximum=100;
+ assert.deepEqual(createIntegerBounds(wire,op,entity),[{field:"units",min:1,max:100}]);
+ wire.components.schemas.IngredientInput.properties.units.minimum=0;
+ wire.components.schemas.IngredientInput.properties.units.maximum=2147483647;
+ assert.deepEqual(createIntegerBounds(wire,op,entity),[]);
+ wire.components.schemas.IngredientInput.properties.units.minimum=2147483648;
+ assert.throws(()=>createIntegerBounds(wire,op,entity),/Invalid create integer bounds/);
 });
