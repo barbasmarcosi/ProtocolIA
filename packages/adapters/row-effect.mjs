@@ -23,3 +23,15 @@ export function bindRowDelete(spec){
   selection:{kind:spec.selector,field:spec.field},maxRows:spec.maxRows,
   evaluation:"locked-state",onViolation:"reject-transaction"};
 }
+
+/** A single row's simultaneous assignments; per-field values and types are
+ * checked by the existing binder before this write group is admitted. */
+export function bindRowAssignment(spec){
+ if(!shape(spec,"fields,resource,source")||!id(spec.resource)||
+    !["bound-values","input-fields"].includes(spec.source)||
+    !Array.isArray(spec.fields)||spec.fields.length<1||spec.fields.length>32||
+    !spec.fields.every(id)||new Set(spec.fields).size!==spec.fields.length)
+  throw Error("Invalid bound row assignment effect");
+ return {kind:"assign",destination:{resource:spec.resource},fields:[...spec.fields],
+  source:spec.source,maxRows:1,evaluation:"locked-state",onViolation:"reject-transaction"};
+}
