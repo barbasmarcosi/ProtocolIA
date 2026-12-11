@@ -197,7 +197,7 @@ const initialFlow=snapFlow();
 invoke('FLOW-BOUND',20,'EFFECT_BOUND');assert.equal(snapFlow(),initialFlow);
 invoke('FLOW-DB',12,'check constraint');assert.equal(snapFlow(),initialFlow);
 invoke('FLOW-POST',10,'POSTCONDITION_FAILED');assert.equal(snapFlow(),initialFlow);
-sql("CREATE FUNCTION flow_drift() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN UPDATE z_flow_source SET units=units+1 WHERE id='S'; RETURN NEW; END $; CREATE TRIGGER flow_drift AFTER UPDATE ON a_flow_sink FOR EACH ROW EXECUTE FUNCTION flow_drift();");
+sql("CREATE FUNCTION flow_drift() RETURNS trigger LANGUAGE plpgsql AS $drift$ BEGIN UPDATE z_flow_source SET units=units+1 WHERE id='S'; RETURN NEW; END; $drift$; CREATE TRIGGER flow_drift AFTER UPDATE ON a_flow_sink FOR EACH ROW EXECUTE FUNCTION flow_drift();");
 invoke('FLOW-DRIFT',5,'POSTCONDITION_FAILED');assert.equal(snapFlow(),initialFlow);
 sql("DROP TRIGGER flow_drift ON a_flow_sink; DROP FUNCTION flow_drift();");
 invoke('FLOW-SCOPE',5,'ROW_NOT_FOUND','B2');assert.equal(snapFlow(),initialFlow);
