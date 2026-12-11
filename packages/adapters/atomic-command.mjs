@@ -285,7 +285,8 @@ export function compileAtomicCommand(spec){
  const authorityChecks=[];
  if(hasAuthorization){
   if(!idempotency)throw Error('Contextual authorization requires explicit idempotency');
-  const policy=spec.authorization;shape(policy,['mode','bindings','links']);
+  const policy=spec.authorization,hasState=Object.hasOwn(policy??{},'stateConditions');
+  shape(policy,['mode','bindings','links',...(hasState?['stateConditions']:[])]);
   const inherited=policy.mode==='related-actor';
   if(policy.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
   if(inherited&&resources.size<2)throw Error('Related authorization requires an authority resource');
@@ -314,6 +315,33 @@ export function compileAtomicCommand(spec){
   // direct reference from it. Caller-selected unrelated parents cannot grant.
   if(inherited&&(!anchor||covered.has(anchor)||[...linked].some(row=>!covered.has(row))))
    throw Error('Incomplete inherited authority coverage');
+  // Stable authorization attributes are distinct from business guards.
+  // Only bound persisted fields and typed contract constants are allowed.
+  // A command may not write its own authorization attributes, including
+  // generated revision effects. Replay rechecks the current attributes.
+  if(hasState){
+   array(policy.stateConditions,1,16);
+   const seenState=new Set();
+   for(const c of policy.stateConditions){
+    shape(c,['row','field','op','value']);
+    const f=resources.get(c.row)?.fields.get(c.field),key=c.row+'.'+c.field;
+    if(!id(c.row)||!id(c.field)||!f||effects.has(key)||seenState.has(key))throw Error('Unsafe authorization state field');
+    seenState.add(key);
+    let rhs;
+    if(f.type==='int'){
+     const n=num(c.value);
+     if(n<f.lo||n>f.hi||!['eq','ne','gte','lte'].includes(c.op))throw Error('Invalid integer authorization condition');
+     rhs=literal(n);
+    }else if(f.values){
+     if(!f.values.includes(c.value)||!['eq','ne'].includes(c.op))throw Error('Invalid enum authorization condition');
+     rhs=text(c.value);
+    }else throw Error('Unsupported authorization state type');
+    const cmp={eq:'=',ne:'<>',gte:'>=',lte:'<='}[c.op];
+    // Validate persisted state as part of authorization, so an invalid
+    // non-null value cannot grant access through a negative comparison.
+    authorityChecks.push(unless('('+validValue(f.sql,f)+') AND ('+f.sql+' '+cmp+' '+rhs+')','ROW_NOT_FOUND'));
+   }
+  }
  }
  // Scoped sibling aggregate. The linked parent must be written and locked
  // by every admitted command; the logical binder proves the restrictive FK.
@@ -604,7 +632,9 @@ export function bindAtomicCommand(entities,spec,anchor){
  const parameters=spec.parameters.map(p=>{if(p.name==='command'||p.name==='actor'||p.name==='scope')throw Error('Reserved context parameter');return p;});
  let actorBindings;
  if(hasAuthorization){
-  shape(spec.authorization,['mode','bindings']);
+  const hasState=Object.hasOwn(spec.authorization??{},'stateConditions');
+  shape(spec.authorization,['mode','bindings',...(hasState?['stateConditions']:[])]);
+  if(hasState)array(spec.authorization.stateConditions,1,16);
   const inherited=spec.authorization.mode==='related-actor';
   if(spec.authorization.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
   const required=spec.resources.length-(inherited?1:0);
@@ -785,7 +815,11 @@ export function bindAtomicCommand(entities,spec,anchor){
  }
  const authorization=hasAuthorization?{mode:spec.authorization.mode,
   bindings:spec.authorization.bindings.map(b=>({...b,field:resolveField(b.row,b.field).name})),
-  links:spec.links.map(l=>({...l,field:resolveField(l.from,l.field).name}))}:undefined;
+  links:spec.links.map(l=>({...l,field:resolveField(l.from,l.field).name})),
+  ...(Object.hasOwn(spec.authorization,'stateConditions')?{stateConditions:spec.authorization.stateConditions.map(c=>{
+   shape(c,['row','field','op','value']);
+   return {...c,field:resolveField(c.row,c.field).name};
+  })}:{})}:undefined;
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
  })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(hasIdempotency?{idempotency:spec.idempotency}:{}),...(hasCollections?{collectionInvariants}:{}),...(hasAuthorization?{authorization}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
