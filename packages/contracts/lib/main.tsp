@@ -18,7 +18,8 @@ namespace ProtocolIA.Domain {
     stateField: valueof string, activeState: valueof string);
   // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
   extern dec nonOverlapping(target: Model, partition: valueof string,
-    start: valueof string, endExclusive: valueof string);
+    start: valueof string, endExclusive: valueof string,
+    group?: valueof string, members?: valueof string);
   // Required tuple refers to the same target row as its identity reference.
   extern dec referenceTogether(target: Model, local: valueof string,
     entity: valueof string, remote: valueof string, mode?: valueof string);

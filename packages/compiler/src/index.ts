@@ -453,7 +453,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
       ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),
-      ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive)}}:{}),
+      ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive),...(interval.group===undefined?{}:{group:String(interval.group)}),...(interval.members===undefined?{}:{members:String(interval.members)})}}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
