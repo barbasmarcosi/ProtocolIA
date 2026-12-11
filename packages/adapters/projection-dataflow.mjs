@@ -16,7 +16,7 @@ export function bindProjectionSum(spec){
  if(!shape(spec,"column,max,maxRows,min,producer")||!id(spec.producer)||!id(spec.column))
   throw Error("Invalid projection sum source");
  const min=integer(spec.min),max=integer(spec.max),count=integer(spec.maxRows);
- if(min>max||count<1n)throw Error("Invalid projection bounds");
+ if(min>max||count<1n||count>256n)throw Error("Invalid projection bounds");
  const lo=min<0n?min*count:0n,hi=max>0n?max*count:0n;
  if(lo< -limit||hi>limit)throw Error("Projection sum bound");
  return {producer:spec.producer,column:spec.column,type:"int",min:lo.toString(),max:hi.toString()};
@@ -32,8 +32,9 @@ export function planProjectionDataflow(stages){
   for(const read of stage.reads){
    if(!shape(read,"parameter,source")||!id(read.parameter)||!shape(read.source,"column,max,min,producer,type")||read.source.type!=="int")
     throw Error("Invalid projection read");
-   const expected=available.get(read.source.producer)?.get(read.source.column);
-   if(!expected)throw Error("Unknown or forward projection sum");
+   const declared=available.get(read.source.producer)?.get(read.source.column);
+   if(!declared)throw Error("Unknown or forward projection sum");
+   const expected=bindProjectionSum(declared);
    if(expected.type!==read.source.type||expected.min!==read.source.min||expected.max!==read.source.max)
     throw Error("Projection read type or bound mismatch");
    const key=read.parameter+"."+expected.producer+"."+expected.column;
@@ -43,7 +44,10 @@ export function planProjectionDataflow(stages){
   const outputs=new Map();
   for(const o of stage.outputs){
    if(!shape(o,"column,max,maxRows,min")||outputs.has(o.column))throw Error("Invalid projection output");
-   outputs.set(o.column,bindProjectionSum({...o,producer:stage.id}));
+   if(!id(o.column)||integer(o.min)>integer(o.max)||integer(o.maxRows)<1n||integer(o.maxRows)>256n)throw Error("Invalid projection output bounds");
+   // Only consumed sums need a bounded aggregate; a valid standalone
+   // column may have a wider theoretical aggregate than the expression limit.
+   outputs.set(o.column,{...o,producer:stage.id});
   }
   available.set(stage.id,outputs);
   const after=[...new Set(reads.map(r=>r.source.producer))].sort();
