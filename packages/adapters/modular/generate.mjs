@@ -81,6 +81,7 @@ export function generate(ir, openapi, outDir) {
   const batchIncrements=batchIncrementPlans(ir,openapi);
   const relatedDecrements=relatedDecrementPlans(ir,openapi);
   const ownedCollections=ownedCollectionPlans(ir,openapi);
+  for(const op of ir.operations)createIntegerBounds(openapi,op,ir.entities.find(e=>e.name===op.entity));
   const compoundReferences=compoundReferenceSql(ir);
   const derivedReferences=derivedReferencePlans(ir,openapi);
   const atomic=atomicCommandComposition(ir,openapi);

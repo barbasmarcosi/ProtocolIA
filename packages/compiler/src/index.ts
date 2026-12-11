@@ -2281,8 +2281,26 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("orphan-patch-together",op.name+" @patchTogether requires patchTogether behavior",op);
       continue;
     }
+    // Canonical operation constraints; equal-bound contracts retain old IR.
+    const createIntegerBounds: NonNullable<IrOperation["createIntegerBounds"]> = [];
+    const bodyModel=http.parameters.body?.bodyKind==="single"?http.parameters.body.type:undefined;
+    if(kind==="create"&&bodyModel?.kind==="Model"){
+      for(const target of entity.fields.filter(x=>x.type==="int32"&&!x.nullable)){
+        const prop=bodyModel.properties.get(target.name);
+        if(!prop||typeOfField(prop)?.type!=="int32"||typeOfField(prop)?.nullable)continue;
+        const min=target.min??-2147483648,max=target.max??2147483647;
+        const inputMin=getMinValue(p,prop)??min,inputMax=getMaxValue(p,prop)??max;
+        const lower=Math.max(min,inputMin),upper=Math.min(max,inputMax);
+        if(!Number.isInteger(inputMin)||!Number.isInteger(inputMax)||inputMin>inputMax||lower>upper){
+          reject("invalid-create-integer-bounds",op.name+"."+target.name+" has incompatible input bounds",prop);
+          continue;
+        }
+        if(lower!==min||upper!==max)createIntegerBounds.push({field:target.name,min:lower,max:upper});
+      }
+    }
     operations.push({
       name:op.name,entity:entity.name,method:http.verb.toUpperCase(),path:http.path,
+      ...(createIntegerBounds.length?{createIntegerBounds:createIntegerBounds.sort((a,b)=>a.field.localeCompare(b.field,"en"))}:{}),
       behavior:{kind:kind as Kind,...(f?{field:f}:{}),...(patchNames?{input:patchNames.join(",")}:input?{input}:{}),...(auditFields?{audit:auditFields}:{}),
         ...(queryFilters?{filters:queryFilters,sort:querySort}:{}),
         ...(kind==="transition" ? {

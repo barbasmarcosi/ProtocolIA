@@ -106,6 +106,8 @@ export interface IrOperation {
   };
   capability: string;
   request?: string;
+  /** Effective direct CREATE int32 refinements relative to persisted fields. */
+  createIntegerBounds?: {field:string;min:number;max:number}[];
   statuses: number[];
 }
 export interface IrDocument {

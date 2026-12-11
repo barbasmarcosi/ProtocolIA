@@ -71,6 +71,7 @@ export function generate(ir,spec,out){
   const batchIncrements=batchIncrementPlans(ir,spec);
   const relatedDecrements=relatedDecrementPlans(ir,spec);
   const ownedCollections=ownedCollectionPlans(ir,spec);
+  for(const op of ir.operations)createIntegerBounds(spec,op,ir.entities.find(e=>e.name===op.entity));
   const compoundReferences=compoundReferenceSql(ir);
   const derivedReferences=derivedReferencePlans(ir,spec);
   const atomic=atomicCommandComposition(ir,spec);
