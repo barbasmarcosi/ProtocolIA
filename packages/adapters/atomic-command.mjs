@@ -1,6 +1,7 @@
 import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplayPair} from "./ordered-replay.mjs";
 import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
+import {bindIntegerAssignment} from "./integer-effect.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -197,7 +198,8 @@ export function compileAtomicCommand(spec){
   if(!f||(f.id&&!creating)||effects.has(key)||(creating&&e.row!==creation.anchor))throw Error('Invalid or repeated effect');
   const x=expression(e.value);
   if(x.type!==f.type)throw Error('Effect type');
-  effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size});
+  const integerEffect=f.type==='int'?bindIntegerAssignment({resource:e.row,field:e.field,target:f,value:x}):undefined;
+  effects.set(key,{row:e.row,field:e.field,target:f,value:x,variable:'next_'+effects.size,integerEffect});
  }
  if(creating){const target=resources.get(creation.anchor);if(effects.size!==target.fields.size||[...target.fields.keys()].some(n=>!effects.has(creation.anchor+'.'+n)))throw Error('Incomplete creation fields');}
  if(replaying){
@@ -291,7 +293,8 @@ export function compileAtomicCommand(spec){
  // All expressions use original locked snapshots, not sequential mutations.
  for(const e of effects.values()){
   lines.push(e.variable+':=('+e.value.sql+');');
-  lines.push(unless(validValue(e.variable,e.target),'EFFECT_BOUND'));
+  const target=e.integerEffect?{type:e.integerEffect.type,lo:BigInt(e.integerEffect.invariant.min),hi:BigInt(e.integerEffect.invariant.max)}:e.target;
+  lines.push(unless(validValue(e.variable,target),'EFFECT_BOUND'));
  }
  // Evaluate projection inputs and all derived rows from the ORIGINAL locked
  // snapshots. Row-count, null output, sum invariants must pass before writes.
