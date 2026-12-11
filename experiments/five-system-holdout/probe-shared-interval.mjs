@@ -44,8 +44,8 @@ try{
  assert.equal(count(),'0:1:2');
  assert.equal((await event('touch','M',660,691)).status,409);
  assert.equal((await add('cross-course','c2')).status,409);
- // F is free, W is occupied; partial projection must roll back atomically.
- assert.equal((await event('partial','FW',550,661)).status,409);
+ // T precedes W in the canonical alphabet: T is inserted first, W conflicts.
+ assert.equal((await event('partial','TW',550,661)).status,409);
  assert.equal(count(),'0:1:2');
  assert.equal((await event('free-f','F',550,661)).status,201);
  assert.equal((await event('adjacent','M',661,691)).status,201);
