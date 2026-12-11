@@ -66,7 +66,11 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/integer-expression.mjs",name:"integer-expression.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/integer-effect.mjs",name:"integer-effect.mjs",direct:false,edges:[
+      ['import {integerBinaryRange,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"]
+    ]},
     {from:"../../packages/adapters/batch-increment.mjs",name:"batch-increment.mjs",direct:true,edges:[
+      ['import {bindIntegerAdjustment} from "./integer-effect.mjs";',"integer-effect.mjs"],
       ['import {compileGuardedInt32Difference} from "./integer-expression.mjs";',"integer-expression.mjs"]
     ]},
     {from:"../../packages/adapters/relation-selection.mjs",name:"relation-selection.mjs",direct:false,edges:[]},
@@ -84,6 +88,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
       ['import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"],
+      ['import {bindIntegerAssignment} from "./integer-effect.mjs";',"integer-effect.mjs"],
       ['import {compileOrderedReplayPair} from "./ordered-replay.mjs";',"ordered-replay.mjs"]
     ]}
   ];
