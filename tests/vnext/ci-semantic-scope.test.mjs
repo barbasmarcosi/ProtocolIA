@@ -48,3 +48,7 @@ test("shared integer assignment effects run both technical consumers only",()=>{
 test("projection dataflow selects its real dependent projection witness without full credit",()=>{
  selected(["packages/adapters/projection-dataflow.mjs","scripts/vnext/probe-credit-repayment-native.mjs","packages/adapters/atomic-command.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic","replay"]);
 });
+
+test("native written effect flow selects only atomic capability and its unit coverage",()=>{
+ selected(["packages/adapters/atomic-command.mjs","scripts/vnext/probe-atomic-command-composition.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic"]);
+});
