@@ -4,6 +4,7 @@ import {bindIntegerAssignment,bindIntegerAdjustment} from "../../packages/adapte
 import {integerBinaryRange} from "../../packages/adapters/integer-expression.mjs";
 import {bindRowCreate,bindRowDelete,bindRowAssignment} from "../../packages/adapters/row-effect.mjs";
 import {planEffectOrder} from "../../packages/adapters/effect-composition.mjs";
+import {bindProjectionSum,planProjectionDataflow} from "../../packages/adapters/projection-dataflow.mjs";
 import {integerCollectionBody} from "../../packages/adapters/batch-increment.mjs";
 const int=(lo,hi)=>({type:"int",lo:BigInt(lo),hi:BigInt(hi)});
 test("scalar and collection integer effects share one serializable assignment representation",()=>{
@@ -76,4 +77,31 @@ test("effect ordering is deterministic, explicit and rejects cycles or unordered
  assert.throws(()=>planEffectOrder([{...a,effect:{...update,sql:"UPDATE anything"}}]),/malformed/);
  assert.throws(()=>planEffectOrder([{...a,effect:{...update,maxRows:2}}]),/malformed/);
  const copy=planEffectOrder([a,b,c]);a.effect.fields.push("other");assert.deepEqual(copy.steps[0].effect.fields,["price"]);
+});
+
+test("projection dataflow binds typed aggregate outputs before writes",()=>{
+ const output={column:"amount",min:"-3",max:"7",maxRows:"4"};
+ const producer={id:"allocation",outputs:[output],reads:[]};
+ const source=bindProjectionSum({producer:producer.id,...output});
+ assert.deepEqual(source,{producer:"allocation",column:"amount",type:"int",min:"-12",max:"28"});
+ const consumer={id:"posting",outputs:[{...output,min:"0"}],reads:[{parameter:"total",source}]};
+ const p=planProjectionDataflow([producer,consumer]);
+ assert.deepEqual(p.steps.map(s=>s.after),[[],["allocation"]]);
+ assert.deepEqual(p.steps[1].reads,[{parameter:"total",source}]);
+ assert.equal(p.phase,"before-writes");assert.equal(p.onViolation,"reject-transaction");
+ assert.deepEqual(JSON.parse(JSON.stringify(p)),p);
+ assert.throws(()=>planProjectionDataflow([consumer,producer]),/forward/);
+ assert.throws(()=>planProjectionDataflow([producer,{...consumer,reads:[{parameter:"total",source:{...source,max:"27"}}]}]),/mismatch/);
+ assert.throws(()=>planProjectionDataflow([producer,{...consumer,reads:[{parameter:"total",source:{...source,type:"text"}}]}]),/read/);
+ assert.throws(()=>planProjectionDataflow([producer,{...consumer,reads:[{parameter:"total",source:{...source,column:"unknown"}}]}]),/forward/);
+ assert.throws(()=>bindProjectionSum({producer:"allocation",...output,max:"1000000000000000000000000000000"}),/bound/);
+ assert.throws(()=>bindProjectionSum({producer:"allocation",...output,min:"-0"}),/integer/);
+ const wide={...producer,outputs:[{...output,max:"1000000000000000000000000000000"}]};
+ assert.equal(planProjectionDataflow([wide]).steps.length,1);
+ assert.throws(()=>planProjectionDataflow([wide,consumer]),/bound/);
+ for(let min=-3;min<=3;min++)for(let max=min;max<=4;max++)for(let n=1;n<=5;n++){
+  const r=bindProjectionSum({producer:"stage",column:"amount",min:String(min),max:String(max),maxRows:String(n)});
+  assert.equal(BigInt(r.min),BigInt(Math.min(0,min*n)));
+  assert.equal(BigInt(r.max),BigInt(Math.max(0,max*n)));
+ }
 });

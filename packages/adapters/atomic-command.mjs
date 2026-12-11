@@ -4,6 +4,7 @@ import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expressio
 import {bindIntegerAssignment} from "./integer-effect.mjs";
 import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";
 import {planEffectOrder} from "./effect-composition.mjs";
+import {bindProjectionSum,planProjectionDataflow} from "./projection-dataflow.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -73,6 +74,7 @@ export function compileAtomicCommand(spec){
  const creation=creating?spec.creation:null;
  if(creating){shape(creation,['anchor']);if(!resources.has(creation.anchor))throw Error('Creation anchor');}
  const previousProjections=new Map();
+ let projectionReads=null;
  // A closed history profile over the SAME locked resources and immutable
  // outcome namespace used by the ordinary atomic command runtime.
  let replay;
@@ -164,10 +166,10 @@ export function compileAtomicCommand(spec){
    shape(x,['op','collection','column']);
    const prior=previousProjections.get(x.collection),c=prior?.projection.columns.find(c=>c.name===x.column);
    if(!c)throw Error('Unknown or forward projection sum');
-   const count=num(prior.projection.parameters.find(p=>p.name===prior.projection.count).max);
-   const lo=min(0n,num(c.min)*count),hi=max(0n,num(c.max)*count);
-   if(lo< -LIMIT||hi>LIMIT)throw Error('Projection sum bound');
-   return {type:'int',lo,hi,sql:'(SELECT COALESCE(sum((r->>'+text(c.name)+')::numeric),0) FROM jsonb_array_elements(projected_'+prior.index+') r)'};
+   const source=bindProjectionSum({producer:prior.table,column:c.name,min:c.min,max:c.max,maxRows:prior.projection.parameters.find(p=>p.name===prior.projection.count).max});
+   if(!projectionReads)throw Error('Unbound projection consumer');
+   projectionReads.push(source);
+   return {type:'int',lo:BigInt(source.min),hi:BigInt(source.max),sql:'(SELECT COALESCE(sum((r->>'+text(c.name)+')::numeric),0) FROM jsonb_array_elements(projected_'+prior.index+') r)'};
   }
   shape(x,['op','a','b']);const a=expression(x.a,depth+1,allowProjection),b=expression(x.b,depth+1,allowProjection);
   return compileIntegerBinary(x.op,a,b);
@@ -221,9 +223,13 @@ export function compileAtomicCommand(spec){
   const projection=compileExactTable(a.projection);
   shape(a.bindings,[...projection.parameterNames]);
   if(projection.columns.some(c=>['scope_key','command_key','ordinal','actor_key'].includes(c.name)))throw Error('Reserved output column');
+  const reads=[];
   const bindings=projection.parameters.map(p=>{
+   projectionReads=[];
    const x=expression(a.bindings[p.name],0,true);
    if(x.type!=='int')throw Error('Noninteger projection binding');
+   reads.push(...projectionReads.map(source=>({parameter:p.name,source})));
+   projectionReads=null;
    return {sql:x.sql,min:p.min,max:p.max,name:p.name};
   });
   array(a.invariants,1,8);
@@ -236,9 +242,13 @@ export function compileAtomicCommand(spec){
   });
   if(new Set(invariants.map(i=>i.column)).size!==invariants.length)throw Error('Repeated aggregate invariant');
   const countIndex=projection.parameterNames.indexOf(projection.count);
-  previousProjections.set(a.table,{projection,index:appends.length});
-  appends.push({table:a.table,projection,bindings,invariants,countIndex});
+  const maxRows=projection.parameters[countIndex].max;
+  const outputs=projection.columns.map(c=>({column:c.name,min:c.min,max:c.max,maxRows}));
+  previousProjections.set(a.table,{table:a.table,projection,index:appends.length});
+  appends.push({table:a.table,projection,bindings,invariants,countIndex,reads,outputs});
  }
+ const projectionFlow=appends.length?planProjectionDataflow(appends.map(a=>({id:a.table,reads:a.reads,outputs:a.outputs}))):{steps:[]};
+ const projectionsByTable=new Map(appends.map((a,i)=>[a.table,{a,i}]));
  const ordered=[...resources.values()].sort((a,b)=>a.table<b.table?-1:a.table>b.table?1:0);
  const fn='pia_cmd_'+spec.name;
  const declarations=[
@@ -300,7 +310,8 @@ export function compileAtomicCommand(spec){
  }
  // Evaluate projection inputs and all derived rows from the ORIGINAL locked
  // snapshots. Row-count, null output, sum invariants must pass before writes.
- for(const [i,a] of appends.entries()){
+ for(const step of projectionFlow.steps){
+  const {a,i}=projectionsByTable.get(step.id);
   const vars=a.bindings.map((b,j)=>{
    const v='arg_'+i+'_'+j;
    lines.push(v+':=('+b.sql+');');
