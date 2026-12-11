@@ -19,8 +19,8 @@ export function cardinalitySql(ir){
  if(byName.size!==entities.length||tableNames.size!==entities.length||
     entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.nonOverlapping!==undefined||
       e.referenceTogether!==undefined||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ops.some(o=>!["create","get","listPage","delete","health","patchFields"].includes(o.behavior?.kind)||
-      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="create"?["kind","createDetails"]:o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
+    ops.some(o=>!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement"].includes(o.behavior?.kind)||
+      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||
       o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
       (o.behavior.createDetails!==undefined&&(!o.behavior.createDetails||

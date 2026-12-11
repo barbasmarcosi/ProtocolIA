@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, batch-increment, all]
 permissions:
   contents: read
 concurrency:
@@ -1713,3 +1713,30 @@ jobs:
         run: |
           npm run app:build -- examples/vnext/warehouse-cardinality --target ${{ matrix.target }} --out "${RUNNER_TEMP}/warehouse" --passport
           node experiments/five-system-holdout/probe-cardinality.mjs "${RUNNER_TEMP}/warehouse" ${{ matrix.target }} warehouse
+
+  batch-increment:
+    if: ${{ inputs.suite == 'batch-increment' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:batch-increment') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate composed recipe and inventory system
+        run: |
+          npm ci
+          npm run app:build -- examples/vnext/coffee-batch-increment --target ${{ matrix.target }} --out "${RUNNER_TEMP}/batch" --passport
+      - name: Verify atomic inventory batch updates on real PostgreSQL
+        run: node experiments/five-system-holdout/probe-batch-increment.mjs "${RUNNER_TEMP}/batch" ${{ matrix.target }}

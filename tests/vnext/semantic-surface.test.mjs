@@ -8,7 +8,7 @@ import ts from "typescript";
 const families = {
   resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether"],
   projection: ["queryPage", "sumRelated", "sumDetails"],
-  lifecycle: ["transition", "reassignReference", "atomicIncrement", "replaceDetails"],
+  lifecycle: ["transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",
@@ -63,6 +63,10 @@ test("semantic surface: compiler whitelist, IR kind union and reviewed inventory
   const ir = irKinds(parse("../../packages/contracts/src/ir.ts"));
   assert.deepEqual(compiler, ir, "compiler and IR behavior kinds diverged");
   assert.deepEqual(ir, taxonomyKinds(), "review the semantic surface classification");
+  const passport=readFileSync(new URL("../../scripts/research/project-passport.mjs",import.meta.url),"utf8");
+  const kinds=passport.match(/const KINDS=new Set\("([^"]+)"\.split\(" "\)\);/);
+  assert.ok(kinds,"explicit Passport operation whitelist");
+  assert.deepEqual(kinds[1].split(" ").sort(),ir,"Passport and compiler semantic surface diverged");
   t.diagnostic(JSON.stringify({ kinds: ir.length, families }));
 });
 
