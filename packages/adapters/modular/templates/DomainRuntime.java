@@ -1353,6 +1353,10 @@ public class DomainRuntime {
       if (constraintSqlState(ex,"23502") || constraintSqlState(ex,"23514"))
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Database constraint violation");
       throw ex;
+    } catch (DataAccessException ex) {
+      if (constraintSqlState(ex,"PZ409"))
+        throw new ResponseStatusException(HttpStatus.CONFLICT,"Cardinality limit reached");
+      throw ex;
     }
     if(details!=null)for(var detail:details)create(detailEntity,detailCreate,detail,user,null,true);
     if(versionedParent!=null)incrementDocumentVersion(versionedParent,versionedParentId);

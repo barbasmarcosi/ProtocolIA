@@ -59,6 +59,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   const blockers: AdapterDecision["blockers"] = [];
   for (const entity of ir.entities) {
     if(entity.referenceTogether) blockers.push({code:"COMPOUND_REFERENCE_UNSUPPORTED",detail:entity.name+" requires a compound referential invariant"});
+    if(entity.maxCardinality!==undefined) blockers.push({code:"CARDINALITY_UNSUPPORTED",detail:entity.name+" requires a transactional cardinality invariant"});
     if(entity.nonOverlapping) blockers.push({code:"INTERVAL_INVARIANT_UNSUPPORTED",detail:entity.name+" requires a transactional interval exclusion constraint"});
     blockers.push({
       code: "PUBLIC_IDENTITY_ADAPTER_UNVERIFIED",

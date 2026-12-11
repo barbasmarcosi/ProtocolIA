@@ -28,6 +28,7 @@ import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-re
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
+import {cardinalitySql} from "../cardinality.mjs";
 import {compoundReferenceSql,derivedReferencePlans} from "../compound-reference.mjs";
 import {assertPatchTogether} from "../compound-patch.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
@@ -72,6 +73,7 @@ export function generate(ir, openapi, outDir) {
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
   const intervals=intervalExclusionSql(ir);
+  const cardinalities=cardinalitySql(ir);
   const compoundReferences=compoundReferenceSql(ir);
   const derivedReferences=derivedReferencePlans(ir,openapi);
   const atomic=atomicCommandComposition(ir,openapi);
@@ -708,7 +710,7 @@ export function generate(ir, openapi, outDir) {
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))sql.push(...checkedMakerGuardDdl(ir,e));
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
-  sql.push(...intervals,...compoundReferences);
+  sql.push(...intervals,...compoundReferences,...cardinalities);
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;

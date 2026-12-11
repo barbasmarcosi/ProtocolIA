@@ -48,6 +48,8 @@ function diffAtomicMetadata(oldIr,nextIr){
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
 export function diffContracts(oldIr,nextIr){
+  if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.maxCardinality!==undefined)))
+    throw Error("UNSUPPORTED_CARDINALITY_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.referenceTogether!==undefined)))
     throw Error("UNSUPPORTED_COMPOUND_REFERENCE_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.nonOverlapping!==undefined)))
