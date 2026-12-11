@@ -239,7 +239,7 @@ export function compileAtomicCommand(spec){
   for(const x of policy.expectations){
    shape(x,['row','field','parameter']);
    const e=effects.get(x.row+'.'+x.field),p=params.get(x.parameter);
-   if(!e||e.target.type!=='int'||p?.type!=='int'||p.lo!==e.target.lo||p.hi!==e.target.hi||
+   if(!id(x.row)||!id(x.field)||!id(x.parameter)||!e||e.target.type!=='int'||p?.type!=='int'||p.lo!==e.target.lo||p.hi!==e.target.hi||
       seen.has(e.row+'.'+e.field)||usedParams.has(x.parameter))throw Error('Invalid concurrency expectation');
    seen.add(e.row+'.'+e.field);usedParams.add(x.parameter);
    expectations.push({row:e.row,field:e.field,parameter:x.parameter,sql:unless(e.target.sql+'='+p.sql,'STALE_STATE')});
