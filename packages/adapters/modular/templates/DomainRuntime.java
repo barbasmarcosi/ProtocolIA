@@ -1053,6 +1053,12 @@ public class DomainRuntime {
         e.name().equals(x.createDetails().childEntity())&&
         !x.createDetails().chargeAmountField().isEmpty()))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Exact charge rows are immutable");
+    if(!nested&&body!=null)for(var b:Manifest.CREATE_INTEGER_BOUNDS.getOrDefault(op.name(),List.of())){
+      if(!body.containsKey(b.field()))continue;
+      Object value=body.get(b.field());
+      if(!(value instanceof Integer n)||n<b.min()||n>b.max())
+        throw new InvalidInputField(b.field(),value instanceof Integer?"out_of_range":"invalid_type");
+    }
     // Nested DTO is validated against the declared child entity, not flattened into parent SQL.
     java.util.List<Map<String,Object>> details=null;
     Manifest.Entity detailEntity=null;
