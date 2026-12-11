@@ -29,6 +29,7 @@ import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
+import {batchIncrementPlans} from "../batch-increment.mjs";
 import {compoundReferenceSql,derivedReferencePlans} from "../compound-reference.mjs";
 import {assertPatchTogether} from "../compound-patch.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
@@ -74,6 +75,7 @@ export function generate(ir, openapi, outDir) {
     throw Error("Modular A4 supports 1–8 entities");
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
+  const batchIncrements=batchIncrementPlans(ir,openapi);
   const compoundReferences=compoundReferenceSql(ir);
   const derivedReferences=derivedReferencePlans(ir,openapi);
   const atomic=atomicCommandComposition(ir,openapi);
@@ -167,9 +169,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const inboxes=compileRecipientInboxes(ir);
   const groupedStock=compileGroupedStock(ir,openapi);
@@ -309,7 +311,7 @@ export function generate(ir, openapi, outDir) {
     const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
       if(byKind(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
-    for(const kind of ["patchTogether","atomicIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
+    for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
     const associated=ops.some(op=>op.behavior.createDetails?.childEntity===e.name);
@@ -349,7 +351,7 @@ export function generate(ir, openapi, outDir) {
         continue;
       }
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
-      const expected=op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      const expected=op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -405,6 +407,7 @@ export function generate(ir, openapi, outDir) {
     "  public record DerivedReference(String key,String table,String identity,String readCapability,List<String> fields,List<String> columns) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",
     "  public static final java.util.Map<String,DerivedReference> DERIVED_REFERENCES=java.util.Map.ofEntries("+[...derivedReferences].map(([name,p])=>"java.util.Map.entry("+j(name)+",new DerivedReference("+[p.key,p.table,p.identity,p.readCapability].map(j).join(",")+",List.of("+p.fields.map(j).join(",")+"),List.of("+p.columns.map(j).join(",")+")))").join(",")+");",
+    "  public static final java.util.Map<String,String> BATCH_INCREMENTS=java.util.Map.ofEntries("+[...batchIncrements].map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.functionName)+")").join(",")+");",
     "  public record Reserve(String stockTable,String stockKeyColumn,String availableColumn,String referenceField,String amountField,String stockWriteCapability) {}",
     "  public record MoveUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceField,String targetField,String amountField,int maxBalance,String parentWriteCapability) {}",
     "  public record MoveLeg(String sourceField,String targetField,String quantityField) {}",
@@ -710,7 +713,7 @@ export function generate(ir, openapi, outDir) {
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))sql.push(...checkedMakerGuardDdl(ir,e));
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
-  sql.push(...intervals,...compoundReferences,...cardinalities);
+  sql.push(...intervals,...compoundReferences,...cardinalities,...[...batchIncrements.values()].map(p=>p.sql));
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;

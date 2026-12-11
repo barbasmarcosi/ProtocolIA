@@ -8,7 +8,7 @@ import ts from "typescript";
 const families = {
   resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether"],
   projection: ["queryPage", "sumRelated", "sumDetails"],
-  lifecycle: ["transition", "reassignReference", "atomicIncrement", "replaceDetails"],
+  lifecycle: ["transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",

@@ -9,6 +9,7 @@ import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../ada
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
+import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
@@ -18,7 +19,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -536,6 +537,32 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-atomic-history",op.name+" requires protected bounded read wire and immutable source binding",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"atomicHistory",field:behavior.field,input:behavior.input},capability:cap.name,statuses});continue;
+    }
+    if(kind==="atomicBatchIncrement"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const rows=typeof behavior.input==="string"&&dto?.kind==="Model"?dto.properties.get(behavior.input):undefined;
+      const row=rows?.type.kind==="Model"?rows.type.indexer?.value:undefined;
+      const props=row?.kind==="Model"?[...row.properties.values()]:[];
+      const key=props.find(f=>typeOfField(f)?.type==="string"),amount=props.find(f=>typeOfField(f)?.type==="int32");
+      const identity=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const maxRows=rows?getMaxItems(p,rows):undefined,amountMax=amount?getMaxValue(p,amount):undefined;
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=variants.some(v=>{if(v.kind!=="Model"||v.properties.size!==1)return false;
+        const f=v.properties.get("updated");return !!f&&!f.optional&&typeOfField(f)?.type==="int32"&&!typeOfField(f)?.nullable&&getMinValue(p,f)===1&&getMaxValue(p,f)===maxRows;});
+      const extras=["atomicCommand","exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      if(diagnostics.length||http.verb!=="post"||dto?.kind!=="Model"||dto.properties.size!==1||
+         http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||
+         !rows||rows.optional||getMinItems(p,rows)!==1||maxRows===undefined||!Number.isInteger(maxRows)||maxRows<1||maxRows>100||
+         props.length!==2||!key||!amount||key.optional||amount.optional||typeOfField(key)?.nullable||typeOfField(key)?.choices||typeOfField(amount)?.nullable||
+         getMinLength(p,key)!==identity?.minLength||getMaxLength(p,key)!==identity?.maxLength||getPattern(p,key)!==undefined||
+         getMinValue(p,amount)!==1||amountMax===undefined||!Number.isInteger(amountMax)||amountMax<1||amountMax>2147483647||
+         typeof behavior.field!=="string"||typeof behavior.input!=="string"||!success||
+         statuses.join(",")!=="200,400,401,403,409"||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-batch-increment",op.name+" requires bounded typed rows, identity and positive amount, exact result count and protected command",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicBatchIncrement",field:behavior.field,input:behavior.input,batchIncrement:{key:key.name,amount:amount.name,maxRows,amountMax}},capability:cap.name,statuses,request:dto.name});continue;
     }
     const atomic=metadata(p,"atomicCommand",op);
     if(kind==="atomicCommand"||atomic){
@@ -2613,6 +2640,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
   try{cardinalitySql({entities,operations});}
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
+  try{batchIncrementPlans({entities,operations});}
+  catch(e){reject("invalid-batch-increment",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

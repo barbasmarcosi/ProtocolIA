@@ -438,6 +438,7 @@ public class DomainRuntime {
       case "replaceDetails" -> result = replaceDetails(entity, matched, publicKey, body,
         user,request.getHeader("If-Match"));
       case "patchTogether" -> result = patchTogether(entity, matched, publicKey, body, user.getName());
+      case "atomicBatchIncrement" -> result = batchIncrement(matched,body);
       case "atomicIncrement" -> result = increment(entity, matched, publicKey, body);
       case "transition" -> result = transition(entity, matched, publicKey, body,
         request.getHeader("If-Match"),user.getName());
@@ -2000,6 +2001,14 @@ public class DomainRuntime {
     return row(e,id);
   }
 
+  private Map<String,Object> batchIncrement(Manifest.Op op,Map<String,Object> body){
+    String fn=Manifest.BATCH_INCREMENTS.get(op.name());
+    if(fn==null||!fn.matches("pia_batch_increment_[0-9]+"))throw new IllegalStateException("Unbound batch increment");
+    if(body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var mapper=new tools.jackson.databind.json.JsonMapper();
+    try{Integer updated=jdbc.queryForObject("SELECT public."+fn+"(CAST(:body AS jsonb))",Map.of("body",mapper.writeValueAsString(body)),Integer.class);return Map.of("updated",updated);}
+    catch(DataAccessException ex){if(constraintSqlState(ex,"PZ400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);if(constraintSqlState(ex,"PZ409"))throw new ResponseStatusException(HttpStatus.CONFLICT);throw ex;}
+  }
   private Map<String,Object> increment(Manifest.Entity e, Manifest.Op op, String id, Map<String,Object> body) {
     if (body == null || body.size()!=1 || !body.containsKey(op.input()) || !(body.get(op.input()) instanceof Integer amount)
         || amount < op.inputMin() || amount > op.inputMax()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
