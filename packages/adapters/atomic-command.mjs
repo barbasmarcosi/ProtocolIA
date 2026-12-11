@@ -2,6 +2,7 @@ import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplayPair} from "./ordered-replay.mjs";
 import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
+import {bindRowCreate} from "./row-effect.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -316,7 +317,8 @@ export function compileAtomicCommand(spec){
   const list=[...effects.values()].filter(e=>e.row===r.alias);
   if(!list.length)continue;
   if(creating){
-   lines.push('BEGIN INSERT INTO public.'+q(r.table)+' ('+[q(r.key),q(r.scope),...list.map(e=>q(e.field))].join(', ')+') VALUES ('+['v_'+r.parameter,'p_scope',...list.map(e=>e.variable)].join(', ')+') RETURNING * INTO r_'+r.alias+'; EXCEPTION WHEN unique_violation THEN '+fail('GUARD_FAILED')+' WHEN foreign_key_violation THEN '+fail('ROW_NOT_FOUND')+' END;');
+   const create=bindRowCreate({resource:r.table,fields:[r.key,r.scope,...list.map(e=>e.field)],source:'bound-values',maxRows:1});
+   lines.push('BEGIN INSERT INTO public.'+q(create.destination.resource)+' ('+create.fields.map(q).join(', ')+') VALUES ('+['v_'+r.parameter,'p_scope',...list.map(e=>e.variable)].join(', ')+') RETURNING * INTO r_'+r.alias+'; EXCEPTION WHEN unique_violation THEN '+fail('GUARD_FAILED')+' WHEN foreign_key_violation THEN '+fail('ROW_NOT_FOUND')+' END;');
   }else lines.push('UPDATE public.'+q(r.table)+' SET '+list.map(e=>q(e.field)+'='+e.variable).join(', ')+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope RETURNING * INTO r_'+r.alias+';');
   lines.push('IF NOT FOUND THEN '+fail('EFFECT_MISSING')+' END IF;');
   for(const e of list)lines.push(unless('r_'+r.alias+'.'+q(e.field)+'='+e.variable,'EFFECT_MISMATCH'));
