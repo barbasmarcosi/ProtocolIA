@@ -7,9 +7,9 @@ import {
 import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
-import { readDomainDecorator } from "@protocolia/domain";
-import { emitJdl, emitJhipsterApplicationJdl, planJhipster, type IrDocument, type IrEntity, type IrField,
-  type IrOperation } from "@protocolia/jhipster";
+import { readDomainDecorator, type IrDocument, type IrEntity, type IrField,
+  type IrOperation } from "@protocolia/domain";
+import { emitJdl, emitJhipsterApplicationJdl, planJhipster } from "@protocolia/jhipster";
 
 const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);

@@ -60,7 +60,7 @@ function taxonomyKinds() {
 
 test("semantic surface: compiler whitelist, IR kind union and reviewed inventory agree", t => {
   const compiler = compilerKinds(parse("../../packages/compiler/src/index.ts"));
-  const ir = irKinds(parse("../../packages/adapters/jhipster/src/index.ts"));
+  const ir = irKinds(parse("../../packages/contracts/src/ir.ts"));
   assert.deepEqual(compiler, ir, "compiler and IR behavior kinds diverged");
   assert.deepEqual(ir, taxonomyKinds(), "review the semantic surface classification");
   t.diagnostic(JSON.stringify({ kinds: ir.length, families }));
@@ -72,4 +72,29 @@ test("semantic surface extraction rejects nonliteral and duplicate declarations"
   assert.throws(() => compilerKinds(source('const supported = ["get", other];')), /explicit string literals/);
   assert.throws(() => compilerKinds(source('const supported = ["get"]; const supported = ["create"];')), /declaration/);
   assert.throws(() => irKinds(source('interface IrOperation { behavior: { kind: "get" | Other } }')));
+});
+
+test("IR ownership is neutral, legacy adapter retains type-only compatibility", () => {
+  const core = parse("../../packages/contracts/src/ir.ts");
+  assert.equal(core.statements.length, 4);
+  assert.ok(core.statements.every(ts.isInterfaceDeclaration));
+  assert.deepEqual(core.statements.map(n => n.name.text).sort(),
+    ["IrDocument", "IrEntity", "IrField", "IrOperation"]);
+  const adapter = parse("../../packages/adapters/jhipster/src/index.ts");
+  assert.ok(!adapter.statements.some(n => ts.isInterfaceDeclaration(n) &&
+    n.name.text.startsWith("Ir")));
+  const reexport = only(adapter.statements.filter(n => ts.isExportDeclaration(n) &&
+    n.moduleSpecifier?.text === "@protocolia/domain"), "legacy type reexport");
+  assert.ok(reexport.isTypeOnly);
+  const compiler = parse("../../packages/compiler/src/index.ts");
+  const imports = compiler.statements.filter(ts.isImportDeclaration);
+  const from = name => only(imports.filter(n => n.moduleSpecifier.text === name), name);
+  const domain = from("@protocolia/domain").importClause.namedBindings;
+  assert.ok(ts.isNamedImports(domain));
+  const types = domain.elements.filter(n => n.isTypeOnly).map(n => n.name.text).sort();
+  assert.deepEqual(types, ["IrDocument", "IrEntity", "IrField", "IrOperation"]);
+  const projection = from("@protocolia/jhipster").importClause.namedBindings;
+  assert.ok(ts.isNamedImports(projection));
+  assert.deepEqual(projection.elements.map(n => n.name.text).sort(),
+    ["emitJdl", "emitJhipsterApplicationJdl", "planJhipster"]);
 });
