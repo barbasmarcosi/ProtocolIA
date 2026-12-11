@@ -1,17 +1,39 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {select,groups} from './select-suites.mjs';
+import {execFileSync} from 'node:child_process';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {select,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
 const plan=(p,o)=>Object.entries(select(p,o)).filter(([,v])=>v!=='none');
 test('docs-only no runtimes',()=>assert.deepEqual(plan(['docs/example.md','README.md']),[]));
-test('atomic implementation selects only focused credit',()=>assert.deepEqual(plan(['packages/adapters/atomic-command.mjs']),[['credit','smoke']]));
+test('atomic implementation selects native composition only',()=>assert.deepEqual(plan(['packages/adapters/atomic-command.mjs']),[['atomic','smoke']]));
 test('direct fixture selects all its own tests',()=>assert.deepEqual(plan(['examples/vnext/credit-append-boundary/contracts/main.tsp']),[['credit','full']]));
-test('known shared source selects one representative per family',()=>{for(const p of ['packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','package-lock.json'])assert.deepEqual(plan([p]),groups.map(g=>[g,'smoke']));});
-test('unknown executable and explicit full fail closed',()=>{assert.deepEqual(plan(['unknown-source.ts']),groups.map(g=>[g,'full']));assert.deepEqual(plan([],{full:true}),groups.map(g=>[g,'full']));});
-test('union upgrades but never downgrades a direct change',()=>assert.deepEqual(plan(['packages/compiler/src/index.ts','examples/vnext/workshop-itemized-guard/contracts/main.tsp']),groups.map(g=>[g,g==='workshop'?'full':'smoke'])));
+test('known shared source selects technical witnesses',()=>{for(const p of ['packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java'])assert.deepEqual(plan([p]),[['semantic','smoke'],['atomic','smoke']]);});
+test('unknown executable, dependency changes and explicit full fail closed',()=>{for(const p of ['unknown-source.ts','package-lock.json'])assert.deepEqual(plan([p]),groups.map(g=>[g,'full']));assert.deepEqual(plan([],{full:true}),groups.map(g=>[g,'full']));});
+test('union upgrades but never downgrades a direct change',()=>assert.deepEqual(plan(['packages/compiler/src/index.ts','examples/vnext/workshop-itemized-guard/contracts/main.tsp']),[['workshop','full'],['semantic','smoke'],['atomic','smoke']]));
 test('security-sensitive changes require complete security',()=>assert.equal(select(['packages/adapters/tenant-rls-role-candidate.mjs']).security,'full'));
 test('provider requires complete provider and security',()=>assert.deepEqual(plan(['packages/adapters/provider-envelope-inbox.mjs']),[['security','full'],['provider','full']]));
 test('archived workflow moves do not falsely force all full or security full',()=>assert.deepEqual(plan(['.github/ci/archive-manifest.json','.github/workflows/p2-human-jwt-http.yml','.github/ci/archive/p2-human-jwt-http.yml']),groups.map(g=>[g,'smoke'])));
-
-test('ordered replay engine stays in credit scope',()=>assert.deepEqual(plan(['packages/adapters/ordered-replay.mjs']),[['credit','smoke']]));
-
+test('ordered replay selects native replay and command composition',()=>assert.deepEqual(plan(['packages/adapters/ordered-replay.mjs']),[['atomic','smoke'],['replay','smoke']]));
+test('exact arithmetic selects its SQL oracle and composition',()=>assert.deepEqual(plan(['packages/adapters/exact-table.mjs']),[['atomic','smoke'],['exact','smoke']]));
 test('reviewed CI orchestration selects semantic integration',()=>assert.deepEqual(plan(['.github/workflows/integration.yml']),[['semantic','smoke']]));
+test('actual merge parent excludes unrelated base advancement, invalid merge metadata fails closed',()=>{
+ const root=mkdtempSync(join(tmpdir(),'pia-ci-scope-'));
+ const git=(...args)=>execFileSync('git',args,{cwd:root,encoding:'utf8',stdio:['ignore','pipe','pipe']}).trim();
+ try{
+  git('init','-b','main');git('config','user.email','test@example.invalid');git('config','user.name','Scope test');
+  writeFileSync(join(root,'README.md'),'initial');git('add','.');git('commit','-m','initial');
+  const stale=git('rev-parse','HEAD');git('checkout','-b','feature');
+  writeFileSync(join(root,'feature.mjs'),'feature');git('add','.');git('commit','-m','feature');
+  const head=git('rev-parse','HEAD');git('checkout','main');
+  writeFileSync(join(root,'unrelated.mjs'),'unrelated');git('add','.');git('commit','-m','base advance');
+  const actual=git('rev-parse','HEAD');assert.notEqual(actual,stale);
+  git('merge','--no-ff','feature','-m','synthetic merge');
+  assert.deepEqual(changedPathsForMerge(head,root),{base:actual,paths:['feature.mjs']});
+  assert.deepEqual(changedPathsForMerge(stale,root),{base:null,paths:[]});
+  assert.equal(mergeComparisonBase([actual],head),null);
+  assert.equal(mergeComparisonBase([actual,head,stale],head),null);
+  assert.equal(mergeComparisonBase([actual,head],undefined),null);
+ }finally{rmSync(root,{recursive:true,force:true});}
+});

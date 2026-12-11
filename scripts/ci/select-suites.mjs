@@ -1,73 +1,77 @@
 import {execFileSync} from 'node:child_process';
 import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
-export const groups=['credit','workshop','security','provider','cocome','external','details','semantic'];
+// Product regression families are selected only by direct domain changes,
+// explicit full coverage, or conservative fallback. Technical capabilities
+// use the smallest existing real PostgreSQL witnesses.
+export const groups=['credit','workshop','security','provider','cocome','external','details','semantic','atomic','exact','replay'];
 const ranks={none:0,smoke:1,full:2};
-// Exact reviewed operation-input profile. Shared entrypoints are eligible
-// only together with a profile anchor and no unrelated executable change.
-const inputProfile=new Set([
- 'packages/adapters/create-integer-bounds.mjs',
- 'packages/adapters/create-integer-bounds.d.mts',
- 'tests/vnext/owned-collection.test.mjs'
-]);
-const inputShared=new Set([
- 'packages/contracts/src/ir.ts',
- 'packages/compiler/src/index.ts',
- 'packages/adapters/nest/generate.mjs',
- 'packages/adapters/modular/generate.mjs',
- 'scripts/research/project-passport.mjs',
- 'packages/cli/passport-bundle.mjs'
-]);
-const routingProfile=new Set([
- 'scripts/ci/select-suites.mjs',
- '.github/workflows/integration.yml',
- 'tests/vnext/ci-semantic-scope.test.mjs',
- 'scripts/ci/select-suites.test.mjs'
-]);
 const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
+const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml']);
+const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
+const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression)\.test\.mjs$/;
+const sharedInput=new Set(['packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','scripts/research/project-passport.mjs','packages/cli/passport-bundle.mjs']);
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
- const mark=(g,level)=>{if(ranks[level]>ranks[result[g]])result[g]=level;};
+ const mark=(g,level='smoke')=>{if(ranks[level]>ranks[result[g]])result[g]=level;};
  const all=level=>groups.forEach(g=>mark(g,level));
  if(full)return result;
  const executable=paths.filter(p=>!nonExecutable(p));
- // Narrow scope is opt-in via exact changed paths, never via a PR label.
- // Mixed changes, dependency changes and unknown code use existing broad routing.
- if(executable.length&&(
-   (executable.some(p=>inputProfile.has(p))&&executable.every(p=>inputProfile.has(p)||inputShared.has(p)))||
-   executable.every(p=>routingProfile.has(p))
- )){
-  mark('semantic','smoke');return result;
- }
- for(const p of paths){
-  if(nonExecutable(p))continue;
-  if(/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic','smoke');continue;}
-  // The cumulative atomic scenario plus native append and exact arithmetic
-  // cover the focused engine change. Older isolated app variants run in full.
-  if(/^packages\/adapters\/(atomic-command|exact-table|ordered-replay|replay-transaction)\.(mjs|d\.mts)$/.test(p)){mark('credit','smoke');continue;}
+ const inputAnchor=executable.some(p=>/^packages\/adapters\/create-integer-bounds\.(mjs|d\.mts)$/.test(p));
+ const relationAnchor=executable.some(p=>p==='packages/adapters/relation-selection.mjs');
+ const expressionAnchor=executable.includes('packages/adapters/integer-expression.mjs');
+ // Shared compiler/adapter entrypoints have special scope only for reviewed
+ // input changes; unrelated shared edits keep the technical witnesses.
+ const narrowInput=inputAnchor&&executable.every(p=>collection.test(p)||collectionTests.test(p)||sharedInput.has(p)||routing.has(p));
+ const narrowRelation=relationAnchor&&executable.every(p=>collection.test(p)||collectionTests.test(p)||p==='packages/cli/passport-bundle.mjs'||routing.has(p));
+ const narrowExpression=expressionAnchor&&executable.every(p=>collection.test(p)||collectionTests.test(p)||p==='packages/adapters/integer-expression.mjs'||p==='packages/adapters/atomic-command.mjs'||p==='packages/cli/passport-bundle.mjs'||routing.has(p));
+ if(narrowInput||narrowRelation||narrowExpression){mark('semantic');if(narrowExpression)mark('atomic');return result;}
+ for(const p of executable){
+  if(routing.has(p)){mark('semantic');continue;}
+  if(/^packages\/adapters\/integer-expression\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('atomic');continue;}
+  if(collection.test(p)||collectionTests.test(p)||/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic');continue;}
+  if(/^packages\/adapters\/atomic-command\.(mjs|d\.mts)$/.test(p)){mark('atomic');continue;}
+  if(/^packages\/adapters\/exact-table\.(mjs|d\.mts)$/.test(p)){mark('exact');mark('atomic');continue;}
+  if(/^packages\/adapters\/(ordered-replay|replay-transaction)\.(mjs|d\.mts)$/.test(p)){mark('replay');mark('atomic');continue;}
   if(/^(examples\/vnext\/credit-|experiments\/fineract-credit-grand-challenge\/|scripts\/vnext\/(probe-|run-)(atomic-|credit-|exact-table|ordered-replay|replay-transaction))/.test(p)){mark('credit','full');continue;}
   if(/^(examples\/vnext\/workshop-|scripts\/vnext\/probe-(workshop|charge-source)|tests\/vnext\/financial-)/.test(p)){mark('workshop','full');continue;}
   if(/^(examples\/vnext\/cocome-|examples\/vnext\/priced-document|experiments\/cocome-|scripts\/vnext\/(probe-|run-)cocome)/.test(p)){mark('cocome','full');continue;}
   if(/^(examples\/vnext\/(odin-inventory|open311)|scripts\/vnext\/.*(open311|external-inventory))/.test(p)){mark('external','full');continue;}
   if(/^(examples\/vnext\/dynamic-order-|scripts\/vnext\/probe-(versioned-order|dynamic-order)|tests\/vnext\/dynamic-order)/.test(p)){mark('details','full');continue;}
   if(/^packages\/adapters\/provider-/.test(p)||/^tests\/vnext\/provider-/.test(p)||/^scripts\/vnext\/probe-provider-/.test(p)){mark('provider','full');mark('security','full');continue;}
-  // Orchestration edits (including retired historical YAML names) are not
-  // security-source edits. The archive checker independently verifies identity.
   if(/^\.github\/(workflows\/|ci\/archive-manifest\.json$)/.test(p)||/^scripts\/ci\//.test(p)){all('smoke');continue;}
-  // Security-sensitive source is never downgraded to a smoke-only suite.
-  if(/(auth|jwt|rls|tenant|maker-checker|authority|session|oidc|oauth|security|role-guard|signed-decision)/i.test(p)){all('smoke');mark('security','full');continue;}
-  // Known shared product or orchestration change: one maintained representative
-  // per family on PR; full portfolio before critical merge via ci:full.
-  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||p==='scripts/research/project-passport.mjs'||/^package(-lock)?\.json$/.test(p)){all('smoke');continue;}
-  // Unknown executable source is not assumed safe.
+  if(/(auth|jwt|rls|tenant|maker-checker|authority|session|oidc|oauth|security|role-guard|signed-decision)/i.test(p)){mark('semantic');mark('atomic');mark('security','full');continue;}
+  // Shared compiler/runtime changes get technical feedback; broad or
+  // security/persistence/financial changes still require ci:full before merge.
+  if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||p==='scripts/research/project-passport.mjs'){mark('semantic');mark('atomic');continue;}
+  // Dependency changes and unknown executable changes never opt out.
   all('full');
  }
  return result;
 }
+const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
+// Checkout is the actual synthetic PR merge commit. Its first parent is the
+// base tree that was actually tested, even when the event's base SHA is stale.
+export function mergeComparisonBase(parents,expectedHead){
+ if(!Array.isArray(parents)||parents.length!==2||!parents.every(sha)||!sha(expectedHead)||parents[1]!==expectedHead)return null;
+ return parents[0];
+}
+export function changedPathsForMerge(expectedHead,cwd=process.cwd()){
+ const git=args=>execFileSync('git',args,{cwd,encoding:'utf8',maxBuffer:32*1024*1024});
+ const parents=git(['show','-s','--format=%P','HEAD']).trim().split(/\s+/);
+ const base=mergeComparisonBase(parents,expectedHead);
+ if(!base)return {base:null,paths:[]};
+ return {base,paths:git(['diff','--name-only','-z','--no-renames',base,'HEAD']).split('\0').filter(Boolean)};
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- const full=process.env.FULL==='true',base=process.env.BASE_SHA;
- const paths=full||!base?[]:execFileSync('git',['diff','--name-only','-z','--no-renames',base,'HEAD'],{encoding:'utf8',maxBuffer:32*1024*1024}).split('\0').filter(Boolean);
- const result=select(paths,{full:full||!base});
- console.log(JSON.stringify({paths:paths.length,result}));
+ let full=process.env.FULL==='true'||process.env.EVENT_NAME!=='pull_request';
+ let base=null,paths=[];
+ if(!full){
+  try{({base,paths}=changedPathsForMerge(process.env.PR_HEAD_SHA));}
+  catch(error){console.error('Cannot inspect actual merge tree; selecting full coverage:',error.message);}
+  if(!base)full=true;
+ }
+ const result=select(paths,{full});
+ console.log(JSON.stringify({base,paths:paths.length,full,result}));
  appendFileSync(process.env.GITHUB_OUTPUT,Object.entries(result).map(([k,v])=>k+'='+v+'\n').join(''));
 }

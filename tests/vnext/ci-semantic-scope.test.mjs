@@ -8,26 +8,34 @@ const profile=[
  "packages/adapters/modular/generate.mjs","scripts/research/project-passport.mjs",
  "packages/cli/passport-bundle.mjs","tests/vnext/owned-collection.test.mjs"
 ];
-const onlySemantic=paths=>assert.deepEqual(select(paths),Object.fromEntries(groups.map(g=>[g,g==="semantic"?"smoke":"none"])));
-test("operation input profile and CI routing run the two-target semantic suite only",()=>{
- onlySemantic(profile);
- onlySemantic(["scripts/ci/select-suites.mjs",".github/workflows/integration.yml","tests/vnext/ci-semantic-scope.test.mjs","docs/CI.md"]);
- onlySemantic(["examples/vnext/coffee-round1/contracts/main.tsp"]);
+const selected=(paths,names)=>assert.deepEqual(select(paths),Object.fromEntries(groups.map(g=>[g,names.includes(g)?"smoke":"none"])));
+test("semantic capabilities select only technical consumers",()=>{
+ selected(profile,["semantic"]);
+ selected(["scripts/ci/select-suites.mjs",".github/workflows/integration.yml","tests/vnext/ci-semantic-scope.test.mjs","docs/CI.md"],["semantic"]);
+ selected(["examples/vnext/coffee-round1/contracts/main.tsp"],["semantic"]);
+ selected(["packages/adapters/relation-selection.mjs","packages/adapters/related-collection-candidate.mjs","packages/cli/passport-bundle.mjs","tests/vnext/related-decrement.test.mjs","scripts/ci/select-suites.mjs"],["semantic"]);
+ selected(["packages/adapters/integer-expression.mjs","packages/adapters/atomic-command.mjs","packages/adapters/batch-increment.mjs","packages/adapters/related-collection-candidate.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-expression.test.mjs"],["semantic","atomic"]);
  assert.ok(Object.values(select(profile,{full:true})).every(v=>v==="full"));
 });
-test("unclassified and mixed sensitive changes cannot opt into narrow selection",()=>{
+test("mixed sensitive or unclassified changes cannot silently opt out",()=>{
  assert.ok(Object.values(select([...profile,"unknown-executable.mjs"])).every(v=>v==="full"));
  assert.equal(select([...profile,"packages/adapters/auth-runtime.mjs"]).security,"full");
- assert.ok(Object.values(select([...profile,"packages/adapters/atomic-command.mjs"])).every(v=>v==="full"));
- assert.equal(select(["packages/adapters/atomic-command.mjs"]).credit,"smoke");
- assert.equal(select(["packages/compiler/src/index.ts"]).credit,"smoke");
+ selected([...profile,"packages/adapters/atomic-command.mjs"],["semantic","atomic"]);
+ selected(["packages/adapters/atomic-command.mjs"],["atomic"]);
+ selected(["packages/compiler/src/index.ts"],["semantic","atomic"]);
  assert.ok(Object.values(select(["docs/CI.md"])).every(v=>v==="none"));
+ assert.equal(select([...profile,"examples/vnext/credit-foundation/contracts/main.tsp"]).credit,"full");
 });
-test("integration gate requires semantic matrix and does not run on research label events",()=>{
+test("gate requires exactly the chosen witnesses and preserves full regression",()=>{
  const yaml=readFileSync(".github/workflows/integration.yml","utf8");
  assert.match(yaml,/types: \[opened, synchronize, reopened\]/);
+ assert.match(yaml,/PR_HEAD_SHA:/);assert.doesNotMatch(yaml,/BASE_SHA:/);
  assert.match(yaml,/semantic-operation-input-runtime:\s+needs: \[scope\]\s+if:/);
  assert.match(yaml,/\{"id":"semantic-operation-input-runtime","group":"semantic","level":"smoke"\}/);
+ for(const [job,group] of [["credit-composed-native","atomic"],["credit-foundation-exact-table","exact"],["credit-repayment-native","replay"]]){
+  assert.ok(yaml.includes('{"id":"'+job+'","group":"credit","level":"smoke","also":"'+group+'"}'));
+  assert.ok(yaml.includes("needs.scope.outputs."+group+" != 'none'"));
+ }
  assert.match(yaml,/needs: \[scope, semantic-operation-input-runtime,/);
  const regression=readFileSync(".github/workflows/regression.yml","utf8");
  assert.match(regression,/uses: \.\/\.github\/workflows\/integration\.yml\s+with:\s+full: true/);
