@@ -10,6 +10,7 @@ export const $lib = createTypeSpecLibrary({
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
     patchTogether: {description:"Atomic 2–4-field business-key update on a declared uniqueTogether entity"},
+    referenceTogether: {description:"Required identity-anchored tuple references one target row"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
@@ -74,6 +75,11 @@ function publicIdentity(context: DecoratorContext, target: ModelProperty): void 
 
 function unique(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.unique).set(target, {});
+}
+
+function referenceTogether(context: DecoratorContext, target: Model,
+  local: string, entity: string, remote: string): void {
+  context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote});
 }
 
 function nonOverlapping(context: DecoratorContext, target: Model,
@@ -316,6 +322,7 @@ export const $decorators = {
     patchTogether,
     uniqueWhen,
     nonOverlapping,
+    referenceTogether,
     reference,
     view,
     uiLabel,

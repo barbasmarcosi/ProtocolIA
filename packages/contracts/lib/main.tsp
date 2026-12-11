@@ -19,6 +19,9 @@ namespace ProtocolIA.Domain {
   // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
   extern dec nonOverlapping(target: Model, partition: valueof string,
     start: valueof string, endExclusive: valueof string);
+  // Required tuple refers to the same target row as its identity reference.
+  extern dec referenceTogether(target: Model, local: valueof string,
+    entity: valueof string, remote: valueof string);
   extern dec reference(target: ModelProperty, entity: valueof string, onDelete?: valueof string);
   extern dec view(target: Model, label: valueof string);
   // Presentation metadata only: never changes business validation or authorization.
