@@ -18,7 +18,7 @@ const literal=n=>'('+n.toString()+'::numeric)';
 const min=(a,b)=>a<b?a:b,max=(a,b)=>a>b?a:b;
 function shape(x,keys){if(!x||typeof x!=='object'||Array.isArray(x)||Object.getPrototypeOf(x)!==Object.prototype||Object.keys(x).length!==keys.length||keys.some(k=>!Object.hasOwn(x,k)))throw Error('Invalid shape');}
 function array(x,lo,hi){if(!Array.isArray(x)||x.length<lo||x.length>hi)throw Error('Array bound');}
-const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409",POSTCONDITION_FAILED:"PZ409",STALE_STATE:"PZ409",PROJECTION_INPUT_BOUND:"PZ409",PROJECTION_ROW_COUNT:"PZ409",PROJECTION_OUTPUT_BOUND:"PZ409",PROJECTION_INVARIANT:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
+const fail=code=>"RAISE EXCEPTION USING ERRCODE='"+({INVALID_INPUT:"PZ400",ROW_NOT_FOUND:"PZ404",GUARD_FAILED:"PZ409",IDEMPOTENCY_CONFLICT:"PZ409",EFFECT_BOUND:"PZ409",POSTCONDITION_FAILED:"PZ409",STALE_STATE:"PZ409",REVISION_EXHAUSTED:"PZ409",PROJECTION_INPUT_BOUND:"PZ409",PROJECTION_ROW_COUNT:"PZ409",PROJECTION_OUTPUT_BOUND:"PZ409",PROJECTION_INVARIANT:"PZ409"}[code]??"P0001")+"', MESSAGE='"+code+"';";
 const unless=(sql,code)=>'IF ('+sql+') IS DISTINCT FROM TRUE THEN '+fail(code)+' END IF;';
 function integerRange(x){
  shape(x,['name','type','min','max']);
@@ -231,9 +231,10 @@ export function compileAtomicCommand(spec){
  // Value-based compare-and-set: every written integer field has its own
  // exact typed expected value. This is not a monotonic revision/ABA guard.
  const expectations=[];
+ const revisionMode=hasConcurrency&&spec.concurrency?.mode==='compare-state-and-revision';
  if(hasConcurrency){
-  const policy=spec.concurrency;shape(policy,['mode','expectations']);
-  if(policy.mode!=='compare-state')throw Error('Unsupported concurrency policy');
+  const policy=spec.concurrency;shape(policy,['mode','expectations',...(revisionMode?['revisions']:[])]);
+  if(policy.mode!=='compare-state'&&!revisionMode)throw Error('Unsupported concurrency policy');
   array(policy.expectations,effects.size,effects.size);
   const seen=new Set(),usedParams=new Set();
   for(const x of policy.expectations){
@@ -243,6 +244,25 @@ export function compileAtomicCommand(spec){
       seen.has(e.row+'.'+e.field)||usedParams.has(x.parameter))throw Error('Invalid concurrency expectation');
    seen.add(e.row+'.'+e.field);usedParams.add(x.parameter);
    expectations.push({row:e.row,field:e.field,parameter:x.parameter,sql:unless(e.target.sql+'='+p.sql,'STALE_STATE')});
+  }
+  if(revisionMode){
+   // One engine-owned counter per written resource; no competing user
+   // assignment. Counters never wrap and remain in the same transaction.
+   const rows=new Set([...effects.values()].map(e=>e.row)),revisionRows=new Set();
+   array(policy.revisions,rows.size,rows.size);
+   for(const x of [...policy.revisions].sort((a,b)=>String(a?.row).localeCompare(String(b?.row),'en'))){
+    shape(x,['row','field','parameter']);
+    const f=resources.get(x.row)?.fields.get(x.field),p=params.get(x.parameter);
+    if(!id(x.row)||!id(x.field)||!id(x.parameter)||!rows.has(x.row)||revisionRows.has(x.row)||
+       effects.has(x.row+'.'+x.field)||f?.type!=='int'||f.lo!==0n||f.hi!==2147483647n||
+       p?.type!=='int'||p.lo!==f.lo||p.hi!==f.hi||usedParams.has(x.parameter))
+     throw Error('Invalid monotonic revision binding');
+    revisionRows.add(x.row);usedParams.add(x.parameter);
+    expectations.push({row:x.row,field:x.field,parameter:x.parameter,sql:unless(f.sql+'='+p.sql,'STALE_STATE')+' '+unless(f.sql+'<'+literal(f.hi),'REVISION_EXHAUSTED')});
+    const value=compileIntegerBinary('add',f,{type:'int',lo:1n,hi:1n,sql:literal(1n)});
+    effects.set(x.row+'.'+x.field,{row:x.row,field:x.field,target:f,value,variable:'next_'+effects.size,
+     integerEffect:bindIntegerAssignment({resource:x.row,field:x.field,target:f,value}),after:[]});
+   }
   }
   expectations.sort((a,b)=>a.row<b.row?-1:a.row>b.row?1:a.field<b.field?-1:a.field>b.field?1:0);
  }
@@ -423,7 +443,7 @@ export function compileAtomicCommand(spec){
   lines.push(unless(actual+"="+rows,'APPEND_MISMATCH'));
   lines.push(unless("(SELECT count(*) FROM public."+q(a.table)+" WHERE scope_key=p_scope AND command_key=p_command AND actor_key=p_actor AND ordinal BETWEEN 1 AND jsonb_array_length("+rows+"))=jsonb_array_length("+rows+")",'APPEND_ORDINAL'));
  }
- if(hasPost){
+ if(hasPost||revisionMode){
   // Re-read all bound rows before sealing the outcome. Even a later write
   // that changes an earlier row through an immediate trigger cannot make
   // a stale RETURNING record look like a valid final state.
@@ -633,16 +653,19 @@ export function bindAtomicCommand(entities,spec,anchor){
  const postconditions=hasPost?(array(spec.postconditions,1,16),spec.postconditions.map(g=>expr(g,0,false,true))):undefined;
  let concurrency;
  if(hasConcurrency){
-  shape(spec.concurrency,['mode','expectations']);array(spec.concurrency.expectations,1,24);
-  concurrency={mode:spec.concurrency.mode,expectations:spec.concurrency.expectations.map(x=>{
-   shape(x,['row','field','parameter']);return {...x,field:resolveField(x.row,x.field).name};
-  })};
+  const revisionMode=spec.concurrency?.mode==='compare-state-and-revision';
+  shape(spec.concurrency,['mode','expectations',...(revisionMode?['revisions']:[])]);array(spec.concurrency.expectations,1,24);
+  const bindExpectation=x=>{shape(x,['row','field','parameter']);return {...x,field:resolveField(x.row,x.field).name};};
+  concurrency={mode:spec.concurrency.mode,expectations:spec.concurrency.expectations.map(bindExpectation)};
+  if(revisionMode){array(spec.concurrency.revisions,1,8);concurrency.revisions=spec.concurrency.revisions.map(bindExpectation);}
+
  }
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
  })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
- const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,spec.effects.filter(e=>e.row===alias).map(e=>e.field)]).filter(([,fields])=>fields.length));
+ const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,[...spec.effects.filter(e=>e.row===alias).map(e=>e.field),
+  ...(concurrency?.revisions??[]).filter(e=>e.row===alias).map(e=>e.field)]]).filter(([,fields])=>fields.length));
  return {plan,participants:[...participants],parameters:parameters.map(p=>({name:p.name,type:p.type})),resultRows};
 }
 // Read a closed immutable command source, never arbitrary client SQL.
