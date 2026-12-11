@@ -16,6 +16,8 @@ namespace ProtocolIA.Domain {
   // At most one record in a declared active state per non-null compound key.
   extern dec uniqueWhen(target: Model, fields: valueof string,
     stateField: valueof string, activeState: valueof string);
+  // Maximum number of persisted rows globally or per required scope reference.
+  extern dec maxCardinality(target: Model, maximum: valueof int32, scope?: valueof string);
   // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
   extern dec nonOverlapping(target: Model, partition: valueof string,
     start: valueof string, endExclusive: valueof string,

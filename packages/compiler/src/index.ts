@@ -8,6 +8,7 @@ import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
+import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
@@ -448,10 +449,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
       (f.minLength??0)>1||(f.maxLength??255)<128))
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     const interval=metadata(p,"nonOverlapping",m);
+    const cardinality=metadata(p,"maxCardinality",m);
     const compound=metadata(p,"referenceTogether",m);
     if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
       ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),
       ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive),...(interval.group===undefined?{}:{group:String(interval.group)}),...(interval.members===undefined?{}:{members:String(interval.members)})}}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
@@ -2608,6 +2611,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   try{compoundReferenceSql({entities,operations});}
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
+  try{cardinalitySql({entities,operations});}
+  catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

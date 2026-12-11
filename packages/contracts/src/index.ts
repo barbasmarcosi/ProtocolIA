@@ -11,6 +11,7 @@ export const $lib = createTypeSpecLibrary({
     uniqueTogether: {description:"Required fields unique as a compound business key"},
     patchTogether: {description:"Atomic 2–4-field business-key update on a declared uniqueTogether entity"},
     referenceTogether: {description:"Required identity-anchored tuple references one target row"},
+    maxCardinality: {description:"Transactional maximum row count globally or per required scope reference"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
@@ -80,6 +81,10 @@ function unique(context: DecoratorContext, target: ModelProperty): void {
 function referenceTogether(context: DecoratorContext, target: Model,
   local: string, entity: string, remote: string, mode?: string): void {
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
+}
+
+function maxCardinality(context: DecoratorContext, target: Model, maximum: number, scope?: string): void {
+  context.program.stateMap($lib.stateKeys.maxCardinality).set(target,{maximum,...(scope===undefined?{}:{scope})});
 }
 
 function nonOverlapping(context: DecoratorContext, target: Model,
@@ -322,6 +327,7 @@ export const $decorators = {
     patchTogether,
     uniqueWhen,
     nonOverlapping,
+    maxCardinality,
     referenceTogether,
     reference,
     view,

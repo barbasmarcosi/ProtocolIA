@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, all]
 permissions:
   contents: read
 concurrency:
@@ -1683,3 +1683,33 @@ jobs:
           npm run app:build -- examples/vnext/wolf-shared-interval --target ${{ matrix.target }} --out "${RUNNER_TEMP}/shared" --passport
       - name: Verify cross-entity and multi-member exclusion on real generated API
         run: node experiments/five-system-holdout/probe-shared-interval.mjs "${RUNNER_TEMP}/shared" ${{ matrix.target }}
+
+  cardinality:
+    if: ${{ inputs.suite == 'cardinality' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:cardinality') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate and test global CoffeeMaker limit
+        run: |
+          npm ci
+          npm run app:build -- examples/vnext/coffee-cardinality --target ${{ matrix.target }} --out "${RUNNER_TEMP}/coffee" --passport
+          node experiments/five-system-holdout/probe-cardinality.mjs "${RUNNER_TEMP}/coffee" ${{ matrix.target }} coffee
+      - name: Generate and test independent scoped warehouse example
+        run: |
+          npm run app:build -- examples/vnext/warehouse-cardinality --target ${{ matrix.target }} --out "${RUNNER_TEMP}/warehouse" --passport
+          node experiments/five-system-holdout/probe-cardinality.mjs "${RUNNER_TEMP}/warehouse" ${{ matrix.target }} warehouse
