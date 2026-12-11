@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {spawnSync} from "node:child_process";
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
 import {diffContracts} from "../../packages/cli/regeneration.mjs";
+import {validateIr} from "../../scripts/research/project-passport.mjs";
 
 const root="examples/vnext/coffee-batch-increment";
 const source=readFileSync(join(root,"contracts/main.tsp"),"utf8");
@@ -25,12 +26,13 @@ test("bounded batch increment validates source, IR and OpenAPI independently",()
  const {ir,api}=compile(source);
  const op=ir.operations.find(o=>o.name==="addInventory");
  assert.deepEqual(op.behavior,{kind:"atomicBatchIncrement",field:"units",input:"additions",batchIncrement:{key:"ingredient",amount:"units",maxRows:20,amountMax:2147483647}});
+ assert.equal(validateIr(ir),ir,"portable Passport must accept the same checked IR");
  const plan=batchIncrementPlans(ir,api).get(op.name);
  assert.equal(plan.functionName,"pia_batch_increment_0");
  assert.match(plan.sql,/ORDER BY .*COLLATE "C"/);
  assert.match(plan.sql,/UPDATE public."ingredient"/);
  assert.match(plan.sql,/ERRCODE='PZ409'/);
- const bad=fn=>{const copy=structuredClone(ir);fn(copy,copy.operations.find(o=>o.name==="addInventory"));assert.throws(()=>batchIncrementPlans(copy));};
+ const bad=fn=>{const copy=structuredClone(ir);fn(copy,copy.operations.find(o=>o.name==="addInventory"));assert.throws(()=>batchIncrementPlans(copy));assert.throws(()=>validateIr(copy));};
  bad((_,o)=>o.behavior.batchIncrement.maxRows=0);
  bad((_,o)=>o.behavior.field="name");
  bad((_,o)=>o.capability="ingredients.read");
