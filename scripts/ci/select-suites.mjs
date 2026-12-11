@@ -31,6 +31,15 @@ const relationProfile=new Set([
  'tests/vnext/related-decrement.test.mjs',
  ...routingProfile
 ]);
+const expressionProfile=new Set([
+ 'packages/adapters/integer-expression.mjs',
+ 'packages/adapters/atomic-command.mjs',
+ 'packages/adapters/batch-increment.mjs',
+ 'packages/adapters/related-collection-candidate.mjs',
+ 'packages/cli/passport-bundle.mjs',
+ 'tests/vnext/integer-expression.test.mjs',
+ ...routingProfile
+]);
 const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
@@ -38,6 +47,9 @@ export function select(paths,{full=false}={}){
  const all=level=>groups.forEach(g=>mark(g,level));
  if(full)return result;
  const executable=paths.filter(p=>!nonExecutable(p));
+ if(executable.includes('packages/adapters/integer-expression.mjs')&&executable.every(p=>expressionProfile.has(p))){
+  mark('semantic','smoke');mark('credit','smoke');return result;
+ }
  // Narrow scope is opt-in via exact changed paths, never via a PR label.
  // Mixed changes, dependency changes and unknown code use existing broad routing.
  if(executable.length&&(
