@@ -25,6 +25,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
+import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {assertMoveUnits,assertReverseUnits} from "../stock-transfer.mjs";
 import {assertMoveBatch,assertReverseBatch} from "../multi-leg-transfer.mjs";
 import {assertCreateDetails} from "../create-details.mjs";
@@ -59,6 +60,7 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  const intervals=intervalExclusionSql(ir);
   const atomic=atomicCommandComposition(ir,spec);
   const exactTables=compileExactTableOperations(ir,spec);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
@@ -540,6 +542,7 @@ export function generate(ir,spec,out){
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
+  schema.push(...intervals);
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const parent=entities.get(f.reference.target);

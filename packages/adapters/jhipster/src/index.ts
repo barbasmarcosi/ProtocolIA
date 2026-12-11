@@ -58,6 +58,7 @@ export function emitJdl(ir: IrDocument): string {
 export function planJhipster(ir: IrDocument): AdapterDecision {
   const blockers: AdapterDecision["blockers"] = [];
   for (const entity of ir.entities) {
+    if(entity.nonOverlapping) blockers.push({code:"INTERVAL_INVARIANT_UNSUPPORTED",detail:entity.name+" requires a transactional interval exclusion constraint"});
     blockers.push({
       code: "PUBLIC_IDENTITY_ADAPTER_UNVERIFIED",
       detail: entity.name + "." + entity.publicIdentity +

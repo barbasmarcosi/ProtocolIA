@@ -50,6 +50,8 @@ export interface IrEntity {
   uniqueTogether?: string[];
   /** PostgreSQL partial uniqueness for one declared terminal-intermediate state. */
   uniqueWhen?: {fields:string[];stateField:string;activeState:string};
+  /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
+  nonOverlapping?: {partition:string[];start:string;endExclusive:string};
   publicIdentity: string;
   fields: IrField[];
   view?: string;

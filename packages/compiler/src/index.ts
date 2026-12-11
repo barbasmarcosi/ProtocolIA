@@ -7,6 +7,7 @@ import {
 import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
+import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster } from "@protocolia/jhipster";
@@ -445,8 +446,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       f.requiredWhen||f.forbidWhen||f.greaterThanField||f.pattern||
       (f.minLength??0)>1||(f.maxLength??255)<128))
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
+    const interval=metadata(p,"nonOverlapping",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive)}}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
@@ -2583,6 +2586,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{validateAtomicCommandBindings({entities,operations});}
   catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
+  try{intervalExclusionSql({entities,operations});}
+  catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

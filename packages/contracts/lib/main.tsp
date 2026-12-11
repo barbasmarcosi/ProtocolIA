@@ -16,6 +16,9 @@ namespace ProtocolIA.Domain {
   // At most one record in a declared active state per non-null compound key.
   extern dec uniqueWhen(target: Model, fields: valueof string,
     stateField: valueof string, activeState: valueof string);
+  // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
+  extern dec nonOverlapping(target: Model, partition: valueof string,
+    start: valueof string, endExclusive: valueof string);
   extern dec reference(target: ModelProperty, entity: valueof string, onDelete?: valueof string);
   extern dec view(target: Model, label: valueof string);
   // Presentation metadata only: never changes business validation or authorization.
