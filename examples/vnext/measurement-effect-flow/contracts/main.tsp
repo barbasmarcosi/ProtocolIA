@@ -1,0 +1,61 @@
+import "@typespec/http";
+import "@protocolia/domain";
+using TypeSpec.Http;
+using ProtocolIA.Domain;
+@service(#{title:"Bounded measurement effect flow"})
+namespace Measurement {
+ @error model Invalid {@statusCode _:400;message:string;}
+ @error model Unauthenticated {@statusCode _:401;message:string;}
+ @error model Forbidden {@statusCode _:403;message:string;}
+ @error model Missing {@statusCode _:404;message:string;}
+ @error model Conflict {@statusCode _:409;message:string;}
+ model Health {status:string;}
+ @entity model Site {
+  @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
+  @minLength(1) @maxLength(120) name:string;
+ }
+ @entity model Aggregate {
+  @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
+  @reference("Site","restrict") @minLength(1) @maxLength(40) site:string;
+  @minValue(0) @maxValue(20) units:int32;
+ }
+ @entity model Meter {
+  @publicIdentity @unique @minLength(1) @maxLength(40) id:string;
+  @reference("Site","restrict") @minLength(1) @maxLength(40) site:string;
+  @reference("Aggregate","restrict") @minLength(1) @maxLength(40) summary:string;
+  @minValue(0) @maxValue(100) units:int32;
+ }
+ model SitePage {items:Site[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
+ @route("/api/sites/{id}") @get @behavior("get","Site") @capability("sites.read")
+ op getSite(@path id:string):Site | Missing | Unauthenticated | Forbidden;
+ @route("/api/sites") @get @behavior("listPage","Site") @capability("sites.read")
+ op listSite(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):SitePage | Invalid | Unauthenticated | Forbidden;
+ model AggregatePage {items:Aggregate[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
+ @route("/api/aggregates/{id}") @get @behavior("get","Aggregate") @capability("aggregates.read")
+ op getAggregate(@path id:string):Aggregate | Missing | Unauthenticated | Forbidden;
+ @route("/api/aggregates") @get @behavior("listPage","Aggregate") @capability("aggregates.read")
+ op listAggregate(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):AggregatePage | Invalid | Unauthenticated | Forbidden;
+ model MeterPage {items:Meter[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
+ @route("/api/meters/{id}") @get @behavior("get","Meter") @capability("meters.read")
+ op getMeter(@path id:string):Meter | Missing | Unauthenticated | Forbidden;
+ @route("/api/meters") @get @behavior("listPage","Meter") @capability("meters.read")
+ op listMeter(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):MeterPage | Invalid | Unauthenticated | Forbidden;
+ model Input {
+  @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string;
+  @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) meter_id:string;
+  @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) summary_id:string;
+  @pattern("^(0|-?[1-9][0-9]*)$") @minLength(1) @maxLength(32) delta:string;
+ }
+ model UnitsEffect {@minLength(1) @maxLength(40) units:string;}
+ model Effects {producer:UnitsEffect;consumer:UnitsEffect;}
+ model Result {
+  @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) command:string;
+  @pattern("^[A-Za-z0-9_-]{1,40}$") @minLength(1) @maxLength(40) actor:string;
+  effects:Effects;
+ }
+ @route("/api/record-measurement") @post @behavior("atomicCommand","Meter") @capability("measurements.command")
+ @atomicCommand("{\"version\":\"atomic-command/effect-flow-v1\",\"name\":\"record_measurement\",\"scopeEntity\":\"Site\",\"parameters\":[{\"name\":\"meter_id\",\"type\":\"id\"},{\"name\":\"summary_id\",\"type\":\"id\"},{\"name\":\"delta\",\"type\":\"int\",\"min\":\"1\",\"max\":\"20\"}],\"resources\":[{\"alias\":\"producer\",\"entity\":\"Meter\",\"scope\":\"site\",\"parameter\":\"meter_id\",\"fields\":[\"summary\",\"units\"]},{\"alias\":\"consumer\",\"entity\":\"Aggregate\",\"scope\":\"site\",\"parameter\":\"summary_id\",\"fields\":[\"units\"]}],\"links\":[{\"from\":\"producer\",\"field\":\"summary\",\"to\":\"consumer\"}],\"guards\":[{\"op\":\"gte\",\"a\":{\"op\":\"param\",\"name\":\"delta\"},\"b\":{\"op\":\"integer\",\"value\":\"1\"}}],\"effects\":[{\"row\":\"producer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"param\",\"name\":\"delta\"}}},{\"row\":\"consumer\",\"field\":\"units\",\"value\":{\"op\":\"add\",\"a\":{\"op\":\"effect_result\",\"row\":\"producer\",\"field\":\"units\"},\"b\":{\"op\":\"field\",\"row\":\"producer\",\"field\":\"units\"}}}]}")
+ op recordMeasurement(@body input:Input):Result | Invalid | Unauthenticated | Forbidden | Missing | Conflict;
+ @route("/health") @get @behavior("health","Site") @capability("public")
+ op health():Health;
+}

@@ -1,0 +1,107 @@
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+
+if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-measurement-effect-flow-http.mjs GENERATED_APP TARGET');
+const root = resolve(process.argv[2]);
+const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
+// Restrict this runner to generated apps; never attach to an existing Compose project.
+assert.ok(metadata && typeof metadata === 'object');
+const project = 'pia_cocome_' + randomBytes(8).toString('hex');
+const scratch = mkdtempSync(join(tmpdir(),'pia-cocome-'));
+const env = {
+  PROTOCOLIA_DB_PASSWORD: randomBytes(18).toString('hex'),
+  PROTOCOLIA_ALLOW_DEMO_AUTH: 'true',
+  PROTOCOLIA_MANAGER_USERNAME: 'cocome_manager',
+  PROTOCOLIA_MANAGER_PASSWORD: randomBytes(18).toString('hex'),
+  PROTOCOLIA_READER_USERNAME: 'cocome_reader',
+  PROTOCOLIA_READER_PASSWORD: randomBytes(18).toString('hex'),
+  PROTOCOLIA_SCOPED_USERNAME: 'atomic_scoped',
+  PROTOCOLIA_SCOPED_PASSWORD: randomBytes(18).toString('hex'),
+  PROTOCOLIA_SCOPED_CAPABILITIES: 'sites.read,aggregates.read,meters.read,measurements.command',
+  PROTOCOLIA_TEST_TENANT_MANAGER: 'b1',
+  PROTOCOLIA_TEST_TENANT_READER: 'b1',
+  PROTOCOLIA_TEST_TENANT_SCOPED: 'b2'
+};
+function docker(...args) {
+  const result = spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),...args],{
+    cwd:root, env:{...process.env,...env}, encoding:'utf8', timeout:600000,maxBuffer:4*1024*1024
+  });
+  if (result.error || result.status !== 0) throw new Error('Compose '+args.join(' ')+' failed: '+(result.stderr||result.error?.message||'').slice(-1800).replaceAll(env.PROTOCOLIA_DB_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_MANAGER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_READER_PASSWORD,'[redacted]').replaceAll(env.PROTOCOLIA_SCOPED_PASSWORD??'__unused_receipt_secret__','[redacted]'));
+}
+function freePort() {
+  return new Promise((resolve,reject)=>{
+    const server=createServer();
+    server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{const port=server.address().port;server.close(e=>e?reject(e):resolve(port));});
+  });
+}
+async function ready(base) {
+  for(let i=0;i<120;i++){
+    try { if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).status===200)return; } catch {}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  throw new Error('Generated measurement app not healthy');
+}
+function basic(role) {
+  const prefix='PROTOCOLIA_'+role+'_';
+  return 'Basic '+Buffer.from(env[prefix+'USERNAME']+':'+env[prefix+'PASSWORD']).toString('base64');
+}
+let started=false;
+try {
+  env.PROTOCOLIA_HOST_PORT=String(await freePort());
+  writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  started=true;
+  docker('up','--detach','--build');
+  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
+  await ready(base);
+  function sql(statement){
+    const r=spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),'exec','-T','db','psql','-X','-qAt','-U','protocolia','-d','protocolia','-v','ON_ERROR_STOP=1'],{cwd:root,input:statement+'\n',encoding:'utf8',timeout:30000});
+    assert.equal(r.status,0,r.stderr);return r.stdout.trim();
+  }
+  async function request(method,path,body,status,credential=basic('MANAGER'),extra={}){
+    const r=await fetch(base+path,{method,headers:{'content-type':'application/json',...(credential?{authorization:credential}:{}),...extra},...(body===undefined?{}:{body:JSON.stringify(body)}),redirect:'error',signal:AbortSignal.timeout(15000)});
+    const raw=await r.text();assert.equal(r.status,status,method+' '+path+' '+raw.slice(0,300));
+    if(r.ok)return JSON.parse(raw);
+  }
+  const input=(command,delta,meter_id='M1',summary_id='A1')=>({command,delta:String(delta),meter_id,summary_id});
+  const execute=(body,status=200,credential=basic('MANAGER'),extra={})=>request('POST','/api/record-measurement',body,status,credential,extra);
+  sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units) VALUES ('A1','b1',0),('A2','b1',0),('A3','b2',0); INSERT INTO meter(id,site,summary,units) VALUES ('M1','b1','A1',3),('M2','b2','A3',3);");
+  const snap=()=>sql("SELECT jsonb_build_object('meters',(SELECT jsonb_agg(t ORDER BY id) FROM meter t),'aggregates',(SELECT jsonb_agg(t ORDER BY id) FROM aggregate t),'outcomes',(SELECT COALESCE(jsonb_agg(t ORDER BY scope_key,command_key),'[]'::jsonb) FROM pia_atomic_command_outcome t))::text;");
+  const before=snap();
+  await execute(input('ANON',5),401,'');
+  await execute(input('READER',5),403,basic('READER'));
+  await execute(input('LINK',5,'M1','A2'),409);
+  await execute(input('SCOPE',5,'M2','A3'),404);
+  await execute(input('SCOPE',5,'M1','A1'),404,basic('SCOPED'));
+  await execute(input('SCOPE',5,'M2','A3'),404,basic('MANAGER'),{'X-ProtocolIA-Tenant':'b2'});
+  await execute({...input('FORGE',5),actor:'forged'},400);
+  await execute({...input('TYPE',5),delta:5},400);
+  await execute(input('LATE',20),409);
+  assert.equal(snap(),before);
+  const body=input('OK',5);
+  const result={command:'OK',actor:env.PROTOCOLIA_MANAGER_USERNAME,effects:{producer:{units:'8'},consumer:{units:'11'}}};
+  const accepted=await Promise.all(Array.from({length:4},()=>execute(body)));
+  for(const r of accepted)assert.deepEqual(r,result);
+  const after=snap();
+  await execute(input('OK',6),409);
+  assert.equal(snap(),after);
+  assert.equal((await request('GET','/api/meters/M1',undefined,200)).units,8);
+  assert.equal((await request('GET','/api/aggregates/A1',undefined,200)).units,11);
+  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='OK'"),'1');
+  await execute(input('OTHER',5,'M2','A3'),200,basic('SCOPED'));
+  const persisted=snap();
+  docker('restart','app');await ready(base);
+  assert.deepEqual(await execute(body),result);
+  assert.equal(snap(),persisted);
+  const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
+  assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,concurrentRetries:4,restart:true,passport:true}));
+} finally {
+  try { if(started)docker('down','--volumes','--remove-orphans'); }
+  finally { rmSync(scratch,{recursive:true,force:true}); }
+}

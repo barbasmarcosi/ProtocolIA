@@ -203,3 +203,32 @@ assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
 invoke('FLOW-OK',6,'IDEMPOTENCY_CONFLICT');
 assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
 console.log('WRITTEN_EFFECT_FLOW_NATIVE_PASS: checked RETURNING value, original snapshot, independent lock order, late bounds/DB failure rollback and replay');
+
+// Contract admission independent of the financial fixture; real compiler,
+// independent IR validation, both generator paths, and native profile denial.
+const measurementSource=readFileSync(resolve('examples/vnext/measurement-effect-flow/contracts/main.tsp'),'utf8');
+const measurement=compile(measurementSource);
+validateIr(measurement.ir);
+const measurementPlan=atomicCommandComposition(measurement.ir,measurement.api);
+assert.deepEqual(measurementPlan.commands[0].plan.lockOrder,['aggregate','meter']);
+assert.deepEqual(measurementPlan.commands[0].plan.writeOrder,['producer','consumer']);
+const logical=measurement.ir.operations.find(o=>o.name==='recordMeasurement').behavior.atomicCommand.spec;
+function rejectFlow(mutator){
+ const bad=structuredClone(logical);mutator(bad);
+ const changed=measurementSource.replace(JSON.stringify(JSON.stringify(logical)),JSON.stringify(JSON.stringify(bad)));
+ assert.notEqual(changed,measurementSource);
+ compile(changed,'protocolia-invalid-atomic-command');
+ const tampered=structuredClone(measurement.ir);
+ tampered.operations.find(o=>o.name==='recordMeasurement').behavior.atomicCommand.spec=bad;
+ assert.throws(()=>validateIr(tampered));
+ assert.throws(()=>atomicCommandComposition(tampered,measurement.api));
+}
+rejectFlow(x=>x.effects.reverse());
+rejectFlow(x=>x.links=[]);
+rejectFlow(x=>x.version='atomic-command/v1');
+rejectFlow(x=>x.effects[1].value.a.field='summary');
+rejectFlow(x=>x.guards[0].a=x.effects[1].value.a);
+const measurementOut=mkdtempSync(resolve('examples/vnext/.measurement-generated-'));
+try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(measurement.ir,measurement.api,join(measurementOut,name));}
+finally{rmSync(measurementOut,{recursive:true,force:true});}
+console.log('WRITTEN_EFFECT_CONTRACT_PASS: nonfinancial TypeSpec, independent IR, both generators and negative bindings');

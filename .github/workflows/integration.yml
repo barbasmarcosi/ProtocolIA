@@ -1173,6 +1173,11 @@ jobs:
           node experiments/five-system-holdout/probe-coffee-round1.mjs "${RUNNER_TEMP}/coffee-round1" "${RUNNER_TEMP}/coffee-report" ${{ matrix.target }}
       - name: Verify generated collection lifecycle and cross-operation invariants
         run: node experiments/five-system-holdout/probe-owned-collection-http.mjs "${RUNNER_TEMP}/coffee-round1" ${{ matrix.target }}
+      - name: Verify contractual dependent writes in generated app
+        if: ${{ needs.scope.outputs.atomic != 'none' }}
+        run: |
+          npm run app:build -- examples/vnext/measurement-effect-flow --target ${{ matrix.target }} --out "${RUNNER_TEMP}/measurement-effect-flow" --passport
+          node scripts/vnext/probe-measurement-effect-flow-http.mjs "${RUNNER_TEMP}/measurement-effect-flow" ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
