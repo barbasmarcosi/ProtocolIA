@@ -42,20 +42,33 @@ export function batchIncrementPlans(ir,api){
      Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403,409")
     throw Error("Collection increment OpenAPI mismatch");
   }
-  const fn="pia_batch_increment_"+i,rows=lit(b.input),k=lit(m.key),a=lit(m.amount),table=q(e.name),col=q(value.name),keyCol=q(key.name);
+  const fn="pia_batch_increment_"+i,rows=lit(b.input);
   const invalid="RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid batch input';";
-  const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Batch conflicts with current state';";
   const sql="CREATE FUNCTION public."+fn+"(payload jsonb) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; BEGIN "+
    "IF jsonb_typeof(payload) IS DISTINCT FROM 'object' THEN "+invalid+" END IF; IF (SELECT count(*) FROM jsonb_object_keys(payload))<>1 THEN "+invalid+" END IF; entries:=payload->"+rows+"; "+
-   "IF jsonb_typeof(entries) IS DISTINCT FROM 'array' THEN "+invalid+" END IF; n:=jsonb_array_length(entries); IF n<1 OR n>"+m.maxRows+" THEN "+invalid+" END IF; "+
+   integerCollectionBody({entity:e,key,value,wire:m,direction:"increment"})+" END; $pia$;";
+  result.set(o.name,{functionName:fn,sql});
+ }
+ return result;
+}
+
+/** Shared bounded integer collection effect. Internal SQL fragment; callers must bind IR first. */
+export function integerCollectionBody({entity,key,value,wire:m,direction}){
+ if(!["increment","decrement"].includes(direction)||!clean(key)||key.type!=="string"||key.unique!==true||
+    !Number.isInteger(key.minLength)||key.minLength<1||!Number.isInteger(key.maxLength)||key.maxLength>120||
+    !clean(value)||value.type!=="int32"||value.unique!==false||!Number.isInteger(value.min)||value.min<0||
+    !Number.isInteger(value.max)||value.max>2147483647||value.min>value.max||
+    !Number.isInteger(m.maxRows)||m.maxRows<1||m.maxRows>100||!Number.isInteger(m.amountMax)||m.amountMax<1||m.amountMax>2147483647||m.key===m.amount)
+   throw Error("Invalid bound integer effect");
+ const k=lit(m.key),a=lit(m.amount),table=q(entity.name),col=q(value.name),keyCol=q(key.name);
+ const invalid="RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid batch input';";
+ const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Batch conflicts with current state';";
+ return "IF jsonb_typeof(entries) IS DISTINCT FROM 'array' THEN "+invalid+" END IF; n:=jsonb_array_length(entries); IF n<1 OR n>"+m.maxRows+" THEN "+invalid+" END IF; "+
    "FOR item IN SELECT value FROM jsonb_array_elements(entries) LOOP IF jsonb_typeof(item) IS DISTINCT FROM 'object' THEN "+invalid+" END IF; "+
    "IF (SELECT count(*) FROM jsonb_object_keys(item))<>2 OR jsonb_typeof(item->"+k+") IS DISTINCT FROM 'string' OR jsonb_typeof(item->"+a+") IS DISTINCT FROM 'number' THEN "+invalid+" END IF; "+
    "IF length(btrim(item->>"+k+"))=0 OR length(item->>"+k+") NOT BETWEEN "+key.minLength+" AND "+key.maxLength+" THEN "+invalid+" END IF; "+
    "amount:=(item->>"+a+")::numeric; IF amount<>trunc(amount) OR amount<1 OR amount>"+m.amountMax+" THEN "+invalid+" END IF; END LOOP; "+
    "IF (SELECT count(DISTINCT value->>"+k+") FROM jsonb_array_elements(entries))<>n THEN "+invalid+" END IF; "+
    "FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+k+") COLLATE \"C\" LOOP amount:=(item->>"+a+")::numeric; "+
-   "UPDATE public."+table+" SET "+col+"="+col+"+amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+"<=("+value.max+"::bigint-amount); IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN n; END; $pia$;";
-  result.set(o.name,{functionName:fn,sql});
- }
- return result;
+   "UPDATE public."+table+" SET "+col+"="+col+"+(direction==="increment"?"+":"-")+"amount::integer WHERE "+keyCol+"=item->>"+k+" AND "+col+(direction==="increment"?"<=("+value.max+"::bigint-amount)":">=("+value.min+"::bigint+amount)")+"; IF NOT FOUND THEN "+conflict+" END IF; END LOOP; RETURN n;";
 }
