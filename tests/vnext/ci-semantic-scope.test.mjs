@@ -34,3 +34,10 @@ test("integration gate requires semantic matrix and does not run on research lab
  const regression=readFileSync(".github/workflows/regression.yml","utf8");
  assert.match(regression,/uses: \.\/\.github\/workflows\/integration\.yml\s+with:\s+full: true/);
 });
+
+test("shared integer expression profile checks both consumers, not unrelated domains",()=>{
+ const paths=["packages/adapters/integer-expression.mjs","packages/adapters/atomic-command.mjs","packages/adapters/batch-increment.mjs","packages/adapters/related-collection-candidate.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-expression.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"];
+ assert.deepEqual(select(paths),Object.fromEntries(groups.map(g=>[g,["semantic","credit"].includes(g)?"smoke":"none"])));
+ assert.ok(Object.values(select(paths,{full:true})).every(v=>v==="full"));
+ assert.equal(select([...paths,"packages/adapters/auth-runtime.mjs"]).security,"full");
+});
