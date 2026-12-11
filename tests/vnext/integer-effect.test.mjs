@@ -250,3 +250,27 @@ test("scoped collection invariant binds a written child to a locked written pare
  reject(x=>x.collectionInvariants[0].min="16");
  reject(x=>x.collectionInvariants.push(x.collectionInvariants[0]));
 });
+
+test("actor-match covers the locked graph and reauthorizes before replay",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},{name:"operator",type:"id"},...(alias==="source"?[{name:"parent",type:"id"}]:[])]}));
+ const spec={version:"atomic-effect-flow/v1",name:"actor_flow",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ idempotency:{identity:"scope-command",equivalence:"actor-operation-payload",onRepeat:"replay",onFailure:"release"},
+ authorization:{mode:"actor-match",bindings:resources.map(r=>({row:r.alias,field:"operator"})),links:[{from:"source",field:"parent",to:"sink"}]}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.lastIndexOf("FOR UPDATE")<p.ddl.indexOf('r_source."operator"=p_actor'));
+ assert.ok(p.ddl.indexOf('r_sink."operator"=p_actor')<p.ddl.indexOf("RETURN prior.result"));
+ assert.ok(p.ddl.indexOf('r_source."parent"=v_sink_id')<p.ddl.indexOf("RETURN prior.result"));
+ assert.ok(p.ddl.indexOf("RETURN prior.result")<p.ddl.indexOf('UPDATE public."source"'));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>delete x.idempotency);
+ reject(x=>x.authorization.mode="allow");
+ reject(x=>x.authorization.bindings.pop());
+ reject(x=>x.authorization.bindings[1]=x.authorization.bindings[0]);
+ reject(x=>x.authorization.bindings[0].field="units");
+ reject(x=>x.authorization.links=[]);
+ reject(x=>x.authorization.links[0].field="units");
+ reject(x=>x.authorization.links[0].to="source");
+ reject(x=>x.authorization.actor="CLERK");
+});
