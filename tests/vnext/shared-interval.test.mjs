@@ -47,7 +47,7 @@ test("TypeSpec rejects incompatible grouped invariants",()=>{
  for(const [a,b] of [
   ['"courseCode.startMinute","courseCode.endExclusive"','"courseCode.startMinute","scheduleCode.endExclusive"'],
   ['"occupancy","MTWHFSU"','"occupancy","MM"'],
-  ['"courseCode.meetingDays"','"courseCode.unknown"']
+  [',courseCode.meetingDays"',',courseCode.unknown"']
  ]){
   assert.ok(source.includes(a));compile(source.replace(a,b),/protocolia-invalid-non-overlapping/);
  }
