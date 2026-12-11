@@ -9,7 +9,7 @@ const ranks={none:0,smoke:1,full:2};
 const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml']);
 const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
-const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression)\.test\.mjs$/;
+const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression|integer-effect)\.test\.mjs$/;
 const sharedInput=new Set(['packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','scripts/research/project-passport.mjs','packages/cli/passport-bundle.mjs']);
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
@@ -28,7 +28,7 @@ export function select(paths,{full=false}={}){
  if(narrowInput||narrowRelation||narrowExpression){mark('semantic');if(narrowExpression)mark('atomic');return result;}
  for(const p of executable){
   if(routing.has(p)){mark('semantic');continue;}
-  if(/^packages\/adapters\/integer-expression\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('atomic');continue;}
+  if(/^packages\/adapters\/integer-(expression|effect)\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('atomic');continue;}
   if(collection.test(p)||collectionTests.test(p)||/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic');continue;}
   if(/^packages\/adapters\/atomic-command\.(mjs|d\.mts)$/.test(p)){mark('atomic');continue;}
   if(/^packages\/adapters\/exact-table\.(mjs|d\.mts)$/.test(p)){mark('exact');mark('atomic');continue;}
