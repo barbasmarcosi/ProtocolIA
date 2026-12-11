@@ -128,3 +128,26 @@ test("written effect references remain native-only, bounded and cross-row",()=>{
  reject(x=>x.resources[0].fields[0]={name:"units",type:"enum",values:["a","b"]});
  assert.throws(()=>bindAtomicCommand([],{...spec,scopeEntity:"Scope",links:[]},"Source"),/Unsupported logical command/);
 });
+
+test("postconditions observe persisted final state only after all writes",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"}]}));
+ const final={op:"final_field",row:"sink",field:"units"};
+ const spec={version:"atomic-effect-flow/v1",name:"post",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ postconditions:[{op:"eq",a:final,b:literal}]};
+ const p=compileAtomicCommand(spec),lastWrite=p.ddl.lastIndexOf('UPDATE public."sink"'),reRead=p.ddl.indexOf('SELECT * INTO w_sink'),check=p.ddl.lastIndexOf('POSTCONDITION_FAILED'),seal=p.ddl.indexOf('INSERT INTO public.pia_atomic_command_outcome');
+ assert.ok(lastWrite<reRead&&reRead<check&&check<seal);
+ assert.ok(p.ddl.includes('w_sink."units" IS NOT DISTINCT FROM next_1'));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.postconditions=[]);
+ reject(x=>x.postconditions[0].a=literal);
+ reject(x=>x.postconditions[0].a.row="unknown");
+ reject(x=>x.postconditions[0].a.field="unknown");
+ reject(x=>x.postconditions[0].a={op:"effect_result",row:"source",field:"units"});
+ reject(x=>x.postconditions[0].b={op:"text",value:"1"});
+ reject(x=>x.guards[0].a=final);
+ reject(x=>x.effects[0].value=final);
+ reject(x=>x.version="atomic-command/v0");
+ reject(x=>x.postconditions=Array.from({length:17},()=>x.postconditions[0]));
+});
