@@ -7,8 +7,8 @@ const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x
 const clean=f=>f&&f.required===true&&f.nullable===false&&!f.reference&&!f.ownerManaged&&!f.readCapability&&f.initial===undefined&&!f.fixedInitial&&!f.choices&&!f.pattern&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
 export function assertIntegerCollectionGraph(ir){
  if(ir.entities.some(e=>e.nonOverlapping||e.referenceTogether||e.uniqueWhen||e.recipientIdentity||e.overdueAlert||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ir.operations.some(o=>!["create","get","listPage","delete","health","atomicBatchIncrement","atomicRelatedDecrement"].includes(o.behavior?.kind)||
-      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:["kind"]).includes(k))||
+    ir.operations.some(o=>!["create","get","listPage","delete","health","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
+      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="ownedCollectionDelete"?["kind","input"]:o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
       (o.behavior.createDetails!==undefined&&(!o.behavior.createDetails||Object.keys(o.behavior.createDetails).some(k=>!["childEntity","parentField","rowsField","maxRows"].includes(k))||o.behavior.createDetails.maxRows!==20))))
   throw Error("Unsupported mixed collection write/authorization profile");

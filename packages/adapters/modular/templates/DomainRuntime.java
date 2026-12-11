@@ -438,6 +438,7 @@ public class DomainRuntime {
       case "replaceDetails" -> result = replaceDetails(entity, matched, publicKey, body,
         user,request.getHeader("If-Match"));
       case "patchTogether" -> result = patchTogether(entity, matched, publicKey, body, user.getName());
+      case "ownedCollectionDelete", "ownedCollectionReplace" -> result = ownedCollection(matched,publicKey,body,user);
       case "atomicRelatedDecrement" -> result = relatedDecrement(matched,body,user);
       case "atomicBatchIncrement" -> result = batchIncrement(matched,body);
       case "atomicIncrement" -> result = increment(entity, matched, publicKey, body);
@@ -490,7 +491,7 @@ public class DomainRuntime {
         result=record;
       }
     }
-    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : matched.kind().equals("delete") ? 204 : 200;
+    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : Set.of("delete","ownedCollectionDelete").contains(matched.kind()) ? 204 : 200;
     var response=ResponseEntity.status(status);
     if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
@@ -1052,6 +1053,12 @@ public class DomainRuntime {
         e.name().equals(x.createDetails().childEntity())&&
         !x.createDetails().chargeAmountField().isEmpty()))
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Exact charge rows are immutable");
+    if(!nested&&body!=null)for(var b:Manifest.CREATE_INTEGER_BOUNDS.getOrDefault(op.name(),List.of())){
+      if(!body.containsKey(b.field()))continue;
+      Object value=body.get(b.field());
+      if(!(value instanceof Integer n)||n<b.min()||n>b.max())
+        throw new InvalidInputField(b.field(),value instanceof Integer?"out_of_range":"invalid_type");
+    }
     // Nested DTO is validated against the declared child entity, not flattened into parent SQL.
     java.util.List<Map<String,Object>> details=null;
     Manifest.Entity detailEntity=null;
@@ -2010,6 +2017,23 @@ public class DomainRuntime {
   public ResponseEntity<Map<String,Object>> handleRelatedInputRejected(RelatedInputRejected ex){
     Map<String,Object> result=new java.util.LinkedHashMap<>();result.put("statusCode",ex.status);result.put("message",ex.status==400?"Invalid related input":"Related decrement conflict");
     if(ex.refund!=null)result.put("refund",ex.refund);return ResponseEntity.status(ex.status).body(result);
+  }
+  private Object ownedCollection(Manifest.Op op,String key,Map<String,Object> body,Authentication user){
+    var p=Manifest.OWNED_COLLECTIONS.get(op.name());
+    if(p==null||!p.functionName().matches("pia_owned_(delete|replace)_[0-9]+"))throw new IllegalStateException("Unbound collection lifecycle");
+    if(user==null||p.authorities().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(body==null||p.input()!=null&&(body.size()!=1||!(body.get(p.input()) instanceof List<?>)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var mapper=new tools.jackson.databind.json.JsonMapper();
+    try{
+      if(p.input()!=null){jdbc.queryForObject("SELECT public."+p.functionName()+"(CAST(:body AS jsonb))",Map.of("body",mapper.writeValueAsString(body.get(p.input()))),Integer.class);return null;}
+      String result=jdbc.queryForObject("SELECT public."+p.functionName()+"(:key,CAST(:body AS jsonb))::text",Map.of("key",key,"body",mapper.writeValueAsString(body)),String.class);
+      return mapper.readValue(result,Map.class);
+    }catch(DataAccessException ex){
+      if(constraintSqlState(ex,"PZ404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(List.of("PZ400","23503","23514","23502","22003").stream().anyMatch(c->constraintSqlState(ex,c)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if(List.of("PZ409","23505").stream().anyMatch(c->constraintSqlState(ex,c)))throw new ResponseStatusException(HttpStatus.CONFLICT);
+      throw ex;
+    }
   }
   private Map<String,Object> relatedDecrement(Manifest.Op op,Map<String,Object> body,Authentication user){
     var p=Manifest.RELATED_DECREMENTS.get(op.name());

@@ -9,8 +9,9 @@ import {compileExactTable} from "../../packages/adapters/exact-table.mjs";
 import {validateAtomicCommandBindings} from "../../packages/adapters/atomic-command.mjs";
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
 import {relatedDecrementPlans} from "../../packages/adapters/related-collection-candidate.mjs";
+import {ownedCollectionPlans} from "../../packages/adapters/owned-collection-mutation-candidate.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement transition reassignReference delete health".split(" "));
+const KINDS=new Set("atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -88,7 +89,7 @@ export function validateIr(ir){
   }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];

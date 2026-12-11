@@ -14,7 +14,7 @@ const invalid="RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid collection
 const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Collection lifecycle conflict';";
 const validate=(obj,f)=>{
  const key=lit(f.name),v=obj+"->"+key,t=obj+"->>"+key;
- if(f.type==="string")return "IF jsonb_typeof("+v+") IS DISTINCT FROM 'string' THEN "+invalid+" END IF; IF length("+t+") NOT BETWEEN "+f.minLength+" AND "+f.maxLength+" THEN "+invalid+" END IF; ";
+ if(f.type==="string")return "IF jsonb_typeof("+v+") IS DISTINCT FROM 'string' THEN "+invalid+" END IF; IF length(btrim("+t+"))=0 OR length("+t+") NOT BETWEEN "+f.minLength+" AND "+f.maxLength+" THEN "+invalid+" END IF; ";
  return "IF jsonb_typeof("+v+") IS DISTINCT FROM 'number' THEN "+invalid+" END IF; number_value:=("+t+")::numeric; IF number_value<>trunc(number_value) OR number_value<"+f.min+" OR number_value>"+f.max+" THEN "+invalid+" END IF; ";
 };
 const scalar=(obj,f)=>f.type==="int32"?"("+obj+"->>"+lit(f.name)+")::numeric::integer":obj+"->>"+lit(f.name);
@@ -66,4 +66,51 @@ export function planOwnedCollectionMutation(ir,parentName){
   lock+boundedExisting+"UPDATE "+pt+" SET "+parentFields.map(f=>q(f.name)+"="+scalar("payload",f)).join(",")+" WHERE "+pk+"=parent_key; "+
   "DELETE FROM "+ct+" WHERE "+rel+"=parent_key; FOR item IN SELECT value FROM jsonb_array_elements(entries) ORDER BY (value->>"+lit(ckey.name)+") COLLATE \"C\" LOOP INSERT INTO "+ct+" ("+[rel,...childFields.map(f=>q(f.name))].join(",")+") VALUES (parent_key,"+childFields.map(f=>scalar("item",f)).join(",")+"); END LOOP; RETURN n; END; $pia$;";
  return {deleteName,replaceName,deleteSql,replaceSql,authorities,maxRows:20,semantics:"locked-unversioned-whole-collection"};
+}
+
+/** Bind only declared lifecycle commands; native functions remain test-only. */
+export function ownedCollectionPlans(ir,api){
+ const ops=ir.operations.filter(o=>["ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind));
+ const result=new Map(),seen=new Set();
+ if(!ops.length)return result;
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z][A-Za-z0-9_]*)$/.exec(x.$ref);return m?api.components?.schemas?.[m[1]]:undefined;};
+ const object=(s,keys)=>s?.type==="object"&&s.properties&&Object.keys(s.properties).sort().join(",")===keys.slice().sort().join(",")&&Array.isArray(s.required)&&s.required.slice().sort().join(",")===keys.slice().sort().join(",")&&!s.allOf&&!s.oneOf&&!s.anyOf;
+ const scalar=(s,f)=>s&&!s.oneOf&&!s.anyOf&&!s.allOf&&!s.pattern&&!s.enum&&(f.type==="string"?s.type==="string"&&s.minLength===f.minLength&&s.maxLength===f.maxLength:s.type==="integer"&&s.minimum===f.min&&s.maximum===f.max);
+ for(const [i,o] of ops.entries()){
+  const deleting=o.behavior.kind==="ownedCollectionDelete",key=o.entity+":"+o.behavior.kind;
+  const parent=ir.entities.find(e=>e.name===o.entity),creator=ir.operations.find(x=>x.entity===o.entity&&x.behavior.kind==="create"&&x.behavior.createDetails);
+  if(!parent||!creator||!id(o.name)||!id(o.entity)||seen.has(key)||result.has(o.name)||o.capability!==creator.capability||
+     Object.keys(o.behavior).sort().join(",")!==(deleting?"input,kind":"kind")||(deleting&&!id(o.behavior.input))||
+     o.method!==(deleting?"POST":"PUT")||o.statuses?.join(",")!==(deleting?"204,400,401,403,404,409":"200,400,401,403,404,409")||
+     !/^\/api\/[A-Za-z0-9_/{}/-]+$/.test(o.path)||o.path.startsWith("/api/_protocolia")||o.path.startsWith("/api/auth"))
+   throw Error("Invalid owned collection operation");
+  const tokens=[...o.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+  if(deleting?tokens.length!==0:tokens.length!==1||tokens[0]!==parent.publicIdentity)throw Error("Invalid lifecycle identity route");
+  const p=planOwnedCollectionMutation(ir,parent.name),d=creator.behavior.createDetails,child=ir.entities.find(e=>e.name===d.childEntity);
+  if(api){
+   const ep=api.paths?.[o.path]?.[deleting?"post":"put"],body=ep?.requestBody,dto=resolve(body?.content?.["application/json"]?.schema);
+   if(!body?.required||Object.keys(ep.responses??{}).sort().join(",")!==o.statuses.join(","))throw Error("Lifecycle OpenAPI mismatch");
+   if(deleting){
+    const rows=resolve(dto?.properties?.[o.behavior.input]),item=resolve(rows?.items);
+    if(ep.parameters?.length||!object(dto,[o.behavior.input])||rows?.type!=="array"||rows.minItems!==1||rows.maxItems!==20||item?.type!=="string"||item.pattern||item.enum||ep.responses["204"].content)throw Error("Lifecycle OpenAPI mismatch");
+   }else{
+    const header=parent.fields.filter(f=>f.name!==parent.publicIdentity),details=child.fields.filter(f=>f.name!==d.parentField);
+    const rows=resolve(dto?.properties?.[d.rowsField]),item=resolve(rows?.items),out=resolve(ep.responses["200"]?.content?.["application/json"]?.schema);
+    if(ep.parameters?.length!==1||ep.parameters[0].name!==parent.publicIdentity||ep.parameters[0].in!=="path"||ep.parameters[0].required!==true||
+       !object(dto,[...header.map(f=>f.name),d.rowsField])||header.some(f=>!scalar(resolve(dto.properties[f.name]),f))||
+       rows?.type!=="array"||rows.minItems!==1||rows.maxItems!==20||!object(item,details.map(f=>f.name))||details.some(f=>!scalar(resolve(item.properties[f.name]),f))||
+       !object(out,parent.fields.map(f=>f.name))||parent.fields.some(f=>!scalar(resolve(out.properties[f.name]),f)))throw Error("Lifecycle OpenAPI mismatch");
+   }
+  }
+  seen.add(key);
+  const functionName="pia_owned_"+(deleting?"delete_":"replace_")+i;
+  let sql=(deleting?p.deleteSql:p.replaceSql).replace(deleting?p.deleteName:p.replaceName,functionName)
+    .replace("IF NOT FOUND THEN "+conflict,"IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='PZ404',MESSAGE='Collection parent missing';");
+  if(!deleting){
+   const pairs=parent.fields.flatMap(f=>[lit(f.name),q(f.name)]).join(",");
+   sql=sql.replace("RETURNS integer","RETURNS jsonb").replace("RETURN n; END;","RETURN (SELECT jsonb_build_object("+pairs+") FROM public."+q(parent.name)+" WHERE "+q(parent.publicIdentity)+"=parent_key); END;");
+  }
+  result.set(o.name,{functionName,sql,authorities:p.authorities,...(deleting?{input:o.behavior.input}:{})});
+ }
+ return result;
 }

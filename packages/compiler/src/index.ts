@@ -11,6 +11,7 @@ import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
+import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
 import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
@@ -20,7 +21,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","transition","reassignReference","delete","health"];
+  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -538,6 +539,36 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-atomic-history",op.name+" requires protected bounded read wire and immutable source binding",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"atomicHistory",field:behavior.field,input:behavior.input},capability:cap.name,statuses});continue;
+    }
+    if(kind==="ownedCollectionDelete"||kind==="ownedCollectionReplace"){
+      const deleting=kind==="ownedCollectionDelete";
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=op.parameters.properties.get("input")?.type;
+      const key=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const parameter=op.parameters.properties.get(entity.publicIdentity);
+      const same=(a:IrField,b?:ModelProperty)=>{const x=b?field(p,b):null;return !!x&&x.type===a.type&&x.required===a.required&&x.nullable===a.nullable&&x.min===a.min&&x.max===a.max&&x.minLength===a.minLength&&x.maxLength===a.maxLength&&x.pattern===undefined&&!x.choices;};
+      const creator=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="create"&&metadata(p,"behavior",o)?.entity===entity.name&&metadata(p,"createDetails",o));
+      const cfg=creator.length===1?metadata(p,"createDetails",creator[0]):undefined;
+      const child=cfg?declared.get(String(cfg.childEntity)):undefined;
+      const rows=cfg&&dto?.kind==="Model"?dto.properties.get(String(cfg.rowsField)):undefined;
+      const element=rows?.type.kind==="Model"?rows.type.indexer?.value:undefined;
+      const headers=entity.fields.filter(f=>f.name!==entity.publicIdentity);
+      const details=child?.fields.filter(f=>f.name!==cfg?.parentField);
+      const deleteField=deleting&&typeof behavior.field==="string"&&dto?.kind==="Model"?dto.properties.get(behavior.field):undefined;
+      const item=deleteField?.type.kind==="Model"?deleteField.type.indexer?.value:undefined;
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const success=deleting||variants.some(v=>v===models.find(m=>m.name===entity.name));
+      const extras=["relatedEffect","atomicCommand","exactTable","completedOrderDuration","groupedPlacement","groupedStock","frozenReceipt","pricedDocument","audit","reserve","release","createDetails","versionedDetails","replaceDetails","moveUnits","moveBatch","reverseUnits","reverseBatch","debitExact","reverseExact","reconcileExact","transition","patchTogether","queryOrder","detailSum","relatedSum"];
+      const wireOk=deleting?
+        dto?.kind==="Model"&&dto.properties.size===1&&!!deleteField&&!deleteField.optional&&getMinItems(p,deleteField)===1&&getMaxItems(p,deleteField)===20&&item?.kind==="Scalar"&&item.name==="string":
+        dto?.kind==="Model"&&dto.properties.size===headers.length+1&&headers.every(f=>same(f,dto.properties.get(f.name)))&&!!rows&&!rows.optional&&getMinItems(p,rows)===1&&getMaxItems(p,rows)===20&&element?.kind==="Model"&&!!details&&element.properties.size===details.length&&details.every(f=>same(f,element.properties.get(f.name)))&&!!key&&!!parameter&&!parameter.optional&&typeOfField(parameter)?.type==="string"&&!typeOfField(parameter)?.nullable;
+      if(diagnostics.length||!cfg||!child||!wireOk||!success||(!deleting&&behavior.field!==undefined)||behavior.input!==undefined||
+         http.verb!==(deleting?"post":"put")||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+         op.parameters.properties.size!==(deleting?1:2)||statuses.join(",")!==(deleting?"204,400,401,403,404,409":"200,400,401,403,404,409")||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-owned-collection",op.name+" must bind a checked bounded parent collection and exact lifecycle wire",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:deleting?"POST":"PUT",path:http.path,behavior:{kind:kind as Kind,...(deleting?{input:String(behavior.field)}:{})},capability:cap.name,statuses,request:dto!.kind==="Model"?dto!.name:undefined});continue;
     }
     const related=metadata(p,"relatedEffect",op);
     if(kind==="atomicRelatedDecrement"||related){
@@ -2673,6 +2704,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-batch-increment",String(e),models[0]);}
   try{relatedDecrementPlans({entities,operations});}
   catch(e){reject("invalid-related-decrement",String(e),models[0]);}
+  try{ownedCollectionPlans({entities,operations});}
+  catch(e){reject("invalid-owned-collection",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

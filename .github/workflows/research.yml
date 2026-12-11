@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, batch-increment, related-collection-native, related-decrement-http, guarded-purchase, owned-collection-native, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, batch-increment, related-collection-native, related-decrement-http, guarded-purchase, owned-collection-native, coffee-round1, all]
 permissions:
   contents: read
 concurrency:
@@ -1851,3 +1851,36 @@ jobs:
           npm run app:build -- examples/vnext/coffee-related-decrement --target ${{ matrix.target }} --out "${RUNNER_TEMP}/lifecycle" --passport
       - name: Verify native collection lifecycle on generated schema
         run: node experiments/five-system-holdout/probe-owned-collection-native.mjs "${RUNNER_TEMP}/lifecycle" ${{ matrix.target }}
+
+  coffee-round1:
+    if: ${{ inputs.suite == 'coffee-round1' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:coffee-round1') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run original frozen API acceptance
+        run: |
+          npm ci
+          node experiments/five-system-holdout/probe-coffee-round1.mjs "${RUNNER_TEMP}/coffee-round1" "${RUNNER_TEMP}/coffee-report" ${{ matrix.target }}
+      - name: Verify generated collection lifecycle and cross-operation invariants
+        run: node experiments/five-system-holdout/probe-owned-collection-http.mjs "${RUNNER_TEMP}/coffee-round1" ${{ matrix.target }}
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coffee-round1-${{ matrix.target }}
+          path: ${{ runner.temp }}/coffee-report
+          if-no-files-found: warn
