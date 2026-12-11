@@ -52,6 +52,8 @@ export interface IrEntity {
   uniqueWhen?: {fields:string[];stateField:string;activeState:string};
   /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
   nonOverlapping?: {partition:string[];start:string;endExclusive:string};
+  /** Identity-anchored tuple must match one referenced row. */
+  referenceTogether?: {local:string[];target:string;remote:string[]};
   publicIdentity: string;
   fields: IrField[];
   view?: string;

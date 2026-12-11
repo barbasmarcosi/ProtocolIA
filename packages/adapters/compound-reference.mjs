@@ -1,0 +1,78 @@
+/**
+ * A bounded relational invariant: a required local tuple must refer to the
+ * same target row selected by an existing scalar identity FK. Not a join
+ * projection; it preserves the source contract's supplied values.
+ */
+const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(x);
+function snake(x){
+ if(!id(x))throw Error("Unsafe compound reference identifier");
+ const n=x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+ if(n.length>63)throw Error("Compound reference identifier too long");
+ return n;
+}
+const quoted=x=>'"'+snake(x)+'"';
+const plain=f=>f&&f.type==="string"&&f.required===true&&f.nullable===false&&
+ Number.isInteger(f.minLength)&&f.minLength>=1&&Number.isInteger(f.maxLength)&&
+ f.maxLength<=120&&f.minLength<=f.maxLength&&!f.choices&&!f.pattern&&
+ !f.ownerManaged&&!f.readCapability&&f.initial===undefined&&!f.fixedInitial&&
+ !f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&
+ !f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+const constraint=n=>{if(n.length>63)throw Error("Compound reference constraint name too long");return '"'+n+'"';};
+export function compoundReferenceSql(ir){
+ const entities=ir.entities??[],rules=entities.filter(e=>e.referenceTogether!==undefined);
+ if(!rules.length)return [];
+ const ops=ir.operations??[],names=new Map(entities.map(e=>[e.name,e]));
+ if(names.size!==entities.length||new Set(entities.map(e=>snake(e.name))).size!==entities.length||
+    entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.fields.some(f=>f.ownerManaged||f.readCapability))||
+    ops.some(o=>!["create","get","listPage","delete","health","patchFields"].includes(o.behavior?.kind)||
+     Object.keys(o.behavior).some(k=>!(o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
+     typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||
+     o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))
+  throw Error("Unsupported mixed compound reference write/authorization profile");
+ const uniques=new Map(),fks=[],locked=new Map();
+ const protect=(e,fields)=>{
+  const set=locked.get(e.name)??new Set();
+  fields.forEach(f=>set.add(f));locked.set(e.name,set);
+ };
+ for(const child of rules){
+  const r=child.referenceTogether;
+  if(!r||Object.getPrototypeOf(r)!==Object.prototype||
+     Object.keys(r).sort().join(",")!=="local,remote,target"||
+     !Array.isArray(r.local)||!Array.isArray(r.remote)||r.local.length<2||
+     r.local.length>4||r.local.length!==r.remote.length||!id(r.target))
+   throw Error("Invalid compound reference shape");
+  const target=names.get(r.target);
+  if(!target||target===child||r.remote[0]!==target.publicIdentity||
+     r.local.some(n=>!id(n)||n===child.publicIdentity)||r.remote.some(n=>!id(n))||
+     new Set(r.local.map(snake)).size!==r.local.length||
+     new Set(r.remote.map(snake)).size!==r.remote.length)
+   throw Error("Invalid compound reference fields or target");
+  const a=r.local.map(n=>child.fields.find(f=>f.name===n));
+  const b=r.remote.map(n=>target.fields.find(f=>f.name===n));
+  if(a.some((f,i)=>!plain(f)||!plain(b[i])||f.unique!==false||
+       f.minLength!==b[i].minLength||f.maxLength!==b[i].maxLength)||
+     a[0].reference?.target!==target.name||a[0].reference.onDelete!=="restrict"||
+     b[0].unique!==true||b.some(f=>f.reference)||
+     a.slice(1).some(f=>f.reference)||b.slice(1).some(f=>f.unique!==false))
+    throw Error("Compound reference requires compatible required scalar fields and a checked identity FK");
+  for(const e of [child,target]){
+   const creates=ops.filter(o=>o.entity===e.name&&o.behavior.kind==="create");
+   if(creates.length!==1||creates[0].method!=="POST"||
+      ![201,400,401,403,409].every(n=>creates[0].statuses?.includes(n)))
+    throw Error("Compound reference requires protected ordinary create");
+  }
+  protect(child,r.local);protect(target,r.remote);
+  const key=target.name+":"+r.remote.join(",");
+  if(!uniques.has(key)){
+   const uq=constraint("uq_"+snake(target.name)+"_ref_"+uniques.size);
+   uniques.set(key,"ALTER TABLE "+quoted(target.name)+" ADD CONSTRAINT "+uq+
+     " UNIQUE ("+r.remote.map(quoted).join(",")+");");
+  }
+  fks.push("ALTER TABLE "+quoted(child.name)+" ADD CONSTRAINT "+constraint("fk_"+snake(child.name)+"_tuple")+
+    " FOREIGN KEY ("+r.local.map(quoted).join(",")+") REFERENCES "+quoted(target.name)+
+    " ("+r.remote.map(quoted).join(",")+") ON UPDATE RESTRICT ON DELETE RESTRICT;");
+ }
+ if(ops.some(o=>o.behavior.kind==="patchFields"&&(!id(o.behavior.field)||!id(o.behavior.input)||locked.get(o.entity)?.has(o.behavior.field))))
+  throw Error("Compound reference fields are immutable through the initial profile");
+ return [...uniques.values(),...fks];
+}
