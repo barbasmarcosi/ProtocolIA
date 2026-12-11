@@ -2,7 +2,8 @@ import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplayPair} from "./ordered-replay.mjs";
 import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
-import {bindRowCreate} from "./row-effect.mjs";
+import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";
+import {planEffectOrder} from "./effect-composition.mjs";
 // Internal generic guarded command SQL planner. Native contract boundary only; no runtime exposure.
 // No arbitrary SQL, no domain-specific conditions, no production grant.
 // Caller scope/actor must eventually come from independently verified authority.
@@ -313,13 +314,23 @@ export function compileAtomicCommand(spec){
   for(const c of cols)lines.push(unless('NOT EXISTS (SELECT 1 FROM jsonb_array_elements('+rows+') r WHERE r->>'+text(c)+' IS NULL)','PROJECTION_OUTPUT_BOUND'));
   for(const j of a.invariants)lines.push(unless('(SELECT COALESCE(sum((r->>'+text(j.column)+')::numeric),0) FROM jsonb_array_elements('+rows+') r)=('+j.sql+')','PROJECTION_INVARIANT'));
  }
- for(const r of ordered){
+ // Preserve the existing stable resource order as explicit write dependencies.
+ // Values above remain bound to the original locked snapshot.
+ const writes=ordered.flatMap(r=>{
   const list=[...effects.values()].filter(e=>e.row===r.alias);
-  if(!list.length)continue;
-  if(creating){
-   const create=bindRowCreate({resource:r.table,fields:[r.key,r.scope,...list.map(e=>e.field)],source:'bound-values',maxRows:1});
-   lines.push('BEGIN INSERT INTO public.'+q(create.destination.resource)+' ('+create.fields.map(q).join(', ')+') VALUES ('+['v_'+r.parameter,'p_scope',...list.map(e=>e.variable)].join(', ')+') RETURNING * INTO r_'+r.alias+'; EXCEPTION WHEN unique_violation THEN '+fail('GUARD_FAILED')+' WHEN foreign_key_violation THEN '+fail('ROW_NOT_FOUND')+' END;');
-  }else lines.push('UPDATE public.'+q(r.table)+' SET '+list.map(e=>q(e.field)+'='+e.variable).join(', ')+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope RETURNING * INTO r_'+r.alias+';');
+  return list.length?[{r,list}]:[];
+ });
+ const writeByAlias=new Map(writes.map(w=>[w.r.alias,w]));
+ const writePlan=planEffectOrder(writes.map(({r,list},i)=>({
+  id:r.alias,after:i?[writes[i-1].r.alias]:[],
+  effect:creating?bindRowCreate({resource:r.table,fields:[r.key,r.scope,...list.map(e=>e.field)],source:'bound-values',maxRows:1}):
+   bindRowAssignment({resource:r.table,fields:list.map(e=>e.field),source:'bound-values'})
+ })));
+ for(const step of writePlan.steps){
+  const {r,list}=writeByAlias.get(step.id),effect=step.effect;
+  if(effect.kind==='create'){
+   lines.push('BEGIN INSERT INTO public.'+q(effect.destination.resource)+' ('+effect.fields.map(q).join(', ')+') VALUES ('+['v_'+r.parameter,'p_scope',...list.map(e=>e.variable)].join(', ')+') RETURNING * INTO r_'+r.alias+'; EXCEPTION WHEN unique_violation THEN '+fail('GUARD_FAILED')+' WHEN foreign_key_violation THEN '+fail('ROW_NOT_FOUND')+' END;');
+  }else lines.push('UPDATE public.'+q(effect.destination.resource)+' SET '+effect.fields.map((f,i)=>q(f)+'='+list[i].variable).join(', ')+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope RETURNING * INTO r_'+r.alias+';');
   lines.push('IF NOT FOUND THEN '+fail('EFFECT_MISSING')+' END IF;');
   for(const e of list)lines.push(unless('r_'+r.alias+'.'+q(e.field)+'='+e.variable,'EFFECT_MISMATCH'));
  }
