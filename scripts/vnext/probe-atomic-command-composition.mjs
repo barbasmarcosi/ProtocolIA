@@ -248,6 +248,11 @@ rejectFlow(x=>x.concurrency.expectations[0].parameter='delta');
 rejectFlow(x=>x.concurrency.expectations[1].parameter='expected_source');
 rejectFlow(x=>x.concurrency.expectations[0].field='summary');
 rejectFlow(x=>x.concurrency.expectations[1]=x.concurrency.expectations[0]);
+rejectFlow(x=>x.concurrency.revisions.pop());
+rejectFlow(x=>x.concurrency.revisions[0].field='units');
+rejectFlow(x=>x.concurrency.revisions[1].parameter='revision_source');
+rejectFlow(x=>x.concurrency.revisions[0].parameter='expected_source');
+rejectFlow(x=>x.effects.push({row:'producer',field:'revision',value:I(0)}));
 const measurementOut=mkdtempSync(resolve('examples/vnext/.measurement-generated-'));
 try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(measurement.ir,measurement.api,join(measurementOut,name));}
 finally{rmSync(measurementOut,{recursive:true,force:true});}
