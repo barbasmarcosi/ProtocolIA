@@ -40,3 +40,7 @@ test("gate requires exactly the chosen witnesses and preserves full regression",
  const regression=readFileSync(".github/workflows/regression.yml","utf8");
  assert.match(regression,/uses: \.\/\.github\/workflows\/integration\.yml\s+with:\s+full: true/);
 });
+
+test("shared integer assignment effects run both technical consumers only",()=>{
+ selected(["packages/adapters/integer-effect.mjs","packages/adapters/atomic-command.mjs","packages/adapters/batch-increment.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-effect.test.mjs","scripts/ci/select-suites.mjs","tests/vnext/ci-semantic-scope.test.mjs"],["semantic","atomic"]);
+});
