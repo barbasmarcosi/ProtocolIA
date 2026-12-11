@@ -411,6 +411,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  const reporting=spec?.version==='atomic-command/period-v1'&&spec.period?.report!==undefined;
  const opening=spec?.version==='atomic-command/opening-v1';
  const creating=spec?.version==='atomic-command/create-v1';
+ const writtenFlow=spec?.version==='atomic-command/effect-flow-v1';
  const decision=spec?.version==='atomic-command/decision-v1';
  const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
@@ -418,7 +419,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  const appended=opening||dependent||spec?.version==='atomic-command/v2';
  shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
  if(appended)array(spec.appends,1,4);
- if((!appended&&!period&&!decision&&!creating&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
+ if((!appended&&!period&&!decision&&!creating&&!writtenFlow&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,period||creating||opening?1:2,period||opening?1:8);array(spec.links,period||creating||opening?0:1,period||opening?0:7);
  const em=new Map(entities.map(e=>[e.name,e])),scope=em.get(spec.scopeEntity);
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
@@ -467,12 +468,12 @@ export function bindAtomicCommand(entities,spec,anchor){
  });
  if(targets.size!==rs.size-1)throw Error('Every secondary resource must be linked from anchor');
  const resolveField=(row,name)=>{const f=rs.get(row)?.fields.get(name);if(!f)throw Error('Unknown bound field');return f;};
- function expr(x,depth=0){
+ function expr(x,depth=0,allowWritten=false){
   if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
-  if(x.op==='field'){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
+  if(x.op==='field'||(writtenFlow&&allowWritten&&x.op==='effect_result')){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
   if(['param','integer','text'].includes(x.op)||(replaying&&['replay_value','replay_state'].includes(x.op))||(reporting&&x.op==='period_value'))return x;
   if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
-  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1),b:expr(x.b,depth+1)};
+  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1,allowWritten),b:expr(x.b,depth+1,allowWritten)};
  }
  // Recursively bind only predicates, never arbitrary SQL or boolean-valued
  // mutation expressions. Engine-injected link guards remain separate conjuncts.
@@ -493,7 +494,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  const effects=spec.effects.map(e=>{
   shape(e,['row','field','value']);const f=resolveField(e.row,e.field);
   if(f.type==='id'&&!creating)throw Error('Reference effect forbidden');
-  return {row:e.row,field:f.name,value:expr(e.value)};
+  return {row:e.row,field:f.name,value:expr(e.value,0,writtenFlow)};
  });
  // Logical field names must already be portable for result properties. Do not
  // silently change a client's wire or accept two names for the same field.
@@ -566,7 +567,7 @@ export function bindAtomicCommand(entities,spec,anchor){
   if(JSON.stringify(spec.guards)!==JSON.stringify(guards)||JSON.stringify(spec.effects)!==JSON.stringify(effects))throw Error('Decision must follow fixed transition');
  }
  if(replaying&&spec.replay?.anchor!==root)throw Error('Replay history must bind the command anchor');
- const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
+ const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
  })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
@@ -613,6 +614,8 @@ function bindAtomicHistory(ir,op){
 export function validateAtomicCommandBindings(ir){
  const commands=ir.operations.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined);
  const creationCommands=commands.filter(x=>x.behavior?.atomicCommand?.spec?.version==='atomic-command/create-v1');
+ if(commands.some(x=>x.behavior?.atomicCommand?.spec?.version==='atomic-command/effect-flow-v1')&&
+    (commands.length!==1||ir.operations.some(x=>x.behavior.kind==='atomicHistory')))throw Error('Written effect flow requires isolated command graph');
  if(commands.length>(creationCommands.length?12:8))throw Error('Too many commands');
  const result=new Map(),names=new Set();
  for(const o of commands){
