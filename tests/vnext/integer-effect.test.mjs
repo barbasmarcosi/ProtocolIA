@@ -124,6 +124,7 @@ test("written effect references remain native-only, bounded and cross-row",()=>{
  reject(x=>x.guards[0].a=x.effects[1].value);
  reject(x=>x.effects[1].value=literal);
  reject(x=>x.effects[1].value.sql="SELECT 1");
+ reject(x=>{x.resources[0].fields.push({name:"second",type:"int",min:"0",max:"100"});x.effects.push({row:"source",field:"second",value:{op:"effect_result",row:"sink",field:"units"}});});
  reject(x=>x.resources[0].fields[0]={name:"units",type:"enum",values:["a","b"]});
  assert.throws(()=>bindAtomicCommand([],{...spec,scopeEntity:"Scope",links:[]},"Source"),/Unsupported logical command/);
 });
