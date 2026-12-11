@@ -66,6 +66,9 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/integer-expression.mjs",name:"integer-expression.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/projection-dataflow.mjs",name:"projection-dataflow.mjs",direct:false,edges:[
+      ['import {INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"]
+    ]},
     {from:"../../packages/adapters/integer-effect.mjs",name:"integer-effect.mjs",direct:false,edges:[
       ['import {integerBinaryRange,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"]
     ]},
@@ -94,6 +97,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
       ['import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"],
+      ['import {bindProjectionSum,planProjectionDataflow} from "./projection-dataflow.mjs";',"projection-dataflow.mjs"],
       ['import {bindIntegerAssignment} from "./integer-effect.mjs";',"integer-effect.mjs"],
       ['import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],
       ['import {planEffectOrder} from "./effect-composition.mjs";',"effect-composition.mjs"],
