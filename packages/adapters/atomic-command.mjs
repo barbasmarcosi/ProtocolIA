@@ -60,11 +60,12 @@ export function compileAtomicCommand(spec){
  const hasConcurrency=writtenFlow&&Object.hasOwn(spec,'concurrency');
  const hasIdempotency=writtenFlow&&Object.hasOwn(spec,'idempotency');
  const hasCollections=writtenFlow&&Object.hasOwn(spec,'collectionInvariants');
+ const hasAuthorization=writtenFlow&&Object.hasOwn(spec,'authorization');
  const decision=spec?.version==='atomic-decision/v1';
  const replaying=spec?.version==='atomic-replay/v1';
  const dependent=replaying||spec?.version==='atomic-append/v1';
  const appended=opening||dependent||spec?.version==='atomic-append/v0';
- shape(spec,['version','name','parameters','resources','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(hasCollections?['collectionInvariants']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[]),...(reporting?['report']:[])]);
+ shape(spec,['version','name','parameters','resources','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(hasCollections?['collectionInvariants']:[]),...(hasAuthorization?['authorization']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[]),...(reporting?['report']:[])]);
  const idempotency=hasIdempotency?bindIdempotency(spec.idempotency):null;
  if(appended)array(spec.appends,1,4);
  if((!appended&&!decision&&!creating&&!reporting&&!writtenFlow&&spec.version!=='atomic-command/v0')||!id(spec.name))throw Error('Invalid command');
@@ -278,6 +279,34 @@ export function compileAtomicCommand(spec){
   }
   expectations.sort((a,b)=>a.row<b.row?-1:a.row>b.row?1:a.field<b.field?-1:a.field>b.field?1:0);
  }
+ // Authorization is derived from persisted actor bindings, never a client
+ // actor parameter. Every resource must be covered and the relationship
+ // graph must also be checked before any historical result is disclosed.
+ const authorityChecks=[];
+ if(hasAuthorization){
+  if(!idempotency)throw Error('Contextual authorization requires explicit idempotency');
+  const policy=spec.authorization;shape(policy,['mode','bindings','links']);
+  if(policy.mode!=='actor-match')throw Error('Unsupported authorization policy');
+  array(policy.bindings,resources.size,resources.size);array(policy.links,resources.size-1,resources.size-1);
+  const covered=new Set(),linked=new Set();
+  for(const b of policy.bindings){
+   shape(b,['row','field']);
+   const f=resources.get(b.row)?.fields.get(b.field);
+   if(!id(b.row)||!id(b.field)||!f?.id||covered.has(b.row)||effects.has(b.row+'.'+b.field))
+    throw Error('Unsafe actor binding');
+   covered.add(b.row);
+   authorityChecks.push(unless(f.sql+'=p_actor','ROW_NOT_FOUND'));
+  }
+  let anchor;
+  for(const l of policy.links){
+   shape(l,['from','field','to']);
+   const f=resources.get(l.from)?.fields.get(l.field),target=resources.get(l.to);
+   if(![l.from,l.field,l.to].every(id)||l.from===l.to||!f?.id||!target||linked.has(l.to)||
+      effects.has(l.from+'.'+l.field)||(anchor!==undefined&&anchor!==l.from))throw Error('Unsafe authorization link');
+   anchor=l.from;linked.add(l.to);
+   authorityChecks.push(unless(f.sql+'=v_'+target.parameter,'GUARD_FAILED'));
+  }
+ }
  // Scoped sibling aggregate. The linked parent must be written and locked
  // by every admitted command; the logical binder proves the restrictive FK.
  // READ COMMITTED is required so a waiter sees committed sibling changes.
@@ -390,14 +419,22 @@ export function compileAtomicCommand(spec){
  // One scope/command identity across all operation types. Advisory hash
  // collisions only serialize additional commands, not change identity.
  lines.push("PERFORM pg_advisory_xact_lock(745293001, hashtext(p_scope||':'||p_command));");
+ const lookupOutcome=()=>{
  lines.push('SELECT * INTO prior FROM public.pia_atomic_command_outcome WHERE scope_key=p_scope AND command_key=p_command;');
- lines.push("IF FOUND THEN "+unless("prior.actor_key=p_actor AND prior.operation="+text(spec.name)+" AND prior.payload=p_payload",'IDEMPOTENCY_CONFLICT')+(idempotency?.onRepeat==='conflict'?' '+fail('ALREADY_COMMITTED'):' RETURN prior.result;')+" END IF;");
+  lines.push("IF FOUND THEN "+unless("prior.actor_key=p_actor AND prior.operation="+text(spec.name)+" AND prior.payload=p_payload",'IDEMPOTENCY_CONFLICT')+(idempotency?.onRepeat==='conflict'?' '+fail('ALREADY_COMMITTED'):' RETURN prior.result;')+" END IF;");
+ };
+ if(!hasAuthorization)lookupOutcome();
  // A globally stable table order, one locked row per table in this profile.
  for(const r of ordered){
   if(creating&&r.alias===creation.anchor)continue;
   lines.push('SELECT * INTO r_'+r.alias+' FROM public.'+q(r.table)+' WHERE '+q(r.key)+'=v_'+r.parameter+' AND '+q(r.scope)+'=p_scope FOR UPDATE;');
   lines.push('IF NOT FOUND THEN '+fail('ROW_NOT_FOUND')+' END IF;');
-  for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
+  if(!hasAuthorization)for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
+ }
+ if(hasAuthorization){
+  lines.push(...authorityChecks);
+  for(const r of ordered)for(const f of r.fields.values())lines.push(unless(validValue(f.sql,f),'INVALID_PERSISTED_STATE'));
+  lookupOutcome();
  }
  lines.push(...guards,...collectionGuards);
  // All resources are locked and scoped before comparing caller expectations.
@@ -543,12 +580,13 @@ export function bindAtomicCommand(entities,spec,anchor){
  const hasConcurrency=writtenFlow&&Object.hasOwn(spec,'concurrency');
  const hasIdempotency=writtenFlow&&Object.hasOwn(spec,'idempotency');
  const hasCollections=writtenFlow&&Object.hasOwn(spec,'collectionInvariants');
+ const hasAuthorization=writtenFlow&&Object.hasOwn(spec,'authorization');
  const decision=spec?.version==='atomic-command/decision-v1';
  const period=spec?.version==='atomic-command/period-v1';
  const replaying=spec?.version==='atomic-command/v4';
  const dependent=replaying||spec?.version==='atomic-command/v3';
  const appended=opening||dependent||spec?.version==='atomic-command/v2';
- shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(hasCollections?['collectionInvariants']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
+ shape(spec,['version','name','scopeEntity','parameters','resources','links','guards','effects',...(hasPost?['postconditions']:[]),...(hasConcurrency?['concurrency']:[]),...(hasIdempotency?['idempotency']:[]),...(hasCollections?['collectionInvariants']:[]),...(hasAuthorization?['authorization']:[]),...(appended?['appends']:[]),...(replaying?['replay']:[]),...(period?['period']:[]),...(decision?['decision']:[]),...(creating?['creation']:[]),...(opening?['opening']:[])]);
  if(appended)array(spec.appends,1,4);
  if((!appended&&!period&&!decision&&!creating&&!writtenFlow&&spec.version!=='atomic-command/v1')||!id(spec.name)||!Array.isArray(entities))throw Error('Unsupported logical command');
  array(spec.parameters,1,12);array(spec.resources,period||creating||opening?1:2,period||opening?1:8);array(spec.links,period||creating||opening?0:1,period||opening?0:7);
@@ -556,6 +594,18 @@ export function bindAtomicCommand(entities,spec,anchor){
  const get=(e,n)=>e?.fields.find(f=>f.name===n);
  if(!scope||!identity(get(scope,scope.publicIdentity),true)||get(scope,scope.publicIdentity).reference)throw Error('Invalid scope entity');
  const parameters=spec.parameters.map(p=>{if(p.name==='command'||p.name==='actor'||p.name==='scope')throw Error('Reserved context parameter');return p;});
+ let actorBindings;
+ if(hasAuthorization){
+  shape(spec.authorization,['mode','bindings']);
+  if(spec.authorization.mode!=='actor-match')throw Error('Unsupported authorization policy');
+  array(spec.authorization.bindings,spec.resources.length,spec.resources.length);
+  actorBindings=new Map();
+  for(const b of spec.authorization.bindings){
+   shape(b,['row','field']);
+   if(!id(b.row)||!id(b.field)||actorBindings.has(b.row))throw Error('Invalid actor binding');
+   actorBindings.set(b.row,b.field);
+  }
+ }
  const rs=new Map(),participants=new Set([scope.name]);
  for(const x of spec.resources){
   shape(x,['alias','entity','scope','parameter','fields']);
@@ -571,7 +621,11 @@ export function bindAtomicCommand(entities,spec,anchor){
    const f=get(e,name),column=snake(name);
    if(!id(column)||!f||f.unique||name===e.publicIdentity||name===x.scope)throw Error('Unsafe bound field');
    let lowered;
-   if(f.reference&&identity(f,false)&&f.reference.onDelete==='restrict')lowered={name:column,type:'id'};
+   if(actorBindings?.get(x.alias)===name){
+    if(f.reference||!identity(f,false))throw Error('Actor binding requires a bounded non-reference identity field');
+    lowered={name:column,type:'id'};
+   }
+   else if(f.reference&&identity(f,false)&&f.reference.onDelete==='restrict')lowered={name:column,type:'id'};
    else if(creating&&!f.reference&&identity(f,false))lowered={name:column,type:'id'};
    else if(f.type==='decimal'&&f.decimal?.scale===0&&f.decimal.precision<=30&&f.decimal.min!==undefined&&f.decimal.max!==undefined)
     lowered={name:column,type:'int',min:f.decimal.min,max:f.decimal.max};
@@ -718,9 +772,12 @@ export function bindAtomicCommand(entities,spec,anchor){
    return {...c,reference:resolveField(c.child,c.reference).name,field:resolveField(c.child,c.field).name};
   });
  }
+ const authorization=hasAuthorization?{mode:spec.authorization.mode,
+  bindings:spec.authorization.bindings.map(b=>({...b,field:resolveField(b.row,b.field).name})),
+  links:spec.links.map(l=>({...l,field:resolveField(l.from,l.field).name}))}:undefined;
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
- })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(hasIdempotency?{idempotency:spec.idempotency}:{}),...(hasCollections?{collectionInvariants}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
+ })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(hasIdempotency?{idempotency:spec.idempotency}:{}),...(hasCollections?{collectionInvariants}:{}),...(hasAuthorization?{authorization}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
  const plan=compileAtomicCommand(lowered);
  const resultRows=Object.fromEntries([...rs.keys()].map(alias=>[alias,[...spec.effects.filter(e=>e.row===alias).map(e=>e.field),
   ...(concurrency?.revisions??[]).filter(e=>e.row===alias).map(e=>e.field)]]).filter(([,fields])=>fields.length));
