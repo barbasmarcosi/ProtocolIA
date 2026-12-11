@@ -8,7 +8,7 @@ on:
         description: Provider-free research family
         type: choice
         default: r1
-        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, batch-increment, related-collection-native, related-decrement-http, all]
+        options: [r1, r2, r3, r4, baseline, credit-frozen, credit-load, credit-evolution, credit-comparison, credit-comparison-full, credit-control-portability, credit-prospective-change, credit-replay-profile, credit-replay-index-candidate, credit-replay-aggregate-candidate, credit-replay-pair-candidate, credit-optimized-comparison, five-system-round0, secondary-reference, semantic-ir-differential, partitioned-interval, compound-reference, shared-interval, cardinality, batch-increment, related-collection-native, related-decrement-http, owned-collection-native, all]
 permissions:
   contents: read
 concurrency:
@@ -1797,3 +1797,30 @@ jobs:
           npm run app:build -- examples/vnext/coffee-related-decrement --target ${{ matrix.target }} --out "${RUNNER_TEMP}/consume" --passport
       - name: Verify related consumption and authority on generated API
         run: node experiments/five-system-holdout/probe-related-decrement.mjs "${RUNNER_TEMP}/consume" ${{ matrix.target }}
+
+  owned-collection-native:
+    if: ${{ inputs.suite == 'owned-collection-native' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:owned-collection-native') }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [nestjs, modular-spring]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        if: matrix.target == 'modular-spring'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Generate existing collection effect application
+        run: |
+          npm ci
+          npm run app:build -- examples/vnext/coffee-related-decrement --target ${{ matrix.target }} --out "${RUNNER_TEMP}/lifecycle" --passport
+      - name: Verify native collection lifecycle on generated schema
+        run: node experiments/five-system-holdout/probe-owned-collection-native.mjs "${RUNNER_TEMP}/lifecycle" ${{ matrix.target }}
