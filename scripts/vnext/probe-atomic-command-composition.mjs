@@ -219,6 +219,7 @@ const revSpec=structuredClone(flowSpec);revSpec.name='revision_flow';
 revSpec.parameters.find(p=>p.name==='delta').min='-20';
 revSpec.guards=[{op:'ne',a:{op:'param',name:'delta'},b:I(0)}];
 revSpec.concurrency.mode='compare-state-and-revision';
+revSpec.idempotency={"identity":"scope-command","equivalence":"actor-operation-payload","onRepeat":"replay","onFailure":"release"};
 revSpec.concurrency.revisions=[{row:'producer',field:'revision',parameter:'revision_source'},{row:'consumer',field:'revision',parameter:'revision_sink'}];
 for(const x of revSpec.concurrency.revisions)revSpec.parameters.push({name:x.parameter,type:'int',min:'0',max:'2147483647'});
 for(const r of revSpec.resources)r.fields.push({name:'revision',type:'int',min:'0',max:'2147483647'});
@@ -235,6 +236,34 @@ revisionCall('NATIVE-ABA-STALE',1,3,7,0,'STALE_STATE');
 revisionCall('NATIVE-REV-MAX',1,3,0,2147483647,'REVISION_EXHAUSTED','SMAX','TMAX');
 assert.equal(revisionCall('NATIVE-ABA-UP',1,3,7,0),up);
 assert.equal(revSnapshot(),revFinal);
+// Same validated JSON object in another member order, not byte equality.
+const reordered=JSON.stringify({revision_sink:'0',revision_source:'0',expected_sink:'7',expected_source:'3',delta:'1',sink_id:'TABA',source_id:'SABA'});
+assert.equal(sql("SELECT public.pia_cmd_revision_flow('B1','CLERK','NATIVE-ABA-UP','"+reordered+"'::jsonb);"),up);
+sql("SELECT public.pia_cmd_revision_flow('B1','OTHER','NATIVE-ABA-UP','"+reordered+"'::jsonb);",'IDEMPOTENCY_CONFLICT');
+// Test a competing operation with the same scope/command identity.
+const strict=structuredClone(revSpec);strict.name='revision_strict';strict.idempotency.onRepeat='conflict';
+sql(compileAtomicCommand(strict).ddl);
+sql("SELECT public.pia_cmd_revision_strict('B1','CLERK','NATIVE-ABA-UP','"+reordered+"'::jsonb);",'IDEMPOTENCY_CONFLICT');
+assert.equal(revSnapshot(),revFinal);
+// Corrupt the outcome during its insertion; the complete mutation must roll back.
+sql("CREATE FUNCTION corrupt_flow_outcome() RETURNS trigger LANGUAGE plpgsql AS $tamper$ BEGIN IF NEW.command_key='TAMPER' THEN NEW.result='{}'::jsonb; END IF; RETURN NEW; END; $tamper$; CREATE TRIGGER corrupt_flow_outcome BEFORE INSERT ON pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION corrupt_flow_outcome();");
+revisionCall('TAMPER',1,3,7,2,'OUTCOME_MISMATCH');
+assert.equal(revSnapshot(),revFinal);
+sql("DROP TRIGGER corrupt_flow_outcome ON pia_atomic_command_outcome; DROP FUNCTION corrupt_flow_outcome();");
+sql("CREATE FUNCTION outcome_drift() RETURNS trigger LANGUAGE plpgsql AS $drift$ BEGIN IF NEW.command_key='SEAL-DRIFT' THEN UPDATE z_flow_source SET units=units+1 WHERE id='SABA'; END IF; RETURN NEW; END; $drift$; CREATE TRIGGER outcome_drift AFTER INSERT ON pia_atomic_command_outcome FOR EACH ROW EXECUTE FUNCTION outcome_drift();");
+revisionCall('SEAL-DRIFT',1,3,7,2,'POSTCONDITION_FAILED');
+assert.equal(revSnapshot(),revFinal);
+sql("DROP TRIGGER outcome_drift ON pia_atomic_command_outcome; DROP FUNCTION outcome_drift();");
+// The failed key was released; corrected retry can commit under it.
+const recovered=revisionCall('TAMPER',1,3,7,2);
+assert.equal(revisionCall('TAMPER',1,3,7,2),recovered);
+const strictPayload=JSON.stringify({source_id:'SABA',sink_id:'TABA',delta:'-1',expected_source:'4',expected_sink:'7',revision_source:'3',revision_sink:'3'});
+const strictCall=error=>sql("SELECT public.pia_cmd_revision_strict('B1','CLERK','STRICT','"+strictPayload+"'::jsonb);",error);
+strictCall();
+const strictFinal=revSnapshot();
+strictCall('ALREADY_COMMITTED');assert.equal(revSnapshot(),strictFinal);
+assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='STRICT'"),'1');
+console.log('DECLARED_IDEMPOTENCY_NATIVE_PASS: key collision, JSON equivalence, failed key release, seal verification, replay and conflict modes');
 console.log('MONOTONIC_REVISION_NATIVE_PASS: real ABA, stale rejection, no wrap, immutable retry');
 const measurementSource=readFileSync(resolve('examples/vnext/measurement-effect-flow/contracts/main.tsp'),'utf8');
 const measurement=compile(measurementSource);
@@ -275,7 +304,16 @@ rejectFlow(x=>x.concurrency.revisions[0].field='units');
 rejectFlow(x=>x.concurrency.revisions[1].parameter='revision_source');
 rejectFlow(x=>x.concurrency.revisions[0].parameter='expected_source');
 rejectFlow(x=>x.effects.push({row:'producer',field:'revision',value:I(0)}));
+rejectFlow(x=>x.idempotency.identity='global');
+rejectFlow(x=>x.idempotency.equivalence='payload-only');
+rejectFlow(x=>x.idempotency.onRepeat='execute');
+rejectFlow(x=>x.idempotency.onFailure='reserve');
+rejectFlow(x=>x.idempotency.ttl=60);
+const strictLogical=structuredClone(logical);strictLogical.idempotency.onRepeat='conflict';
+const strictContract=compile(measurementSource.replace(JSON.stringify(JSON.stringify(logical)),JSON.stringify(JSON.stringify(strictLogical))));
+validateIr(strictContract.ir);
+assert.equal(atomicCommandComposition(strictContract.ir,strictContract.api).commands[0].plan.idempotency.onRepeat,'conflict');
 const measurementOut=mkdtempSync(resolve('examples/vnext/.measurement-generated-'));
-try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(measurement.ir,measurement.api,join(measurementOut,name));}
+try{for(const [name,generate] of [['nest',nest],['spring',spring]]){generate(measurement.ir,measurement.api,join(measurementOut,name));generate(strictContract.ir,strictContract.api,join(measurementOut,name+'-strict'));}}
 finally{rmSync(measurementOut,{recursive:true,force:true});}
 console.log('WRITTEN_EFFECT_CONTRACT_PASS: nonfinancial TypeSpec, independent IR, both generators and negative bindings');
