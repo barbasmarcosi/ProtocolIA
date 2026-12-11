@@ -214,6 +214,28 @@ console.log('WRITTEN_EFFECT_FLOW_NATIVE_PASS: checked RETURNING value, original 
 
 // Contract admission independent of the financial fixture; real compiler,
 // independent IR validation, both generator paths, and native profile denial.
+// Run the revision policy on actual PostgreSQL as well as the generated HTTP path.
+const revSpec=structuredClone(flowSpec);revSpec.name='revision_flow';
+revSpec.parameters.find(p=>p.name==='delta').min='-20';
+revSpec.guards=[{op:'ne',a:{op:'param',name:'delta'},b:I(0)}];
+revSpec.concurrency.mode='compare-state-and-revision';
+revSpec.concurrency.revisions=[{row:'producer',field:'revision',parameter:'revision_source'},{row:'consumer',field:'revision',parameter:'revision_sink'}];
+for(const x of revSpec.concurrency.revisions)revSpec.parameters.push({name:x.parameter,type:'int',min:'0',max:'2147483647'});
+for(const r of revSpec.resources)r.fields.push({name:'revision',type:'int',min:'0',max:'2147483647'});
+sql("ALTER TABLE z_flow_source ADD COLUMN revision integer NOT NULL DEFAULT 0; ALTER TABLE a_flow_sink ADD COLUMN revision integer NOT NULL DEFAULT 0; INSERT INTO z_flow_source VALUES ('SABA','B1',3,0),('SMAX','B1',3,2147483647); INSERT INTO a_flow_sink VALUES ('TABA','B1',7,0),('TMAX','B1',0,2147483647);"+compileAtomicCommand(revSpec).ddl);
+const revisionCall=(key,delta,source,sink,revision,error,sourceId='SABA',sinkId='TABA')=>sql("SELECT public.pia_cmd_revision_flow('B1','CLERK','"+key+"','"+JSON.stringify({source_id:sourceId,sink_id:sinkId,delta:String(delta),expected_source:String(source),expected_sink:String(sink),revision_source:String(revision),revision_sink:String(revision)})+"'::jsonb);",error);
+const up=revisionCall('NATIVE-ABA-UP',1,3,7,0);
+assert.deepEqual(JSON.parse(up).effects,{producer:{units:'4',revision:'1'},consumer:{units:'7',revision:'1'}});
+revisionCall('NATIVE-ABA-DOWN',-1,4,7,1);
+const revSnapshot=()=>sql("SELECT jsonb_build_object('source',(SELECT jsonb_agg(t ORDER BY id) FROM z_flow_source t),'sink',(SELECT jsonb_agg(t ORDER BY id) FROM a_flow_sink t),'outcomes',(SELECT jsonb_agg(t ORDER BY command_key) FROM pia_atomic_command_outcome t WHERE operation='revision_flow'))::text;");
+assert.equal(sql("SELECT units||':'||revision FROM z_flow_source WHERE id='SABA'"),'3:2');
+assert.equal(sql("SELECT units||':'||revision FROM a_flow_sink WHERE id='TABA'"),'7:2');
+const revFinal=revSnapshot();
+revisionCall('NATIVE-ABA-STALE',1,3,7,0,'STALE_STATE');
+revisionCall('NATIVE-REV-MAX',1,3,0,2147483647,'REVISION_EXHAUSTED','SMAX','TMAX');
+assert.equal(revisionCall('NATIVE-ABA-UP',1,3,7,0),up);
+assert.equal(revSnapshot(),revFinal);
+console.log('MONOTONIC_REVISION_NATIVE_PASS: real ABA, stale rejection, no wrap, immutable retry');
 const measurementSource=readFileSync(resolve('examples/vnext/measurement-effect-flow/contracts/main.tsp'),'utf8');
 const measurement=compile(measurementSource);
 validateIr(measurement.ir);
