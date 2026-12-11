@@ -544,7 +544,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const dto=op.parameters.properties.get("input")?.type;
-      const diff=related?.difference;
+      const rawDiff=related?.difference;
+      if(rawDiff!==undefined&&(!rawDiff||typeof rawDiff!=="object"||!["compareField","suppliedField","resultField"].every(k=>typeof (rawDiff as Record<string,unknown>)[k]==="string"))){
+        reject("invalid-related-decrement",op.name+" requires a complete typed difference binding",op);continue;
+      }
+      const diff=rawDiff as {compareField:string;suppliedField:string;resultField:string}|undefined;
       const key=dto?.kind==="Model"&&dto.properties.size===(diff?2:1)?[...dto.properties.values()].find(f=>typeOfField(f)?.type==="string"):undefined;
       const supplied=diff&&dto?.kind==="Model"?dto.properties.get(diff.suppliedField):undefined;
       const identity=entity.fields.find(f=>f.name===entity.publicIdentity);
