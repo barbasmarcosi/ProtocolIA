@@ -96,6 +96,9 @@ test("projection dataflow binds typed aggregate outputs before writes",()=>{
  assert.throws(()=>planProjectionDataflow([producer,{...consumer,reads:[{parameter:"total",source:{...source,column:"unknown"}}]}]),/forward/);
  assert.throws(()=>bindProjectionSum({producer:"allocation",...output,max:"1000000000000000000000000000000"}),/bound/);
  assert.throws(()=>bindProjectionSum({producer:"allocation",...output,min:"-0"}),/integer/);
+ const wide={...producer,outputs:[{...output,max:"1000000000000000000000000000000"}]};
+ assert.equal(planProjectionDataflow([wide]).steps.length,1);
+ assert.throws(()=>planProjectionDataflow([wide,consumer]),/bound/);
  for(let min=-3;min<=3;min++)for(let max=min;max<=4;max++)for(let n=1;n<=5;n++){
   const r=bindProjectionSum({producer:"stage",column:"amount",min:String(min),max:String(max),maxRows:String(n)});
   assert.equal(BigInt(r.min),BigInt(Math.min(0,min*n)));
