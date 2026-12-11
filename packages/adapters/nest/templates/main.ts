@@ -1620,6 +1620,11 @@ class RuntimeService{
     const p=op.relatedDecrement;if(!p)throw new Error("Unbound related decrement");
     if(p.requiredRead.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient related read authority");
     const diff=p.difference;
+    if(!diff){
+      if(!isRecord(body)||Object.keys(body).length!==1||typeof body[p.input]!=="string")throw new Problem(400,"Invalid parent identity");
+      try{const r=await this.sqlPool().query("SELECT public."+safeIdentifier(p.functionName)+"($1::text) AS updated",[body[p.input]]);return {updated:r.rows[0].updated};}
+      catch(error){const code=(error as {code?:string})?.code;if(code==="PZ400")throw new Problem(400,"Invalid parent identity");if(code==="PZ409")throw new Problem(409,"Related decrement conflict");throw error;}
+    }
     const supplied=diff&&isRecord(body)?body[diff.suppliedField]:undefined;
     const refund=typeof supplied==="number"&&Number.isFinite(supplied)?supplied:undefined;
     if(!isRecord(body)||Object.keys(body).length!==(diff?2:1)||typeof body[p.input]!=="string"||

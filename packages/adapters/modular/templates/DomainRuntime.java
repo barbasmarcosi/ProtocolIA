@@ -2016,6 +2016,11 @@ public class DomainRuntime {
     if(p==null||!p.functionName().matches("pia_related_decrement_[0-9]+"))throw new IllegalStateException("Unbound related decrement");
     if(user==null||p.requiredRead().stream().anyMatch(cap->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(cap))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     boolean diff=p.suppliedField()!=null;
+    if(!diff){
+      if(body==null||body.size()!=1||!(body.get(p.input()) instanceof String key))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      try{Integer updated=jdbc.queryForObject("SELECT public."+p.functionName()+"(:key)",Map.of("key",key),Integer.class);return Map.of("updated",updated);}
+      catch(DataAccessException ex){if(constraintSqlState(ex,"PZ400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);if(constraintSqlState(ex,"PZ409"))throw new ResponseStatusException(HttpStatus.CONFLICT);throw ex;}
+    }
     Object raw=diff&&body!=null?body.get(p.suppliedField()):null;
     Number refund=raw instanceof Number n&&Double.isFinite(n.doubleValue())?n:null;
     Integer supplied=null;
