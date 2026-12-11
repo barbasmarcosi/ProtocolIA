@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {spawnSync,spawn} from 'node:child_process';
 import {readFileSync,mkdirSync,writeFileSync,mkdtempSync,rmSync} from 'node:fs';
 import {resolve,join} from 'node:path';
-import {atomicCommandRuntime,atomicCommandComposition} from '../../packages/adapters/atomic-command.mjs';
+import {atomicCommandRuntime,atomicCommandComposition,compileAtomicCommand} from '../../packages/adapters/atomic-command.mjs';
 import {validateIr} from '../research/project-passport.mjs';
 import {generate as nest} from '../../packages/adapters/nest/generate.mjs';
 import {generate as spring} from '../../packages/adapters/modular/generate.mjs';
@@ -172,3 +172,34 @@ assert.equal(snapshot(),accepted);
 assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='review_predicates';"),'2');
 assert.equal(sql("SELECT available FROM cash_pool WHERE id='P2';"),'100000');
 console.log('BOUNDED_BOOLEAN_PREDICATES_PASS (real TypeSpec, both adapters emit, PostgreSQL nested AND/OR/NOT, fail-closed shape and profile, link/scope denial, no rejected mutation, replay)');
+
+// Native-only, domain-neutral post-write dataflow. Reverse the table sort
+// order to prove that lock order is independent from dependency write order.
+const flowSpec={version:'atomic-effect-flow/v1',name:'written_flow',
+ parameters:[{name:'source_id',type:'id'},{name:'sink_id',type:'id'},{name:'delta',type:'int',min:'1',max:'20'}],
+ resources:[
+  {alias:'producer',table:'z_flow_source',key:'id',scope:'scope',parameter:'source_id',fields:[{name:'units',type:'int',min:'0',max:'100'}]},
+  {alias:'consumer',table:'a_flow_sink',key:'id',scope:'scope',parameter:'sink_id',fields:[{name:'units',type:'int',min:'0',max:'20'}]}
+ ],
+ guards:[{op:'gte',a:{op:'param',name:'delta'},b:I(1)}],
+ effects:[
+  {row:'producer',field:'units',value:{op:'add',a:{op:'field',row:'producer',field:'units'},b:{op:'param',name:'delta'}}},
+  {row:'consumer',field:'units',value:{op:'add',a:{op:'effect_result',row:'producer',field:'units'},b:{op:'field',row:'producer',field:'units'}}}
+ ]};
+const flow=compileAtomicCommand(flowSpec);
+assert.deepEqual(flow.lockOrder,['a_flow_sink','z_flow_source']);
+assert.deepEqual(flow.writeOrder,['producer','consumer']);
+sql("CREATE TABLE z_flow_source(id text PRIMARY KEY,scope text NOT NULL,units numeric NOT NULL); CREATE TABLE a_flow_sink(id text PRIMARY KEY,scope text NOT NULL,units numeric NOT NULL CHECK(units<>18)); INSERT INTO z_flow_source VALUES ('S','B1',3); INSERT INTO a_flow_sink VALUES ('T','B1',0);"+flow.ddl);
+const invoke=(key,delta,error,scope='B1')=>sql("SELECT public.pia_cmd_written_flow('"+scope+"','CLERK','"+key+"','"+JSON.stringify({source_id:'S',sink_id:'T',delta:String(delta)})+"'::jsonb);",error);
+const snapFlow=()=>sql("SELECT jsonb_build_object('source',(SELECT units FROM z_flow_source WHERE id='S'),'sink',(SELECT units FROM a_flow_sink WHERE id='T'),'outcomes',(SELECT count(*) FROM pia_atomic_command_outcome WHERE operation='written_flow'))::text;");
+const initialFlow=snapFlow();
+invoke('FLOW-BOUND',20,'EFFECT_BOUND');assert.equal(snapFlow(),initialFlow);
+invoke('FLOW-DB',12,'check constraint');assert.equal(snapFlow(),initialFlow);
+invoke('FLOW-SCOPE',5,'ROW_NOT_FOUND','B2');assert.equal(snapFlow(),initialFlow);
+const successFlow=invoke('FLOW-OK',5);
+assert.deepEqual(JSON.parse(successFlow).effects,{producer:{units:'8'},consumer:{units:'11'}});
+assert.equal(invoke('FLOW-OK',5),successFlow);
+assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
+invoke('FLOW-OK',6,'IDEMPOTENCY_CONFLICT');
+assert.deepEqual(JSON.parse(snapFlow()),{source:8,sink:11,outcomes:1});
+console.log('WRITTEN_EFFECT_FLOW_NATIVE_PASS: checked RETURNING value, original snapshot, independent lock order, late bounds/DB failure rollback and replay');
