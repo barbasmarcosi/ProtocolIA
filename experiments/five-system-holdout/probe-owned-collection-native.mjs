@@ -26,7 +26,7 @@ try{
  const base='http://127.0.0.1:'+port;let ready=false;
  for(let i=0;i<150;i++){try{const r=await fetch(base+'/health',{signal:AbortSignal.timeout(2000)});await r.text();if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,1000));}if(!ready){console.error('Cardinality startup diagnostics:',docker('ps','-a'),docker('logs','--no-color','--tail=80','app','db'));}assert.ok(ready);
  async function req(method,path,body,who='manager'){const auth=who==='manager'?basic(manager,pw):who==='reader'?basic(reader,rp):who==='scoped'?basic(scoped,sp):null;
-  const r=await fetch(base+path,{method,headers:{...(auth?{Authorization:auth}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});
+  let r;try{r=await fetch(base+path,{method,headers:{Connection:'close',...(auth?{Authorization:auth}:{}),...(body?{'Content-Type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(15000)});}catch(e){throw new Error(method+' '+path+' transport failure',{cause:e});}
   const raw=await r.text();let data;try{data=JSON.parse(raw);}catch{data=raw;}return {status:r.status,body:data};}
  const post=(p,x,w)=>req('POST',p,x,w),get=p=>req('GET',p);
 
@@ -88,4 +88,4 @@ try{
  for(let i=0;i<90;i++){try{if((await get('/api/recipes/r1')).body?.price===9){readyAgain=true;break;}}catch{}await new Promise(r=>setTimeout(r,1000));}
  assert.ok(readyAgain);assert.equal(snapshot(),before);
  console.log('OWNED_COLLECTION_NATIVE_PASS '+JSON.stringify({target,replace:true,deleteMultiple:true,rollback:true,stale:true,concurrentWinners:1,capacityReleased:true,consumeComposition:true,restart:true,httpCandidate:false,fullCoffeeApproval:false}));
-}finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}
+}catch(e){if(started){try{console.error('Failure diagnostics:',docker('ps','-a'),docker('logs','--no-color','--tail=100','app','db'));}catch(diag){console.error(diag);}}throw e;}finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}

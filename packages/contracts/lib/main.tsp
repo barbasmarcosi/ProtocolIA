@@ -112,7 +112,8 @@ namespace ProtocolIA.Domain {
   extern dec exactTable(target: Operation, plan: valueof string);
   // Candidate guarded command with logical IR resource bindings.
   extern dec atomicCommand(target: Operation, plan: valueof string);
-  extern dec relatedEffect(target: Operation, targetRef: valueof string, amountField: valueof string, targetField: valueof string);
+  extern dec relatedEffect(target: Operation, targetRef: valueof string, amountField: valueof string, targetField: valueof string,
+    compareField?: valueof string, suppliedField?: valueof string, resultField?: valueof string);
   extern dec frozenReceipt(target: Operation, bindings: valueof string);
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,

@@ -48,14 +48,17 @@ function bindRelated(ir,spec,wire,fn){
     throw Error("Unproven relational read authority");
   return reads[0].capability;
  }))].sort();
+ const diff=spec.difference,compare=diff?field(parent,diff.compareField):undefined;
+ if(diff&&(!plain(compare)||compare.type!=="int32"||compare.reference||compare.unique!==false||!Number.isInteger(compare.min)||compare.min<0||!Number.isInteger(compare.max)||compare.max<compare.min||compare.max>2147483647))throw Error("Related comparison requires a bounded nonnegative persisted integer");
  const sourceLimit=d.maxRows;
  const conflict="RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Related collection unavailable or unbounded';";
- const sql="CREATE FUNCTION public."+fn+"(parent_key text) RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; BEGIN "+
+ const sql="CREATE FUNCTION public."+fn+"(parent_key text"+(diff?", supplied integer":"")+") RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE item jsonb; entries jsonb; n integer; amount numeric; "+(diff?"parent_value integer; ":"")+"BEGIN "+
   "IF parent_key IS NULL OR length(btrim(parent_key))=0 OR length(parent_key) NOT BETWEEN "+pkey.minLength+" AND "+pkey.maxLength+" THEN RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid parent identity'; END IF; "+
-  "PERFORM 1 FROM public."+q(parent.name)+" WHERE "+q(pkey.name)+"=parent_key FOR UPDATE; IF NOT FOUND THEN "+conflict+" END IF; "+
+  (diff?"IF supplied IS NULL OR supplied<0 THEN RAISE EXCEPTION USING ERRCODE='PZ400',MESSAGE='Invalid supplied integer'; END IF; SELECT "+q(compare.name)+" INTO parent_value":"PERFORM 1")+" FROM public."+q(parent.name)+" WHERE "+q(pkey.name)+"=parent_key FOR UPDATE; IF NOT FOUND THEN "+conflict+" END IF; "+
+  (diff?"IF supplied<parent_value THEN "+conflict+" END IF; ":"")+
   "SELECT jsonb_agg(jsonb_build_object('"+wire.key+"',src.target_key,'"+wire.amount+"',src.quantity)) INTO entries FROM (SELECT "+q(targetRef.name)+" AS target_key,"+q(amount.name)+" AS quantity FROM public."+q(child.name)+" WHERE "+q(parentRef.name)+"=parent_key ORDER BY "+q(ckey.name)+" COLLATE \"C\" LIMIT "+(sourceLimit+1)+" FOR SHARE) src; "+
   "IF entries IS NULL OR jsonb_array_length(entries)>"+sourceLimit+" THEN "+conflict+" END IF; "+
-  integerCollectionBody({entity:target,key:tkey,value,wire:{...wire,maxRows:sourceLimit},direction:"decrement"})+" END; $pia$;";
+  integerCollectionBody({entity:target,key:tkey,value,wire:{...wire,maxRows:sourceLimit},direction:"decrement",result:diff?"difference":"count"})+" END; $pia$;";
  return {functionName:fn,sql,requiredRead,requiredWrite:targetWrite,maxRows:sourceLimit,target:target.name};
 }
 
@@ -66,26 +69,32 @@ export function relatedDecrementPlans(ir,api){
  if(!ops.length)return result;
  const seen=new Set();
  const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z][A-Za-z0-9_]*)$/.exec(x.$ref);return m?api.components?.schemas?.[m[1]]:undefined;};
- const object=(s,key)=>s?.type==="object"&&s.properties&&Object.keys(s.properties).join(",")===key&&Array.isArray(s.required)&&s.required.join(",")===key&&!s.allOf&&!s.oneOf&&!s.anyOf;
+ const object=(s,keys)=>s?.type==="object"&&s.properties&&Object.keys(s.properties).sort().join(",")===keys.slice().sort().join(",")&&Array.isArray(s.required)&&s.required.slice().sort().join(",")===keys.slice().sort().join(",")&&!s.allOf&&!s.oneOf&&!s.anyOf;
+ const boundedInt=(s,min,max)=>s?.type==="integer"&&s.minimum===min&&s.maximum===max;
  for(const [i,o] of ops.entries()){
-  const b=o.behavior,m=b.relatedEffect,entity=ir.entities.find(e=>e.name===o.entity);
+  const b=o.behavior,m=b.relatedEffect,entity=ir.entities.find(e=>e.name===o.entity),diff=m?.difference;
   if(b.kind!=="atomicRelatedDecrement"||Object.keys(b).sort().join(",")!=="kind,relatedEffect"||
-     !m||Object.getPrototypeOf(m)!==Object.prototype||Object.keys(m).sort().join(",")!=="amountField,input,targetField,targetRef"||
-     ![o.name,o.entity,...Object.values(m)].every(id)||!entity||seen.has(o.entity)||result.has(o.name)||
+     !m||Object.getPrototypeOf(m)!==Object.prototype||Object.keys(m).sort().join(",")!==(diff?"amountField,difference,input,targetField,targetRef":"amountField,input,targetField,targetRef")||
+     ![o.name,o.entity,m.targetRef,m.amountField,m.targetField,m.input].every(id)||
+     (diff&&(!diff||Object.getPrototypeOf(diff)!==Object.prototype||Object.keys(diff).sort().join(",")!=="compareField,resultField,suppliedField"||!Object.values(diff).every(id)||diff.suppliedField===m.input))||!entity||seen.has(o.entity)||result.has(o.name)||
      o.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)||o.path.startsWith("/api/_protocolia")||o.path.startsWith("/api/auth")||
      o.statuses?.join(",")!=="200,400,401,403,409")throw Error("Invalid related decrement operation");
   seen.add(o.entity);
-  const plan=bindRelated(ir,{parent:o.entity,targetRef:m.targetRef,amountField:m.amountField,targetField:m.targetField},undefined,"pia_related_decrement_"+i);
+  const plan=bindRelated(ir,{parent:o.entity,targetRef:m.targetRef,amountField:m.amountField,targetField:m.targetField,difference:diff},undefined,"pia_related_decrement_"+i);
   if(o.capability!==plan.requiredWrite)throw Error("Related decrement requires target write authority");
   const key=entity.fields.find(f=>f.name===entity.publicIdentity);
   if(api){
    const ep=api.paths?.[o.path]?.post,body=ep?.requestBody,dto=resolve(body?.content?.["application/json"]?.schema),k=resolve(dto?.properties?.[m.input]);
-   const out=resolve(ep?.responses?.["200"]?.content?.["application/json"]?.schema),updated=resolve(out?.properties?.updated);
-   if(!body?.required||ep.parameters?.length||!object(dto,m.input)||k?.type!=="string"||k.minLength!==key.minLength||k.maxLength!==key.maxLength||k.pattern!==undefined||
-      !object(out,"updated")||updated?.type!=="integer"||updated.minimum!==1||updated.maximum!==plan.maxRows||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403,409")
+   const out=resolve(ep?.responses?.["200"]?.content?.["application/json"]?.schema),updated=resolve(out?.properties?.[diff?diff.resultField:"updated"]);
+   const supplied=resolve(dto?.properties?.[diff?.suppliedField]);
+   const refundSchema=status=>resolve(ep?.responses?.[status]?.content?.["application/json"]?.schema);
+   const refundOk=status=>{const s=refundSchema(status);return s?.type==="object"&&s.properties&&Object.keys(s.properties).sort().join(",")==="message,refund"&&s.required?.join(",")==="message"&&resolve(s.properties.message)?.type==="string"&&resolve(s.properties.refund)?.type==="number";};
+   if(!body?.required||ep.parameters?.length||!object(dto,diff?[m.input,diff.suppliedField]:[m.input])||k?.type!=="string"||k.minLength!==key.minLength||k.maxLength!==key.maxLength||k.pattern!==undefined||
+      !object(out,[diff?diff.resultField:"updated"])||!boundedInt(updated,diff?0:1,diff?2147483647:plan.maxRows)||
+      (diff&&(!boundedInt(supplied,0,2147483647)||!refundOk("400")||!refundOk("409")))||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403,409")
     throw Error("Related decrement OpenAPI mismatch");
   }
-  result.set(o.name,{...plan,input:m.input});
+  result.set(o.name,{...plan,input:m.input,...(diff?{difference:{suppliedField:diff.suppliedField,resultField:diff.resultField}}:{})});
  }
  return result;
 }
