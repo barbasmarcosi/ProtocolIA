@@ -5,6 +5,7 @@
  */
 import {INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 const id=x=>typeof x==="string"&&/^[a-z][a-z0-9_]{0,30}$/.test(x);
+const port=x=>typeof x==="string"&&/^[a-z][a-z0-9_]{0,31}$/.test(x)&&!["i","args","rows","__proto__","constructor","prototype"].includes(x);
 const shape=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===keys;
 const limit=INTEGER_EXPRESSION_LIMIT;
 function integer(x){
@@ -13,7 +14,7 @@ function integer(x){
  return n;
 }
 export function bindProjectionSum(spec){
- if(!shape(spec,"column,max,maxRows,min,producer")||!id(spec.producer)||!id(spec.column))
+ if(!shape(spec,"column,max,maxRows,min,producer")||!id(spec.producer)||!port(spec.column))
   throw Error("Invalid projection sum source");
  const min=integer(spec.min),max=integer(spec.max),count=integer(spec.maxRows);
  if(min>max||count<1n||count>256n)throw Error("Invalid projection bounds");
@@ -30,7 +31,7 @@ export function planProjectionDataflow(stages){
      !Array.isArray(stage.reads)||stage.reads.length>256)throw Error("Invalid projection stage");
   const reads=[],seen=new Set();
   for(const read of stage.reads){
-   if(!shape(read,"parameter,source")||!id(read.parameter)||!shape(read.source,"column,max,min,producer,type")||read.source.type!=="int")
+   if(!shape(read,"parameter,source")||!port(read.parameter)||!shape(read.source,"column,max,min,producer,type")||read.source.type!=="int")
     throw Error("Invalid projection read");
    const declared=available.get(read.source.producer)?.get(read.source.column);
    if(!declared)throw Error("Unknown or forward projection sum");
@@ -44,7 +45,7 @@ export function planProjectionDataflow(stages){
   const outputs=new Map();
   for(const o of stage.outputs){
    if(!shape(o,"column,max,maxRows,min")||outputs.has(o.column))throw Error("Invalid projection output");
-   if(!id(o.column)||integer(o.min)>integer(o.max)||integer(o.maxRows)<1n||integer(o.maxRows)>256n)throw Error("Invalid projection output bounds");
+   if(!port(o.column)||integer(o.min)>integer(o.max)||integer(o.maxRows)<1n||integer(o.maxRows)>256n)throw Error("Invalid projection output bounds");
    // Only consumed sums need a bounded aggregate; a valid standalone
    // column may have a wider theoretical aggregate than the expression limit.
    outputs.set(o.column,{...o,producer:stage.id});
