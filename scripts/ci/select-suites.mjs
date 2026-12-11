@@ -23,6 +23,13 @@ const routingProfile=new Set([
  '.github/workflows/integration.yml',
  'tests/vnext/ci-semantic-scope.test.mjs'
 ]);
+const relationProfile=new Set([
+ 'packages/adapters/relation-selection.mjs',
+ 'packages/adapters/related-collection-candidate.mjs',
+ 'packages/cli/passport-bundle.mjs',
+ 'tests/vnext/related-decrement.test.mjs',
+ ...routingProfile
+]);
 const nonExecutable=p=>p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
@@ -34,6 +41,7 @@ export function select(paths,{full=false}={}){
  // Mixed changes, dependency changes and unknown code use existing broad routing.
  if(executable.length&&(
    (executable.some(p=>inputProfile.has(p))&&executable.every(p=>inputProfile.has(p)||inputShared.has(p)))||
+   (executable.includes('packages/adapters/relation-selection.mjs')&&executable.every(p=>relationProfile.has(p)))||
    executable.every(p=>routingProfile.has(p))
  )){
   mark('semantic','smoke');return result;
