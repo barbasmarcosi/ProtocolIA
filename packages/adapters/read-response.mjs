@@ -133,6 +133,28 @@ export function relatedReadPlans(ir){
 export function graphReferenceAllowed(graph,source,field,target){
  return graph.edges.some(e=>e.source===source&&e.field===field&&e.target===target);
 }
+// OpenAPI form is the default query serialization. Explicit form and either
+// explode value are equivalent for a scalar string (not arrays or objects).
+export function assertProjectedFilterParameter(api,param,f){
+ const schema=resolve(api,param?.schema);
+ if(!param||param.name!==f.parameter||param.in!=="query"||
+    (param.required!==undefined&&param.required!==false)||
+    (param.style!==undefined&&param.style!=="form")||
+    (param.explode!==undefined&&typeof param.explode!=="boolean")||
+    (param.allowReserved!==undefined&&param.allowReserved!==false)||
+    (param.allowEmptyValue!==undefined&&param.allowEmptyValue!==false)||
+    param.content!==undefined||!schema||schema.type!=="string"||
+    schema.minLength!==f.minLength||schema.maxLength!==f.maxLength||
+    Object.keys(schema).some(k=>!["type","minLength","maxLength","description","title"].includes(k))){
+  // Contract metadata only, never request values. Keep the rejection actionable.
+  fail("filter HTTP binding for "+f.parameter+": "+JSON.stringify({
+   required:param?.required,style:param?.style,explode:param?.explode,
+   allowReserved:param?.allowReserved,allowEmptyValue:param?.allowEmptyValue,
+   schemaKeys:Object.keys(schema??{}),type:schema?.type,
+   minLength:schema?.minLength,maxLength:schema?.maxLength
+  }));
+ }
+}
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
  for(const op of ir.operations){
@@ -156,12 +178,7 @@ export function assertReadResponseMappings(ir,api){
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
   if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
-  for(const f of filters){
-   const param=params.find(p=>p.name===f.parameter),schema=resolve(api,param?.schema);
-   if(!param||param.required===true||param.style!==undefined||param.explode!==undefined||!schema||schema.type!=="string"||
-      schema.minLength!==f.minLength||schema.maxLength!==f.maxLength||
-      Object.keys(schema).some(k=>!["type","minLength","maxLength","description","title"].includes(k)))fail("filter HTTP binding");
-  }
+  for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
   const envelope=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);
   let record=envelope[m.envelope];
   if(page){
