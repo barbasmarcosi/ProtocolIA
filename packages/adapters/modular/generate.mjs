@@ -28,6 +28,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
+import {allowsEmptyText} from "../empty-text.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
 import {batchIncrementPlans} from "../batch-increment.mjs";
@@ -408,7 +409,7 @@ export function generate(ir, openapi, outDir) {
     "  private Manifest() {}",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
-    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability) {}",
+    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText) {}",
     "  public record CreateIntegerBound(String field,int min,int max) {}",
     "  public static final java.util.Map<String,List<CreateIntegerBound>> CREATE_INTEGER_BOUNDS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="create").flatMap(o=>{
       const bounds=createIntegerBounds(openapi,o,entityMap.get(o.entity));
@@ -502,7 +503,7 @@ export function generate(ir, openapi, outDir) {
         n(f.decimal?.precision),n(f.decimal?.scale),f.decimal?.min!==undefined?j(f.decimal.min):"null",f.decimal?.max!==undefined?j(f.decimal.max):"null",
         f.afterField!==undefined?j(f.afterField):"null",
         f.greaterThanField!==undefined?j(f.greaterThanField):"null",
-        f.readCapability!==undefined?j(f.readCapability):"null"
+        f.readCapability!==undefined?j(f.readCapability):"null",allowsEmptyText(e,f)
       ].join(",")+")").join(",\n");
       const owned=ownerScopes.get(e.name);
       const rel=owned?.relation;
@@ -668,7 +669,7 @@ export function generate(ir, openapi, outDir) {
       if(f.type==="string"&&f.minLength!==undefined)
         checks.push("CHECK (char_length("+col+") >= "+f.minLength+")");
       if(f.type==="string"&&f.required&&!f.nullable)
-        checks.push("CHECK (char_length(btrim("+col+")) > 0)");
+        checks.push("CHECK ("+(allowsEmptyText(e,f)?col+" = '' OR ":"")+"char_length(btrim("+col+")) > 0)");
       if(f.pattern!==undefined)checks.push("CHECK ("+col+" ~ '"+YEAR_MONTH_PATTERN+"' )");
       if(f.choices?.length)checks.push("CHECK ("+col+" IN ("+f.choices.map(c=>"'"+c.value+"'").join(",")+"))");
       if(f.min!==undefined)checks.push("CHECK ("+col+">="+f.min+")");
