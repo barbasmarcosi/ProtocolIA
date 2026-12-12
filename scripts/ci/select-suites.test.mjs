@@ -45,3 +45,10 @@ test('standalone S9 research orchestration does not trigger product integrations
  assert.deepEqual(plan([...paths,'unknown.mjs']),groups.map(g=>[g,'full']));
  assert.deepEqual(plan(paths,{full:true}),groups.map(g=>[g,'full']));
 });
+
+test('reviewed TPC-C experiment stays in explicit research; unknown contracts and engine changes still route',()=>{
+ const p=['.github/workflows/research.yml','experiments/five-system-holdout/s9-tpcc-payment.mjs','examples/vnext/tpcc-local-payment-s9/contracts/main.tsp','examples/vnext/tpcc-local-payment-s9/tspconfig.yaml'];
+ assert.deepEqual(plan(p),[]);
+ assert.deepEqual(plan([...p,'packages/adapters/atomic-command.mjs']),[['atomic','smoke']]);
+ assert.deepEqual(plan([...p,'examples/vnext/unknown/contracts/main.tsp']),groups.map(g=>[g,'full']));
+});
