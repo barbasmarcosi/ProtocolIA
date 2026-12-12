@@ -25,6 +25,7 @@ import {compileDetailSums} from "../detail-sum.mjs";
 import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
+import {assertPublicReadProfile} from "../public-read.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -68,6 +69,7 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  assertPublicReadProfile(ir,spec);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,spec);
@@ -202,9 +204,9 @@ export function generate(ir,spec,out){
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
     const read=of("get",e.name)[0].capability,write=atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
-    if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
+    if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||write==="public")
       throw Error("Invalid read/write capabilities");
-    if(!reads.includes(read))reads.push(read);
+    if(read!=="public"&&!reads.includes(read))reads.push(read);
     if(write&&!writes.includes(write))writes.push(write);
     if(atomic)for(const command of atomic.commands)if(!writes.includes(command.capability))writes.push(command.capability);
     const transitionAuthority=auditedTransitionAuthority(ir,e,read,write);
