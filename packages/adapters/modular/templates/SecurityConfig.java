@@ -344,6 +344,8 @@ public class SecurityConfig {
       ObjectProvider<ClientRegistrationRepository> registrations,
       ObjectProvider<OAuth2AuthorizedClientRepository> clients) throws Exception {
     String selected=mode();
+    if(!System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()&&Manifest.OPS.stream().anyMatch(op->op.capability().equals("public")&&!op.kind().equals("health")))
+      throw new IllegalStateException("Public reads require ordinary SQL routing");
     if(selected.equals("jwt"))browserAuthConfig();
     if(selected.equals("jwt")&&"true".equals(System.getenv("PROTOCOLIA_ALLOW_DEMO_AUTH")))
       throw new IllegalStateException("Demo credentials forbidden in JWT mode");
@@ -362,6 +364,11 @@ public class SecurityConfig {
             .requestMatchers("/api/_protocolia/provider/sandbox/inbox",
                 "/api/_protocolia/provider/sandbox/receipt-candidate",
                 "/api/_protocolia/provider/sandbox/lifecycle-observation").permitAll()
+            .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
+              request.getMethod().equals("GET")&&Manifest.OPS.stream().anyMatch(op->
+                op.method().equals("GET")&&op.capability().equals("public")&&
+                Set.of("get","listPage").contains(op.kind())&&
+                request.getRequestURI().matches("^"+op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)")+"$"))).permitAll()
             .requestMatchers("/api/**").authenticated()
             .anyRequest().denyAll())
         ;
