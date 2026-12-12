@@ -412,6 +412,15 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     Manifest.Entity entity = Manifest.ENTITIES.stream().filter(e -> e.name().equals(authorized.entity())).findFirst()
         .orElseThrow(() -> new IllegalStateException("Unresolved entity in generated manifest"));
+    if(authorized.capability().equals("public")){
+      if(!Set.of("get","listPage").contains(authorized.kind())||entity.ownerField()!=null||
+          entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||
+          entity.fields().stream().anyMatch(f->f.readCapability()!=null||f.referenceTarget()!=null))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(authorized.kind().equals("get")&&!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+    }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
     switch (matched.kind()) {
