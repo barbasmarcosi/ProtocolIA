@@ -28,7 +28,6 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
-import {assertReadResponseMappings} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -80,7 +79,6 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
-  assertReadResponseMappings(ir,openapi);
   assertPublicReadProfile(ir,openapi);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
@@ -625,7 +623,8 @@ export function generate(ir, openapi, outDir) {
   copy("pom.xml","pom.xml");
   copy("src/main/resources/application.properties","application.properties");
   copy("src/main/resources/db/migration/V2__protocolia_bff_http_session.sql","BffHttpSessionSchema.sql");
-  const resources=entities.map(entity=>{
+  const apiOnlyResources=entities.filter(entity=>ops.some(op=>op.entity===entity.name&&op.responseMapping)).map(entity=>entity.name);
+  const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
     const chargeCreator=ops.find(x=>x.entity===entity.name&&
@@ -652,7 +651,7 @@ export function generate(ir, openapi, outDir) {
   };
   });
   write("src/main/resources/static/protocolia-ui.json",JSON.stringify({
-    ...resources[0], resources
+    ...resources[0], resources,...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",

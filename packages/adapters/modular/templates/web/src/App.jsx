@@ -1275,6 +1275,7 @@ export default function App(){
     if(!r.ok)throw Error("Missing generated UI manifest");
     return r.json();
   }).then(c=>{
+    if(c.apiOnly===true){setStartupError("Este contrato expone una API con respuestas declarativas; no incluye interfaz CRUD genérica.");return;}
     const view=readWorkspaceRoute(c),resource=(c.resources?.length?c.resources:[c])[view.resourceIndex];
     navSession.current=Math.random().toString(36).slice(2)+Date.now().toString(36);
     navPosition.current=0;

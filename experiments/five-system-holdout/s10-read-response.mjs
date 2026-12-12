@@ -20,6 +20,9 @@ for(const target of ['nestjs','modular-spring']){
  const log=(build.stdout??'')+'\n'+(build.stderr??'')+(build.error?'\n'+String(build.error):'');
  writeFileSync(join(reports,'s10-response-'+target+'-build.log'),log);assert.equal(build.status,0,log.slice(-3000));
  row.irSha256=hash(join(root,'protocolia-contract-ir.json'));
+ const ui=JSON.parse(readFileSync(join(root,target==='nestjs'?'dist/static/protocolia-ui.json':'src/main/resources/static/protocolia-ui.json'),'utf8'));
+ assert.deepEqual(ui.apiOnlyResources,['CatalogEntry']);
+ assert.deepEqual(ui.resources.map(r=>r.entity.name),['PrivateEntry']);
  const portable=exec(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root});
  assert.equal(portable.status,0,portable.stderr);
  const project='pia_public_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-public-')),envFile=join(scratch,'env');

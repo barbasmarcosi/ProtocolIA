@@ -12,7 +12,8 @@ function resolve(api,s){
 }
 function shape(api,s,keys){
  const v=resolve(api,s);
- if(v?.type!=="object"||v.nullable||v.anyOf||v.oneOf||v.allOf||v.additionalProperties===true||
+ const allowed=new Set(["type","required","properties","description","title","additionalProperties"]);
+ if(v?.type!=="object"||Object.keys(v).some(k=>!allowed.has(k))||(v.additionalProperties!==undefined&&v.additionalProperties!==false)||
     !Array.isArray(v.required)||JSON.stringify([...v.required].sort())!==JSON.stringify([...keys].sort())||
     JSON.stringify(Object.keys(v.properties??{}).sort())!==JSON.stringify([...keys].sort()))fail("object shape");
  return v.properties;
