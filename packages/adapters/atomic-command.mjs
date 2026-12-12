@@ -303,11 +303,13 @@ export function compileAtomicCommand(spec){
  // Authorization is derived from persisted actor bindings, never a client
  // actor parameter. Every resource must be covered and the relationship
  // graph must also be checked before any historical result is disclosed.
- const authorityChecks=[];
+ const authorityChecks=[],readPredicates=[],readLinks=[];
+ const authority=(sql,code)=>{authorityChecks.push(unless(sql,code));readPredicates.push(sql);};
  if(hasAuthorization){
   if(!idempotency)throw Error('Contextual authorization requires explicit idempotency');
   const policy=spec.authorization,hasState=Object.hasOwn(policy??{},'stateConditions'),hasTree=Object.hasOwn(policy??{},'statePolicy');
-  shape(policy,['mode','bindings','links',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[])]);
+  shape(policy,['mode','bindings','links',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[]),...(Object.hasOwn(spec.authorization,'reads')?['reads']:[])]);
+  if(Object.hasOwn(spec.authorization,'reads')&&spec.authorization.reads!=='authorized-graph')throw Error('Unsupported contextual read policy');
   const inherited=policy.mode==='related-actor';
   if(policy.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
   if(inherited&&resources.size<2)throw Error('Related authorization requires an authority resource');
@@ -318,11 +320,11 @@ export function compileAtomicCommand(spec){
    const names=authorizationActorFields(b),fields=names.map(name=>resources.get(b.row)?.fields.get(name));
    if(covered.has(b.row)||fields.some((f,i)=>!f?.id||effects.has(b.row+'.'+names[i])))throw Error('Unsafe actor binding');
    covered.add(b.row);
-   if(names.length===1)authorityChecks.push(unless(fields[0].sql+'=p_actor','ROW_NOT_FOUND'));
+   if(names.length===1)authority(fields[0].sql+'=p_actor','ROW_NOT_FOUND');
    else{
     // All candidate identity fields must be valid, even if one matches.
-    for(const f of fields)authorityChecks.push(unless(validValue(f.sql,f),'ROW_NOT_FOUND'));
-    authorityChecks.push(unless(fields.map(f=>'('+f.sql+'=p_actor)').join(' OR '),'ROW_NOT_FOUND'));
+    for(const f of fields)authority(validValue(f.sql,f),'ROW_NOT_FOUND');
+    authority(fields.map(f=>'('+f.sql+'=p_actor)').join(' OR '),'ROW_NOT_FOUND');
    }
   }
   let anchor;
@@ -333,6 +335,7 @@ export function compileAtomicCommand(spec){
       effects.has(l.from+'.'+l.field)||(anchor!==undefined&&anchor!==l.from))throw Error('Unsafe authorization link');
    anchor=l.from;linked.add(l.to);
    authorityChecks.push(unless(f.sql+'=v_'+target.parameter,inherited?'ROW_NOT_FOUND':'GUARD_FAILED'));
+   readLinks.push(f.sql+'=r_'+l.to+'.'+q(target.key));
   }
   // Every related target must grant authority, not merely any one of them.
   // The only unbound resource is the anchor and every path is a proven
@@ -366,7 +369,7 @@ export function compileAtomicCommand(spec){
     if(seenState.has(key))throw Error('Unsafe authorization state field');
     seenState.add(key);
     const leaf=bindStateLeaf(c);
-    authorityChecks.push(unless('('+leaf.valid+') AND ('+leaf.sql+')','ROW_NOT_FOUND'));
+    authority('('+leaf.valid+') AND ('+leaf.sql+')','ROW_NOT_FOUND');
    }
   }
   if(hasTree){
@@ -374,7 +377,7 @@ export function compileAtomicCommand(spec){
     const leaf=bindStateLeaf(c);
     // Mandatory validity checks outside the boolean tree: NOT or OR
     // can never turn invalid persisted state into authorization.
-    authorityChecks.push(unless(leaf.valid,'ROW_NOT_FOUND'));
+    authority(leaf.valid,'ROW_NOT_FOUND');
     return {sql:leaf.sql};
    });
    function render(n){
@@ -382,7 +385,7 @@ export function compileAtomicCommand(spec){
     if(n.op==='and'||n.op==='or')return n.args.map(x=>'('+render(x)+')').join(n.op==='and'?' AND ':' OR ');
     return n.sql;
    }
-   authorityChecks.push(unless(render(tree),'ROW_NOT_FOUND'));
+   authority(render(tree),'ROW_NOT_FOUND');
   }
  }
  // Scoped sibling aggregate. The linked parent must be written and locked
@@ -630,7 +633,21 @@ export function compileAtomicCommand(spec){
  lines.push('RETURN outcome;');
  const ddl='CREATE FUNCTION public.'+q(fn)+'(p_scope text,p_actor text,p_command text,p_payload jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE\n'+declarations.join(';\n')+';\nBEGIN\n'+lines.join('\n')+'\nEND;\n$pia$;\nREVOKE ALL ON FUNCTION public.'+q(fn)+'(text,text,text,jsonb) FROM PUBLIC;\n';
  if(ddl.length>(appended?160000:64000))throw Error('Expanded command bound');
- return Object.freeze({functionName:fn,ddl,...(idempotency?{idempotency:Object.freeze(idempotency)}:{}),...(writtenFlow?{writeOrder:Object.freeze(writePlan.steps.map(s=>s.id))}:{}),lockOrder:Object.freeze(ordered.map(r=>r.table)),appendCollections:Object.freeze(appends.map(a=>Object.freeze({table:a.table,columns:a.projection.columns,countMax:Number(a.projection.parameters.find(p=>p.name===a.projection.count).max)})))});
+ const readPlans=[];
+ if(hasAuthorization&&spec.authorization.reads==='authorized-graph'){
+  const graph=[...resources.values()];
+  const from=graph.map(r=>'public.'+q(r.table)+' AS r_'+r.alias).join(', ');
+  const predicates=[...graph.map(r=>'r_'+r.alias+'.'+q(r.scope)+'=p_scope'),...readLinks,...readPredicates,
+   ...graph.flatMap(r=>[...r.fields.values()].map(f=>validValue(f.sql,f)))];
+  for(const [i,r] of graph.entries()){
+   const functionName='pia_read_graph_'+i;
+   const where=[...predicates,'r_'+r.alias+'.'+q(r.key)+'=p_identity'].map(p=>'('+p+')').join(' AND ');
+   const sql='CREATE FUNCTION public.'+functionName+'(p_scope text,p_actor text,p_identity text) RETURNS boolean LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $read$ SELECT EXISTS (SELECT 1 FROM '+from+' WHERE '+where+') $read$;';
+   if(sql.length>64000)throw Error('Expanded read policy bound');
+   readPlans.push({alias:r.alias,functionName,ddl:sql});
+  }
+ }
+ return Object.freeze({functionName:fn,ddl,...(readPlans.length?{readPlans:Object.freeze(readPlans)}:{}),...(idempotency?{idempotency:Object.freeze(idempotency)}:{}),...(writtenFlow?{writeOrder:Object.freeze(writePlan.steps.map(s=>s.id))}:{}),lockOrder:Object.freeze(ordered.map(r=>r.table)),appendCollections:Object.freeze(appends.map(a=>Object.freeze({table:a.table,columns:a.projection.columns,countMax:Number(a.projection.parameters.find(p=>p.name===a.projection.count).max)})))});
 }
 
 // Lower a closed logical binding to SQL identifiers exclusively from canonical IR.
@@ -675,7 +692,8 @@ export function bindAtomicCommand(entities,spec,anchor){
  let actorBindings;
  if(hasAuthorization){
   const hasState=Object.hasOwn(spec.authorization??{},'stateConditions'),hasTree=Object.hasOwn(spec.authorization??{},'statePolicy');
-  shape(spec.authorization,['mode','bindings',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[])]);
+  shape(spec.authorization,['mode','bindings',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[]),...(Object.hasOwn(spec.authorization,'reads')?['reads']:[])]);
+  if(Object.hasOwn(spec.authorization,'reads')&&spec.authorization.reads!=='authorized-graph')throw Error('Unsupported contextual read policy');
   if(hasState)array(spec.authorization.stateConditions,1,16);
   const inherited=spec.authorization.mode==='related-actor';
   if(spec.authorization.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
@@ -856,6 +874,7 @@ export function bindAtomicCommand(entities,spec,anchor){
   });
  }
  const authorization=hasAuthorization?{mode:spec.authorization.mode,
+  ...(Object.hasOwn(spec.authorization,'reads')?{reads:spec.authorization.reads}:{}),
   bindings:spec.authorization.bindings.map(b=>({...b,field:resolveField(b.row,b.field).name,
    ...(Object.hasOwn(b,'alternatives')?{alternatives:b.alternatives.map(f=>resolveField(b.row,f).name)}:{})})),
   links:spec.links.map(l=>({...l,field:resolveField(l.from,l.field).name})),
@@ -1132,7 +1151,7 @@ export function atomicCommandComposition(ir,api){
   const row=wireObject(api,items.items,plan.columns);for(const v of Object.values(row))wireScalar(api,v,'result');
   return plan;
  });
- const commands=[],collections=[],tables=new Set();
+ const commands=[],collections=[],tables=new Set(),readFunctions={},readDdl=[];
  const creation=ir.operations.some(o=>o.behavior?.atomicCommand?.spec?.version==='atomic-command/create-v1');
  let scope,scopeColumns,requiredRead;
  const declaredScopes=new Set(ir.operations.filter(o=>o.behavior.kind==='atomicCommand').map(o=>o.behavior.atomicCommand.spec.scopeEntity));
@@ -1164,6 +1183,11 @@ export function atomicCommandComposition(ir,api){
   for(const collection of b.plan.appendCollections){
    if(tables.has(collection.table))throw Error('Shared append collection unsupported');
    tables.add(collection.table);collections.push(collection);
+  }
+  for(const read of b.plan.readPlans??[]){
+   const entity=spec.resources.find(r=>r.alias===read.alias)?.entity;
+   if(!entity||Object.hasOwn(readFunctions,entity)||ir.entities.find(e=>e.name===entity).fields.some(f=>f.name.toLowerCase()==='_pia_total'))throw Error('Invalid contextual read binding');
+   readFunctions[entity]=read.functionName;readDdl.push(read.ddl);
   }
   commands.push({name,capability:op.capability,parameters:b.parameters,functionName:b.plan.functionName,plan:b.plan});
  }
@@ -1219,10 +1243,10 @@ export function atomicCommandComposition(ir,api){
   ...replayIndexes,
   ...atomicAppendStorage({appendCollections:collections,allowOpening:ledgerCommands.length===1}),
   ...ledgerDdl,
-  ...commands.map(c=>c.plan.ddl)
+  ...commands.map(c=>c.plan.ddl),...readDdl
  ];
 
- return {scopeColumns,requiredRead,commands,ddl,...(histories.length?{histories}:{})};
+ return {scopeColumns,requiredRead,commands,ddl,...(Object.keys(readFunctions).length?{readFunctions}:{}),...(histories.length?{histories}:{})};
 }
 
 export function atomicCommandRuntime(ir,api){
