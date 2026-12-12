@@ -2866,7 +2866,11 @@ export async function $onEmit(context: EmitContext): Promise<void> {
     // Never leave a previously emitted scaffold that describes a different
     // contract. Adapter-local limitations must not block the canonical IR.
     for(const file of ["entities.jdl","jhipster-app.jdl"])
-      await context.program.host.rm(resolvePath(out,file),{force:true});
+      try{
+        await context.program.host.rm(resolvePath(out,file),{recursive:false});
+      }catch(error){
+        if((error as {code?:string}).code!=="ENOENT")throw error;
+      }
   }
   await emitFile(context.program,{
     path:resolvePath(out,"jhipster-capability-report.json"),
