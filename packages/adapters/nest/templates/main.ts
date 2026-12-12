@@ -905,9 +905,12 @@ class RuntimeService{
       throw error;
     }
   }
+  private columns(e:Entity):string{
+    return e.fields.map(f=>f.column+' AS "'+f.name+'"').join(",");
+  }
   private select(e:Entity):string{
     const versioned=spec.operations.some(op=>op.entity===e.name&&op.createDetails?.versioned);
-    return "SELECT "+e.fields.map(f=>f.column+' AS "'+f.name+'"').join(",")+
+    return "SELECT "+this.columns(e)+
       (versioned?',document_version AS "documentVersion"':"")+" FROM "+e.table;
   }
   private parseDocumentVersion(ifMatch:unknown):number{
@@ -1645,11 +1648,13 @@ class RuntimeService{
       finally{client.release();}
       return this.row(e,key,subject);
     }
+    // Read the trigger-produced clocks from our own write, even under contention.
+    const clocked=e.fields.some(f=>f.serverTimestamp==="update");
     const changed=await this.sqlPool().query("UPDATE "+e.table+" SET "+field.column+
       "=$1 WHERE "+e.identityColumn+"=$2"+(owner?" AND "+owner.column+"=$3":"")+
-      " RETURNING "+e.identityColumn,owner?[input[op.input!],key,subject]:[input[op.input!],key]);
+      " RETURNING "+(clocked?this.columns(e):e.identityColumn),owner?[input[op.input!],key,subject]:[input[op.input!],key]);
     if(!changed.rowCount)throw new Problem(404,"Not found");
-    return this.row(e,key,subject);
+    return clocked?changed.rows[0]:this.row(e,key,subject);
   }
   private async ownedCollection(op:Operation,key:string|undefined,body:unknown,capabilities:string[]):Promise<unknown>{
     const p=op.ownedCollection;

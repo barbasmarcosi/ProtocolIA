@@ -18,3 +18,15 @@ test("update clock is a closed opt-in profile and SQL is shared",()=>{
   const v=structuredClone(ir);mutate(v);assert.throws(()=>relatedReadPlans(v),/Unsupported/);
  }
 });
+test("nullable clock patch requires an explicit, unconstrained text value or null",()=>{
+ const ir=candidate(),field=ir.entities[0].fields[1];
+ field.nullable=true;
+ assert.ok(clockPatchAllowed(ir,ir.operations[3]));
+ assert.match(clockUpdateSql(ir).join("\n"),/NEW\."title" IS DISTINCT FROM OLD\."title"/);
+ for(const changes of [{required:false},{unique:true},{minLength:1},{maxLength:10},{pattern:"x"},{type:"int32"}]){
+  const v=structuredClone(ir);
+  Object.assign(v.entities[0].fields[1],changes);
+  assert.equal(clockPatchAllowed(v,v.operations[3]),false);
+  assert.throws(()=>relatedReadPlans(v),/Unsupported/);
+ }
+});

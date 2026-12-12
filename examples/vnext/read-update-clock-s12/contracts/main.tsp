@@ -30,7 +30,18 @@ namespace UpdateClockRepresentation {
  model TitlePatch {@minLength(1) @maxLength(80) title:string;}
  @route("/api/catalog/{code}") @patch @behavior("patchFields","CatalogEntry","title","title") @capability("catalog.write") op patchCatalogTitle(@path code:string,@body input:TitlePatch):CatalogEntry|Invalid|Missing|Unauthenticated|Forbidden;
  @route("/api/catalog/{code}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write") op deleteCatalogEntry(@path code:string):{@statusCode _:204;}|Missing|Conflict|Unauthenticated|Forbidden;
-  @entity model PrivateEntry {@publicIdentity @unique @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string;}
+ model DescriptionPatch {description:string | null;}
+ @entity model Profile {@publicIdentity @unique @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string; description:string | null; @serverTimestamp createdAt:utcDateTime; @serverTimestamp("update") updatedAt:utcDateTime;}
+ model ProfileInput {@minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string; description:string | null;}
+ model ProfileSummary {title:string;description:string | null;createdAt:utcDateTime;updatedAt:utcDateTime;}
+ model ProfileRecordResponse {entry:ProfileSummary;}
+ model ProfilePage {entries:ProfileSummary[];entryCount:int32;}
+ @route("/api/profiles") @post @behavior("create","Profile") @capability("profiles.write") op createProfile(@body input:ProfileInput):{@statusCode _:201;@body result:Profile;}|Invalid|Conflict|Unauthenticated|Forbidden;
+ @route("/api/profiles/{code}") @get @behavior("get","Profile") @readResponse("entry","title,description,createdAt,updatedAt") @capability("public") op getProfile(@path code:string):ProfileRecordResponse|Missing|Unauthenticated|Forbidden|Invalid;
+ @route("/api/profiles") @get @behavior("listPage","Profile") @readResponse("entries","title,description,createdAt,updatedAt","entryCount") @capability("public") op listProfile(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):ProfilePage|Invalid|Unauthenticated|Forbidden;
+ @route("/api/profiles/{code}") @patch @behavior("patchFields","Profile","description","description") @capability("profiles.write") op patchProfileDescription(@path code:string,@body input:DescriptionPatch):Profile|Invalid|Missing|Unauthenticated|Forbidden;
+ @route("/api/profiles/{code}") @delete @behavior("delete","Profile") @capability("profiles.write") op deleteProfile(@path code:string):{@statusCode _:204;}|Missing|Conflict|Unauthenticated|Forbidden;
+ @entity model PrivateEntry {@publicIdentity @unique @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string;}
  model PrivateEntryInput {@minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string;}
  model PrivateEntryPage {items:PrivateEntry[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/vault") @post @behavior("create","PrivateEntry") @capability("vault.write") op createPrivateEntry(@body input:PrivateEntryInput):{@statusCode _:201;@body result:PrivateEntry;}|Invalid|Conflict|Unauthenticated|Forbidden;
