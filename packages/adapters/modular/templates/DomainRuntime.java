@@ -423,13 +423,22 @@ public class DomainRuntime {
         var args=new MapSqlParameterSource();
         if(authorized.kind().equals("get"))args.addValue("key",publicKey);
         else{
-          if(!Set.of("limit","offset").containsAll(query.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          var filters=Manifest.RELATED_READ_FILTERS.getOrDefault(authorized.name(),List.of());
+          var allowed=new java.util.HashSet<String>(Set.of("limit","offset"));
+          for(var filter:filters)allowed.add(filter.parameter());
+          if(!allowed.containsAll(query.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          for(var key:query.keySet())if(request.getParameterValues(key)==null||request.getParameterValues(key).length!=1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
           int limit,offset;
           try{limit=Integer.parseInt(query.getOrDefault("limit",String.valueOf(authorized.limitDefault())));
             offset=Integer.parseInt(query.getOrDefault("offset",String.valueOf(authorized.offsetDefault())));}
           catch(NumberFormatException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
           if(limit<authorized.limitMin()||limit>authorized.limitMax()||offset<0||offset>authorized.offsetMax())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
           args.addValue("limit",limit).addValue("offset",offset);
+          for(int i=0;i<filters.size();i++){
+            var f=filters.get(i);String value=query.get(f.parameter());
+            if(value!=null&&(value.codePointCount(0,value.length())<f.minLength()||value.codePointCount(0,value.length())>f.maxLength()||value.indexOf(0)>=0))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            args.addValue("filter"+i,value,java.sql.Types.VARCHAR);
+          }
         }
         var rows=jdbc.queryForList(relatedSql,args);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);

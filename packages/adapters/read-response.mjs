@@ -34,6 +34,40 @@ const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&o
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
 const literal=v=>{if(!safe(v))fail("JSON key");return "'"+v+"'";};
 const objectSql=(fields,alias)=>"jsonb_build_object("+fields.flatMap(k=>[literal(k),alias+"."+ident(k)]).join(",")+")";
+// Public equality filters bind only already published projection fields.
+// Each predicate is optional and every request value is a bound parameter.
+function filterPlan(m,root,target,relation,collection){
+ if(m.filters===undefined)return [];
+ if(!Array.isArray(m.filters)||m.filters.length<1||m.filters.length>8||
+    new Set(m.filters.map(f=>f?.parameter)).size!==m.filters.length)fail("filter cardinality");
+ const result=[];
+ for(const f of m.filters){
+  if(!f||Object.keys(f).sort().join(",")!=="maxLength,minLength,operator,parameter,path"||
+     !safe(f.parameter)||["limit","offset"].includes(f.parameter)||f.operator!=="eq"||typeof f.path!=="string"||
+     !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength>256||f.minLength>f.maxLength)fail("filter binding");
+  const keys=f.path.split(".");
+  const local=keys.length===1&&m.fields.includes(keys[0]);
+  const nested=keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
+  const field=(local?root:nested?target:undefined)?.fields.find(x=>x.name===keys.at(-1));
+  if(!field||field.type!=="string"||field.reference||field.readCapability||!field.required||field.nullable)fail("unpublished filter field");
+  result.push({...f,field:field.name,nested,collection:!!collection});
+ }
+ return result;
+}
+function pagePlan(m,projection,from,key,filters,child,reference){
+ const predicates=param=>filters.map((f,i)=>{
+  const bind="CAST("+param(i)+" AS text)",eq=(alias)=>alias+"."+ident(f.field)+" = "+bind;
+  const match=f.nested?(f.collection?"EXISTS (SELECT 1 FROM "+ident(child.name)+" f WHERE f."+ident(reference)+" = s."+key+" AND "+eq("f")+")":eq("t")):eq("s");
+  return "("+bind+" IS NULL OR "+match+")";
+ });
+ const sql=(limit,offset,param)=>{
+  const conditions=predicates(param),where=conditions.length?" WHERE "+conditions.join(" AND "):"";
+  // A single statement gives a shared snapshot; only the selected page builds
+  // nested JSON. Count uses the same predicates, never the page cardinality.
+  return "WITH page AS (SELECT s."+key+" AS identity,"+projection+" AS item"+from+where+" ORDER BY s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer"+from+where+"))::text AS result";
+ };
+ return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
+}
 export function relatedReadPlans(ir){
  const plans=new Map(),edges=[],boundedChildren=new Set();
  for(const op of ir.operations){
@@ -55,8 +89,9 @@ export function relatedReadPlans(ir){
   const projection=objectSql(m.fields,"s")+" || jsonb_build_object("+literal(r.name)+","+objectSql(r.fields,"t")+")";
   const join=" FROM "+source+" s JOIN "+destination+" t ON s."+ident(fk.name)+" = t."+ident(target.publicIdentity);
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+key+" = ";
-  const page=(limit,offset)=>"WITH page AS (SELECT s."+key+" AS identity,"+projection+" AS item"+join+" ORDER BY s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer FROM "+source+"))::text AS result";
-  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:{nest:page("$1","$2"),spring:page(":limit",":offset")});
+  if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
+  const filters=filterPlan(m,e,target,r,false);
+  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,join,key,filters));
   edges.push({source:e.name,field:fk.name,target:target.name});
  }
  // Reverse collections reuse a previously validated forward edge. The
@@ -84,8 +119,9 @@ export function relatedReadPlans(ir){
   const projection=objectSql(m.fields,"s")+" || jsonb_build_object("+literal(c.name)+","+nested+")";
   const from=" FROM "+source+" s";
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
-  const page=(limit,offset)=>"WITH page AS (SELECT s."+key+" AS identity,"+projection+" AS item"+from+" ORDER BY s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer FROM "+source+"))::text AS result";
-  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:{nest:page("$1","$2"),spring:page(":limit",":offset")});
+  if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
+  const filters=filterPlan(m,e,child,c,true);
+  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filters,child,fk.name));
  }
  // A cardinality exception is admitted only for a checked collection child.
  for(const op of ir.operations.filter(o=>o.responseMapping)){
@@ -102,7 +138,7 @@ export function assertReadResponseMappings(ir,api){
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection"].includes(k))||
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","filters"].includes(k))||
      op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
@@ -115,9 +151,17 @@ export function assertReadResponseMappings(ir,api){
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
   const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
   if(!result||ep.requestBody)fail("missing GET response");
-  const params=ep.parameters??[];
-  if(page?(params.length!==2||params.some(p=>p.in!=="query"||!["limit","offset"].includes(p.name))||new Set(params.map(p=>p.name)).size!==2):
+  const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
+  if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
+  const allowed=["limit","offset",...filters.map(f=>f.parameter)];
+  if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
+  for(const f of filters){
+   const param=params.find(p=>p.name===f.parameter),schema=resolve(api,param?.schema);
+   if(!param||param.required===true||param.style!==undefined||param.explode!==undefined||!schema||schema.type!=="string"||
+      schema.minLength!==f.minLength||schema.maxLength!==f.maxLength||
+      Object.keys(schema).some(k=>!["type","minLength","maxLength","description","title"].includes(k)))fail("filter HTTP binding");
+  }
   const envelope=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);
   let record=envelope[m.envelope];
   if(page){

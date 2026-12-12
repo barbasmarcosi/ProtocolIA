@@ -67,8 +67,9 @@ export function assertPublicReadProfile(ir,api){
     if(params.length!==1||params[0].in!=='path'||params[0].name!==e.publicIdentity||params[0].required!==true)fail('identity parameter');
     if(!op.responseMapping)record(api,result,e);
    }else{
-    if(params.length!==2||params.some(p=>p.in!=='query'||!['limit','offset'].includes(p.name))||
-       new Set(params.map(p=>p.name)).size!==2)fail('page parameters');
+    const allowed=['limit','offset',...(graph.plans.get(op.name)?.filters??[]).map(f=>f.parameter)];
+    if(params.length!==allowed.length||params.some(p=>p.in!=='query'||!allowed.includes(p.name))||
+       new Set(params.map(p=>p.name)).size!==allowed.length)fail('page parameters');
     if(!op.responseMapping){
      const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
      if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
