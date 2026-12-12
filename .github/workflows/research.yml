@@ -1458,7 +1458,7 @@ jobs:
           path: ${{ runner.temp }}/credit-final-reports/
 
   five-system-round0:
-    if: ${{ inputs.suite == 'five-system-round0' || (github.event_name == 'pull_request' && (github.event.label.name == 'ci:five-system-round0' || github.event.label.name == 'ci:five-system-s9' || github.event.label.name == 'ci:five-system-s9-tpcc' || github.event.label.name == 'ci:s10-conditional-stock')) }}
+    if: ${{ inputs.suite == 'five-system-round0' || (github.event_name == 'pull_request' && (github.event.label.name == 'ci:five-system-round0' || github.event.label.name == 'ci:five-system-s9' || github.event.label.name == 'ci:five-system-s9-tpcc' || github.event.label.name == 'ci:s10-conditional-stock' || github.event.label.name == 'ci:s10-public-read')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:
@@ -1473,7 +1473,7 @@ jobs:
         with:
           python-version: '3.12'
       - name: Verify original round-zero generator is frozen
-        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
       - name: Verify S9 generator, contracts and original acceptance are frozen
         if: github.event.label.name == 'ci:five-system-s9'
@@ -1484,11 +1484,17 @@ jobs:
           git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json tests/vnext
           git diff --exit-code f02b0f821d7d0798711fef31f350a83a90ea1091 HEAD -- examples/vnext experiments/five-system-holdout ':(exclude)examples/vnext/tpcc-local-payment-s9/contracts/main.tsp' ':(exclude)examples/vnext/tpcc-local-payment-s9/tspconfig.yaml' ':(exclude)experiments/five-system-holdout/s9-tpcc-payment.mjs' ':(exclude)experiments/five-system-holdout/S9.md'
       - uses: actions/setup-java@v4
-        if: github.event.label.name == 'ci:five-system-s9' || github.event.label.name == 'ci:five-system-s9-tpcc' || github.event.label.name == 'ci:s10-conditional-stock'
+        if: github.event.label.name == 'ci:five-system-s9' || github.event.label.name == 'ci:five-system-s9-tpcc' || github.event.label.name == 'ci:s10-conditional-stock' || github.event.label.name == 'ci:s10-public-read'
         with:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - name: Generate public and protected catalog boundary on both targets
+        if: github.event.label.name == 'ci:s10-public-read'
+        run: |
+          npm ci
+          npm run build:vnext
+          node experiments/five-system-holdout/s10-public-read.mjs "${RUNNER_TEMP}/s10-public" "${RUNNER_TEMP}/five-system-reports"
       - name: Verify original TPC-C sources and oracle unchanged
         if: github.event.label.name == 'ci:s10-conditional-stock'
         run: git diff --exit-code c7ded3712272d6e388704c2c34d11beaabd7872c HEAD -- examples/vnext/tpcc-holdout experiments/five-system-holdout/tpcc_oracle.py experiments/five-system-holdout/test_tpcc_oracle.py experiments/five-system-holdout/sources.json
@@ -1548,7 +1554,7 @@ jobs:
         if: always()
         run: python experiments/five-system-holdout/acquire_sources.py "${RUNNER_TEMP}/five-system-reports"
       - name: Fetch immutable external RealWorld specification and tests
-        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: |
           git clone --no-checkout https://github.com/realworld-apps/realworld.git "${RUNNER_TEMP}/realworld-source"
           git -C "${RUNNER_TEMP}/realworld-source" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
@@ -1556,37 +1562,37 @@ jobs:
           npm ci
           npm run build:vnext
       - name: Record full API route inventory and actual compiler diagnostics
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-realworld.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/five-system-reports"
       - name: Generate CoffeeMaker partial native application
-        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-coffee.mjs "${RUNNER_TEMP}/coffee-partial" "${RUNNER_TEMP}/five-system-reports"
       - name: Generate WolfScheduler partial native application
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-wolf.mjs "${RUNNER_TEMP}/wolf-partial" "${RUNNER_TEMP}/five-system-reports"
       - name: Isolate native ingredient registry
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-registry.mjs coffee "${RUNNER_TEMP}/coffee-ingredient" "${RUNNER_TEMP}/five-system-reports"
       - name: Run iTrust2 administrative registry witness
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-registry.mjs itrust "${RUNNER_TEMP}/itrust-registry" "${RUNNER_TEMP}/five-system-reports"
       - name: Record TPC-C five-transaction contract diagnostics
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-tpcc.mjs "${RUNNER_TEMP}/five-system-reports"
       - name: Compile full-use-case signature attempts and isolated RealWorld bindings
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-contract-attempts.mjs "${RUNNER_TEMP}/five-system-reports"
       - name: Test alternative native interval and rename bindings
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-wolf-interval.mjs "${RUNNER_TEMP}/wolf-interval" "${RUNNER_TEMP}/five-system-reports"
       - name: Isolate exact secondary-reference compiler restriction
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-coffee-composition.mjs "${RUNNER_TEMP}/five-system-reports"
       - name: Run complete CoffeeMaker acceptance gate
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-coffee-complete.mjs "${RUNNER_TEMP}/coffee-full" "${RUNNER_TEMP}/five-system-reports"
       - name: Attempt full and isolated RealWorld generated builds against frozen external suite
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: |
           hurl_dir="${RUNNER_TEMP}/hurl-7.1.0"
           mkdir -p "$hurl_dir"
@@ -1600,26 +1606,26 @@ jobs:
           fi
           node experiments/five-system-holdout/probe-realworld-acceptance.mjs "${RUNNER_TEMP}/realworld-source" "${RUNNER_TEMP}/realworld-apps" "${RUNNER_TEMP}/five-system-reports"
       - name: Evaluate full WolfScheduler normalized candidate
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-wolf-complete.mjs "${RUNNER_TEMP}/wolf-full" "${RUNNER_TEMP}/five-system-reports"
       - name: Inventory original iTrust2 scenarios
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: |
           git clone --no-checkout https://github.com/ncsu-csc326/iTrust2.git "${RUNNER_TEMP}/itrust-source"
           git -C "${RUNNER_TEMP}/itrust-source" checkout --detach e8b26efce9bfc08c65150640f08fdeddcc08a96f
           node experiments/five-system-holdout/probe-itrust-source.mjs "${RUNNER_TEMP}/itrust-source" "${RUNNER_TEMP}/five-system-reports"
       - name: Exercise iTrust2 contextual authorization witness
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: node experiments/five-system-holdout/probe-itrust-appointment.mjs "${RUNNER_TEMP}/itrust-appointment" "${RUNNER_TEMP}/five-system-reports"
       - name: Validate independent TPC-C selected transaction witnesses and attempt actual full build
-        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock'
+        if: success() && github.event.label.name != 'ci:five-system-s9' && github.event.label.name != 'ci:five-system-s9-tpcc' && github.event.label.name != 'ci:s10-conditional-stock' && github.event.label.name != 'ci:s10-public-read'
         run: |
           python -m unittest discover -s experiments/five-system-holdout -p 'test_tpcc_oracle.py' -v
           node experiments/five-system-holdout/probe-tpcc-full.mjs "${RUNNER_TEMP}/tpcc-full" "${RUNNER_TEMP}/five-system-reports"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
-          name: ${{ github.event.label.name == 'ci:s10-conditional-stock' && 's10-conditional-stock-evidence' || github.event.label.name == 'ci:five-system-s9-tpcc' && 'five-system-s9-tpcc-evidence' || github.event.label.name == 'ci:five-system-s9' && 'five-system-s9-evidence' || 'five-system-round0-evidence' }}
+          name: ${{ github.event.label.name == 'ci:s10-public-read' && 's10-public-read-evidence' || github.event.label.name == 'ci:s10-conditional-stock' && 's10-conditional-stock-evidence' || github.event.label.name == 'ci:five-system-s9-tpcc' && 'five-system-s9-tpcc-evidence' || github.event.label.name == 'ci:five-system-s9' && 'five-system-s9-evidence' || 'five-system-round0-evidence' }}
           path: ${{ runner.temp }}/five-system-reports/
 
   secondary-reference:
