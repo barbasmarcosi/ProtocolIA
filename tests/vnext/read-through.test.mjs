@@ -62,3 +62,30 @@ test("scalar junction membership projects the value and filters on its public wi
   const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
  }
 });
+
+test("compose independently authorized to-one and junction predicates in one root plan",()=>{
+ const ir=candidate();
+ ir.entities.push({name:"Author",publicIdentity:"code",fields:[field("code"),field("displayName"),field("internalNote")]});
+ ir.entities[0].fields.push(fk("authorCode","Author"));
+ for(const kind of ["get","listPage"])ir.operations.push({name:"Author"+kind,entity:"Author",method:"GET",capability:"public",behavior:{kind},responseMapping:{envelope:"authors",fields:["displayName"],...(kind==="listPage"?{count:"count"}:{})}});
+ for(const o of ir.operations.filter(o=>o.responseMapping?.through)){
+  o.responseMapping.related={name:"author",reference:"authorCode",fields:["displayName"]};
+  o.responseMapping.through.mode="scalar";o.responseMapping.through.name="tagList";
+  if(o.responseMapping.filters){o.responseMapping.filters[0].path="tagList";o.responseMapping.filters.push({parameter:"author",path:"author.displayName",operator:"eq",minLength:1,maxLength:40});}
+ }
+ const p=relatedReadPlans(ir).plans.get("EntrylistPage").nest;
+ assert.match(p,/JOIN "author" t ON s\."author_code" = t\."code"/);
+ assert.match(p,/jsonb_agg\(t\."label" ORDER BY t\."code"\)/);
+ assert.equal(p.split('f."label" = CAST($3 AS text)').length,3);
+ assert.equal(p.split('t."display_name" = CAST($4 AS text)').length,3);
+ assert.doesNotMatch(p,/internal_note/);
+ for(const mutate of [
+  i=>i.operations[0].responseMapping.related.name="tagList",
+  i=>delete i.operations[0].responseMapping.related,
+  i=>i.operations[1].responseMapping.related.fields=["internalNote"],
+  i=>i.operations[1].responseMapping.filters[1].path="author.internalNote",
+  i=>i.operations[1].responseMapping.filters[1].path="tagList.label"
+ ]){
+  const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
+ }
+});

@@ -36,7 +36,7 @@ const literal=v=>{if(!safe(v))fail("JSON key");return "'"+v+"'";};
 const objectSql=(fields,alias)=>"jsonb_build_object("+fields.flatMap(k=>[literal(k),alias+"."+ident(k)]).join(",")+")";
 // Public equality filters bind only already published projection fields.
 // Each predicate is optional and every request value is a bound parameter.
-function filterPlan(m,root,target,relation,collection){
+function filterPlan(m,root,target,relation,collection,forward){
  if(m.filters===undefined)return [];
  if(!Array.isArray(m.filters)||m.filters.length<1||m.filters.length>8||
     new Set(m.filters.map(f=>f?.parameter)).size!==m.filters.length)fail("filter cardinality");
@@ -49,9 +49,10 @@ function filterPlan(m,root,target,relation,collection){
   const local=keys.length===1&&m.fields.includes(keys[0]);
   const scalarMembership=relation.mode==="scalar";
   const nested=scalarMembership?keys.length===1&&relation.name===keys[0]:keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
-  const field=(local?root:nested?target:undefined)?.fields.find(x=>x.name===(!local&&nested&&scalarMembership?relation.fields[0]:keys.at(-1)));
+  const forwardMatch=!!forward&&keys.length===2&&forward.relation.name===keys[0]&&forward.relation.fields.includes(keys[1]);
+  const field=(local?root:nested?target:forwardMatch?forward.target:undefined)?.fields.find(x=>x.name===(!local&&nested&&scalarMembership?relation.fields[0]:keys.at(-1)));
   if(!field||field.type!=="string"||field.reference||field.readCapability||!field.required||field.nullable)fail("unpublished filter field");
-  result.push({...f,field:field.name,nested,collection:!!collection});
+  result.push({...f,field:field.name,nested:nested||forwardMatch,collection:nested&&!!collection});
  }
  return result;
 }
@@ -72,7 +73,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
- const plans=new Map(),edges=[],boundedChildren=new Set();
+ const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map();
  for(const op of ir.operations){
   const m=op.responseMapping,r=m?.related;
   if(r===undefined)continue;
@@ -93,8 +94,13 @@ export function relatedReadPlans(ir){
   const join=" FROM "+source+" s JOIN "+destination+" t ON s."+ident(fk.name)+" = t."+ident(target.publicIdentity);
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+key+" = ";
   if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
-  const filters=filterPlan(m,e,target,r,false);
-  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,join,key,filters));
+  if(m.through!==undefined){
+   if(m.collection!==undefined||m.through?.name===r.name||e.maxCardinality!==undefined)fail("mixed projection shape");
+   forwardPlans.set(op.name,{projection,join,relation:r,target});
+  }else{
+   const filters=filterPlan(m,e,target,r,false);
+   plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,join,key,filters));
+  }
   edges.push({source:e.name,field:fk.name,target:target.name});
  }
  // Reverse collections reuse a previously validated forward edge. The
@@ -136,17 +142,19 @@ export function relatedReadPlans(ir){
   const fk=f=>f&&ordinaryField(f)&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
   const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference,x?.mode??null,...(x?.mode==="scalar"?x.fields??[]:[])]);
   const leaf=x=>ordinaryEntity(x)&&x.maxCardinality===undefined&&x.fields.every(f=>!f.reference);
+  const forward=forwardPlans.get(op.name);
+  const composed=!!forward&&ordinaryEntity(e)&&e.maxCardinality===undefined&&e.fields.filter(f=>f.reference).length===1&&forward.target!==target;
   if(!c||typeof c!=="object"||Array.isArray(c)||![ "fields,link,name,sourceReference,targetReference","fields,link,mode,name,sourceReference,targetReference"].includes(Object.keys(c).sort().join(","))||
      (Object.hasOwn(c,"mode")&&(c.mode!=="scalar"||c.fields?.length!==1))||
      ![c.name,c.link,c.sourceReference,c.targetReference].every(safe)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
-     new Set(c.fields).size!==c.fields.length||m.related!==undefined||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
-     !leaf(e)||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
+     new Set(c.fields).size!==c.fields.length||(m.related!==undefined&&!composed)||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
+     !(composed||leaf(e))||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
      link.fields.length!==3||link.fields.some(f=>!ordinaryField(f))||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
-     !pair(reads(ir,e))||!reads(ir,e).every(o=>signature(o.responseMapping.through)===signature(c))||
+     !pair(reads(ir,e))||!reads(ir,e).every(o=>signature(o.responseMapping.through)===signature(c)&&!!o.responseMapping.related===!!forward)||
      !pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||o.responseMapping.collection!==undefined||o.responseMapping.through!==undefined||!Array.isArray(o.responseMapping.fields))||
      reads(ir,link).length!==2||new Set(reads(ir,link).map(o=>o.behavior.kind)).size!==2||
      reads(ir,link).some(o=>o.capability==="public"||o.responseMapping!==undefined)||
@@ -158,11 +166,11 @@ export function relatedReadPlans(ir){
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity),targetKey=ident(target.publicIdentity);
   const item=c.mode==="scalar"?"t."+ident(c.fields[0]):objectSql(c.fields,"t");
   const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY t."+targetKey+"),'[]'::jsonb) FROM "+ident(link.name)+" j JOIN "+destination+" t ON j."+ident(b.name)+" = t."+targetKey+" WHERE j."+ident(a.name)+" = s."+key+")";
-  const projection=objectSql(m.fields,"s")+" || jsonb_build_object("+literal(c.name)+","+nested+")";
-  const from=" FROM "+source+" s";
+  const projection=(forward?.projection??objectSql(m.fields,"s"))+" || jsonb_build_object("+literal(c.name)+","+nested+")";
+  const from=forward?.join??(" FROM "+source+" s");
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
   if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
-  const filters=filterPlan(m,e,target,c,true);
+  const filters=filterPlan(m,e,target,c,true,forward);
   plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filters,target,undefined,c));
   edges.push({source:link.name,field:a.name,target:e.name},{source:link.name,field:b.name,target:target.name});
  }
