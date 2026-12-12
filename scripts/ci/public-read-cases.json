@@ -59,5 +59,11 @@
     "id": "s11-related-principal",
     "script": "experiments/five-system-holdout/s11-related-principal.mjs",
     "fixture": "examples/vnext/read-related-principal-s11/"
+  },
+  {
+    "id": "s12-read-nullable",
+    "script": "experiments/five-system-holdout/s12-read-nullable.mjs",
+    "fixture": "examples/vnext/read-nullable-s12/",
+    "test": "tests/vnext/read-nullable.test.mjs"
   }
 ]

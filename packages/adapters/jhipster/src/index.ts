@@ -58,6 +58,7 @@ export function emitJdl(ir: IrDocument): string {
 export function planJhipster(ir: IrDocument): AdapterDecision {
   const blockers: AdapterDecision["blockers"] = [];
   for (const entity of ir.entities) {
+    for(const field of entity.fields.filter(f=>f.required&&f.nullable))blockers.push({code:"REQUIRED_NULLABLE_FIELD_UNSUPPORTED",detail:entity.name+"."+field.name+" cannot be represented faithfully in JDL"});
     if(entity.referenceTogether) blockers.push({code:"COMPOUND_REFERENCE_UNSUPPORTED",detail:entity.name+" requires a compound referential invariant"});
     if(entity.maxCardinality!==undefined) blockers.push({code:"CARDINALITY_UNSUPPORTED",detail:entity.name+" requires a transactional cardinality invariant"});
     if(entity.nonOverlapping) blockers.push({code:"INTERVAL_INVARIANT_UNSUPPORTED",detail:entity.name+" requires a transactional interval exclusion constraint"});
@@ -106,7 +107,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   }
   return {
     adapter:"jhipster-spring",generatorVersion:"9.4.0",
-    canEmitJdl:true,fullContractSupported:blockers.length===0,blockers,
+    canEmitJdl:!blockers.some(b=>b.code==="REQUIRED_NULLABLE_FIELD_UNSUPPORTED"),fullContractSupported:blockers.length===0,blockers,
   };
 }
 
