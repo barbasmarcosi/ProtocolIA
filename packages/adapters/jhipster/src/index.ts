@@ -20,6 +20,7 @@ function identifier(value: string): string {
   return value;
 }
 function fieldToJdl(field: IrField): string {
+  if(field.serverTimestamp)throw new Error("JDL cannot express a server clock field: "+field.name);
   if (field.nullable && field.required) {
     throw new Error("JDL cannot express a required-but-nullable field: " + field.name);
   }
@@ -58,6 +59,7 @@ export function emitJdl(ir: IrDocument): string {
 export function planJhipster(ir: IrDocument): AdapterDecision {
   const blockers: AdapterDecision["blockers"] = [];
   for (const entity of ir.entities) {
+    for(const field of entity.fields.filter(f=>f.serverTimestamp))blockers.push({code:"SERVER_TIMESTAMP_UNSUPPORTED",detail:entity.name+"."+field.name+" requires database clock assignment"});
     for(const field of entity.fields.filter(f=>f.required&&f.nullable))blockers.push({code:"REQUIRED_NULLABLE_FIELD_UNSUPPORTED",detail:entity.name+"."+field.name+" cannot be represented faithfully in JDL"});
     if(entity.referenceTogether) blockers.push({code:"COMPOUND_REFERENCE_UNSUPPORTED",detail:entity.name+" requires a compound referential invariant"});
     if(entity.maxCardinality!==undefined) blockers.push({code:"CARDINALITY_UNSUPPORTED",detail:entity.name+" requires a transactional cardinality invariant"});
@@ -107,7 +109,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   }
   return {
     adapter:"jhipster-spring",generatorVersion:"9.4.0",
-    canEmitJdl:!blockers.some(b=>b.code==="REQUIRED_NULLABLE_FIELD_UNSUPPORTED"),fullContractSupported:blockers.length===0,blockers,
+    canEmitJdl:!blockers.some(b=>["REQUIRED_NULLABLE_FIELD_UNSUPPORTED","SERVER_TIMESTAMP_UNSUPPORTED"].includes(b.code)),fullContractSupported:blockers.length===0,blockers,
   };
 }
 

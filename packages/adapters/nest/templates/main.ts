@@ -12,7 +12,7 @@ import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhook
 import "reflect-metadata";
 import contract from "./manifest.json";
 
-type Field={name:string;column:string;portableTimestamp?:boolean;allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true;allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -134,7 +134,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
   if(!isRecord(body))throw new Problem(400,"Expected JSON object");
   if(Object.keys(body).some(key=>!writable.includes(key)))throw new Problem(400,"Unknown field");
   if(create)for(const f of e.fields)
-    if(f.required&&f.initial===undefined&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!Object.hasOwn(body,f.name))
+    if(f.required&&!f.serverTimestamp&&f.initial===undefined&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!Object.hasOwn(body,f.name))
       throw invalidField(f,"required");
   if(create)for(const f of e.fields){
     if(!f.requiredWhen||body[f.requiredWhen.field]!==f.requiredWhen.equals)continue;
@@ -1351,7 +1351,7 @@ class RuntimeService{
     const reconciled=spec.operations.find(x=>x.kind==="reconcileExact"&&x.entity===e.name)?.exactReconciliation;
     if(!isRecord(body)||e.fields.some(f=>f.fixedInitial&&Object.hasOwn(body,f.name)))
       throw new Problem(400,"Server-owned fixed field cannot be supplied");
-    const writable=e.fields.filter(f=>!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(f=>f.name);
+    const writable=e.fields.filter(f=>!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(f=>f.name);
     if(reconciled?.serverOnly&&
       (!isRecord(body)||[reconciled.openingField,reconciled.availableField]
         .some(name=>Object.hasOwn(body,name))))
@@ -1401,7 +1401,7 @@ class RuntimeService{
         input[reconciled.availableField]=value;
       }
     }
-    const persisted=e.fields.filter(f=>!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
+    const persisted=e.fields.filter(f=>!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
     const cols=persisted.map(f=>f.column);
     const params=persisted.map(f=>f.type==="utcDateTime"&&input[f.name]!=null?
       parseTimestamp(input[f.name]):input[f.name]??null);

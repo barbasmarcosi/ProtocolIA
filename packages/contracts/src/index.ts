@@ -25,6 +25,7 @@ export const $lib = createTypeSpecLibrary({
     uiPlaceholder: {description:"Presentation-only sample text, not a default or constraint"},
     initial: {description:"Initial immutable state for a finite-state field"},
     fixedInitial: {description:"Server-only immutable fixed string with database constraint"},
+    serverTimestamp: {description:"Database-assigned UTC millisecond instant on create"},
     computedSum: {description:"Read-only bounded sum of required integer fields"},
     computedProduct: {description:"Read-only exact decimal product of two required nonnegative fields"},
     computedRoundedProduct: {description:"Read-only rounded positive decimal product, explicit half_up mode"},
@@ -141,6 +142,10 @@ function initial(context: DecoratorContext, target: ModelProperty, value: string
 
 function fixedInitial(context: DecoratorContext, target: ModelProperty, value: string): void {
   context.program.stateMap($lib.stateKeys.fixedInitial).set(target,{value});
+}
+
+function serverTimestamp(context: DecoratorContext, target: ModelProperty): void {
+  context.program.stateMap($lib.stateKeys.serverTimestamp).set(target, {enabled:true});
 }
 
 function computedSum(context: DecoratorContext, target: ModelProperty, fields: string): void {
@@ -372,6 +377,7 @@ export const $decorators = {
     uiPlaceholder,
     initial,
     fixedInitial,
+    serverTimestamp,
     computedSum,
     computedProduct,
     computedRoundedProduct,

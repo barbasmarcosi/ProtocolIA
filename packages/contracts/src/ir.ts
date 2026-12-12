@@ -28,6 +28,8 @@ export interface IrField {
   initial?: string;
   /** Immutable, server-only string constant; checked in SQL and both HTTP adapters. */
   fixedInitial?: boolean;
+  /** Database clock on insert; excluded from client create payload. */
+  serverTimestamp?: true;
   computedSum?: string[];
   /** Database-generated exact product of two required source decimals. */
   computedProduct?: [string,string];

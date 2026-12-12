@@ -26,7 +26,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
-import {portableTimestampFields} from "../read-response.mjs";
+import {portableTimestampFields,serverTimestampDefault} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -530,7 +530,7 @@ export function generate(ir,spec,out){
           snake(f.computedDiscountedTotal.price)+" * "+snake(f.computedDiscountedTotal.quantity)+
           " * (100 - "+snake(f.computedDiscountedTotal.discount)+")) / 100, "+
           f.decimal.scale+")) STORED":"";
-      return "  "+col+" "+sqlType+generated+" "+checks.join(" ");
+      return "  "+col+" "+sqlType+generated+serverTimestampDefault(f)+" "+checks.join(" ");
     });
     const conditional=e.fields.filter(f=>f.requiredWhen).map(f=>{
       const col=snake(f.name),source=snake(f.requiredWhen.field);

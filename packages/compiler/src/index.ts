@@ -69,6 +69,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
+    ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:true as const}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
     ...(spec?{decimal:{precision:Number(spec.precision),scale:Number(spec.scale),
       ...(spec.min!==undefined?{min:String(spec.min)}:{}),
@@ -2506,6 +2507,28 @@ export function compileDomain(p: Program): IrDocument | undefined {
         http.parameters.body.type.kind === "Model" ?
         {request:http.parameters.body.type.name}:{}),
     });
+  }
+  // The initial clock profile is deliberately closed: ordinary public mapped
+  // read pairs, protected create/delete, no alternate mutation machinery.
+  for(const entity of entities){
+    const generated=entity.fields.filter(f=>f.serverTimestamp!==undefined);
+    if(!generated.length)continue;
+    const model=models.find(m=>m.name===entity.name)!;
+    const own=operations.filter(o=>o.entity===entity.name);
+    const create=own.filter(o=>o.behavior.kind==="create");
+    const reads=own.filter(o=>["get","listPage"].includes(o.behavior.kind));
+    const declaration=create.length===1?ops.find(o=>o.name===create[0].name):undefined;
+    const dto=declaration?.parameters.properties.get("input")?.type;
+    const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
+    if(generated.length>2||generated.some(f=>f.serverTimestamp!==true||f.type!=="utcDateTime"||!f.required||f.nullable||f.unique||f.name===entity.publicIdentity||Object.keys(f).some(k=>!permitted.includes(k)))||
+       operations.some(o=>!["get","listPage","create","delete","health"].includes(o.behavior.kind)||Object.keys(o.behavior).some(k=>k!=="kind"))||
+       Object.keys(entity).some(k=>!["name","publicIdentity","fields"].includes(k))||
+       create.length!==1||create[0].capability==="public"||create[0].method!=="POST"||dto?.kind!=="Model"||
+       generated.some(f=>dto?.kind==="Model"&&dto.properties.has(f.name))||
+       reads.length!==2||new Set(reads.map(o=>o.behavior.kind)).size!==2||
+       reads.some(o=>o.capability!=="public"||!o.responseMapping||generated.some(f=>!o.responseMapping!.fields.includes(f.name)))){
+      reject("invalid-server-timestamp",entity.name+" requires 1–2 required ordinary UTC clock fields, explicit public GET pair and protected CREATE DTO omitting generated fields",model);
+    }
   }
   // A partial unique index is only safe when a finite-state transition moves
   // into and out of the indexed state, and no patch/reassignment can mutate its

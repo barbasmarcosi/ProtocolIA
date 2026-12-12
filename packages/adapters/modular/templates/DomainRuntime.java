@@ -915,6 +915,9 @@ public class DomainRuntime {
     if(parsed.getYear()<1||utcYear<1||utcYear>9999)throw new IllegalArgumentException("Invalid date-time");
     return parsed;
   }
+  private static boolean serverTimestamp(Manifest.Entity e,Manifest.Field f){
+    return Manifest.SERVER_TIMESTAMP_FIELDS.contains(e.name()+"."+f.name());
+  }
   private static boolean portableTimestamp(Manifest.Entity e,Manifest.Field f){
     return Manifest.PORTABLE_TIMESTAMP_FIELDS.contains(e.name()+"."+f.name());
   }
@@ -924,7 +927,7 @@ public class DomainRuntime {
   private void validate(Manifest.Entity e, Map<String,Object> body, boolean create, Set<String> writable) {
     if (body == null || !writable.containsAll(body.keySet())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown input property");
     if (create) {
-      for (var f : e.fields()) if (f.required() && !f.computed() && !body.containsKey(f.name()) && f.initial()==null)
+      for (var f : e.fields()) if (f.required() && !serverTimestamp(e,f) && !f.computed() && !body.containsKey(f.name()) && f.initial()==null)
         throw new InvalidInputField(f.name(),"required");
     }
     if (create) for (var f : e.fields()) {
@@ -1211,7 +1214,7 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Missing create body");
     for(var field:e.fields())if(field.fixedInitial()&&body.containsKey(field.name()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Server-owned fixed field cannot be supplied");
-    Set<String> fields = e.fields().stream().filter(f -> !f.computed()).map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet());
+    Set<String> fields = e.fields().stream().filter(f -> !f.computed()&&!serverTimestamp(e,f)).map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet());
     var derivedReference=Manifest.DERIVED_REFERENCES.get(e.name());
     if(derivedReference!=null){
       if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(derivedReference.readCapability())))
@@ -1416,9 +1419,9 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Document detail limit reached");
     }
     var params = new MapSqlParameterSource();
-    for (var f : e.fields()) if (!f.computed()) params.addValue(f.name(), sqlValue(f, body.get(f.name())));
-    String names = e.fields().stream().filter(f -> !f.computed()).map(Manifest.Field::column).reduce((a,b)->a+","+b).orElseThrow();
-    String values = e.fields().stream().filter(f -> !f.computed()).map(f -> ":" + f.name()).reduce((a,b)->a+","+b).orElseThrow();
+    for (var f : e.fields()) if (!f.computed()&&!serverTimestamp(e,f)) params.addValue(f.name(), sqlValue(f, body.get(f.name())));
+    String names = e.fields().stream().filter(f -> !f.computed()&&!serverTimestamp(e,f)).map(Manifest.Field::column).reduce((a,b)->a+","+b).orElseThrow();
+    String values = e.fields().stream().filter(f -> !f.computed()&&!serverTimestamp(e,f)).map(f -> ":" + f.name()).reduce((a,b)->a+","+b).orElseThrow();
     String tenant=currentTenant(e);
     if(tenant!=null){
       // The tenant key is not in TypeSpec, body or API DTO.
