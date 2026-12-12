@@ -96,7 +96,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/ordered-replay.mjs",name:"ordered-replay.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/atomic-command.mjs",name:"atomic-command.mjs",direct:true,edges:[
       ['import {compileExactTable} from "./exact-table.mjs";',"exact-table.mjs"],
-      ['import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"],
+      ['import {compileIntegerBinary,compileIntegerConditional,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";',"integer-expression.mjs"],
       ['import {bindProjectionSum,planProjectionDataflow} from "./projection-dataflow.mjs";',"projection-dataflow.mjs"],
       ['import {bindIntegerAssignment} from "./integer-effect.mjs";',"integer-effect.mjs"],
       ['import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],

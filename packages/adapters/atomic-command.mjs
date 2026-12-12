@@ -1,6 +1,6 @@
 import {compileExactTable} from "./exact-table.mjs";
 import {compileOrderedReplayPair} from "./ordered-replay.mjs";
-import {compileIntegerBinary,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
+import {compileIntegerBinary,compileIntegerConditional,INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
 import {bindRowCreate,bindRowAssignment} from "./row-effect.mjs";
 import {planEffectOrder} from "./effect-composition.mjs";
@@ -182,7 +182,7 @@ export function compileAtomicCommand(spec){
  }
  let replayExpressions=false;
  let nodes=0;
- function expression(x,depth=0,allowProjection=false){
+ function expression(x,depth=0,allowProjection=false,allowConditional=false){
   if(depth>20||++nodes>256||!x||typeof x!=='object'||Array.isArray(x))throw Error('Expression bound');
   if(x.op==='param'){shape(x,['op','name']);const p=params.get(x.name);if(!p)throw Error('Unknown parameter');return p;}
   if(x.op==='field'){shape(x,['op','row','field']);const f=resources.get(x.row)?.fields.get(x.field);if(!f||(creating&&x.row===creation.anchor))throw Error('Unknown or uncreated field');return f;}
@@ -223,7 +223,14 @@ export function compileAtomicCommand(spec){
    projectionReads.push(source);
    return {type:'int',lo:BigInt(source.min),hi:BigInt(source.max),sql:'(SELECT COALESCE(sum((r->>'+text(c.name)+')::numeric),0) FROM jsonb_array_elements(projected_'+prior.index+') r)'};
   }
-  shape(x,['op','a','b']);const a=expression(x.a,depth+1,allowProjection),b=expression(x.b,depth+1,allowProjection);
+  if(x.op==='if'){
+   if(!allowConditional||!['atomic-command/v0','atomic-append/v0'].includes(spec.version))throw Error('Conditional effect profile');
+   shape(x,['op','condition','then','else']);shape(x.condition,['op','a','b']);
+   if(++nodes>256||depth>=19)throw Error('Conditional predicate bound');
+   const child=z=>expression(z,depth+2,false,true);
+   return compileIntegerConditional(x.condition.op,child(x.condition.a),child(x.condition.b),child(x.then),child(x.else));
+  }
+  shape(x,['op','a','b']);const a=expression(x.a,depth+1,allowProjection,allowConditional),b=expression(x.b,depth+1,allowProjection,allowConditional);
   return compileIntegerBinary(x.op,a,b);
  }
  // Boolean composition is deliberately bounded and opt-in to the ordinary
@@ -254,7 +261,7 @@ export function compileAtomicCommand(spec){
   if(!f||(f.id&&!creating)||effects.has(key)||(creating&&e.row!==creation.anchor))throw Error('Invalid or repeated effect');
   if(writtenFlow&&f.type!=='int')throw Error('Written result flow requires integer assignments');
   effectConsumer=writtenFlow?{row:e.row,after:new Set()}:null;
-  const x=expression(e.value);
+  const x=expression(e.value,0,false,true);
   const after=effectConsumer?[...effectConsumer.after].sort():[];
   effectConsumer=null;
   if(x.type!==f.type)throw Error('Effect type');
@@ -754,12 +761,18 @@ export function bindAtomicCommand(entities,spec,anchor){
  });
  if(targets.size!==rs.size-1)throw Error('Every secondary resource must be linked from anchor');
  const resolveField=(row,name)=>{const f=rs.get(row)?.fields.get(name);if(!f)throw Error('Unknown bound field');return f;};
- function expr(x,depth=0,allowWritten=false,allowFinal=false){
+ function expr(x,depth=0,allowWritten=false,allowFinal=false,allowConditional=false){
   if(depth>20||!x||typeof x!=='object'||Array.isArray(x))throw Error('Logical expression');
   if(x.op==='field'||(writtenFlow&&allowWritten&&x.op==='effect_result')||(allowFinal&&x.op==='final_field')){shape(x,['op','row','field']);return {...x,field:resolveField(x.row,x.field).name};}
   if(['param','integer','text'].includes(x.op)||(replaying&&['replay_value','replay_state'].includes(x.op))||(reporting&&x.op==='period_value'))return x;
   if(dependent&&x.op==='projection_sum'){shape(x,['op','collection','column']);if(!id(x.collection)||x.collection.length>19||!id(x.column))throw Error('Invalid projection sum');return {...x,collection:'pia_append_'+x.collection};}
-  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1,allowWritten,allowFinal),b:expr(x.b,depth+1,allowWritten,allowFinal)};
+  if(x.op==='if'){
+   if(!allowConditional||!['atomic-command/v1','atomic-command/v2'].includes(spec.version))throw Error('Conditional effect profile');
+   shape(x,['op','condition','then','else']);shape(x.condition,['op','a','b']);
+   const child=z=>expr(z,depth+2,false,false,true);
+   return {op:'if',condition:{op:x.condition.op,a:child(x.condition.a),b:child(x.condition.b)},then:child(x.then),else:child(x.else)};
+  }
+  shape(x,['op','a','b']);return {op:x.op,a:expr(x.a,depth+1,allowWritten,allowFinal,allowConditional),b:expr(x.b,depth+1,allowWritten,allowFinal,allowConditional)};
  }
  // Recursively bind only predicates, never arbitrary SQL or boolean-valued
  // mutation expressions. Engine-injected link guards remain separate conjuncts.
@@ -780,7 +793,7 @@ export function bindAtomicCommand(entities,spec,anchor){
  const effects=spec.effects.map(e=>{
   shape(e,['row','field','value']);const f=resolveField(e.row,e.field);
   if(f.type==='id'&&!creating)throw Error('Reference effect forbidden');
-  return {row:e.row,field:f.name,value:expr(e.value,0,writtenFlow)};
+  return {row:e.row,field:f.name,value:expr(e.value,0,writtenFlow,false,true)};
  });
  // Logical field names must already be portable for result properties. Do not
  // silently change a client's wire or accept two names for the same field.

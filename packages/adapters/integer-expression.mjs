@@ -30,6 +30,18 @@ export function compileIntegerBinary(op,a,b){
  const sql=op==="add"?A+"+"+B:op==="sub"?A+"-"+B:op==="min"?"least("+A+","+B+")":"greatest("+A+","+B+")";
  return {...bounds,sql};
 }
+/** Exact integer conditional; both branches are validated, even unreachable.
+ * Conservative union bounds; destination checks remain transactional.
+ */
+export function compileIntegerConditional(op,left,right,whenTrue,whenFalse){
+ const args=[left,right,whenTrue,whenFalse].map(range);
+ if(args.some(x=>typeof x.sql!=="string"||!x.sql))throw Error("Unbound conditional operand");
+ const comparison={eq:"=",ne:"<>",gte:">=",lte:"<="};
+ if(!Object.hasOwn(comparison,op))throw Error("Unknown conditional predicate");
+ const [l,r,y,n]=args,sql=x=>"("+x.sql+"::numeric)";
+ return {type:"int",lo:min(y.lo,n.lo),hi:max(y.hi,n.hi),
+  sql:"(CASE WHEN "+sql(l)+" "+comparison[op]+" "+sql(r)+" THEN "+sql(y)+" ELSE "+sql(n)+" END)"};
+}
 /** Existing guarded collection result: only these bound int32 locals.
  * The lower bound is refined by the mandatory supplied >= parent_value
  * precondition; a successful result is nonnegative and fits int32.
