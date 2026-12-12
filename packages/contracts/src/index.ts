@@ -61,6 +61,7 @@ export const $lib = createTypeSpecLibrary({
     behavior: {description:"ProtocolIA behavior contract metadata"},
     capability: {description:"ProtocolIA capability contract metadata"},
     queryFilter: {description:"Explicit typed HTTP query filter on an entity or one FK hop"},
+    readPrincipalMembership: {description:"Verified JWT principal membership of an explicitly counted relation"},
     readCount: {description:"Explicit public count of protected junction membership"},
     readThrough: {description:"Explicit bounded public junction projection"},
     readCollection: {description:"Explicit bounded reverse FK read collection"},
@@ -311,6 +312,10 @@ function capability(context: DecoratorContext, target: Operation, name: string):
 function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
   context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
 }
+function readPrincipalMembership(context: DecoratorContext, target: Operation, name: string, issuer: string): void {
+  context.program.stateMap($lib.stateKeys.readPrincipalMembership).set(target,{name,issuer});
+}
+
 function readCount(context: DecoratorContext, target: Operation, name: string, link: string, sourceReference: string, targetReference: string): void {
   context.program.stateMap($lib.stateKeys.readCount).set(target,{name,link,sourceReference,targetReference});
 }
@@ -403,6 +408,7 @@ export const $decorators = {
     behavior,
     capability,
     queryFilter,
+    readPrincipalMembership,
     readCount,
     readThrough,
     readCollection,

@@ -440,6 +440,17 @@ public class DomainRuntime {
             args.addValue("filter"+i,value,java.sql.Types.VARCHAR);
           }
         }
+        String principalIssuer=Manifest.PRINCIPAL_READ_ISSUERS.get(authorized.name());
+        if(principalIssuer!=null){
+          String principal=null;
+          if(user!=null){
+            if(!(user instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt)||!jwt.isAuthenticated()||
+               jwt.getToken().getIssuer()==null||!principalIssuer.equals(jwt.getToken().getIssuer().toString()))
+              throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+            principal=jwt.getToken().getSubject();
+          }
+          args.addValue("principal",principal,java.sql.Types.VARCHAR);
+        }
         var rows=jdbc.queryForList(relatedSql,args);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
