@@ -69,7 +69,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
-    ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:true as const}:{}),
+    ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
     ...(spec?{decimal:{precision:Number(spec.precision),scale:Number(spec.scale),
       ...(spec.min!==undefined?{min:String(spec.min)}:{}),
@@ -2508,8 +2508,26 @@ export function compileDomain(p: Program): IrDocument | undefined {
         {request:http.parameters.body.type.name}:{}),
     });
   }
-  // The initial clock profile is deliberately closed: ordinary public mapped
-  // read pairs, protected create/delete, no alternate mutation machinery.
+  // Clock lifecycle opts into only a closed, protected single-field patch.
+  const clockPatch=(o:IrOperation):boolean=>{
+    const e=entities.find(x=>x.name===o.entity),b=o.behavior;
+    if(b.kind!=="patchFields"||!e)return false;
+    const fields=e.fields.filter(f=>f.serverTimestamp!==undefined);
+    const f=e.fields.find(f=>f.name===b.field),create=operations.find(x=>x.entity===e.name&&x.behavior.kind==="create");
+    const reads=operations.filter(x=>x.entity===e.name&&["get","listPage"].includes(x.behavior.kind));
+    const patch=ops.find(x=>x.name===o.name),dto=patch?.parameters.properties.get("input")?.type;
+    const prop=dto?.kind==="Model"&&f?dto.properties.get(f.name):undefined,parsed=prop?field(p,prop):undefined;
+    return fields.length===2&&fields.filter(f=>f.serverTimestamp==="update").length===1&&fields.filter(f=>f.serverTimestamp===true).length===1&&
+      operations.filter(x=>x.entity===e.name&&x.behavior.kind==="patchFields").length===1&&
+      Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&!f.nullable&&!f.unique&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&f.serverTimestamp===undefined&&
+      f.name!==e.publicIdentity&&b.input===f.name&&
+      reads.length===2&&reads.every(x=>x.capability==="public"&&x.responseMapping?.fields.includes(f.name))&&
+      o.path===reads.find(x=>x.behavior.kind==="get")?.path&&o.method==="PATCH"&&o.capability!=="public"&&o.capability===create?.capability&&
+      [200,400,401,403,404].every(n=>o.statuses.includes(n))&&dto?.kind==="Model"&&dto.properties.size===1&&
+      !!parsed&&parsed.required&&!parsed.nullable&&parsed.type==="string"&&!parsed.pattern&&!parsed.choices&&parsed.minLength===f.minLength&&parsed.maxLength===f.maxLength;
+  };
+  const ordinaryClockOp=(o:IrOperation)=>clockPatch(o)||["get","listPage","create","delete","health"].includes(o.behavior.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
+  // Ordinary create-only clock contracts are unchanged.
   for(const entity of entities){
     const generated=entity.fields.filter(f=>f.serverTimestamp!==undefined);
     if(!generated.length)continue;
@@ -2520,8 +2538,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const declaration=create.length===1?ops.find(o=>o.name===create[0].name):undefined;
     const dto=declaration?.parameters.properties.get("input")?.type;
     const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
-    if(generated.length>2||generated.some(f=>f.serverTimestamp!==true||f.type!=="utcDateTime"||!f.required||f.nullable||f.unique||f.name===entity.publicIdentity||Object.keys(f).some(k=>!permitted.includes(k)))||
-       operations.some(o=>!["get","listPage","create","delete","health"].includes(o.behavior.kind)||Object.keys(o.behavior).some(k=>k!=="kind"))||
+    if(generated.length>2||generated.some(f=>(f.serverTimestamp!==true&&f.serverTimestamp!=="update")||f.type!=="utcDateTime"||!f.required||f.nullable||f.unique||f.name===entity.publicIdentity||Object.keys(f).some(k=>!permitted.includes(k)))||
+       operations.some(o=>!ordinaryClockOp(o))||
+       (generated.some(f=>f.serverTimestamp==="update")&&!own.some(clockPatch))||
        Object.keys(entity).some(k=>!["name","publicIdentity","fields"].includes(k))||
        create.length!==1||create[0].capability==="public"||create[0].method!=="POST"||dto?.kind!=="Model"||
        generated.some(f=>dto?.kind==="Model"&&dto.properties.has(f.name))||

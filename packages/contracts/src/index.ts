@@ -144,8 +144,8 @@ function fixedInitial(context: DecoratorContext, target: ModelProperty, value: s
   context.program.stateMap($lib.stateKeys.fixedInitial).set(target,{value});
 }
 
-function serverTimestamp(context: DecoratorContext, target: ModelProperty): void {
-  context.program.stateMap($lib.stateKeys.serverTimestamp).set(target, {enabled:true});
+function serverTimestamp(context: DecoratorContext, target: ModelProperty, mode?: string): void {
+  context.program.stateMap($lib.stateKeys.serverTimestamp).set(target, {mode:mode??"create"});
 }
 
 function computedSum(context: DecoratorContext, target: ModelProperty, fields: string): void {
