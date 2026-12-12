@@ -1,0 +1,63 @@
+[
+  {
+    "id": "s10-public-read",
+    "script": "experiments/five-system-holdout/s10-public-read.mjs",
+    "fixture": "examples/vnext/public-catalog-s10/",
+    "test": "tests/vnext/public-read.test.mjs"
+  },
+  {
+    "id": "s10-read-response",
+    "script": "experiments/five-system-holdout/s10-read-response.mjs",
+    "fixture": "examples/vnext/read-response-s10/",
+    "test": "tests/vnext/read-response.test.mjs"
+  },
+  {
+    "id": "s10-related-read",
+    "script": "experiments/five-system-holdout/s10-related-read.mjs",
+    "fixture": "examples/vnext/related-read-s10/",
+    "test": "tests/vnext/related-read.test.mjs"
+  },
+  {
+    "id": "s10-read-collection",
+    "script": "experiments/five-system-holdout/s10-read-collection.mjs",
+    "fixture": "examples/vnext/read-collection-s10/",
+    "test": "tests/vnext/read-collection.test.mjs"
+  },
+  {
+    "id": "s10-read-filters",
+    "script": "experiments/five-system-holdout/s10-read-filters.mjs",
+    "fixture": "examples/vnext/read-filters-s10/",
+    "test": "tests/vnext/read-filters.test.mjs"
+  },
+  {
+    "id": "s10-read-through",
+    "script": "experiments/five-system-holdout/s10-read-through.mjs",
+    "fixture": "examples/vnext/read-through-s10/",
+    "test": "tests/vnext/read-through.test.mjs"
+  },
+  {
+    "id": "s11-scalar-membership",
+    "script": "experiments/five-system-holdout/s11-scalar-membership.mjs",
+    "fixture": "examples/vnext/read-scalar-membership-s11/"
+  },
+  {
+    "id": "s11-composed-read",
+    "script": "experiments/five-system-holdout/s11-composed-read.mjs",
+    "fixture": "examples/vnext/read-composed-s11/"
+  },
+  {
+    "id": "s11-count-read",
+    "script": "experiments/five-system-holdout/s11-count-read.mjs",
+    "fixture": "examples/vnext/read-count-s11/"
+  },
+  {
+    "id": "s11-principal-read",
+    "script": "experiments/five-system-holdout/s11-principal-read.mjs",
+    "fixture": "examples/vnext/read-principal-s11/"
+  },
+  {
+    "id": "s11-related-principal",
+    "script": "experiments/five-system-holdout/s11-related-principal.mjs",
+    "fixture": "examples/vnext/read-related-principal-s11/"
+  }
+]
