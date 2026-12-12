@@ -217,6 +217,7 @@ class RuntimeService{
       this.migrationPool=managedPool({connectionString:migration.toString(),max:2});
     }else this.migrationPool=null;
     const routing=process.env.PROTOCOLIA_TENANT_SQL_ROUTING??"";
+    if(routing&&spec.operations.some(op=>op.capability==="public"&&op.kind!=="health"))throw Error("Public reads require ordinary SQL routing");
     if(!["","alpha-beta-v1","human-jwt-v1"].includes(routing))
       throw Error("Unsupported tenant SQL routing profile");
     this.tenantSqlEnabled=routing==="alpha-beta-v1";
@@ -2227,6 +2228,17 @@ class RuntimeService{
   }
   async dispatch(op:Operation,req:any,res:any):Promise<void>{
     try{
+      if(op.capability==="public"){
+        if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
+        if(req.headers.authorization!==undefined)await this.login(req);
+        const e=this.entities.get(op.entity);
+        if(!e||e.fields.some(f=>f.ownerManaged||f.readCapability||f.reference)||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
+          throw new Problem(403,"Invalid public entity");
+        if(op.kind==="get"&&Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
+        const data=op.kind==="get"?await this.row(e,req.params?.[e.publicIdentity]):await this.page(e,op,req.query??{});
+        res.setHeader("Cache-Control","no-store");
+        res.status(200).json(data);return;
+      }
       const session=await this.login(req);
       if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
       if(op.exactReverse&&!session.capabilities.includes(op.exactReverse.parentWriteCapability))

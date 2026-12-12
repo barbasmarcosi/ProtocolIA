@@ -1,0 +1,67 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {randomBytes,createHash} from 'node:crypto';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {resolve,join} from 'node:path';
+import {createServer} from 'node:net';
+const [outArg,reportArg]=process.argv.slice(2);
+assert.ok(outArg&&reportArg);
+const apps=resolve(outArg),reports=resolve(reportArg),candidate='examples/vnext/public-catalog-s10';
+mkdirSync(apps,{recursive:true});mkdirSync(reports,{recursive:true});
+const exec=(cmd,args,opts={})=>spawnSync(cmd,args,{encoding:'utf8',timeout:300000,maxBuffer:16*1024*1024,...opts});
+const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
+const report={scope:'Public and protected ordinary CRUD in one app; not RealWorld acceptance',results:[]};
+const save=()=>writeFileSync(join(reports,'s10-public-read.json'),JSON.stringify(report,null,2)+'\n');
+const port=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',bad);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?bad(e):ok(p));});});
+for(const target of ['nestjs','modular-spring']){
+ const root=join(apps,target),row={target,checks:[],fullRealWorldApproval:false};report.results.push(row);save();
+ const build=exec('npm',['run','app:build','--',candidate,'--target',target,'--out',root,'--passport']);
+ const log=(build.stdout??'')+'\n'+(build.stderr??'')+(build.error?'\n'+String(build.error):'');
+ writeFileSync(join(reports,'s10-public-'+target+'-build.log'),log);assert.equal(build.status,0,log.slice(-3000));
+ row.irSha256=hash(join(root,'protocolia-contract-ir.json'));
+ const portable=exec(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root});
+ assert.equal(portable.status,0,portable.stderr);
+ const project='pia_public_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-public-')),envFile=join(scratch,'env');
+ const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'catalog_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'catalog_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_HOST_PORT:String(await port())};
+ writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+ const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
+ const docker=(...args)=>{const p=exec('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:root,env:{...process.env,...env},timeout:600000});assert.equal(p.status,0,'Compose '+args[0]+' failed');return p.stdout.trim();};
+ const basic=role=>'Basic '+Buffer.from(env['PROTOCOLIA_'+role+'_USERNAME']+':'+env['PROTOCOLIA_'+role+'_PASSWORD']).toString('base64');
+ const call=async(method,path,status,auth='',body)=>{const r=await fetch(base+path,{method,headers:{...(auth?{authorization:auth}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});const raw=await r.text();assert.equal(r.status,status,method+' '+path+' '+raw.slice(0,200));return {data:r.ok&&raw?JSON.parse(raw):null,cache:r.headers.get('cache-control')};};
+ const ready=async()=>{for(let i=0;i<120;i++){try{if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000));}throw Error('Health not ready');};
+ const check=async(id,fn)=>{try{await fn();row.checks.push({id,status:'PASS'});}catch(e){row.checks.push({id,status:'FAIL',reason:String(e.message).slice(0,400)});throw e;}finally{save();}};
+ let started=false;
+ try{
+  started=true;docker('up','--detach','--build');await ready();
+  const manager=basic('MANAGER'),reader=basic('READER'),a={code:'A',title:'Published A'},b={code:'B',title:'Published B'},privateRecord={code:'A',title:'PRIVATE SENTINEL'};
+  await check('public_empty_page_and_protected_creation',async()=>{
+   assert.deepEqual((await call('GET','/api/catalog',200)).data,{items:[],total:0,limit:25,offset:0});
+   await call('POST','/api/catalog',401,'',a);await call('POST','/api/catalog',403,reader,a);
+   await call('POST','/api/catalog',201,manager,a);await call('POST','/api/catalog',201,manager,b);
+   await call('POST','/api/vault',201,manager,privateRecord);
+  });
+  await check('public_record_page_exact_shape_without_grant',async()=>{
+   for(const auth of ['',reader,manager]){
+    const r=await call('GET','/api/catalog/A',200,auth);assert.deepEqual(r.data,a);assert.match(r.cache,/no-store/);
+    const p=await call('GET','/api/catalog?limit=1&offset=1',200,auth);assert.deepEqual(p.data,{items:[b],total:2,limit:1,offset:1});
+   }
+   const session=(await call('GET','/api/_protocolia/me',200,manager)).data;
+   assert.ok(!session.capabilities.includes('public'));assert.ok(session.capabilities.includes('vault.read'));
+   await call('GET','/api/catalog/A',401,'Basic '+Buffer.from('bad:bad').toString('base64'));
+  });
+  await check('private_reads_and_mutations_remain_protected',async()=>{
+   await call('GET','/api/vault',401);await call('GET','/api/vault/A',401);
+   assert.deepEqual((await call('GET','/api/vault/A',200,reader)).data,privateRecord);
+   await call('DELETE','/api/catalog/A',401);await call('DELETE','/api/catalog/A',403,reader);
+   assert.deepEqual((await call('GET','/api/catalog/A',200)).data,a);
+  });
+  await check('bad_query_missing_and_restart',async()=>{
+   for(const path of ['/api/catalog?limit=0','/api/catalog?limit=51','/api/catalog?offset=-1','/api/catalog?tag=x','/api/catalog/A?tag=x'])await call('GET',path,400);
+   await call('GET','/api/catalog/unknown',404);
+   docker('restart','app');await ready();assert.deepEqual((await call('GET','/api/catalog/A',200)).data,a);await call('GET','/api/vault/A',401);
+  });
+  console.log('S10_PUBLIC_READ_PASS '+JSON.stringify(row));save();
+ }finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}
+}
+assert.equal(report.results[0].irSha256,report.results[1].irSha256,'Backend IR drift');

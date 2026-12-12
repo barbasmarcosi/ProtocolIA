@@ -27,6 +27,7 @@ import {compileDetailSums} from "../detail-sum.mjs";
 import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
+import {assertPublicReadProfile} from "../public-read.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -78,6 +79,7 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
+  assertPublicReadProfile(ir,openapi);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,openapi);
@@ -218,7 +220,7 @@ export function generate(ir, openapi, outDir) {
     const routeKey=op.method+" "+op.path;
     if(routes.has(routeKey))throw Error("Duplicate HTTP route: "+routeKey);
     routes.add(routeKey);
-    if(op.capability==="public" && op.behavior.kind!=="health") throw Error("Anonymous operations not supported in this A0 profile");
+    if(op.capability==="public" && !["health","get","listPage"].includes(op.behavior.kind)) throw Error("Unsupported anonymous operation");
     if(op.behavior.kind==="queryPage"){buildQueryPlan(ir,op);assertQueryOpenApi(openapi,op);}
     if(op.behavior.kind==="auditPage"){
       const history=ops.filter(x=>x.entity===bound.name&&x.behavior.audit?.length);
@@ -327,9 +329,9 @@ export function generate(ir, openapi, outDir) {
       throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
     const write=atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
-    if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||read==="public"||write==="public")
+    if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||write==="public")
       throw Error("Invalid capabilities on "+e.name);
-    if(!readCaps.includes(read))readCaps.push(read);
+    if(read!=="public"&&!readCaps.includes(read))readCaps.push(read);
     if(write&&!writeCaps.includes(write))writeCaps.push(write);
     if(atomic)for(const command of atomic.commands)if(!writeCaps.includes(command.capability))writeCaps.push(command.capability);
     const transitionAuthority=auditedTransitionAuthority(ir,e,read,write);
