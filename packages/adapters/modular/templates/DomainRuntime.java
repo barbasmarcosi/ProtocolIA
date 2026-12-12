@@ -419,7 +419,7 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(authorized.kind().equals("get")&&!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null);
-      return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
     }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
@@ -505,7 +505,26 @@ public class DomainRuntime {
     if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
       response.header("ETag","\""+number.intValue()+"\"");
-    return response.body(result);
+    return response.body(readResponse(matched,result));
+  }
+
+  private Map<String,Object> projectRead(Manifest.ReadResponse mapping,Object value){
+    if(!(value instanceof Map<?,?> row))throw new IllegalStateException("Invalid projected row");
+    var projected=new LinkedHashMap<String,Object>();
+    for(String key:mapping.fields()){
+      if(!row.containsKey(key))throw new IllegalStateException("Missing projected read field");
+      projected.put(key,row.get(key));
+    }
+    return projected;
+  }
+  private Object readResponse(Manifest.Op op,Object result){
+    var mapping=Manifest.READ_RESPONSES.get(op.name());
+    if(mapping==null)return result;
+    if(op.kind().equals("get"))return Map.of(mapping.envelope(),projectRead(mapping,result));
+    if(!op.kind().equals("listPage")||mapping.count()==null||!(result instanceof Map<?,?> page)||
+       !(page.get("items") instanceof List<?> items)||!(page.get("total") instanceof Number count))
+      throw new IllegalStateException("Invalid projected page");
+    return Map.of(mapping.envelope(),items.stream().map(item->projectRead(mapping,item)).toList(),mapping.count(),count);
   }
 
   private Object inbox(Manifest.Entity entity,Manifest.Op op,String id,Map<String,String> query,

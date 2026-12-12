@@ -1,4 +1,5 @@
-// Closed anonymous full-record read profile; no inferred public authority.
+import {assertReadResponseMappings} from './read-response.mjs';
+// Closed anonymous full-record or explicitly mapped read profile; no inferred public authority.
 // Public is an operation classification, never a grant in a user token.
 const ordinary=new Set(['create','get','listPage','delete','health']);
 const kinds=new Set(['get','listPage']);
@@ -32,6 +33,7 @@ function overlap(a,b){
  return x.length===y.length&&x.every((v,i)=>v.toLowerCase()===y[i].toLowerCase()||placeholder.test(v)||placeholder.test(y[i]));
 }
 export function assertPublicReadProfile(ir,api){
+ assertReadResponseMappings(ir,api);
  const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health');
  if(!publicOps.length)return;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
@@ -63,14 +65,16 @@ export function assertPublicReadProfile(ir,api){
    const params=ep.parameters??[];
    if(op.behavior.kind==='get'){
     if(params.length!==1||params[0].in!=='path'||params[0].name!==e.publicIdentity||params[0].required!==true)fail('identity parameter');
-    record(api,result,e);
+    if(!op.responseMapping)record(api,result,e);
    }else{
     if(params.length!==2||params.some(p=>p.in!=='query'||!['limit','offset'].includes(p.name))||
        new Set(params.map(p=>p.name)).size!==2)fail('page parameters');
-    const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
-    if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
-    record(api,items.items,e);
-    for(const p of ['total','limit','offset'])plainScalar(schema(api,props[p]),'integer');
+    if(!op.responseMapping){
+     const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
+     if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
+     record(api,items.items,e);
+     for(const p of ['total','limit','offset'])plainScalar(schema(api,props[p]),'integer');
+    }
    }
   }
  }

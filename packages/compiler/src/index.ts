@@ -519,6 +519,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
+    const readMeta=metadata(p,"readResponse",op);
+    let responseMapping:IrOperation["responseMapping"];
+    if(readMeta){
+      const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
+      const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
+      const envelope=readMeta.envelope,count=readMeta.count;
+      if(!["get","listPage"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
+         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))||
+         (kind==="get"?count!==undefined:!safe(count)||count===envelope)){
+        reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
+      }
+      responseMapping={envelope,fields,...(typeof count==="string"?{count}:{})};
+    }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
     // This intentionally accepts only an explicit, bounded string-integer wire contract.
@@ -2300,6 +2313,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     operations.push({
       name:op.name,entity:entity.name,method:http.verb.toUpperCase(),path:http.path,
+      ...(responseMapping?{responseMapping}:{}),
       ...(createIntegerBounds.length?{createIntegerBounds:createIntegerBounds.sort((a,b)=>a.field.localeCompare(b.field,"en"))}:{}),
       behavior:{kind:kind as Kind,...(f?{field:f}:{}),...(patchNames?{input:patchNames.join(",")}:input?{input}:{}),...(auditFields?{audit:auditFields}:{}),
         ...(queryFilters?{filters:queryFilters,sort:querySort}:{}),

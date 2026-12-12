@@ -487,6 +487,8 @@ export function generate(ir, openapi, outDir) {
     "  public static final FrozenReceipt FROZEN_RECEIPT="+(receiptPlan?"new FrozenReceipt("+[receiptPlan.wire.functionName,receiptPlan.wire.order,receiptPlan.wire.version,receiptPlan.wire.confirmation].map(j).join(",")+",List.of("+receiptPlan.wire.required.map(j).join(",")+"))":"null")+";",
     "  public record PricedDocument(String functionName,String scope,String tender,String rows,String catalogRef,String units,String catalogWrite,List<String> requiredRead,String expectedPrice) {}",
     "  public static final PricedDocument PRICED_DOCUMENT="+(priced?"new PricedDocument("+[priced.wire.functionName,priced.wire.scope,priced.wire.tender,priced.wire.rows,priced.wire.catalogRef,priced.wire.units,priced.wire.catalogWrite].map(j).join(",")+",List.of("+priced.wire.requiredRead.map(j).join(",")+"),"+j(priced.wire.expectedPrice)+")":"null")+";",
+    "  public record ReadResponse(String envelope,List<String> fields,String count) {}",
+    "  public static final java.util.Map<String,ReadResponse> READ_RESPONSES=java.util.Map.ofEntries("+ops.filter(op=>op.responseMapping).map(op=>{const m=op.responseMapping;return "java.util.Map.entry("+j(op.name)+",new ReadResponse("+j(m.envelope)+",List.of("+m.fields.map(j).join(",")+"),"+(m.count===undefined?"null":j(m.count))+"))";}).join(",")+");",
     "  public record Op(String name,String method,String path,String entity,String kind,String capability,String field,String input,int inputMin,int inputMax,int limitDefault,int limitMin,int limitMax,int offsetDefault,int offsetMax,String fromState,String toState,Reserve reserve,Reserve release,ExactDebit exactDebit,ExactReverse exactReverse,MoveUnits moveUnits,ReverseUnits reverseUnits,MoveBatch moveBatch,MoveBatch reverseBatch,CreateDetails createDetails,List<String> audit) {}",
     "  public static final List<String> READ_CAPABILITIES=List.of("+readCaps.map(j).join(",")+");",
     "  public static final List<String> WRITE_CAPABILITIES=List.of("+writeCaps.map(j).join(",")+");",
@@ -621,7 +623,8 @@ export function generate(ir, openapi, outDir) {
   copy("pom.xml","pom.xml");
   copy("src/main/resources/application.properties","application.properties");
   copy("src/main/resources/db/migration/V2__protocolia_bff_http_session.sql","BffHttpSessionSchema.sql");
-  const resources=entities.map(entity=>{
+  const apiOnlyResources=entities.filter(entity=>ops.some(op=>op.entity===entity.name&&op.responseMapping)).map(entity=>entity.name);
+  const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
     const chargeCreator=ops.find(x=>x.entity===entity.name&&
@@ -648,7 +651,7 @@ export function generate(ir, openapi, outDir) {
   };
   });
   write("src/main/resources/static/protocolia-ui.json",JSON.stringify({
-    ...resources[0], resources
+    ...resources[0], resources,...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",

@@ -354,7 +354,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
@@ -637,7 +637,8 @@ export function generate(ir,spec,out){
     copy("web/"+f,join(uiRoot,f));
   write("web/vite.config.mjs",'import {defineConfig} from "vite";\n'+
     'export default defineConfig({base:"/",build:{outDir:"../dist/static",emptyOutDir:false}});\n');
-  const resources=ir.entities.map(entity=>{
+  const apiOnlyResources=ir.entities.filter(entity=>ir.operations.some(op=>op.entity===entity.name&&op.responseMapping)).map(entity=>entity.name);
+  const resources=ir.entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ir.operations.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
     const chargeCreator=ir.operations.find(x=>x.entity===entity.name&&
@@ -663,7 +664,7 @@ export function generate(ir,spec,out){
         op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
       ]))};
   });
-  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources},null,2)+"\n");
+  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
   write("Dockerfile",[
     "FROM node:24-bookworm-slim","WORKDIR /app",
     "COPY package*.json ./","RUN npm ci --omit=dev",
