@@ -24,6 +24,10 @@ for(const target of ['nestjs','modular-spring']){
  writeFileSync(join(reports,'s10-tpcc-'+target+'-build.log'),log);row.buildExit=build.status;
  assert.equal(build.status,0,'Generated stock candidate blocked: '+log.slice(-1500));
  row.build='GENERATED';row.irSha256=hash(join(root,'protocolia-contract-ir.json'));save();
+ const portable=exec(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root});
+ assert.equal(portable.status,0,portable.stderr);assert.match(portable.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+ assert.equal(hash(join(root,'protocolia-passport-runtime/integer-expression.mjs')),hash('packages/adapters/integer-expression.mjs'));
+ row.passport='PASS_PORTABLE_INTEGRITY_ONLY';save();
  const project='pia_stock_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-stock-')),envFile=join(scratch,'env');
  const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'stock_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'stock_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_TEST_TENANT_MANAGER:'b1',PROTOCOLIA_TEST_TENANT_READER:'b1',PROTOCOLIA_HOST_PORT:String(await port())};
  writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
