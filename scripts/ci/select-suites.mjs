@@ -6,7 +6,7 @@ import {pathToFileURL} from 'node:url';
 // use the smallest existing real PostgreSQL witnesses.
 export const groups=['credit','workshop','security','provider','cocome','external','details','semantic','atomic','exact','replay'];
 const ranks={none:0,smoke:1,full:2};
-const standaloneResearch=new Set(['.github/workflows/research.yml','experiments/five-system-holdout/s9-baseline.mjs','experiments/five-system-holdout/s9-coffee-browser.mjs','experiments/five-system-holdout/s9-wolf-acceptance.mjs']);
+const standaloneResearch=new Set(['.github/workflows/research.yml','experiments/five-system-holdout/s9-baseline.mjs','experiments/five-system-holdout/s9-coffee-browser.mjs','experiments/five-system-holdout/s9-wolf-acceptance.mjs','experiments/five-system-holdout/s9-realworld-acceptance.mjs']);
 const nonExecutable=p=>standaloneResearch.has(p)||p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml']);
 const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
