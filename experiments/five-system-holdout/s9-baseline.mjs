@@ -11,9 +11,12 @@ assert.ok(!existsSync(apps),'Use a fresh generated output directory');
 mkdirSync(apps,{recursive:true});mkdirSync(reports,{recursive:true});
 const run=(cmd,args,timeout=180000)=>spawnSync(cmd,args,{encoding:'utf8',timeout,maxBuffer:32*1024*1024});
 function git(args){const r=run('git',args);assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
-const freezePaths=['packages','package.json','package-lock.json','examples/vnext','tests/vnext','experiments/five-system-holdout',':(exclude)experiments/five-system-holdout/s9-baseline.mjs',':(exclude)experiments/five-system-holdout/S9.md'];
+const freezePaths=['packages','package.json','package-lock.json','examples/vnext','tests/vnext','experiments/five-system-holdout',':(exclude)experiments/five-system-holdout/s9-baseline.mjs',':(exclude)experiments/five-system-holdout/S9.md',':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs'];
 assert.equal(git(['diff','--name-only',frozen,'HEAD','--',...freezePaths]),'');
 assert.equal(git(['diff','--name-only','HEAD','--',...freezePaths]),'');
+const java=run('java',['-version']);
+assert.equal(java.status,0,'Java toolchain unavailable');
+assert.match((java.stdout??'')+(java.stderr??''),/version "21(?:[."])/,'Java 21 required: infrastructure failure, no candidate scored');
 const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
 const cases=[
  {system:'coffee',candidate:'coffee-round1',scope:'full-api-candidate',completeTranslation:false,remaining:'7 frozen browser groups and source UI/stack deviations'},
@@ -35,8 +38,9 @@ for(const c of cases)for(const target of ['nestjs','modular-spring']){
  const logFile=c.candidate+'-'+target+'.log';writeFileSync(join(reports,logFile),log);
  const diagnostics=log.replace(/\x1b\[[0-9;]*m/g,'').split('\n').filter(x=>/error|unsupported|unsafe|invalid|required|missing|failed/i.test(x)).slice(-80);
  const generated=r.status===0&&existsSync(join(out,'protocolia-contract-ir.json'))&&existsSync(join(out,'protocolia-build.json'));
+ const infrastructure=!!r.error||/Java 21 is required|ENOSPC|EAI_AGAIN|ECONNRESET|Could not transfer artifact|Could not resolve dependencies|HTTP (?:429|503)/i.test(log);
  const row={...c,target,contractSha256:hash(root+'/contracts/main.tsp'),exit:r.status,elapsedMs:Date.now()-started,
- buildStatus:r.error?'INFRA_ERROR':generated?'GENERATED':r.status===0?'MISSING_OUTPUT':'BLOCKED_BUILD',
+ buildStatus:infrastructure?'INFRA_ERROR':generated?'GENERATED':r.status===0?'MISSING_OUTPUT':'BLOCKED_BUILD',
  diagnostics,logFile,externalAcceptance:'NOT_RUN',fullSystem:'NOT_APPROVED'};
  if(generated)row.irSha256=hash(join(out,'protocolia-contract-ir.json'));
  report.candidates.push(row);save();console.log('S9_BUILD '+JSON.stringify(row));
