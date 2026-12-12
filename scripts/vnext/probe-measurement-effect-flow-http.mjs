@@ -70,7 +70,7 @@ try {
   }
   const input=(command,delta,meter_id='M1',summary_id='A1',expected_source=3,expected_sink=0,revision_source=0,revision_sink=0)=>({command,delta:String(delta),meter_id,summary_id,expected_source:String(expected_source),expected_sink:String(expected_sink),revision_source:String(revision_source),revision_sink:String(revision_sink)});
   const execute=(body,status=200,credential=basic('MANAGER'),extra={})=>request('POST','/api/record-measurement',body,status,credential,extra);
-  sql("ALTER TABLE aggregate ALTER COLUMN operator SET DEFAULT 'cocome_manager'; ALTER TABLE aggregate ALTER COLUMN access_enabled SET DEFAULT 1; ALTER TABLE meter ALTER COLUMN access_enabled SET DEFAULT 1;");
+  sql("ALTER TABLE aggregate ALTER COLUMN operator SET DEFAULT 'cocome_manager'; ALTER TABLE aggregate ALTER COLUMN access_enabled SET DEFAULT 1; ALTER TABLE meter ALTER COLUMN access_enabled SET DEFAULT 1; ALTER TABLE aggregate ALTER COLUMN delegate SET DEFAULT 'nobody'; ALTER TABLE aggregate ALTER COLUMN blocked SET DEFAULT 0; ALTER TABLE aggregate ALTER COLUMN access_level SET DEFAULT 2; ALTER TABLE meter ALTER COLUMN access_level SET DEFAULT 0;");
   sql("INSERT INTO site(id,name) VALUES ('b1','Alpha'),('b2','Beta'); INSERT INTO aggregate(id,site,units,revision) VALUES ('A1','b1',0,0),('A2','b1',0,0),('A3','b2',0,0); INSERT INTO meter(id,site,summary,units,revision) VALUES ('M1','b1','A1',3,0),('M2','b2','A3',3,0); UPDATE aggregate SET operator='atomic_scoped' WHERE id='A3';");
   const snap=()=>sql("SELECT jsonb_build_object('meters',(SELECT jsonb_agg(t ORDER BY id) FROM meter t),'aggregates',(SELECT jsonb_agg(t ORDER BY id) FROM aggregate t),'outcomes',(SELECT COALESCE(jsonb_agg(t ORDER BY scope_key,command_key),'[]'::jsonb) FROM pia_atomic_command_outcome t))::text;");
   sql("INSERT INTO aggregate(id,site,units,revision,operator) VALUES ('AUTH-P','b1',0,0,'other_operator'); INSERT INTO meter(id,site,summary,units,revision) VALUES ('AUTH-C','b1','AUTH-P',3,0);");
@@ -177,9 +177,24 @@ try {
   assert.equal(snap(),preSum);
   await execute(input('SUM-EXACT',2,'M7','A8'));
   assert.equal(sql("SELECT sum(units) FROM meter WHERE site='b1' AND summary='A8'"),'15');
+  // Only the delegate matches; OR is satisfied through the child.
+  sql("INSERT INTO aggregate(id,site,units,revision,operator,delegate,access_level) VALUES ('COMPOSE-P','b1',0,0,'other_operator','cocome_manager',0); INSERT INTO meter(id,site,summary,units,revision,access_level) VALUES ('COMPOSE-C','b1','COMPOSE-P',3,0,2);");
+  const composed=input('COMPOSED',1,'COMPOSE-C','COMPOSE-P');
+  const composedResult=await execute(composed);
+  sql("UPDATE meter SET access_level=0 WHERE id='COMPOSE-C';");
+  const deniedOr=snap();await execute(composed,404);assert.equal(snap(),deniedOr);
+  sql("UPDATE aggregate SET access_level=2 WHERE id='COMPOSE-P';");
+  assert.deepEqual(await execute(composed),composedResult);
+  sql("UPDATE aggregate SET blocked=1 WHERE id='COMPOSE-P';");
+  const deniedNot=snap();await execute(composed,404);assert.equal(snap(),deniedNot);
+  sql("UPDATE aggregate SET blocked=0,delegate='nobody' WHERE id='COMPOSE-P';");
+  const deniedActor=snap();await execute(composed,404);assert.equal(snap(),deniedActor);
+  sql("UPDATE aggregate SET operator='cocome_manager' WHERE id='COMPOSE-P';");
+  assert.deepEqual(await execute(composed),composedResult);
+  assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='COMPOSED'"),'1');
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,relatedActor:true,stateAuthorization:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,relatedActor:true,stateAuthorization:true,composedAuthorization:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }

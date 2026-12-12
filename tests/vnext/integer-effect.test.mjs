@@ -318,3 +318,22 @@ test("state authorization uses stable typed persisted attributes before outcome 
  reject(x=>x.authorization.stateConditions.push(x.authorization.stateConditions[0]));
  reject(x=>x.effects.push({row:"source",field:"enabled",value:literal}));
 });
+
+test("composed authorization keeps actor alternatives and all validity checks outside state negation",()=>{
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},{name:"level",type:"int",min:"0",max:"3"},...(alias==="source"?[{name:"parent",type:"id"}]:[{name:"operator",type:"id"},{name:"delegate",type:"id"},{name:"blocked",type:"int",min:"0",max:"1"}])]}));
+ const literal={op:"integer",value:"1"};
+ const spec={version:"atomic-effect-flow/v1",name:"composed_auth",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],idempotency:{identity:"scope-command",equivalence:"actor-operation-payload",onRepeat:"replay",onFailure:"release"},authorization:{mode:"related-actor",bindings:[{row:"sink",field:"operator",alternatives:["delegate"]}],links:[{from:"source",field:"parent",to:"sink"}],statePolicy:{op:"and",args:[{op:"or",args:[{row:"sink",field:"level",op:"gte",value:"2"},{row:"source",field:"level",op:"gte",value:"2"}]},{op:"not",arg:{row:"sink",field:"blocked",op:"eq",value:"1"}}]}}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.includes('(r_sink."operator"=p_actor) OR (r_sink."delegate"=p_actor)'));
+ assert.ok(p.ddl.includes('NOT (r_sink."blocked" = (1::numeric))'));
+ assert.ok(p.ddl.indexOf('trunc((r_sink."blocked")::numeric)')<p.ddl.indexOf('NOT (r_sink."blocked" = (1::numeric))'));
+ assert.ok(p.ddl.indexOf('NOT (r_sink."blocked" = (1::numeric))')<p.ddl.indexOf("RETURN prior.result"));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.authorization.bindings[0].alternatives=["operator"]);
+ reject(x=>x.authorization.bindings[0].alternatives=["units"]);
+ reject(x=>x.authorization.statePolicy={op:"or",args:[]});
+ reject(x=>x.authorization.statePolicy={op:"not",arg:{row:"sink",field:"operator",op:"eq",value:"A"}});
+ reject(x=>x.authorization.statePolicy={op:"not",arg:{row:"sink",field:"units",op:"eq",value:"1"}});
+ reject(x=>{for(let i=0;i<8;i++)x.authorization.statePolicy={op:"not",arg:x.authorization.statePolicy};});
+ reject(x=>x.authorization.statePolicy={op:"and",args:Array.from({length:8},()=>({op:"or",args:Array.from({length:8},()=>({row:"sink",field:"level",op:"eq",value:"1"}))}))});
+});
