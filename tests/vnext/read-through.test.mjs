@@ -89,3 +89,30 @@ test("compose independently authorized to-one and junction predicates in one roo
   const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
  }
 });
+
+test("count publishes only exact bounded private membership, not identities",()=>{
+ const ir=candidate(),root=ir.entities[0];
+ ir.entities.push({name:"Member",publicIdentity:"code",fields:[field("code"),field("secret")]},
+ {name:"Favorite",publicIdentity:"code",fields:[field("code"),fk("entryCode","Entry"),fk("memberCode","Member")],uniqueTogether:["entryCode","memberCode"],maxCardinality:{maximum:1000000,scope:"entryCode"}});
+ for(const e of ["Member","Favorite"])for(const kind of ["get","listPage","create","delete"])ir.operations.push({name:e+kind,entity:e,method:kind==="create"?"POST":kind==="delete"?"DELETE":"GET",capability:e.toLowerCase()+(["get","listPage"].includes(kind)?".read":".write"),behavior:{kind},statuses:[201,400,401,403,409]});
+ for(const o of ir.operations.filter(o=>o.entity===root.name&&o.responseMapping))o.responseMapping.countRelation={name:"favoritesCount",link:"Favorite",sourceReference:"entryCode",targetReference:"memberCode"};
+ const p=relatedReadPlans(ir).plans.get("EntrylistPage").nest;
+ assert.match(p,/SELECT count\(\*\)::integer FROM "favorite" q WHERE q\."entry_code" = s\."code"/);
+ assert.doesNotMatch(p,/member_code|secret/);
+ assert.match(cardinalitySql(ir).join("\n"),/BETWEEN 0 AND 1000000/);
+ for(const mutate of [
+  i=>i.entities.at(-1).maxCardinality.maximum=1000001,
+  i=>delete i.entities.at(-1).uniqueTogether,
+  i=>i.operations.find(o=>o.name==="Memberget").capability="public",
+  i=>i.operations.find(o=>o.name==="Favoriteget").capability="public",
+  i=>i.operations[0].responseMapping.countRelation.name="tags",
+  i=>delete i.operations[1].responseMapping.countRelation
+ ]){
+  const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
+ }
+ for(const o of ir.operations.filter(o=>o.entity===root.name&&o.responseMapping)){delete o.responseMapping.through;delete o.responseMapping.filters;}
+ // Remove unrelated incoming edges: this direct plan can publish a count alone.
+ ir.entities=ir.entities.filter(e=>e.name!=="Link");
+ ir.operations=ir.operations.filter(o=>o.entity!=="Link");
+ assert.match(relatedReadPlans(ir).plans.get("Entryget").nest,/count\(\*\)::integer/);
+});

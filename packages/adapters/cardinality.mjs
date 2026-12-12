@@ -28,7 +28,10 @@ export function cardinalitySql(ir){
    const junction=childReads.every(o=>o.capability!=="public"&&!o.responseMapping)&&
      parentReads.every(o=>o.capability==="public"&&o.responseMapping?.through?.link===e.name&&o.responseMapping.through.sourceReference===rule.scope&&
        e.uniqueTogether?.length===2&&e.uniqueTogether.includes(rule.scope)&&e.uniqueTogether.includes(o.responseMapping.through.targetReference));
-   return rule?.maximum<=50&&parent&&childReads.length===2&&parentReads.length===2&&(direct||junction);
+   const counted=childReads.every(o=>o.capability!=="public"&&!o.responseMapping)&&
+     parentReads.every(o=>o.capability==="public"&&o.responseMapping?.countRelation?.link===e.name&&o.responseMapping.countRelation.sourceReference===rule.scope&&
+       e.uniqueTogether?.length===2&&e.uniqueTogether.includes(rule.scope)&&e.uniqueTogether.includes(o.responseMapping.countRelation.targetReference));
+   return parent&&childReads.length===2&&parentReads.length===2&&((rule?.maximum<=50&&(direct||junction))||(rule?.maximum<=1000000&&counted));
  })&&ops.every(o=>["create","get","listPage","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).length===1&&
    (o.capability!=="public"||o.behavior.kind==="health"||(["get","listPage"].includes(o.behavior.kind)&&o.responseMapping)));
  if(byName.size!==entities.length||tableNames.size!==entities.length||

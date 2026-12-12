@@ -519,8 +519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
-    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op);
-    if((relatedMeta||collectionMeta||throughMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op);
+    if((relatedMeta||collectionMeta||throughMeta||countMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -575,6 +575,22 @@ export function compileDomain(p: Program): IrDocument | undefined {
           reject("invalid-read-through",op.name+" requires bounded unique explicit junction and published destination fields",op);continue;
         }
         responseMapping.through={name,link,sourceReference,targetReference,fields:selected,...(mode==="scalar"?{mode}: {})};
+      }
+      if(countMeta){
+        const {name,link,sourceReference,targetReference}=countMeta;
+        const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
+        const target=entities.find(e=>e.name===dest?.reference?.target);
+        if(cap.name!=="public"||![name,link,sourceReference,targetReference].every(safe)||fields.includes(name)||
+           [responseMapping.related?.name,responseMapping.collection?.name,responseMapping.through?.name].includes(name)||
+           [responseMapping.collection?.child,responseMapping.through?.link].includes(link)||
+           !junction||!source||!dest||!target||target===entity||sourceReference===targetReference||
+           !source.required||source.nullable||!dest.required||dest.nullable||source.reference?.target!==entity.name||
+           source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
+           junction.uniqueTogether?.length!==2||!junction.uniqueTogether.includes(sourceReference)||!junction.uniqueTogether.includes(targetReference)||
+           junction.maxCardinality?.scope!==sourceReference||!Number.isInteger(junction.maxCardinality.maximum)||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>1000000){
+          reject("invalid-read-count",op.name+" requires explicit protected unique bounded junction count",op);continue;
+        }
+        responseMapping.countRelation={name,link,sourceReference,targetReference};
       }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
