@@ -1477,14 +1477,27 @@ jobs:
         run: git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
       - name: Verify S9 generator, contracts and original acceptance are frozen
         if: github.event.label.name == 'ci:five-system-s9'
-        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md'
+        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md' ':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs'
+      - uses: actions/setup-java@v4
+        if: github.event.label.name == 'ci:five-system-s9'
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
       - name: Frozen S9 build matrix (no acceptance inflation)
         if: github.event.label.name == 'ci:five-system-s9'
         run: |
           npm ci
           npm run build:vnext
           node experiments/five-system-holdout/s9-baseline.mjs "${RUNNER_TEMP}/s9-apps" "${RUNNER_TEMP}/five-system-reports"
+      - name: Inspect generated CoffeeMaker browser acceptance
+        if: github.event.label.name == 'ci:five-system-s9'
+        run: |
+          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
+          npx playwright install --with-deps chromium
+          node experiments/five-system-holdout/s9-coffee-browser.mjs "${RUNNER_TEMP}/s9-apps" "${RUNNER_TEMP}/five-system-reports"
       - name: Acquire public document hashes
+        if: always()
         run: python experiments/five-system-holdout/acquire_sources.py "${RUNNER_TEMP}/five-system-reports"
       - name: Fetch immutable external RealWorld specification and tests
         if: github.event.label.name != 'ci:five-system-s9'
