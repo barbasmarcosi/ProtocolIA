@@ -119,6 +119,7 @@ namespace ProtocolIA.Domain {
   extern dec behavior(target: Operation, kind: valueof string,
     entity: valueof string, field?: valueof string, input?: valueof string);
   // Explicit same-row projection; list mappings require a count key.
+  extern dec readThrough(target: Operation, name: valueof string, link: valueof string, sourceReference: valueof string, targetReference: valueof string, fields: valueof string);
   extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string);
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);

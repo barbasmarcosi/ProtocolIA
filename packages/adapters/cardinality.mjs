@@ -23,9 +23,12 @@ export function cardinalitySql(ir){
    const parent=byName.get(scope?.reference?.target);
    const childReads=ops.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
    const parentReads=ops.filter(o=>o.entity===parent?.name&&["get","listPage"].includes(o.behavior?.kind));
-   return rule?.maximum<=50&&parent&&childReads.length===2&&parentReads.length===2&&
-     childReads.every(o=>o.capability==="public"&&o.responseMapping?.related?.reference===rule.scope)&&
+   const direct=childReads.every(o=>o.capability==="public"&&o.responseMapping?.related?.reference===rule.scope)&&
      parentReads.every(o=>o.capability==="public"&&o.responseMapping?.collection?.child===e.name&&o.responseMapping.collection.reference===rule.scope);
+   const junction=childReads.every(o=>o.capability!=="public"&&!o.responseMapping)&&
+     parentReads.every(o=>o.capability==="public"&&o.responseMapping?.through?.link===e.name&&o.responseMapping.through.sourceReference===rule.scope&&
+       e.uniqueTogether?.length===2&&e.uniqueTogether.includes(rule.scope)&&e.uniqueTogether.includes(o.responseMapping.through.targetReference));
+   return rule?.maximum<=50&&parent&&childReads.length===2&&parentReads.length===2&&(direct||junction);
  })&&ops.every(o=>["create","get","listPage","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).length===1&&
    (o.capability!=="public"||o.behavior.kind==="health"||(["get","listPage"].includes(o.behavior.kind)&&o.responseMapping)));
  if(byName.size!==entities.length||tableNames.size!==entities.length||
@@ -74,7 +77,7 @@ export function cardinalitySql(ir){
    "ELSE UPDATE public."+table+" SET used=used-1 WHERE scope_key="+key("OLD")+" AND used>0; IF NOT FOUND THEN RAISE EXCEPTION 'Cardinality counter missing'; END IF; RETURN OLD; END IF; END; $pia$;");
   sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
   if(publicCollection&&rule.scope!==undefined)sql.push("CREATE INDEX "+table+"_scope_identity ON "+q(e.name)+" ("+q(rule.scope)+","+q(e.publicIdentity)+");");
-  const condition=[e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
+  const condition=[...new Set([e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope]),...(publicCollection?e.uniqueTogether??[]:[])])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
   sql.push("CREATE FUNCTION public."+guard+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality source cannot be truncated'; END IF; IF "+condition+" THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality identity and scope are immutable'; END IF; RETURN NEW; END; $pia$;");
   sql.push("CREATE TRIGGER "+guard+" BEFORE UPDATE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+guard+"();");
   sql.push("CREATE TRIGGER "+guard+"_truncate BEFORE TRUNCATE ON "+q(e.name)+" FOR EACH STATEMENT EXECUTE FUNCTION public."+guard+"();");
