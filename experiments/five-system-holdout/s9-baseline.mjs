@@ -11,7 +11,7 @@ assert.ok(!existsSync(apps),'Use a fresh generated output directory');
 mkdirSync(apps,{recursive:true});mkdirSync(reports,{recursive:true});
 const run=(cmd,args,timeout=180000)=>spawnSync(cmd,args,{encoding:'utf8',timeout,maxBuffer:32*1024*1024});
 function git(args){const r=run('git',args);assert.equal(r.status,0,r.stderr);return r.stdout.trim();}
-const freezePaths=['packages','package.json','package-lock.json','examples/vnext','tests/vnext','experiments/five-system-holdout',':(exclude)experiments/five-system-holdout/s9-baseline.mjs',':(exclude)experiments/five-system-holdout/S9.md',':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs'];
+const freezePaths=['packages','package.json','package-lock.json','examples/vnext','tests/vnext','experiments/five-system-holdout',':(exclude)experiments/five-system-holdout/s9-baseline.mjs',':(exclude)experiments/five-system-holdout/S9.md',':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs',':(exclude)experiments/five-system-holdout/s9-wolf-acceptance.mjs'];
 assert.equal(git(['diff','--name-only',frozen,'HEAD','--',...freezePaths]),'');
 assert.equal(git(['diff','--name-only','HEAD','--',...freezePaths]),'');
 const java=run('java',['-version']);
