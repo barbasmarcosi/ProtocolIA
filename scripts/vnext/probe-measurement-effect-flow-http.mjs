@@ -192,9 +192,32 @@ try {
   sql("UPDATE aggregate SET operator='cocome_manager' WHERE id='COMPOSE-P';");
   assert.deepEqual(await execute(composed),composedResult);
   assert.equal(sql("SELECT count(*) FROM pia_atomic_command_outcome WHERE command_key='COMPOSED'"),'1');
+  // Contextual visibility must apply to get, count and every page.
+  sql("INSERT INTO aggregate(id,site,units,revision,operator) VALUES ('HIDDEN-P','b1',0,0,'other_operator'),('ORPHAN-P','b1',0,0,'cocome_manager'); INSERT INTO meter(id,site,summary,units,revision) VALUES ('HIDDEN-C','b1','HIDDEN-P',1,0);");
+  await request('GET','/api/meters/HIDDEN-C',undefined,404);
+  await request('GET','/api/aggregates/HIDDEN-P',undefined,404);
+  await request('GET','/api/aggregates/ORPHAN-P',undefined,404);
+  const allMeters=await request('GET','/api/meters?limit=50&offset=0',undefined,200);
+  assert.equal(allMeters.total,allMeters.items.length);
+  assert.ok(!allMeters.items.some(x=>['HIDDEN-C','M2','STATE-C','STATE-M'].includes(x.id)));
+  const first=await request('GET','/api/meters?limit=1&offset=0',undefined,200);
+  assert.equal(first.total,allMeters.total);assert.deepEqual(first.items,allMeters.items.slice(0,1));
+  const empty=await request('GET','/api/meters?limit=1&offset=1000000',undefined,200);
+  assert.equal(empty.total,allMeters.total);assert.deepEqual(empty.items,[]);
+  const allParents=await request('GET','/api/aggregates?limit=50&offset=0',undefined,200);
+  assert.equal(allParents.total,allParents.items.length);
+  assert.ok(!allParents.items.some(x=>['HIDDEN-P','ORPHAN-P','A3'].includes(x.id)));
+  const scopedMeters=await request('GET','/api/meters?limit=50&offset=0',undefined,200,basic('SCOPED'));
+  assert.deepEqual(scopedMeters.items.map(x=>x.id),['M2']);assert.equal(scopedMeters.total,1);
+  sql("UPDATE aggregate SET blocked=1 WHERE id='A1';");
+  await request('GET','/api/meters/M1',undefined,404);
+  await request('GET','/api/aggregates/A1',undefined,404);
+  const revokedPage=await request('GET','/api/meters?limit=50&offset=0',undefined,200);
+  assert.equal(revokedPage.total,allMeters.total-1);
+  sql("UPDATE aggregate SET blocked=0 WHERE id='A1';");
   const verify=spawnSync(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root,encoding:'utf8'});
   assert.equal(verify.status,0,verify.stderr);assert.match(verify.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
-  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,relatedActor:true,stateAuthorization:true,composedAuthorization:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
+  console.log('WRITTEN_EFFECT_GENERATED_HTTP_PASS '+JSON.stringify({target:process.argv[3],scope:true,link:true,lateRollback:true,postconditionRollback:true,compareStateRaceWinners:1,monotonicRevisionABA:true,revisionExhaustion:true,declaredIdempotency:true,contextualActor:true,relatedActor:true,stateAuthorization:true,composedAuthorization:true,contextualReads:true,replayReauthorization:true,collectionInvariant:true,failedKeyRelease:true,crossScopeIdentity:true,concurrentRetries:4,restart:true,passport:true}));
 } finally {
   try { if(started)docker('down','--volumes','--remove-orphans'); }
   finally { rmSync(scratch,{recursive:true,force:true}); }
