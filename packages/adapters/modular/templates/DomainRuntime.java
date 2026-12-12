@@ -866,7 +866,7 @@ public class DomainRuntime {
         continue;
       }
       if (f.type().equals("string")) {
-        if (!(v instanceof String s) || s.isBlank() ||
+        if (!(v instanceof String s) || (s.isBlank()&&!(f.allowEmptyText()&&s.isEmpty())) ||
             (f.minLength()!=null && s.length() < f.minLength()) ||
             (f.maxLength()!=null && s.length() > f.maxLength()) ||
              (f.pattern()!=null && !Pattern.matches(f.pattern(),s)))

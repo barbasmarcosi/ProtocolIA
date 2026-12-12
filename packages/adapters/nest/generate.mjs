@@ -26,6 +26,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
+import {allowsEmptyText} from "../empty-text.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
 import {batchIncrementPlans} from "../batch-increment.mjs";
@@ -499,7 +500,7 @@ export function generate(ir,spec,out){
         f.required&&!f.nullable?"NOT NULL":"",
         f.unique&&f.name!==e.publicIdentity?"UNIQUE":"",
         f.type==="string"&&f.minLength!==undefined?"CHECK (char_length("+col+") >= "+f.minLength+")":"",
-        f.type==="string"&&f.required&&!f.nullable?"CHECK (char_length(btrim("+col+")) > 0)":"",
+        f.type==="string"&&f.required&&!f.nullable?"CHECK ("+(allowsEmptyText(e,f)?col+" = '' OR ":"")+"char_length(btrim("+col+")) > 0)":"",
         f.pattern!==undefined?"CHECK ("+col+" ~ '"+YEAR_MONTH_PATTERN+"')":"",
         f.choices?.length?"CHECK ("+col+" IN ("+f.choices.map(c=>"'"+c.value+"'").join(",")+"))":"",
         f.min!==undefined?"CHECK ("+col+">="+f.min+")":"",
@@ -593,7 +594,7 @@ export function generate(ir,spec,out){
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
-    fields:e.fields.map(f=>({...f,column:snake(f.name)}))})),
+    fields:e.fields.map(f=>({...f,column:snake(f.name),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{})}))})),
     operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
     hasOverdueRules:overdueRules.length>0,

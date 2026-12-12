@@ -1746,6 +1746,8 @@ jobs:
           npm run app:build -- examples/vnext/wolf-shared-interval --target ${{ matrix.target }} --out "${RUNNER_TEMP}/shared" --passport
       - name: Verify cross-entity and multi-member exclusion on real generated API
         run: node experiments/five-system-holdout/probe-shared-interval.mjs "${RUNNER_TEMP}/shared" ${{ matrix.target }}
+      - name: Verify explicitly empty text and unchanged identity restrictions
+        run: node experiments/five-system-holdout/s10-empty-text.mjs "${RUNNER_TEMP}/shared" ${{ matrix.target }}
 
   cardinality:
     if: ${{ inputs.suite == 'cardinality' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:cardinality') }}
