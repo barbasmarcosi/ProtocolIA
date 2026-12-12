@@ -4,7 +4,7 @@ const block=c=>/[A-Z]/.test(c)?'upper':/[a-z]/.test(c)?'lower':'digit';
 function bounds(pattern){
  if(typeof pattern!=='string'||pattern.length<3||pattern.length>512||
     pattern[0]!=='^'||pattern.at(-1)!=='$'||/[^\x20-\x7e]/.test(pattern))throw Error('Portable pattern anchors or length');
- let i=1,atoms=0,options=0,optional=0;
+ let i=1,atoms=0,options=0,optional=0,groups=0;
  const end=pattern.length-1;
  function atom(inGroup){
   if(++atoms>128)throw Error('Portable pattern complexity');
@@ -24,6 +24,7 @@ function bounds(pattern){
    }
    if(!count||pattern[i++]!==']')throw Error('Portable class shape');
   }else if(ch==='('&&!inGroup){
+   if(++groups>1)throw Error('Only one group is admitted');
    group=true;const arms=[];
    do{
     if(++options>64)throw Error('Portable alternative bound');
@@ -61,6 +62,8 @@ function bounds(pattern){
 export function supportsDomainPattern(field){
  if(!field||field.type!=='string'||!Number.isInteger(field.minLength)||!Number.isInteger(field.maxLength)||
     field.minLength<1||field.maxLength>255||field.minLength>field.maxLength)return false;
+ // A calendar input must not silently become a syntactic two-digit month.
+ if(field.uiControl==='month'&&field.pattern!=='^[0-9]{4}-(0[1-9]|1[0-2])$')return false;
  try{
   const {lo,hi}=bounds(field.pattern);
   return lo===field.minLength&&(hi===Infinity||hi===field.maxLength);
