@@ -24,9 +24,23 @@ function scalar(api,s,type){
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
 }
+// Required nullable text must be exactly a string/null union, not an optional
+// property, arbitrary union, or unconstrained schema. TypeSpec OpenAPI 3.1
+// may emit a type array or an explicit two-branch anyOf.
+export function assertProjectedScalar(api,s,field){
+ if(!field?.nullable){scalar(api,s,field?.type==="int32"?"integer":"string");return;}
+ if(field.type!=="string"||!field.required||field.reference||field.unique)fail("nullable scalar profile");
+ const v=resolve(api,s),meta=["description","title","examples","example"];
+ const keysAllowed=(x,keys)=>x&&Object.keys(x).every(k=>keys.includes(k)||meta.includes(k));
+ if(Array.isArray(v?.type)&&v.type.length===2&&v.type.includes("string")&&v.type.includes("null")&&keysAllowed(v,["type"]))return;
+ if(Array.isArray(v?.anyOf)&&v.anyOf.length===2&&keysAllowed(v,["anyOf"])&&
+    v.anyOf.every(x=>keysAllowed(x,["type"]))&&v.anyOf.some(x=>x.type==="string")&&v.anyOf.some(x=>x.type==="null"))return;
+ if(v?.type==="string"&&v.nullable===true&&keysAllowed(v,["type","nullable"])&&String(api?.openapi??"").startsWith("3.0."))return;
+ fail("required nullable string wire shape");
+}
 // Validate graph authority before any adapter may relax isolation. A target
 // field must be independently published by both of its ordinary GETs.
-const ordinaryField=f=>["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&
+export const ordinaryField=f=>["string","int32"].includes(f.type)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&!f.ownerManaged&&!f.readCapability&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k));
 const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
@@ -82,7 +96,7 @@ export function relatedReadPlans(ir){
   const e=ir.entities.find(x=>x.name===op.entity),link=ir.entities.find(x=>x.name===c?.link);
   const a=link?.fields.find(f=>f.name===c?.sourceReference),b=link?.fields.find(f=>f.name===c?.targetReference);
   const target=ir.entities.find(x=>x.name===b?.reference?.target),rule=link?.maxCardinality;
-  const fk=f=>f&&ordinaryField(f)&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
+  const fk=f=>f&&ordinaryField(f)&&!f.nullable&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
   const sig=x=>JSON.stringify([x?.name,x?.link,x?.sourceReference,x?.targetReference]);
   const privateCrud=x=>{const ops=ir.operations.filter(o=>o.entity===x.name);return ops.length===4&&new Set(ops.map(o=>o.behavior?.kind)).size===4&&ops.every(o=>["get","listPage","create","delete"].includes(o.behavior?.kind)&&typeof o.capability==="string"&&o.capability!=="public"&&!o.responseMapping&&Object.keys(o.behavior).length===1);};
   if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).sort().join(",")!=="link,name,sourceReference,targetReference"||
@@ -91,7 +105,7 @@ export function relatedReadPlans(ir){
      [m.collection?.child,m.through?.link].includes(c.link)||!link||!ordinaryEntity(target)||target.maxCardinality!==undefined||target.fields.some(f=>f.reference)||
      e===target||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
-     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f))||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
+     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable)||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>1000000||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
@@ -128,7 +142,7 @@ export function relatedReadPlans(ir){
      (own(r,"principalField")&&(!safe(r.principalField)||r.fields?.includes(r.principalField)))||
      !safe(r.name)||!safe(r.reference)||!Array.isArray(r.fields)||r.fields.length<1||r.fields.length>16||
      new Set(r.fields).size!==r.fields.length||!Array.isArray(m.fields)||m.fields.includes(r.name)||
-     !ordinaryEntity(e)||!ordinaryEntity(target)||e===target||!fk||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
+     !ordinaryEntity(e)||!ordinaryEntity(target)||e===target||!fk||fk.nullable||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
      e.fields.filter(f=>f.reference).length!==1||target.fields.some(f=>f.reference)||
      !pair(reads(ir,e))||!reads(ir,e).every(o=>o.responseMapping.related?.reference===r.reference)||
      !pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||!Array.isArray(o.responseMapping.fields))||
@@ -172,12 +186,12 @@ export function relatedReadPlans(ir){
      !safe(c.name)||!safe(c.child)||!safe(c.reference)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
      new Set(c.fields).size!==c.fields.length||m.related!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
      !ordinaryEntity(e)||!ordinaryEntity(child)||e===child||e.maxCardinality!==undefined||e.fields.some(f=>f.reference)||
-     !fk||fk.type!=="string"||fk.unique||fk.reference?.target!==e.name||fk.reference.onDelete!=="restrict"||
+     !fk||fk.nullable||fk.type!=="string"||fk.unique||fk.reference?.target!==e.name||fk.reference.onDelete!=="restrict"||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==c.reference||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50||
      !edges.some(x=>x.source===child.name&&x.field===fk.name&&x.target===e.name)||
      !pair(reads(ir,e))||!reads(ir,e).every(o=>o.responseMapping.collection?.child===child.name&&o.responseMapping.collection?.reference===fk.name)||
      !pair(reads(ir,child))||reads(ir,child).some(o=>o.responseMapping.collection!==undefined||!Array.isArray(o.responseMapping.fields))||
-     c.fields.some(n=>!safe(n)||!child.fields.some(f=>f.name===n&&!f.reference)||!reads(ir,child).every(o=>o.responseMapping.fields.includes(n))))fail("collection authority or cardinality");
+     c.fields.some(n=>!safe(n)||!child.fields.some(f=>f.name===n&&!f.reference&&!f.nullable)||!reads(ir,child).every(o=>o.responseMapping.fields.includes(n))))fail("collection authority or cardinality");
   if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("collection response binding");
@@ -198,7 +212,7 @@ export function relatedReadPlans(ir){
   const e=ir.entities.find(x=>x.name===op.entity),link=ir.entities.find(x=>x.name===c?.link);
   const a=link?.fields.find(f=>f.name===c?.sourceReference),b=link?.fields.find(f=>f.name===c?.targetReference);
   const target=ir.entities.find(x=>x.name===b?.reference?.target),rule=link?.maxCardinality;
-  const fk=f=>f&&ordinaryField(f)&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
+  const fk=f=>f&&ordinaryField(f)&&!f.nullable&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
   const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference,x?.mode??null,...(x?.mode==="scalar"?x.fields??[]:[])]);
   const leaf=x=>ordinaryEntity(x)&&x.maxCardinality===undefined&&x.fields.every(f=>!f.reference);
   const forward=forwardPlans.get(op.name);
@@ -209,7 +223,7 @@ export function relatedReadPlans(ir){
      new Set(c.fields).size!==c.fields.length||(m.related!==undefined&&!composed)||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
      !(composed||leaf(e))||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
-     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f))||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
+     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable)||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
@@ -218,7 +232,7 @@ export function relatedReadPlans(ir){
      reads(ir,link).length!==2||new Set(reads(ir,link).map(o=>o.behavior.kind)).size!==2||
      reads(ir,link).some(o=>o.capability==="public"||o.responseMapping!==undefined)||
      ir.operations.some(o=>o.entity===link.name&&(!["get","listPage","create","delete"].includes(o.behavior?.kind)||o.capability==="public"))||
-     c.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("junction authority or cardinality");
+     c.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference&&!f.nullable)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("junction authority or cardinality");
   if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("junction response binding");
@@ -293,8 +307,7 @@ export function assertReadResponseMappings(ir,api){
      !e||Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!["get","listPage","create","delete","health"].includes(x.behavior?.kind)||
        Object.keys(x.behavior).some(k=>k!=="kind")||/\.(tenant|checked)$/.test(x.capability??""))||
-     e.fields.some(f=>!["string","int32"].includes(f.type)||!f.required||f.nullable||f.ownerManaged||f.readCapability||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))||
-       Object.keys(f).some(k=>!["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k)))||
+     e.fields.some(f=>!ordinaryField(f)||(f.nullable&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
   const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
@@ -316,12 +329,12 @@ export function assertReadResponseMappings(ir,api){
   const fields=shape(api,record,[...m.fields,...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
-  for(const n of m.fields)scalar(api,fields[n],e.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+  for(const n of m.fields)assertProjectedScalar(api,fields[n],e.fields.find(f=>f.name===n));
   if(m.related){
    const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
    const nested=shape(api,fields[m.related.name],[...m.related.fields,...(m.related.principalField?[m.related.principalField]:[])]);
    if(m.related.principalField)scalar(api,nested[m.related.principalField],"boolean");
-   for(const n of m.related.fields)scalar(api,nested[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+   for(const n of m.related.fields)assertProjectedScalar(api,nested[n],target.fields.find(f=>f.name===n));
   }
   if(m.collection){
    const c=m.collection,child=ir.entities.find(x=>x.name===c.child),arr=resolve(api,fields[c.name]);

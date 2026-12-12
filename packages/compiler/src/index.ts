@@ -527,7 +527,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
       if(!["get","listPage"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
-         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))||
+         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))||
          (kind==="get"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
       }
@@ -540,7 +540,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(cap.name!=="public"||!safe(name)||!safe(reference)||fields.includes(name)||!fk||!fk.required||fk.nullable||
            (principalField!==undefined&&(!safe(principalField)||relatedFields.includes(principalField)))||
            fk.reference?.onDelete!=="restrict"||!target||target===entity||relatedFields.length<1||relatedFields.length>16||
-           new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
+           new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
           reject("invalid-read-related",op.name+" requires explicit public one-hop restricted reference projection",op);continue;
         }
         responseMapping.related={name,reference,fields:relatedFields,...(typeof principalField==="string"?{principalField}:{})};
