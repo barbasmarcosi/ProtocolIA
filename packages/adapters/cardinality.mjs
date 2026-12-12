@@ -73,6 +73,7 @@ export function cardinalitySql(ir){
    "IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Cardinality limit reached'; END IF; RETURN NEW; "+
    "ELSE UPDATE public."+table+" SET used=used-1 WHERE scope_key="+key("OLD")+" AND used>0; IF NOT FOUND THEN RAISE EXCEPTION 'Cardinality counter missing'; END IF; RETURN OLD; END IF; END; $pia$;");
   sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
+  if(publicCollection&&rule.scope!==undefined)sql.push("CREATE INDEX "+table+"_scope_identity ON "+q(e.name)+" ("+q(rule.scope)+","+q(e.publicIdentity)+");");
   const condition=[e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
   sql.push("CREATE FUNCTION public."+guard+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality source cannot be truncated'; END IF; IF "+condition+" THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality identity and scope are immutable'; END IF; RETURN NEW; END; $pia$;");
   sql.push("CREATE TRIGGER "+guard+" BEFORE UPDATE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+guard+"();");

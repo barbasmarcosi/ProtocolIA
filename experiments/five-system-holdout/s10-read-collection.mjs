@@ -74,7 +74,14 @@ for(const target of ['nestjs','modular-spring']){
   });
   await check('complete_collection_cardinality_and_scope',async()=>{
    const put=(code,title)=>call('POST','/api/catalog',201,manager,{code,title,authorCode:'AU1'});
-   await put('C','Published C');await put('D','Published D');
+   await put('C','Published C');
+   const competing=await Promise.all(['D','F'].map(async code=>{
+    const response=await fetch(base+'/api/catalog',{method:'POST',headers:{authorization:manager,'content-type':'application/json'},body:JSON.stringify({code,title:'Published '+code,authorCode:'AU1'}),signal:AbortSignal.timeout(10000)});
+    await response.text();return {code,status:response.status};
+   }));
+   assert.deepEqual(competing.map(x=>x.status).sort(),[201,409]);
+   const winner=competing.find(x=>x.status===201).code;
+   if(winner!=='D'){await call('DELETE','/api/catalog/F',204,manager);await put('D','Published D');}
    await call('POST','/api/catalog',409,manager,{code:'E',title:'Rejected E',authorCode:'AU1'});
    assert.deepEqual((await call('GET','/api/authors/AU1',200)).data,{author:{displayName:'Ada',entries:[{title:'Published A'},{title:'Published C'},{title:'Published D'}]}});
    await call('DELETE','/api/catalog/C',204,manager);await put('E','Published E');
