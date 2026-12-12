@@ -79,7 +79,7 @@ export function generate(ir, openapi, outDir) {
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
-  assertPublicReadProfile(ir,openapi);
+  const relatedReads=assertPublicReadProfile(ir,openapi);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,openapi);
@@ -487,6 +487,7 @@ export function generate(ir, openapi, outDir) {
     "  public static final FrozenReceipt FROZEN_RECEIPT="+(receiptPlan?"new FrozenReceipt("+[receiptPlan.wire.functionName,receiptPlan.wire.order,receiptPlan.wire.version,receiptPlan.wire.confirmation].map(j).join(",")+",List.of("+receiptPlan.wire.required.map(j).join(",")+"))":"null")+";",
     "  public record PricedDocument(String functionName,String scope,String tender,String rows,String catalogRef,String units,String catalogWrite,List<String> requiredRead,String expectedPrice) {}",
     "  public static final PricedDocument PRICED_DOCUMENT="+(priced?"new PricedDocument("+[priced.wire.functionName,priced.wire.scope,priced.wire.tender,priced.wire.rows,priced.wire.catalogRef,priced.wire.units,priced.wire.catalogWrite].map(j).join(",")+",List.of("+priced.wire.requiredRead.map(j).join(",")+"),"+j(priced.wire.expectedPrice)+")":"null")+";",
+    "  public static final java.util.Map<String,String> RELATED_READ_SQL=java.util.Map.ofEntries("+[...relatedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.spring)+")").join(",")+");",
     "  public record ReadResponse(String envelope,List<String> fields,String count) {}",
     "  public static final java.util.Map<String,ReadResponse> READ_RESPONSES=java.util.Map.ofEntries("+ops.filter(op=>op.responseMapping).map(op=>{const m=op.responseMapping;return "java.util.Map.entry("+j(op.name)+",new ReadResponse("+j(m.envelope)+",List.of("+m.fields.map(j).join(",")+"),"+(m.count===undefined?"null":j(m.count))+"))";}).join(",")+");",
     "  public record Op(String name,String method,String path,String entity,String kind,String capability,String field,String input,int inputMin,int inputMax,int limitDefault,int limitMin,int limitMax,int offsetDefault,int offsetMax,String fromState,String toState,Reserve reserve,Reserve release,ExactDebit exactDebit,ExactReverse exactReverse,MoveUnits moveUnits,ReverseUnits reverseUnits,MoveBatch moveBatch,MoveBatch reverseBatch,CreateDetails createDetails,List<String> audit) {}",

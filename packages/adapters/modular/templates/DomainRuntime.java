@@ -413,11 +413,29 @@ public class DomainRuntime {
     Manifest.Entity entity = Manifest.ENTITIES.stream().filter(e -> e.name().equals(authorized.entity())).findFirst()
         .orElseThrow(() -> new IllegalStateException("Unresolved entity in generated manifest"));
     if(authorized.capability().equals("public")){
+      String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());
       if(!Set.of("get","listPage").contains(authorized.kind())||entity.ownerField()!=null||
           entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||
-          entity.fields().stream().anyMatch(f->f.readCapability()!=null||f.referenceTarget()!=null))
+          entity.fields().stream().anyMatch(f->f.readCapability()!=null||(f.referenceTarget()!=null&&relatedSql==null)))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(authorized.kind().equals("get")&&!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if(relatedSql!=null){
+        var args=new MapSqlParameterSource();
+        if(authorized.kind().equals("get"))args.addValue("key",publicKey);
+        else{
+          if(!Set.of("limit","offset").containsAll(query.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          int limit,offset;
+          try{limit=Integer.parseInt(query.getOrDefault("limit",String.valueOf(authorized.limitDefault())));
+            offset=Integer.parseInt(query.getOrDefault("offset",String.valueOf(authorized.offsetDefault())));}
+          catch(NumberFormatException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
+          if(limit<authorized.limitMin()||limit>authorized.limitMax()||offset<0||offset>authorized.offsetMax())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          args.addValue("limit",limit).addValue("offset",offset);
+        }
+        var rows=jdbc.queryForList(relatedSql,args);
+        if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+        return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+      }
       Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
     }

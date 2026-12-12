@@ -107,7 +107,7 @@ export interface IrOperation {
   capability: string;
   request?: string;
   /** Explicit same-row HTTP projection; distinct from stored entity and SQL query. */
-  responseMapping?: {envelope:string;fields:string[];count?:string};
+  responseMapping?: {envelope:string;fields:string[];count?:string;related?:{name:string;reference:string;fields:string[]}};
   /** Effective direct CREATE int32 refinements relative to persisted fields. */
   createIntegerBounds?: {field:string;min:number;max:number}[];
   statuses: number[];

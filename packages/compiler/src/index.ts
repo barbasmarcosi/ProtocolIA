@@ -519,7 +519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
-    const readMeta=metadata(p,"readResponse",op);
+    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op);
+    if(relatedMeta&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -531,6 +532,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
       }
       responseMapping={envelope,fields,...(typeof count==="string"?{count}:{})};
+      if(relatedMeta){
+        const name=relatedMeta.name,reference=relatedMeta.reference;
+        const relatedFields=typeof relatedMeta.fields==="string"?relatedMeta.fields.split(","):[];
+        const fk=entity.fields.find(f=>f.name===reference);
+        const target=entities.find(e=>e.name===fk?.reference?.target);
+        if(cap.name!=="public"||!safe(name)||!safe(reference)||fields.includes(name)||!fk||!fk.required||fk.nullable||
+           fk.reference?.onDelete!=="restrict"||!target||target===entity||relatedFields.length<1||relatedFields.length>16||
+           new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
+          reject("invalid-read-related",op.name+" requires explicit public one-hop restricted reference projection",op);continue;
+        }
+        responseMapping.related={name,reference,fields:relatedFields};
+      }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
