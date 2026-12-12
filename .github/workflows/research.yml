@@ -1477,7 +1477,7 @@ jobs:
         run: git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
       - name: Verify S9 generator, contracts and original acceptance are frozen
         if: github.event.label.name == 'ci:five-system-s9'
-        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md' ':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs'
+        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md' ':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs' ':(exclude)experiments/five-system-holdout/s9-wolf-acceptance.mjs'
       - uses: actions/setup-java@v4
         if: github.event.label.name == 'ci:five-system-s9'
         with:
@@ -1493,9 +1493,15 @@ jobs:
       - name: Inspect generated CoffeeMaker browser acceptance
         if: github.event.label.name == 'ci:five-system-s9'
         run: |
-          npm install --no-save --package-lock=false --ignore-scripts playwright@1.56.1
-          npx playwright install --with-deps chromium
-          node experiments/five-system-holdout/s9-coffee-browser.mjs "${RUNNER_TEMP}/s9-apps" "${RUNNER_TEMP}/five-system-reports"
+          browser_tools="${RUNNER_TEMP}/s9-browser-tools"
+          mkdir -p "$browser_tools"
+          printf '{"private":true}\n' > "$browser_tools/package.json"
+          npm install --prefix "$browser_tools" --ignore-scripts --save-exact playwright@1.56.1
+          "$browser_tools/node_modules/.bin/playwright" install --with-deps chromium
+          S9_BROWSER_TOOLS="$browser_tools" node experiments/five-system-holdout/s9-coffee-browser.mjs "${RUNNER_TEMP}/s9-apps" "${RUNNER_TEMP}/five-system-reports"
+      - name: Evaluate WolfScheduler original criteria against existing shared-interval contract
+        if: ${{ !cancelled() && github.event.label.name == 'ci:five-system-s9' }}
+        run: node experiments/five-system-holdout/s9-wolf-acceptance.mjs "${RUNNER_TEMP}/s9-wolf" "${RUNNER_TEMP}/five-system-reports"
       - name: Acquire public document hashes
         if: always()
         run: python experiments/five-system-holdout/acquire_sources.py "${RUNNER_TEMP}/five-system-reports"
