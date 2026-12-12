@@ -27,6 +27,7 @@ import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-re
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
+import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
 import {batchIncrementPlans} from "../batch-increment.mjs";
@@ -89,7 +90,6 @@ export function generate(ir,spec,out){
   const receiptPlan=priced?.receipt??placement?.receipt;
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
-  const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
   for(const e of ir.entities){
     safe(e.name);safe(e.publicIdentity);
@@ -159,8 +159,7 @@ export function generate(ir,spec,out){
           source.initial!==undefined||!source.choices?.some(x=>x.value===f.requiredWhen.equals))
           throw Error("Invalid conditional requirement "+e.name+"."+f.name);
       }
-      if(f.pattern!==undefined&&(f.pattern!==YEAR_MONTH_PATTERN||f.type!=="string"||
-         f.minLength!==7||f.maxLength!==7))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
+      if(f.pattern!==undefined&&!supportsDomainPattern(f))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
       if(f.type==="string"&&(!Number.isInteger(f.maxLength??255)||(f.maxLength??255)<1))
         throw Error("Invalid string maximum length");
     }
@@ -501,7 +500,7 @@ export function generate(ir,spec,out){
         f.unique&&f.name!==e.publicIdentity?"UNIQUE":"",
         f.type==="string"&&f.minLength!==undefined?"CHECK (char_length("+col+") >= "+f.minLength+")":"",
         f.type==="string"&&f.required&&!f.nullable?"CHECK ("+(allowsEmptyText(e,f)?col+" = '' OR ":"")+"char_length(btrim("+col+")) > 0)":"",
-        f.pattern!==undefined?"CHECK ("+col+" ~ '"+YEAR_MONTH_PATTERN+"')":"",
+        f.pattern!==undefined?domainPatternSql(col,f):"",
         f.choices?.length?"CHECK ("+col+" IN ("+f.choices.map(c=>"'"+c.value+"'").join(",")+"))":"",
         f.min!==undefined?"CHECK ("+col+">="+f.min+")":"",
         f.max!==undefined?"CHECK ("+col+"<="+f.max+")":"",
