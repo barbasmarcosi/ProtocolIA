@@ -1551,6 +1551,7 @@ jobs:
           node experiments/five-system-holdout/s10-read-collection.mjs "${RUNNER_TEMP}/s10-collection" "${RUNNER_TEMP}/five-system-reports"
           node experiments/five-system-holdout/s10-read-filters.mjs "${RUNNER_TEMP}/s10-filters" "${RUNNER_TEMP}/five-system-reports"
           node experiments/five-system-holdout/s10-read-through.mjs "${RUNNER_TEMP}/s10-through" "${RUNNER_TEMP}/five-system-reports"
+          node experiments/five-system-holdout/s11-scalar-membership.mjs "${RUNNER_TEMP}/s11-scalar" "${RUNNER_TEMP}/five-system-reports"
       - name: Verify original TPC-C sources and oracle unchanged
         if: github.event.label.name == 'ci:s10-conditional-stock'
         run: git diff --exit-code c7ded3712272d6e388704c2c34d11beaabd7872c HEAD -- examples/vnext/tpcc-holdout experiments/five-system-holdout/tpcc_oracle.py experiments/five-system-holdout/test_tpcc_oracle.py experiments/five-system-holdout/sources.json

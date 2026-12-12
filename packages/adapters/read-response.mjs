@@ -47,8 +47,9 @@ function filterPlan(m,root,target,relation,collection){
      !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength>256||f.minLength>f.maxLength)fail("filter binding");
   const keys=f.path.split(".");
   const local=keys.length===1&&m.fields.includes(keys[0]);
-  const nested=keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
-  const field=(local?root:nested?target:undefined)?.fields.find(x=>x.name===keys.at(-1));
+  const scalarMembership=relation.mode==="scalar";
+  const nested=scalarMembership?keys.length===1&&relation.name===keys[0]:keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
+  const field=(local?root:nested?target:undefined)?.fields.find(x=>x.name===(!local&&nested&&scalarMembership?relation.fields[0]:keys.at(-1)));
   if(!field||field.type!=="string"||field.reference||field.readCapability||!field.required||field.nullable)fail("unpublished filter field");
   result.push({...f,field:field.name,nested,collection:!!collection});
  }
@@ -133,9 +134,10 @@ export function relatedReadPlans(ir){
   const a=link?.fields.find(f=>f.name===c?.sourceReference),b=link?.fields.find(f=>f.name===c?.targetReference);
   const target=ir.entities.find(x=>x.name===b?.reference?.target),rule=link?.maxCardinality;
   const fk=f=>f&&ordinaryField(f)&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
-  const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference]);
+  const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference,x?.mode??null,...(x?.mode==="scalar"?x.fields??[]:[])]);
   const leaf=x=>ordinaryEntity(x)&&x.maxCardinality===undefined&&x.fields.every(f=>!f.reference);
-  if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).sort().join(",")!=="fields,link,name,sourceReference,targetReference"||
+  if(!c||typeof c!=="object"||Array.isArray(c)||![ "fields,link,name,sourceReference,targetReference","fields,link,mode,name,sourceReference,targetReference"].includes(Object.keys(c).sort().join(","))||
+     (Object.hasOwn(c,"mode")&&(c.mode!=="scalar"||c.fields?.length!==1))||
      ![c.name,c.link,c.sourceReference,c.targetReference].every(safe)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
      new Set(c.fields).size!==c.fields.length||m.related!==undefined||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
      !leaf(e)||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
@@ -154,7 +156,8 @@ export function relatedReadPlans(ir){
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("junction response binding");
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity),targetKey=ident(target.publicIdentity);
-  const nested="(SELECT COALESCE(jsonb_agg("+objectSql(c.fields,"t")+" ORDER BY t."+targetKey+"),'[]'::jsonb) FROM "+ident(link.name)+" j JOIN "+destination+" t ON j."+ident(b.name)+" = t."+targetKey+" WHERE j."+ident(a.name)+" = s."+key+")";
+  const item=c.mode==="scalar"?"t."+ident(c.fields[0]):objectSql(c.fields,"t");
+  const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY t."+targetKey+"),'[]'::jsonb) FROM "+ident(link.name)+" j JOIN "+destination+" t ON j."+ident(b.name)+" = t."+targetKey+" WHERE j."+ident(a.name)+" = s."+key+")";
   const projection=objectSql(m.fields,"s")+" || jsonb_build_object("+literal(c.name)+","+nested+")";
   const from=" FROM "+source+" s";
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
@@ -243,8 +246,11 @@ export function assertReadResponseMappings(ir,api){
   if(m.through){
    const c=m.through,link=ir.entities.find(x=>x.name===c.link),target=ir.entities.find(x=>x.name===link.fields.find(f=>f.name===c.targetReference).reference.target),arr=resolve(api,fields[c.name]);
    if(arr?.type!=="array"||arr.maxItems!==link.maxCardinality.maximum||Object.keys(arr).some(k=>!["type","items","maxItems","description","title"].includes(k)))fail("bounded junction wire shape");
-   const item=shape(api,arr.items,c.fields);
-   for(const n of c.fields)scalar(api,item[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+   if(c.mode==="scalar")scalar(api,arr.items,target.fields.find(f=>f.name===c.fields[0]).type==="int32"?"integer":"string");
+   else{
+    const item=shape(api,arr.items,c.fields);
+    for(const n of c.fields)scalar(api,item[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+   }
   }
  }
  return graph;

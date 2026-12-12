@@ -1,0 +1,82 @@
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {randomBytes,createHash} from 'node:crypto';
+import {mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync,existsSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {resolve,join} from 'node:path';
+import {createServer} from 'node:net';
+const [outArg,reportArg]=process.argv.slice(2);
+assert.ok(outArg&&reportArg);
+const apps=resolve(outArg),reports=resolve(reportArg),candidate='examples/vnext/read-scalar-membership-s11';
+mkdirSync(apps,{recursive:true});mkdirSync(reports,{recursive:true});
+const exec=(cmd,args,opts={})=>spawnSync(cmd,args,{encoding:'utf8',timeout:300000,maxBuffer:16*1024*1024,...opts});
+const hash=p=>createHash('sha256').update(readFileSync(p)).digest('hex');
+const report={scope:'Bounded scalar junction projection; not RealWorld acceptance',results:[]};
+const save=()=>writeFileSync(join(reports,'s11-scalar-membership.json'),JSON.stringify(report,null,2)+'\n');
+const port=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',bad);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?bad(e):ok(p));});});
+for(const target of ['nestjs','modular-spring']){
+ const root=join(apps,target),row={target,checks:[],fullRealWorldApproval:false};report.results.push(row);save();
+ const build=exec('npm',['run','app:build','--',candidate,'--target',target,'--out',root,'--passport']);
+ const log=(build.stdout??'')+'\n'+(build.stderr??'')+(build.error?'\n'+String(build.error):'');
+ writeFileSync(join(reports,'s11-scalar-'+target+'-build.log'),log);assert.equal(build.status,0,log.slice(-3000));
+ row.irSha256=hash(join(root,'protocolia-contract-ir.json'));
+ const ui=JSON.parse(readFileSync(join(root,target==='nestjs'?'dist/static/protocolia-ui.json':'src/main/resources/static/protocolia-ui.json'),'utf8'));
+ assert.deepEqual(ui.apiOnlyResources,['CatalogEntry','EntryTag','Tag']);
+ assert.deepEqual(ui.resources.map(r=>r.entity.name),['PrivateEntry']);
+ const portable=exec(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root});
+ assert.equal(portable.status,0,portable.stderr);
+ const project='pia_public_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-public-')),envFile=join(scratch,'env');
+ const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'catalog_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'catalog_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_HOST_PORT:String(await port())};
+ writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+ const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
+ const docker=(...args)=>{const p=exec('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:root,env:{...process.env,...env},timeout:600000});assert.equal(p.status,0,'Compose '+args[0]+' failed');return p.stdout.trim();};
+ const basic=role=>'Basic '+Buffer.from(env['PROTOCOLIA_'+role+'_USERNAME']+':'+env['PROTOCOLIA_'+role+'_PASSWORD']).toString('base64');
+ const call=async(method,path,status,auth='',body)=>{const r=await fetch(base+path,{method,headers:{...(auth?{authorization:auth}:{}),...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});const raw=await r.text();assert.equal(r.status,status,method+' '+path+' '+raw.slice(0,200));return {data:r.ok&&raw?JSON.parse(raw):null,cache:r.headers.get('cache-control')};};
+ const ready=async()=>{for(let i=0;i<120;i++){try{if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000));}throw Error('Health not ready');};
+ const check=async(id,fn)=>{try{await fn();row.checks.push({id,status:'PASS'});}catch(e){row.checks.push({id,status:'FAIL',reason:String(e.message).slice(0,400)});throw e;}finally{save();}};
+ let started=false;
+ try{
+  started=true;docker('up','--detach','--build');await ready();
+  const manager=basic('MANAGER'),reader=basic('READER');
+  const link=(code,entryCode,tagCode)=>({code,entryCode,tagCode});
+  const createLink=(code,entryCode,tagCode,status=201)=>call('POST','/api/entry-tags',status,manager,link(code,entryCode,tagCode));
+  const a={title:'Published A',tagList:['Blue','Green']},b={title:'Published B',tagList:['Blue']};
+  await check('membership_projection_and_protected_writes',async()=>{
+   assert.deepEqual((await call('GET','/api/catalog',200)).data,{entries:[],entryCount:0});
+   for(const code of ['A','B'])await call('POST','/api/catalog',201,manager,{code,title:'Published '+code});
+   for(const [code,label] of [['T1','Blue'],['T2','Green'],['T3','Red'],['T4','Yellow']])await call('POST','/api/tags',201,manager,{code,label,internalNote:'PRIVATE '+code});
+   assert.deepEqual((await call('GET','/api/catalog/A',200)).data,{entry:{title:'Published A',tagList:[]}});
+   await call('POST','/api/entry-tags',401,'',link('L0','A','T1'));
+   await call('POST','/api/entry-tags',403,reader,link('L0','A','T1'));
+   await createLink('L2','A','T2');await createLink('L1','A','T1');await createLink('L3','B','T1');
+   await call('GET','/api/entry-tags',401);await call('GET','/api/entry-tags/L1',401);
+   assert.deepEqual((await call('GET','/api/entry-tags/L1',200,reader)).data,link('L1','A','T1'));
+   assert.deepEqual((await call('GET','/api/tags/T1',200)).data,{tag:{label:'Blue'}});
+   for(const auth of ['',reader,manager]){
+    assert.deepEqual((await call('GET','/api/catalog/A',200,auth)).data,{entry:a});
+    assert.deepEqual((await call('GET','/api/catalog?limit=1&offset=1',200,auth)).data,{entries:[b],entryCount:2});
+   }
+  });
+  await check('junction_filter_and_full_membership',async()=>{
+   assert.deepEqual((await call('GET','/api/catalog?tag=Blue',200)).data,{entries:[a,b],entryCount:2});
+   assert.deepEqual((await call('GET','/api/catalog?tag=Green',200)).data,{entries:[a],entryCount:1});
+   assert.deepEqual((await call('GET','/api/catalog?tag=Blue&offset=100',200)).data,{entries:[],entryCount:2});
+   assert.deepEqual((await call('GET','/api/catalog?tag=missing',200)).data,{entries:[],entryCount:0});
+   assert.deepEqual((await call('GET','/api/catalog?tag='+encodeURIComponent("' OR 1=1 --"),200)).data,{entries:[],entryCount:0});
+   for(const path of ['/api/catalog?tag=','/api/catalog?tag=Blue&tag=Green','/api/catalog?internalNote=x','/api/catalog/A?tag=Blue'])await call('GET',path,400);
+  });
+  await check('unique_pair_cardinality_and_restrict_delete',async()=>{
+   await createLink('DUP','A','T1',409);await createLink('BAD','A','missing',400);
+   await createLink('L4','A','T3');await createLink('L5','A','T4',409);
+   await call('DELETE','/api/tags/T1',409,manager);await call('DELETE','/api/catalog/A',409,manager);
+   await call('DELETE','/api/entry-tags/L4',204,manager);await createLink('L5','A','T4');
+   assert.deepEqual((await call('GET','/api/catalog/A',200)).data,{entry:{title:'Published A',tagList:['Blue','Green','Yellow']}});
+   assert.deepEqual((await call('GET','/api/catalog/B',200)).data,{entry:b});
+   docker('restart','app');await ready();
+   assert.deepEqual((await call('GET','/api/catalog?tag=Blue&limit=1&offset=1',200)).data,{entries:[b],entryCount:2});
+   await call('GET','/api/entry-tags/L1',401);
+  });
+  console.log('S11_SCALAR_MEMBERSHIP_PASS '+JSON.stringify(row));save();
+ }finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}
+}
+assert.equal(report.results[0].irSha256,report.results[1].irSha256,'Backend IR drift');
