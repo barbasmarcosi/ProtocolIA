@@ -626,7 +626,7 @@ export function generate(ir, openapi, outDir) {
   copy("pom.xml","pom.xml");
   copy("src/main/resources/application.properties","application.properties");
   copy("src/main/resources/db/migration/V2__protocolia_bff_http_session.sql","BffHttpSessionSchema.sql");
-  const apiOnlyResources=entities.filter(entity=>ops.some(op=>(op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name)).map(entity=>entity.name);
+  const apiOnlyResources=entities.filter(entity=>ops.some(op=>(op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name)).map(entity=>entity.name);
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
