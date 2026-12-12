@@ -47,7 +47,8 @@ export function assertProjectedScalar(api,s,field){
 // Validate graph authority before any adapter may relax isolation. A target
 // field must be independently published by both of its ordinary GETs.
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&!f.ownerManaged&&!f.readCapability&&
- Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k));
+ (f.serverTimestamp===undefined||f.serverTimestamp===true&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
+ Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp"].includes(k));
 const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
@@ -58,12 +59,22 @@ const objectSql=(fields,alias,entity)=>"jsonb_build_object("+fields.flatMap(k=>{
  return [literal(k),entity?.fields.find(f=>f.name===k)?.type==="utcDateTime"?
   "to_char("+column+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":column];
 }).join(",")+")";
+// SQL default is evaluated by PostgreSQL, once per statement clock instant.
+export function serverTimestampDefault(f){return f.serverTimestamp===true?" DEFAULT date_trunc('milliseconds',statement_timestamp())":"";}
 // Only explicit paired public publication opts into the portable time profile.
 export function portableTimestampFields(ir,e){
  return e.fields.filter(f=>f.type==="utcDateTime"&&reads(ir,e).some(o=>o.capability==="public"&&o.responseMapping?.fields?.includes(f.name)));
 }
 function validateTimestampProfile(ir,e){
- const temporal=portableTimestampFields(ir,e);
+ const temporal=portableTimestampFields(ir,e),generated=e.fields.filter(f=>f.serverTimestamp!==undefined);
+ if(generated.length){
+  const create=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
+  const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
+  if(generated.length>2||generated.some(f=>f.serverTimestamp!==true||!ordinaryField(f)||f.name===e.publicIdentity||!temporal.includes(f)||Object.keys(f).some(k=>!permitted.includes(k)))||
+     Object.keys(e).some(k=>!["name","publicIdentity","fields"].includes(k))||
+     !pair(reads(ir,e))||create.length!==1||create[0].method!=="POST"||create[0].capability==="public"||
+     ir.operations.some(o=>!["get","listPage","create","delete","health"].includes(o.behavior?.kind)||Object.keys(o.behavior).some(k=>k!=="kind")))fail("server timestamp lifecycle");
+ }
  if(!temporal.length)return;
  if(!ordinaryEntity(e)||!pair(reads(ir,e))||temporal.some(f=>!ordinaryField(f)||!reads(ir,e).every(o=>o.responseMapping.fields.includes(f.name))))fail("portable timestamp publication");
 }
@@ -337,8 +348,12 @@ export function assertReadResponseMappings(ir,api){
   const schema=resolve(api,body?.content?.["application/json"]?.schema);
   if(!body?.required||schema?.type!=="object"||!Array.isArray(schema.required))fail("portable timestamp create wire shape");
   for(const f of temporal){
-   if(!schema.required.includes(f.name))fail("portable timestamp required create field");
-   assertProjectedScalar(api,schema.properties?.[f.name],f);
+   if(f.serverTimestamp===true){
+    if(schema.required.includes(f.name)||own(schema.properties,f.name))fail("server timestamp must be omitted from create input");
+   }else{
+    if(!schema.required.includes(f.name))fail("portable timestamp required create field");
+    assertProjectedScalar(api,schema.properties?.[f.name],f);
+   }
   }
  }
  for(const op of ir.operations){

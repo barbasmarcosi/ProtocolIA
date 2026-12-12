@@ -71,5 +71,11 @@
     "script": "experiments/five-system-holdout/s12-read-timestamp.mjs",
     "fixture": "examples/vnext/read-timestamp-s12/",
     "test": "tests/vnext/read-timestamp.test.mjs"
+  },
+  {
+    "id": "s12-read-server-clock",
+    "script": "experiments/five-system-holdout/s12-read-server-clock.mjs",
+    "fixture": "examples/vnext/read-server-clock-s12/",
+    "test": "tests/vnext/read-server-clock.test.mjs"
   }
 ]
