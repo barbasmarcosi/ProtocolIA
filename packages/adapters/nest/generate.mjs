@@ -26,6 +26,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
+import {assertReadResponseMappings} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -69,6 +70,7 @@ export function generate(ir,spec,out){
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
+  assertReadResponseMappings(ir,spec);
   assertPublicReadProfile(ir,spec);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
@@ -354,7 +356,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;

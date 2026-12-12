@@ -118,6 +118,8 @@ namespace ProtocolIA.Domain {
   extern dec audit(target: Operation, fields: valueof string);
   extern dec behavior(target: Operation, kind: valueof string,
     entity: valueof string, field?: valueof string, input?: valueof string);
+  // Explicit same-row projection; list mappings require a count key.
+  extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
   extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);
   extern dec queryOrder(target: Operation, field: valueof string, direction: valueof string);
   extern dec overdueAlert(target: Model, dueField: valueof string, stateField: valueof string,

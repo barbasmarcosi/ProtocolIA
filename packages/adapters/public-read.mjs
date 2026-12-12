@@ -63,14 +63,16 @@ export function assertPublicReadProfile(ir,api){
    const params=ep.parameters??[];
    if(op.behavior.kind==='get'){
     if(params.length!==1||params[0].in!=='path'||params[0].name!==e.publicIdentity||params[0].required!==true)fail('identity parameter');
-    record(api,result,e);
+    if(!op.responseMapping)record(api,result,e);
    }else{
     if(params.length!==2||params.some(p=>p.in!=='query'||!['limit','offset'].includes(p.name))||
        new Set(params.map(p=>p.name)).size!==2)fail('page parameters');
-    const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
-    if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
-    record(api,items.items,e);
-    for(const p of ['total','limit','offset'])plainScalar(schema(api,props[p]),'integer');
+    if(!op.responseMapping){
+     const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
+     if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
+     record(api,items.items,e);
+     for(const p of ['total','limit','offset'])plainScalar(schema(api,props[p]),'integer');
+    }
    }
   }
  }
