@@ -80,7 +80,7 @@ function safeIdentifier(value:string):string{
 function checkString(value:unknown,f:Field):boolean{
   return typeof value==="string"&&(value.trim().length>0||(f.allowEmptyText===true&&value===""))&&
     value.length>=(f.minLength??0)&&value.length<=(f.maxLength??255)&&
-    (f.pattern===undefined||new RegExp(f.pattern).test(value));
+    (f.pattern===undefined||new RegExp(f.pattern).exec(value)?.[0]===value);
 }
 // Exact base-10 wire values are strings; never convert via IEEE-754 Number.
 function decimalUnits(value:string,scale:number):bigint{
@@ -1106,7 +1106,7 @@ class RuntimeService{
       if(filter.type==="string"){
         if(!raw.trim()||(filter.minLength!=null&&raw.length<filter.minLength)||
            (filter.maxLength!=null&&raw.length>filter.maxLength)||
-           (filter.pattern!=null&&!new RegExp(filter.pattern).test(raw)))
+           (filter.pattern!=null&&new RegExp(filter.pattern).exec(raw)?.[0]!==raw))
           throw new Problem(400,"Invalid string filter");
       }else if(filter.type==="int32"){
         if(!/^-?[0-9]+$/.test(raw))throw new Problem(400,"Invalid integer filter");
