@@ -354,7 +354,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,relatedReadFilters:relatedReads.get(op.name).filters??[]}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;

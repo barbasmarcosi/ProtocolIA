@@ -1739,7 +1739,33 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
     }
-    if(kind!=="queryPage"&&(metadata(p,"queryOrder",op)||
+    const projectedFilterProperties=[...op.parameters.properties.values()].filter(prop=>metadata(p,"queryFilter",prop));
+    const projectedFilterProfile=kind==="listPage"&&cap.name==="public"&&!!responseMapping&&(!!responseMapping.related||!!responseMapping.collection)&&projectedFilterProperties.length>0;
+    if(projectedFilterProfile&&responseMapping){
+      const filters:NonNullable<NonNullable<IrOperation["responseMapping"]>["filters"]>=[];
+      const safeFilter=(v:string)=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype","limit","offset"].includes(v);
+      for(const prop of projectedFilterProperties){
+        const meta=metadata(p,"queryFilter",prop),path=String(meta?.path??""),segments=path.split(".");
+        const projection=responseMapping.related??responseMapping.collection;
+        const target=responseMapping.related?declared.get(entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target??""):
+          responseMapping.collection?declared.get(responseMapping.collection.child):undefined;
+        const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
+          segments.length===2&&projection?.name===segments[0]&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
+        const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
+        if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||
+          typeOfField(prop)?.type!=="string"||typeOfField(prop)?.nullable||getPattern(p,prop)!==undefined||
+          minLength===undefined||maxLength===undefined||!Number.isInteger(minLength)||!Number.isInteger(maxLength)||minLength<1||maxLength>256||minLength>maxLength){
+          reject("projected-query-filter",op.name+"."+prop.name+" requires optional bounded exact equality on an explicitly projected string",op);
+          break;
+        }
+        filters.push({parameter:prop.name,path,operator:"eq",minLength,maxLength});
+      }
+      if(filters.length!==projectedFilterProperties.length||filters.length>8||metadata(p,"queryOrder",op)){
+        reject("projected-query-shape",op.name+" requires 1–8 bounded filters and canonical identity ordering",op);continue;
+      }
+      responseMapping.filters=filters.sort((a,b)=>a.parameter.localeCompare(b.parameter,"en"));
+    }
+    if(kind!=="queryPage"&&!projectedFilterProfile&&(metadata(p,"queryOrder",op)||
        [...op.parameters.properties.values()].some(prop=>metadata(p,"queryFilter",prop)))){
       reject("orphan-query-decorator",op.name+" applies query decorators to a non-query operation",op);
       continue;
