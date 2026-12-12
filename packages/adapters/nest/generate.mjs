@@ -26,7 +26,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
-import {portableTimestampFields,serverTimestampDefault} from "../read-response.mjs";
+import {portableTimestampFields,serverTimestampDefault,clockUpdateSql} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -565,6 +565,7 @@ export function generate(ir,spec,out){
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
+  schema.push(...clockUpdateSql(ir));
   schema.push(...intervals,...compoundReferences,...cardinalities,...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){

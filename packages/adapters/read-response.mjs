@@ -47,7 +47,7 @@ export function assertProjectedScalar(api,s,field){
 // Validate graph authority before any adapter may relax isolation. A target
 // field must be independently published by both of its ordinary GETs.
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&!f.ownerManaged&&!f.readCapability&&
- (f.serverTimestamp===undefined||f.serverTimestamp===true&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
+ (f.serverTimestamp===undefined||[true,"update"].includes(f.serverTimestamp)&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp"].includes(k));
 const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
@@ -60,20 +60,55 @@ const objectSql=(fields,alias,entity)=>"jsonb_build_object("+fields.flatMap(k=>{
   "to_char("+column+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":column];
 }).join(",")+")";
 // SQL default is evaluated by PostgreSQL, once per statement clock instant.
-export function serverTimestampDefault(f){return f.serverTimestamp===true?" DEFAULT date_trunc('milliseconds',statement_timestamp())":"";}
+export function serverTimestampDefault(f){return [true,"update"].includes(f.serverTimestamp)?" DEFAULT date_trunc('milliseconds',statement_timestamp())":"";}
 // Only explicit paired public publication opts into the portable time profile.
 export function portableTimestampFields(ir,e){
  return e.fields.filter(f=>f.type==="utcDateTime"&&reads(ir,e).some(o=>o.capability==="public"&&o.responseMapping?.fields?.includes(f.name)));
+}
+// This is the only additional mutation admitted into the public read profile.
+export function clockPatchAllowed(ir,o){
+ const e=ir.entities.find(x=>x.name===o.entity),b=o.behavior;
+ if(!e||b?.kind!=="patchFields")return false;
+ const clock=e.fields.filter(f=>f.serverTimestamp!==undefined),f=e.fields.find(f=>f.name===b.field),create=ir.operations.find(x=>x.entity===e.name&&x.behavior?.kind==="create");
+ const getPair=reads(ir,e);
+ return clock.length===2&&clock.filter(f=>f.serverTimestamp===true).length===1&&clock.filter(f=>f.serverTimestamp==="update").length===1&&
+  ir.operations.filter(x=>x.entity===e.name&&x.behavior?.kind==="patchFields").length===1&&ordinaryEntity(e)&&
+  Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&!f.nullable&&!f.unique&&!f.reference&&!f.pattern&&!f.ownerManaged&&!f.readCapability&&f.name!==e.publicIdentity&&b.input===f.name&&
+  pair(getPair)&&getPair.every(x=>x.responseMapping.fields.includes(f.name))&&
+  o.path===getPair.find(x=>x.behavior.kind==="get")?.path&&o.method==="PATCH"&&o.capability!=="public"&&o.capability===create?.capability&&
+  [200,400,401,403,404].every(n=>o.statuses?.includes(n));
+}
+export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
+
+// Row lock and BEFORE UPDATE make the data and its clock one transaction.
+// A no-op preserves the timestamp. The clock is nondecreasing even if the
+// wall clock moves backwards or a competing request waited on the row.
+export function clockUpdateSql(ir){
+ const result=[];
+ for(const [i,e] of [...ir.entities].sort((a,b)=>a.name.localeCompare(b.name)).entries()){
+  const field=e.fields.find(f=>f.serverTimestamp==="update");
+  if(!field)continue;
+  const patch=ir.operations.find(o=>o.entity===e.name&&clockPatchAllowed(ir,o));
+  if(!patch)fail("unbound update clock");
+  const create=e.fields.find(f=>f.serverTimestamp===true);
+  const name="pia_clock_update_"+i,col=ident(field.name),immutable=ident(create.name),changed=ident(patch.behavior.field);
+  result.push("CREATE FUNCTION public."+name+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN "+
+   "NEW."+immutable+" := OLD."+immutable+"; "+
+   "IF NEW."+changed+" IS DISTINCT FROM OLD."+changed+" THEN NEW."+col+" := GREATEST(OLD."+col+",date_trunc('milliseconds',clock_timestamp())); "+
+   "ELSE NEW."+col+" := OLD."+col+"; END IF; RETURN NEW; END; $pia$;");
+  result.push("CREATE TRIGGER "+name+" BEFORE UPDATE ON "+ident(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+name+"();");
+ }
+ return result;
 }
 function validateTimestampProfile(ir,e){
  const temporal=portableTimestampFields(ir,e),generated=e.fields.filter(f=>f.serverTimestamp!==undefined);
  if(generated.length){
   const create=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
   const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
-  if(generated.length>2||generated.some(f=>f.serverTimestamp!==true||!ordinaryField(f)||f.name===e.publicIdentity||!temporal.includes(f)||Object.keys(f).some(k=>!permitted.includes(k)))||
+  if(generated.length>2||generated.some(f=>![true,"update"].includes(f.serverTimestamp)||!ordinaryField(f)||f.name===e.publicIdentity||!temporal.includes(f)||Object.keys(f).some(k=>!permitted.includes(k)))||
      Object.keys(e).some(k=>!["name","publicIdentity","fields"].includes(k))||
      !pair(reads(ir,e))||create.length!==1||create[0].method!=="POST"||create[0].capability==="public"||
-     ir.operations.some(o=>!["get","listPage","create","delete","health"].includes(o.behavior?.kind)||Object.keys(o.behavior).some(k=>k!=="kind")))fail("server timestamp lifecycle");
+     ir.operations.some(o=>!ordinaryReadOperation(ir,o))||(generated.some(f=>f.serverTimestamp==="update")&&!ir.operations.some(o=>o.entity===e.name&&clockPatchAllowed(ir,o))))fail("server timestamp lifecycle");
  }
  if(!temporal.length)return;
  if(!ordinaryEntity(e)||!pair(reads(ir,e))||temporal.some(f=>!ordinaryField(f)||!reads(ir,e).every(o=>o.responseMapping.fields.includes(f.name))))fail("portable timestamp publication");
@@ -339,6 +374,21 @@ export function assertProjectedFilterParameter(api,param,f){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
+ for(const op of ir.operations.filter(o=>clockPatchAllowed(ir,o))){
+  const e=ir.entities.find(x=>x.name===op.entity),f=e.fields.find(x=>x.name===op.behavior.field);
+  const ep=api?.paths?.[op.path]?.patch,body=ep?.requestBody;
+  const props=shape(api,body?.content?.["application/json"]?.schema,[f.name]),v=resolve(api,props[f.name]);
+  if(!body?.required||v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||
+     Object.keys(v).some(k=>!["type","minLength","maxLength","description","title"].includes(k)))fail("clock patch wire input");
+  const params=ep.parameters??[];
+  if(params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true)fail("clock patch path");
+  const result=shape(api,ep.responses?.["200"]?.content?.["application/json"]?.schema,e.fields.map(f=>f.name));
+  for(const field of e.fields){
+   if(field.nullable||field.type==="utcDateTime"){assertProjectedScalar(api,result[field.name],field);continue;}
+   const wire=resolve(api,result[field.name]);
+   if(wire?.type!==(field.type==="int32"?"integer":"string")||wire.nullable||wire.anyOf||wire.oneOf||wire.allOf)fail("clock patch response field");
+  }
+ }
  for(const e of ir.entities){
   const temporal=portableTimestampFields(ir,e);
   if(!temporal.length)continue;
@@ -348,7 +398,7 @@ export function assertReadResponseMappings(ir,api){
   const schema=resolve(api,body?.content?.["application/json"]?.schema);
   if(!body?.required||schema?.type!=="object"||!Array.isArray(schema.required))fail("portable timestamp create wire shape");
   for(const f of temporal){
-   if(f.serverTimestamp===true){
+   if([true,"update"].includes(f.serverTimestamp)){
     if(schema.required.includes(f.name)||own(schema.properties,f.name))fail("server timestamp must be omitted from create input");
    }else{
     if(!schema.required.includes(f.name))fail("portable timestamp required create field");
@@ -364,8 +414,7 @@ export function assertReadResponseMappings(ir,api){
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
-     ir.operations.some(x=>!["get","listPage","create","delete","health"].includes(x.behavior?.kind)||
-       Object.keys(x.behavior).some(k=>k!=="kind")||/\.(tenant|checked)$/.test(x.capability??""))||
+     ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");

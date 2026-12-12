@@ -1,7 +1,6 @@
-import {assertReadResponseMappings,graphReferenceAllowed,ordinaryField} from './read-response.mjs';
+import {assertReadResponseMappings,graphReferenceAllowed,ordinaryField,ordinaryReadOperation} from './read-response.mjs';
 // Closed anonymous full-record or explicitly mapped read profile; no inferred public authority.
 // Public is an operation classification, never a grant in a user token.
-const ordinary=new Set(['create','get','listPage','delete','health']);
 const kinds=new Set(['get','listPage']);
 const pathSegment=/^[A-Za-z0-9_-]+$/;
 const placeholder=/^\{[A-Za-z][A-Za-z0-9_]*\}$/;
@@ -38,7 +37,7 @@ export function assertPublicReadProfile(ir,api){
  if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.
- if(ir.operations.some(o=>!ordinary.has(o.behavior?.kind)||Object.keys(o.behavior).some(k=>k!=='kind')||
+ if(ir.operations.some(o=>!ordinaryReadOperation(ir,o)||
     typeof o.capability!=='string'||/\.(tenant|checked)$/.test(o.capability)))fail('mixed operation profile');
  for(const op of publicOps){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
