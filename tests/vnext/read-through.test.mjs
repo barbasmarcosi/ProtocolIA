@@ -142,3 +142,38 @@ test("principal membership is explicitly bound to the same counted relation and 
   const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
  }
 });
+
+test("nested principal membership reuses independent publication and one verified subject binding",()=>{
+ const ir=candidate(),root=ir.entities[0];
+ ir.entities.push({name:"Author",publicIdentity:"code",fields:[field("code"),field("displayName")]},{name:"Member",publicIdentity:"code",fields:[field("code"),field("secret")]},
+ {name:"Favorite",publicIdentity:"code",fields:[field("code"),fk("entryCode","Entry"),fk("memberCode","Member")],uniqueTogether:["entryCode","memberCode"],maxCardinality:{maximum:100,scope:"entryCode"}},
+ {name:"Follow",publicIdentity:"code",fields:[field("code"),fk("authorCode","Author"),fk("memberCode","Member")],uniqueTogether:["authorCode","memberCode"],maxCardinality:{maximum:100,scope:"authorCode"}});
+ root.fields.push(fk("authorCode","Author"));
+ for(const e of ["Member","Favorite","Follow"])for(const kind of ["get","listPage","create","delete"])ir.operations.push({name:e+kind,entity:e,method:kind==="create"?"POST":kind==="delete"?"DELETE":"GET",capability:e.toLowerCase()+(["get","listPage"].includes(kind)?".read":".write"),behavior:{kind},statuses:[201,400,401,403,409]});
+ for(const kind of ["get","listPage"])ir.operations.push({name:"Author"+kind,entity:"Author",method:"GET",capability:"public",behavior:{kind},responseMapping:{envelope:"authors",fields:["displayName"],...(kind==="listPage"?{count:"count"}:{}),countRelation:{name:"followersCount",link:"Follow",sourceReference:"authorCode",targetReference:"memberCode"},principalMembership:{name:"following",issuer:"https://issuer.protocolia.test"}}});
+ for(const o of ir.operations.filter(o=>o.entity===root.name&&o.responseMapping)){
+  o.responseMapping.countRelation={name:"favoritesCount",link:"Favorite",sourceReference:"entryCode",targetReference:"memberCode"};
+  o.responseMapping.principalMembership={name:"favorited",issuer:"https://issuer.protocolia.test"};
+  o.responseMapping.related={name:"author",reference:"authorCode",fields:["displayName"],principalField:"following"};
+ }
+ const p=relatedReadPlans(ir).plans.get("EntrylistPage");
+ assert.equal(p.principalIssuer,"https://issuer.protocolia.test");
+ assert.match(p.nest,/FROM "favorite" q WHERE q\."entry_code" = s\."code" AND q\."member_code" = CAST\(\$4 AS text\)/);
+ assert.match(p.nest,/FROM "follow" q WHERE q\."author_code" = t\."code" AND q\."member_code" = CAST\(\$4 AS text\)/);
+ assert.equal(p.nest.split("CAST($4 AS text)").length,3);
+ assert.equal(p.spring.split("CAST(:principal AS text)").length,3);
+ assert.doesNotMatch(p.nest,/followersCount|secret|__PIA_VERIFIED_PRINCIPAL__/);
+ const nestedOnly=structuredClone(ir);
+ for(const o of nestedOnly.operations.filter(o=>o.entity==="Entry"&&o.responseMapping))delete o.responseMapping.principalMembership;
+ assert.equal(relatedReadPlans(nestedOnly).plans.get("Entryget").principalIssuer,"https://issuer.protocolia.test");
+ for(const mutate of [
+  i=>i.operations[0].responseMapping.related.principalField="displayName",
+  i=>i.operations[0].responseMapping.related.principalField="secret",
+  i=>delete i.operations[1].responseMapping.related.principalField,
+  i=>i.operations.filter(o=>o.entity==="Author").forEach(o=>delete o.responseMapping.principalMembership),
+  i=>i.operations.filter(o=>o.entity==="Author").forEach(o=>o.responseMapping.principalMembership.issuer="https://other.test"),
+  i=>i.operations[1].responseMapping.filters[0].path="author.following"
+ ]){
+  const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
+ }
+});

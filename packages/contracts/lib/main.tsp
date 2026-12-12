@@ -123,7 +123,7 @@ namespace ProtocolIA.Domain {
   extern dec readCount(target: Operation, name: valueof string, link: valueof string, sourceReference: valueof string, targetReference: valueof string);
   extern dec readThrough(target: Operation, name: valueof string, link: valueof string, sourceReference: valueof string, targetReference: valueof string, fields: valueof string, mode?: valueof string);
   extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string);
-  extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string);
+  extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
   extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);
   extern dec queryOrder(target: Operation, field: valueof string, direction: valueof string);

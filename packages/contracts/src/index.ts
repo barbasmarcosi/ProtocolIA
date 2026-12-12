@@ -328,8 +328,8 @@ function readCollection(context: DecoratorContext, target: Operation, name: stri
   context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields});
 }
 
-function readRelated(context: DecoratorContext, target: Operation, name: string, reference: string, fields: string): void {
-  context.program.stateMap($lib.stateKeys.readRelated).set(target,{name,reference,fields});
+function readRelated(context: DecoratorContext, target: Operation, name: string, reference: string, fields: string, principalField?: string): void {
+  context.program.stateMap($lib.stateKeys.readRelated).set(target,{name,reference,fields,...(principalField!==undefined?{principalField}:{})});
 }
 
 function readResponse(context: DecoratorContext, target: Operation, envelope: string, fields: string, count?: string): void {
