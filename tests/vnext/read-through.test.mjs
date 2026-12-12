@@ -41,3 +41,24 @@ test("reject hidden destinations, public junction rows, missing uniqueness or ca
   const ir=candidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Unsupported read response mapping/);
  }
 });
+
+test("scalar junction membership projects the value and filters on its public wire name",()=>{
+ const ir=candidate();
+ for(const o of ir.operations.filter(o=>o.responseMapping?.through)){
+  o.responseMapping.through.mode="scalar";o.responseMapping.through.name="tagList";
+  if(o.responseMapping.filters)o.responseMapping.filters[0].path="tagList";
+ }
+ const p=relatedReadPlans(ir).plans.get("EntrylistPage").nest;
+ assert.match(p,/jsonb_agg\(t\."label" ORDER BY t\."code"\)/);
+ assert.equal(p.split('f."label" = CAST($3 AS text)').length,3);
+ assert.doesNotMatch(p,/jsonb_build_object\('label'/);
+ for(const mutate of [
+  i=>i.operations[0].responseMapping.through.mode="unknown",
+  i=>i.operations[0].responseMapping.through.fields=["label","internalNote"],
+  i=>delete i.operations[0].responseMapping.through.mode,
+  i=>i.operations[1].responseMapping.filters[0].path="tagList.label",
+  i=>i.operations[0].responseMapping.through.fields=["internalNote"]
+ ]){
+  const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
+ }
+});

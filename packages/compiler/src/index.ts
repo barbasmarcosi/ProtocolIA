@@ -558,11 +558,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
         responseMapping.collection={name,child,reference,fields:selected};
       }
       if(throughMeta){
-        const {name,link,sourceReference,targetReference}=throughMeta;
+        const {name,link,sourceReference,targetReference,mode}=throughMeta;
         const selected=typeof throughMeta.fields==="string"?throughMeta.fields.split(","):[];
         const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
         const target=entities.find(e=>e.name===dest?.reference?.target);
         if(relatedMeta||collectionMeta||cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||
+           (mode!==undefined&&(mode!=="scalar"||selected.length!==1))||
            sourceReference===targetReference||fields.includes(name)||!junction||!source||!dest||!target||target===entity||
            source.reference?.target!==entity.name||source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
            !source.required||source.nullable||!dest.required||dest.nullable||
@@ -572,7 +573,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
            selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
           reject("invalid-read-through",op.name+" requires bounded unique explicit junction and published destination fields",op);continue;
         }
-        responseMapping.through={name,link,sourceReference,targetReference,fields:selected};
+        responseMapping.through={name,link,sourceReference,targetReference,fields:selected,...(mode==="scalar"?{mode}: {})};
       }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
@@ -1767,6 +1768,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const target=responseMapping.related?declared.get(entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target??""):
           responseMapping.collection?declared.get(responseMapping.collection.child):responseMapping.through?declared.get(declared.get(responseMapping.through.link)?.fields.find(f=>f.name===responseMapping!.through!.targetReference)?.reference?.target??""):undefined;
         const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
+          responseMapping.through?.mode==="scalar"?segments.length===1&&projection?.name===segments[0]?target?.fields.find(f=>f.name===projection.fields[0]):undefined:
           segments.length===2&&projection?.name===segments[0]&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
         if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||

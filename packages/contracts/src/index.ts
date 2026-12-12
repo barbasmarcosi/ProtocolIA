@@ -310,8 +310,8 @@ function capability(context: DecoratorContext, target: Operation, name: string):
 function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
   context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
 }
-function readThrough(context: DecoratorContext, target: Operation, name: string, link: string, sourceReference: string, targetReference: string, fields: string): void {
-  context.program.stateMap($lib.stateKeys.readThrough).set(target,{name,link,sourceReference,targetReference,fields});
+function readThrough(context: DecoratorContext, target: Operation, name: string, link: string, sourceReference: string, targetReference: string, fields: string, mode?: string): void {
+  context.program.stateMap($lib.stateKeys.readThrough).set(target,{name,link,sourceReference,targetReference,fields,...(mode!==undefined?{mode}:{})});
 }
 
 function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string): void {
