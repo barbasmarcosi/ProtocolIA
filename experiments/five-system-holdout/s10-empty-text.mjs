@@ -1,0 +1,40 @@
+// Additional post-S9 witness; the original 28-group gate is unmodified.
+import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
+import {randomBytes} from 'node:crypto';
+import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join,resolve} from 'node:path';
+import {createServer} from 'node:net';
+const [rootArg,target]=process.argv.slice(2);
+assert.ok(rootArg&&['nestjs','modular-spring'].includes(target));
+const root=resolve(rootArg),project='pia_empty_'+randomBytes(7).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-empty-')),envFile=join(scratch,'env');
+const port=await new Promise((ok,bad)=>{const server=createServer();server.once('error',bad);server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(e=>e?bad(e):ok(p));});});
+const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'empty_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'empty_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_HOST_PORT:String(port)};
+writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+const base='http://127.0.0.1:'+port,auth='Basic '+Buffer.from(env.PROTOCOLIA_MANAGER_USERNAME+':'+env.PROTOCOLIA_MANAGER_PASSWORD).toString('base64');
+const docker=(...args)=>spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:8*1024*1024});
+const checked=(...args)=>{const r=docker(...args);assert.equal(r.status,0,'Compose '+args[0]+' failed');return r.stdout.trim();};
+const sql=statement=>docker('exec','-T','db','psql','-U','protocolia','-d','protocolia','-v','ON_ERROR_STOP=1','-Atc',statement);
+const request=async(method,path,body,status)=>{const r=await fetch(base+path,{method,headers:{authorization:auth,...(body!==undefined?{'content-type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});const text=await r.text();assert.equal(r.status,status,method+' '+path+' '+text.slice(0,200));return r.ok?JSON.parse(text):null;};
+const ready=async()=>{for(let i=0;i<120;i++){try{if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).ok)return;}catch{}await new Promise(r=>setTimeout(r,1000));}throw Error('Health not ready');};
+let started=false;
+try{
+ started=true;checked('up','--detach','--build');await ready();
+ const path='/api/schedules',one=path+'/empty',patch=one+'/title';
+ assert.equal((await request('POST',path,{code:'empty',title:''},201)).title,'');
+ assert.equal((await request('GET',one,undefined,200)).title,'');
+ assert.equal((await request('PATCH',patch,{title:'Semester'},200)).title,'Semester');
+ assert.equal((await request('PATCH',patch,{title:''},200)).title,'');
+ for(const title of [null,'   ','x'.repeat(121)])await request('PATCH',patch,{title},400);
+ await request('PATCH',patch,{},400);
+ for(const body of [{code:'',title:''},{code:'   ',title:''},{code:'missing-title'},{code:'null-title',title:null},{code:'spaces-title',title:'   '}])await request('POST',path,body,400);
+ const event={code:'bad-event',scheduleCode:'empty',title:'',meetingDays:'M',startMinute:600,endExclusive:601,details:'test'};
+ await request('POST','/api/events',event,400);
+ for(const statement of ["INSERT INTO schedule(code,title) VALUES ('','')","INSERT INTO schedule(code,title) VALUES ('space','   ')","INSERT INTO schedule(code,title) VALUES ('null',NULL)","UPDATE schedule SET title='   ' WHERE code='empty'"])assert.notEqual(sql(statement).status,0,statement);
+ const direct=sql("INSERT INTO schedule(code,title) VALUES ('direct',''); SELECT length(title) FROM schedule WHERE code='direct';");
+ assert.equal(direct.status,0,direct.stderr);assert.match(direct.stdout.trim(),/0$/);
+ checked('restart','app');await ready();assert.equal((await request('GET',one,undefined,200)).title,'');
+ assert.equal((await request('GET',path+'/direct',undefined,200)).title,'');
+ console.log('EXPLICIT_EMPTY_TEXT_PASS '+JSON.stringify({target,originalWolfUC2Empty:true,create:true,patch:true,readback:true,negativeInputs:true,directSql:true,restart:true,fullWolfApproval:false}));
+}finally{if(started)try{checked('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}
