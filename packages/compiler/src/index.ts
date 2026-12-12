@@ -519,8 +519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
-    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op);
-    if((relatedMeta||collectionMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op);
+    if((relatedMeta||collectionMeta||throughMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -556,6 +556,23 @@ export function compileDomain(p: Program): IrDocument | undefined {
           reject("invalid-read-collection",op.name+" needs bounded public reverse FK and declared child fields",op);continue;
         }
         responseMapping.collection={name,child,reference,fields:selected};
+      }
+      if(throughMeta){
+        const {name,link,sourceReference,targetReference}=throughMeta;
+        const selected=typeof throughMeta.fields==="string"?throughMeta.fields.split(","):[];
+        const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
+        const target=entities.find(e=>e.name===dest?.reference?.target);
+        if(relatedMeta||collectionMeta||cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||
+           sourceReference===targetReference||fields.includes(name)||!junction||!source||!dest||!target||target===entity||
+           source.reference?.target!==entity.name||source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
+           !source.required||source.nullable||!dest.required||dest.nullable||
+           junction.maxCardinality?.scope!==sourceReference||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>50||
+           junction.uniqueTogether?.length!==2||!junction.uniqueTogether.includes(sourceReference)||!junction.uniqueTogether.includes(targetReference)||
+           selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
+           selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
+          reject("invalid-read-through",op.name+" requires bounded unique explicit junction and published destination fields",op);continue;
+        }
+        responseMapping.through={name,link,sourceReference,targetReference,fields:selected};
       }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
@@ -1740,15 +1757,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
     }
     const projectedFilterProperties=[...op.parameters.properties.values()].filter(prop=>metadata(p,"queryFilter",prop));
-    const projectedFilterProfile=kind==="listPage"&&cap.name==="public"&&!!responseMapping&&(!!responseMapping.related||!!responseMapping.collection)&&projectedFilterProperties.length>0;
+    const projectedFilterProfile=kind==="listPage"&&cap.name==="public"&&!!responseMapping&&(!!responseMapping.related||!!responseMapping.collection||!!responseMapping.through)&&projectedFilterProperties.length>0;
     if(projectedFilterProfile&&responseMapping){
       const filters:NonNullable<NonNullable<IrOperation["responseMapping"]>["filters"]>=[];
       const safeFilter=(v:string)=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype","limit","offset"].includes(v);
       for(const prop of projectedFilterProperties){
         const meta=metadata(p,"queryFilter",prop),path=String(meta?.path??""),segments=path.split(".");
-        const projection=responseMapping.related??responseMapping.collection;
+        const projection=responseMapping.related??responseMapping.collection??responseMapping.through;
         const target=responseMapping.related?declared.get(entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target??""):
-          responseMapping.collection?declared.get(responseMapping.collection.child):undefined;
+          responseMapping.collection?declared.get(responseMapping.collection.child):responseMapping.through?declared.get(declared.get(responseMapping.through.link)?.fields.find(f=>f.name===responseMapping!.through!.targetReference)?.reference?.target??""):undefined;
         const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
           segments.length===2&&projection?.name===segments[0]&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
