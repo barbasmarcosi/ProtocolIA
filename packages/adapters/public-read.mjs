@@ -1,0 +1,77 @@
+// Closed anonymous full-record read profile; no inferred public authority.
+// Public is an operation classification, never a grant in a user token.
+const ordinary=new Set(['create','get','listPage','delete','health']);
+const kinds=new Set(['get','listPage']);
+const pathSegment=/^[A-Za-z0-9_-]+$/;
+const placeholder=/^\{[A-Za-z][A-Za-z0-9_]*\}$/;
+const own=(x,k)=>Object.hasOwn(x??{},k);
+function fail(reason){throw Error('Unsupported public read profile: '+reason);}
+function schema(api,s){
+ if(!s?.$ref)return s;
+ const match=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(s.$ref);
+ if(!match||Object.keys(s).length!==1||!own(api.components?.schemas,match[1]))fail('unresolved schema');
+ const resolved=api.components.schemas[match[1]];
+ if(resolved.$ref)fail('nested schema reference');return resolved;
+}
+function object(api,s,keys){
+ const x=schema(api,s);
+ if(x?.type!=='object'||x.nullable||x.anyOf||x.oneOf||x.allOf||x.additionalProperties===true||
+    Object.keys(x.properties??{}).sort().join(',')!==[...keys].sort().join(',')||
+    !Array.isArray(x.required)||[...x.required].sort().join(',')!==[...keys].sort().join(','))fail('wire object shape');
+ return x.properties;
+}
+function plainScalar(s,type){
+ if(s?.type!==type||s.nullable||s.oneOf||s.anyOf||s.allOf||s.$ref||s.enum)fail('wire scalar');
+}
+function record(api,s,e){
+ const props=object(api,s,e.fields.map(f=>f.name));
+ for(const f of e.fields)plainScalar(schema(api,props[f.name]),f.type==='int32'?'integer':'string');
+}
+function overlap(a,b){
+ const x=a.split('/'),y=b.split('/');
+ return x.length===y.length&&x.every((v,i)=>v===y[i]||placeholder.test(v)||placeholder.test(y[i]));
+}
+export function assertPublicReadProfile(ir,api){
+ const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health');
+ if(!publicOps.length)return;
+ // Start with ordinary CRUD only. No alternate scope, joins, state-specific
+ // authority, implicit projections, or server-written resource graphs.
+ if(ir.operations.some(o=>!ordinary.has(o.behavior?.kind)||Object.keys(o.behavior).some(k=>k!=='kind')||
+    typeof o.capability!=='string'||/\.(tenant|checked)$/.test(o.capability)))fail('mixed operation profile');
+ for(const op of publicOps){
+  if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
+  const e=ir.entities.find(e=>e.name===op.entity);
+  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields'].includes(k))||
+     e.fields.some(f=>!['string','int32'].includes(f.type)||!f.required||f.nullable||
+       Object.keys(f).some(k=>!['name','type','required','nullable','unique','min','max','minLength','maxLength','pattern','uiLabel','uiHelp','uiPlaceholder','uiSection'].includes(k))))fail('nonpublic field or entity metadata');
+  if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name)))fail('referenced public entity');
+  const related=ir.operations.filter(x=>x.entity===e.name);
+  if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||
+     related.filter(x=>x.behavior.kind==='listPage'&&x.capability==='public').length!==1||
+     related.some(x=>!['get','listPage','health'].includes(x.behavior.kind)&&x.capability==='public'))fail('read pair or writer authority');
+  const segments=op.path.split('/');
+  if(segments[0]!==''||segments[1]!=='api'||segments.length<3||segments[2]==='_protocolia'||
+     segments.slice(2).some(v=>!pathSegment.test(v)&&!placeholder.test(v))||
+     segments.filter(v=>placeholder.test(v)).length!==(op.behavior.kind==='get'?1:0)||
+     (op.behavior.kind==='get'&&segments.at(-1)!=='{'+e.publicIdentity+'}'))fail('route');
+  if(ir.operations.some(x=>x!==op&&x.method==='GET'&&overlap(op.path,x.path)))fail('overlapping route');
+  if(api){
+   const ep=api.paths?.[op.path]?.get;
+   if(!ep||ep.requestBody)fail('HTTP binding');
+   const result=ep.responses?.['200']?.content?.['application/json']?.schema;
+   if(!result)fail('missing response');
+   const params=ep.parameters??[];
+   if(op.behavior.kind==='get'){
+    if(params.length!==1||params[0].in!=='path'||params[0].name!==e.publicIdentity||params[0].required!==true)fail('identity parameter');
+    record(api,result,e);
+   }else{
+    if(params.length!==2||params.some(p=>p.in!=='query'||!['limit','offset'].includes(p.name))||
+       new Set(params.map(p=>p.name)).size!==2)fail('page parameters');
+    const props=object(api,result,['items','total','limit','offset']),items=schema(api,props.items);
+    if(items?.type!=='array'||items.nullable||items.anyOf||items.oneOf||items.allOf)fail('page items');
+    record(api,items.items,e);
+    for(const p of ['total','limit','offset'])plainScalar(schema(api,props[p]),'integer');
+   }
+  }
+ }
+}
