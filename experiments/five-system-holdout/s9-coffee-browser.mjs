@@ -5,7 +5,9 @@ import {mkdtempSync,readFileSync,writeFileSync,rmSync,existsSync} from 'node:fs'
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {createServer} from 'node:net';
-import {chromium} from 'playwright';
+import {createRequire} from 'node:module';
+assert.ok(process.env.S9_BROWSER_TOOLS,'Use isolated pinned browser tools');
+const {chromium}=createRequire(join(resolve(process.env.S9_BROWSER_TOOLS),'package.json'))('playwright');
 const [appsArg,reportsArg]=process.argv.slice(2);
 const apps=resolve(appsArg),reports=resolve(reportsArg);
 const original=JSON.parse(readFileSync('experiments/five-system-holdout/coffee-acceptance.json','utf8')).criteria.filter(c=>c.channel==='browser');
