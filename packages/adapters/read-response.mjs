@@ -73,7 +73,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
- const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map();
+ const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set();
  // A count explicitly declassifies only aggregate membership, not link rows or
  // target identities. Bound the exact int32 result using the existing DB invariant.
  for(const op of ir.operations){
@@ -101,7 +101,19 @@ export function relatedReadPlans(ir){
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("count response binding");
   const sql="(SELECT count(*)::integer FROM "+ident(link.name)+" q WHERE q."+ident(a.name)+" = s."+ident(e.publicIdentity)+")";
-  countProjections.set(op.name," || jsonb_build_object("+literal(c.name)+","+sql+")");
+  let projection=" || jsonb_build_object("+literal(c.name)+","+sql+")";
+  const p=m.principalMembership;
+  if(p!==undefined){
+   if(!p||typeof p!=="object"||Array.isArray(p)||Object.keys(p).sort().join(",")!=="issuer,name"||
+      !safe(p.name)||typeof p.issuer!=="string"||p.issuer.length>300||
+      !/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9_.~/-]*)?$/.test(p.issuer)||
+      m.fields.includes(p.name)||[m.related?.name,m.collection?.name,m.through?.name,c.name].includes(p.name)||
+      !reads(ir,e).every(o=>o.responseMapping.principalMembership?.issuer===p.issuer&&o.responseMapping.principalMembership?.name===p.name))
+    fail("principal membership binding");
+   principalIssuers.add(p.issuer);
+   projection+=" || jsonb_build_object("+literal(p.name)+",EXISTS (SELECT 1 FROM "+ident(link.name)+" q WHERE q."+ident(a.name)+" = s."+ident(e.publicIdentity)+" AND q."+ident(b.name)+" = CAST(__PIA_VERIFIED_PRINCIPAL__ AS text)))";
+  }else if(reads(ir,e).some(o=>o.responseMapping.principalMembership!==undefined))fail("principal membership pair");
+  countProjections.set(op.name,projection);
   edges.push({source:link.name,field:a.name,target:e.name});
  }
  const baseProjection=(op)=>objectSql(op.responseMapping.fields,"s")+(countProjections.get(op.name)??"");
@@ -218,6 +230,13 @@ export function relatedReadPlans(ir){
   const e=ir.entities.find(x=>x.name===op.entity);
   if(e?.maxCardinality!==undefined&&!boundedChildren.has(e.name))fail("unbound collection cardinality");
  }
+ if(principalIssuers.size>1)fail("mixed principal issuers");
+ for(const op of ir.operations.filter(o=>o.responseMapping?.principalMembership!==undefined)){
+  const plan=plans.get(op.name),p=op.responseMapping.principalMembership;
+  if(!op.responseMapping.countRelation||!plan||!plan.nest.includes("__PIA_VERIFIED_PRINCIPAL__")||!plan.spring.includes("__PIA_VERIFIED_PRINCIPAL__"))fail("unbound principal membership");
+  const n=op.behavior.kind==="get"?2:3+(plan.filters?.length??0);
+  plans.set(op.name,{...plan,nest:plan.nest.replaceAll("__PIA_VERIFIED_PRINCIPAL__","$"+n),spring:plan.spring.replaceAll("__PIA_VERIFIED_PRINCIPAL__",":principal"),principalIssuer:p.issuer});
+ }
  return {plans,edges,boundedChildren};
 }
 export function graphReferenceAllowed(graph,source,field,target){
@@ -250,7 +269,7 @@ export function assertReadResponseMappings(ir,api){
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","countRelation"].includes(k))||
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","countRelation","principalMembership"].includes(k))||
      op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
@@ -277,7 +296,8 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,[...m.fields,...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[])]);
+  const fields=shape(api,record,[...m.fields,...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
   for(const n of m.fields)scalar(api,fields[n],e.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
   if(m.related){

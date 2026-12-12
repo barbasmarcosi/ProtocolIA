@@ -116,3 +116,29 @@ test("count publishes only exact bounded private membership, not identities",()=
  ir.operations=ir.operations.filter(o=>o.entity!=="Link");
  assert.match(relatedReadPlans(ir).plans.get("Entryget").nest,/count\(\*\)::integer/);
 });
+
+test("principal membership is explicitly bound to the same counted relation and a fixed issuer",()=>{
+ const ir=candidate(),root=ir.entities[0];
+ ir.entities.push({name:"Member",publicIdentity:"code",fields:[field("code"),field("secret")]},
+ {name:"Favorite",publicIdentity:"code",fields:[field("code"),fk("entryCode","Entry"),fk("memberCode","Member")],uniqueTogether:["entryCode","memberCode"],maxCardinality:{maximum:100,scope:"entryCode"}});
+ for(const e of ["Member","Favorite"])for(const kind of ["get","listPage","create","delete"])ir.operations.push({name:e+kind,entity:e,method:kind==="create"?"POST":kind==="delete"?"DELETE":"GET",capability:e.toLowerCase()+(["get","listPage"].includes(kind)?".read":".write"),behavior:{kind},statuses:[201,400,401,403,409]});
+ for(const o of ir.operations.filter(o=>o.entity===root.name&&o.responseMapping)){
+  o.responseMapping.countRelation={name:"favoritesCount",link:"Favorite",sourceReference:"entryCode",targetReference:"memberCode"};
+  o.responseMapping.principalMembership={name:"favorited",issuer:"https://issuer.protocolia.test"};
+ }
+ const plans=relatedReadPlans(ir).plans,detail=plans.get("Entryget"),page=plans.get("EntrylistPage");
+ assert.equal(detail.principalIssuer,"https://issuer.protocolia.test");
+ assert.match(detail.nest,/q\."member_code" = CAST\(\$2 AS text\)/);
+ assert.match(page.nest,/q\."member_code" = CAST\(\$4 AS text\)/);
+ assert.match(page.spring,/CAST\(:principal AS text\)/);
+ assert.doesNotMatch(page.nest,/__PIA_VERIFIED_PRINCIPAL__|secret/);
+ for(const mutate of [
+  i=>delete i.operations[0].responseMapping.principalMembership,
+  i=>i.operations[0].responseMapping.principalMembership.issuer="https://other.test",
+  i=>i.operations[0].responseMapping.principalMembership.name="favoritesCount",
+  i=>delete i.operations[0].responseMapping.countRelation,
+  i=>i.operations[1].responseMapping.filters[0].path="favorited"
+ ]){
+  const copy=structuredClone(ir);mutate(copy);assert.throws(()=>relatedReadPlans(copy),/Unsupported read response mapping/);
+ }
+});

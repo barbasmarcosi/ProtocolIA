@@ -519,8 +519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
-    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op);
-    if((relatedMeta||collectionMeta||throughMeta||countMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
+    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -591,6 +591,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
           reject("invalid-read-count",op.name+" requires explicit protected unique bounded junction count",op);continue;
         }
         responseMapping.countRelation={name,link,sourceReference,targetReference};
+      }
+      if(principalMeta){
+        const {name,issuer}=principalMeta;
+        if(!responseMapping.countRelation||cap.name!=="public"||!safe(name)||typeof issuer!=="string"||
+           issuer.length>300||!/^https:\/\/[A-Za-z0-9.-]+(?::[0-9]+)?(?:\/[A-Za-z0-9_.~/-]*)?$/.test(issuer)||
+           fields.includes(name)||[responseMapping.related?.name,responseMapping.collection?.name,responseMapping.through?.name,responseMapping.countRelation.name].includes(name)){
+          reject("invalid-principal-membership",op.name+" requires explicit fixed HTTPS JWT issuer and counted relation",op);continue;
+        }
+        responseMapping.principalMembership={name,issuer};
       }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
