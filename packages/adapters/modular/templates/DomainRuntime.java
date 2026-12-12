@@ -443,11 +443,13 @@ public class DomainRuntime {
         String principalIssuer=Manifest.PRINCIPAL_READ_ISSUERS.get(authorized.name());
         if(principalIssuer!=null){
           String principal=null;
+          if(request.getHeader("Authorization")!=null&&user==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
           if(user!=null){
             if(!(user instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt)||!jwt.isAuthenticated()||
                jwt.getToken().getIssuer()==null||!principalIssuer.equals(jwt.getToken().getIssuer().toString()))
               throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
             principal=jwt.getToken().getSubject();
+            if(principal==null||principal.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
           }
           args.addValue("principal",principal,java.sql.Types.VARCHAR);
         }

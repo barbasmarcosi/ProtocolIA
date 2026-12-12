@@ -2259,7 +2259,10 @@ class RuntimeService{
             if(limit<(op.limitMin??1)||limit>(op.limitMax??50)||offset<0||offset>(op.offsetMax??1000000))throw new Problem(400,"Invalid page bounds");
             args=[limit,offset,...filters.map(f=>{const value=Object.hasOwn(query,f.parameter)?query[f.parameter]:undefined;if(value===undefined)return null;if(typeof value!=="string"||[...value].length<f.minLength||[...value].length>f.maxLength||value.includes("\u0000"))throw new Problem(400,"Invalid filter");return value;})];
           }
-          if(op.principalIssuer)args.push(publicSession?.username??null);
+          if(op.principalIssuer){
+            if(publicSession?.username.includes("\u0000"))throw new Problem(401,"Invalid principal identity");
+            args.push(publicSession?.username??null);
+          }
           const result=await this.sqlPool().query(op.relatedReadSql,args);
           if(!result.rows.length)throw new Problem(404,"Not found");
           res.setHeader("Cache-Control","no-store");
