@@ -35,7 +35,7 @@ type GroupedStock={sqlNest:string;requiredRead:string[]};
 type GroupedPlacement={functionName:string;batch:string;store:string;required:string[]};
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
-type Operation={responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={relatedReadSql?:string;responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2243,9 +2243,25 @@ class RuntimeService{
         if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
         if(req.headers.authorization!==undefined)await this.login(req);
         const e=this.entities.get(op.entity);
-        if(!e||e.fields.some(f=>f.ownerManaged||f.readCapability||f.reference)||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
+        if(!e||e.fields.some(f=>f.ownerManaged||f.readCapability||(f.reference&&!op.relatedReadSql))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
           throw new Problem(403,"Invalid public entity");
         if(op.kind==="get"&&Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
+        if(op.relatedReadSql){
+          const query=req.query??{};
+          let args:unknown[];
+          if(op.kind==="get")args=[req.params?.[e.publicIdentity]];
+          else{
+            if(Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Unknown query");
+            const integer=(v:unknown,def:number)=>{if(v===undefined)return def;if(typeof v!=="string"||!/^[-]?[0-9]+$/.test(v)||!Number.isSafeInteger(Number(v)))throw new Problem(400,"Invalid page bounds");return Number(v);};
+            const limit=integer(query.limit,op.limitDefault??25),offset=integer(query.offset,op.offsetDefault??0);
+            if(limit<(op.limitMin??1)||limit>(op.limitMax??50)||offset<0||offset>(op.offsetMax??1000000))throw new Problem(400,"Invalid page bounds");
+            args=[limit,offset];
+          }
+          const result=await this.sqlPool().query(op.relatedReadSql,args);
+          if(!result.rows.length)throw new Problem(404,"Not found");
+          res.setHeader("Cache-Control","no-store");
+          res.status(200).json(JSON.parse(result.rows[0].result));return;
+        }
         const data=op.kind==="get"?await this.row(e,req.params?.[e.publicIdentity]):await this.page(e,op,req.query??{});
         res.setHeader("Cache-Control","no-store");
         res.status(200).json(this.readResponse(op,data));return;

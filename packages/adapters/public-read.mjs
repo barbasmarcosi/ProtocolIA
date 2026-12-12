@@ -1,4 +1,4 @@
-import {assertReadResponseMappings} from './read-response.mjs';
+import {assertReadResponseMappings,graphReferenceAllowed} from './read-response.mjs';
 // Closed anonymous full-record or explicitly mapped read profile; no inferred public authority.
 // Public is an operation classification, never a grant in a user token.
 const ordinary=new Set(['create','get','listPage','delete','health']);
@@ -33,9 +33,9 @@ function overlap(a,b){
  return x.length===y.length&&x.every((v,i)=>v.toLowerCase()===y[i].toLowerCase()||placeholder.test(v)||placeholder.test(y[i]));
 }
 export function assertPublicReadProfile(ir,api){
- assertReadResponseMappings(ir,api);
+ const graph=assertReadResponseMappings(ir,api);
  const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health');
- if(!publicOps.length)return;
+ if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.
  if(ir.operations.some(o=>!ordinary.has(o.behavior?.kind)||Object.keys(o.behavior).some(k=>k!=='kind')||
@@ -45,8 +45,8 @@ export function assertPublicReadProfile(ir,api){
   const e=ir.entities.find(e=>e.name===op.entity);
   if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields'].includes(k))||
      e.fields.some(f=>!['string','int32'].includes(f.type)||!f.required||f.nullable||
-       Object.keys(f).some(k=>!['name','type','required','nullable','unique','min','max','minLength','maxLength','pattern','uiLabel','uiHelp','uiPlaceholder','uiSection'].includes(k))))fail('nonpublic field or entity metadata');
-  if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name)))fail('referenced public entity');
+       Object.keys(f).some(k=>!['name','type','required','nullable','unique','min','max','minLength','maxLength','pattern','uiLabel','uiHelp','uiPlaceholder','uiSection','reference'].includes(k))||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
+  if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail('referenced public entity');
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||
      related.filter(x=>x.behavior.kind==='listPage'&&x.capability==='public').length!==1||
@@ -78,4 +78,5 @@ export function assertPublicReadProfile(ir,api){
    }
   }
  }
+ return graph.plans;
 }

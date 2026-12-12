@@ -24,21 +24,62 @@ function scalar(api,s,type){
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
 }
+// Validate graph authority before any adapter may relax isolation. A target
+// field must be independently published by both of its ordinary GETs.
+const ordinaryField=f=>["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&
+ Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k));
+const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields"].includes(k))&&e.fields.every(ordinaryField);
+const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
+const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
+const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
+const literal=v=>{if(!safe(v))fail("JSON key");return "'"+v+"'";};
+const objectSql=(fields,alias)=>"jsonb_build_object("+fields.flatMap(k=>[literal(k),alias+"."+ident(k)]).join(",")+")";
+export function relatedReadPlans(ir){
+ const plans=new Map(),edges=[];
+ for(const op of ir.operations){
+  const m=op.responseMapping,r=m?.related;
+  if(r===undefined)continue;
+  const e=ir.entities.find(x=>x.name===op.entity),fk=e?.fields.find(f=>f.name===r?.reference),target=ir.entities.find(x=>x.name===fk?.reference?.target);
+  if(!r||typeof r!=="object"||Array.isArray(r)||Object.keys(r).sort().join(",")!=="fields,name,reference"||
+     !safe(r.name)||!safe(r.reference)||!Array.isArray(r.fields)||r.fields.length<1||r.fields.length>16||
+     new Set(r.fields).size!==r.fields.length||!Array.isArray(m.fields)||m.fields.includes(r.name)||
+     !ordinaryEntity(e)||!ordinaryEntity(target)||e===target||!fk||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
+     e.fields.filter(f=>f.reference).length!==1||target.fields.some(f=>f.reference)||
+     !pair(reads(ir,e))||!reads(ir,e).every(o=>o.responseMapping.related?.reference===r.reference)||
+     !pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||!Array.isArray(o.responseMapping.fields))||
+     r.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("related authority or graph");
+  if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
+     m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
+     (op.behavior.kind==="listPage"?!safe(m.count)||m.count===m.envelope:m.count!==undefined))fail("related response binding");
+  const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity);
+  const projection=objectSql(m.fields,"s")+" || jsonb_build_object("+literal(r.name)+","+objectSql(r.fields,"t")+")";
+  const join=" FROM "+source+" s JOIN "+destination+" t ON s."+ident(fk.name)+" = t."+ident(target.publicIdentity);
+  const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+key+" = ";
+  const page=(limit,offset)=>"WITH page AS (SELECT s."+key+" AS identity,"+projection+" AS item"+join+" ORDER BY s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer FROM "+source+"))::text AS result";
+  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:{nest:page("$1","$2"),spring:page(":limit",":offset")});
+  edges.push({source:e.name,field:fk.name,target:target.name});
+ }
+ return {plans,edges};
+}
+export function graphReferenceAllowed(graph,source,field,target){
+ return graph.edges.some(e=>e.source===source&&e.field===field&&e.target===target);
+}
 export function assertReadResponseMappings(ir,api){
+ const graph=relatedReadPlans(ir);
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count"].includes(k))||
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related"].includes(k))||
      op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||Object.keys(e).some(k=>!["name","publicIdentity","fields"].includes(k))||
      ir.operations.some(x=>!["get","listPage","create","delete","health"].includes(x.behavior?.kind)||
        Object.keys(x.behavior).some(k=>k!=="kind")||/\.(tenant|checked)$/.test(x.capability??""))||
-     e.fields.some(f=>!["string","int32"].includes(f.type)||!f.required||f.nullable||f.ownerManaged||f.readCapability||f.reference||
-       Object.keys(f).some(k=>!["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection"].includes(k)))||
-     ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name)))fail("operation or entity profile");
-  for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n))fail("unbound field");
+     e.fields.some(f=>!["string","int32"].includes(f.type)||!f.required||f.nullable||f.ownerManaged||f.readCapability||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))||
+       Object.keys(f).some(k=>!["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k)))||
+     ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail("operation or entity profile");
+  for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
   const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
   if(!result||ep.requestBody)fail("missing GET response");
   const params=ep.parameters??[];
@@ -52,7 +93,13 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,m.fields);
+  const fields=shape(api,record,[...m.fields,...(m.related?[m.related.name]:[])]);
   for(const n of m.fields)scalar(api,fields[n],e.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+  if(m.related){
+   const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
+   const nested=shape(api,fields[m.related.name],m.related.fields);
+   for(const n of m.related.fields)scalar(api,nested[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+  }
  }
+ return graph;
 }
