@@ -562,7 +562,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const selected=typeof throughMeta.fields==="string"?throughMeta.fields.split(","):[];
         const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
         const target=entities.find(e=>e.name===dest?.reference?.target);
-        if(relatedMeta||collectionMeta||cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||
+        if(collectionMeta||cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||
+           (relatedMeta&&(!responseMapping.related||responseMapping.related.name===name||entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target===target?.name))||
            (mode!==undefined&&(mode!=="scalar"||selected.length!==1))||
            sourceReference===targetReference||fields.includes(name)||!junction||!source||!dest||!target||target===entity||
            source.reference?.target!==entity.name||source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
@@ -1764,12 +1765,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const safeFilter=(v:string)=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype","limit","offset"].includes(v);
       for(const prop of projectedFilterProperties){
         const meta=metadata(p,"queryFilter",prop),path=String(meta?.path??""),segments=path.split(".");
-        const projection=responseMapping.related??responseMapping.collection??responseMapping.through;
-        const target=responseMapping.related?declared.get(entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target??""):
-          responseMapping.collection?declared.get(responseMapping.collection.child):responseMapping.through?declared.get(declared.get(responseMapping.through.link)?.fields.find(f=>f.name===responseMapping!.through!.targetReference)?.reference?.target??""):undefined;
+        const rel=responseMapping.related,col=responseMapping.collection,through=responseMapping.through;
+        const projection=[rel,col,through].find(x=>x?.name===segments[0]);
+        const target=projection&&projection===rel&&rel?declared.get(entity.fields.find(f=>f.name===rel.reference)?.reference?.target??""):
+          projection&&projection===col&&col?declared.get(col.child):projection&&projection===through&&through?declared.get(declared.get(through.link)?.fields.find(f=>f.name===through.targetReference)?.reference?.target??""):undefined;
         const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
-          responseMapping.through?.mode==="scalar"?segments.length===1&&projection?.name===segments[0]?target?.fields.find(f=>f.name===projection.fields[0]):undefined:
-          segments.length===2&&projection?.name===segments[0]&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
+          projection&&projection===through&&through?.mode==="scalar"?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
+          segments.length===2&&projection&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
         if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||
           typeOfField(prop)?.type!=="string"||typeOfField(prop)?.nullable||getPattern(p,prop)!==undefined||
