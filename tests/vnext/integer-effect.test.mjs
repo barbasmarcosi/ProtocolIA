@@ -295,3 +295,26 @@ test("related actor authorization covers every proven authority target and not t
  reject(x=>x.authorization.links[1].to="sink");
  reject(x=>x.authorization.mode="actor-match");
 });
+
+test("state authorization uses stable typed persisted attributes before outcome replay",()=>{
+ const literal={op:"integer",value:"1"};
+ const resources=["source","sink"].map(alias=>({alias,table:alias,key:"id",scope:"scope",parameter:alias+"_id",fields:[{name:"units",type:"int",min:"0",max:"100"},{name:"enabled",type:"int",min:"0",max:"1"},...(alias==="source"?[{name:"parent",type:"id"}]:[{name:"operator",type:"id"},{name:"status",type:"enum",values:["active","disabled"]}])]}));
+ const spec={version:"atomic-effect-flow/v1",name:"state_auth",parameters:resources.map(r=>({name:r.parameter,type:"id"})),resources,
+ guards:[{op:"eq",a:literal,b:literal}],effects:[{row:"source",field:"units",value:literal},{row:"sink",field:"units",value:{op:"effect_result",row:"source",field:"units"}}],
+ idempotency:{identity:"scope-command",equivalence:"actor-operation-payload",onRepeat:"replay",onFailure:"release"},
+ authorization:{mode:"related-actor",bindings:[{row:"sink",field:"operator"}],links:[{from:"source",field:"parent",to:"sink"}],stateConditions:[{row:"source",field:"enabled",op:"eq",value:"1"},{row:"sink",field:"status",op:"ne",value:"disabled"}]}};
+ const p=compileAtomicCommand(spec);
+ assert.ok(p.ddl.lastIndexOf("FOR UPDATE")<p.ddl.indexOf('r_source."enabled" = (1::numeric)'));
+ assert.ok(p.ddl.indexOf('r_sink."status" <> \'disabled\'')<p.ddl.indexOf("RETURN prior.result"));
+ assert.ok(p.ddl.includes("IN ('active','disabled')"));
+ const reject=mutate=>{const b=structuredClone(spec);mutate(b);assert.throws(()=>compileAtomicCommand(b));};
+ reject(x=>x.authorization.stateConditions=[]);
+ reject(x=>x.authorization.stateConditions[0].field="units");
+ reject(x=>x.authorization.stateConditions[0].value="2");
+ reject(x=>x.authorization.stateConditions[0].value=1);
+ reject(x=>x.authorization.stateConditions[0].value={op:"param",name:"source_id"});
+ reject(x=>x.authorization.stateConditions[1].value="unknown");
+ reject(x=>x.authorization.stateConditions[1].op="gte");
+ reject(x=>x.authorization.stateConditions.push(x.authorization.stateConditions[0]));
+ reject(x=>x.effects.push({row:"source",field:"enabled",value:literal}));
+});
