@@ -2855,12 +2855,19 @@ export async function $onEmit(context: EmitContext): Promise<void> {
   await emitFile(context.program,{
     path:resolvePath(out,"ir.json"),content:JSON.stringify(ir,null,2)+"\n",
   });
-  await emitFile(context.program,{
-    path:resolvePath(out,"entities.jdl"),content:emitJdl(ir),
-  });
-  await emitFile(context.program,{
-    path:resolvePath(out,"jhipster-app.jdl"),content:emitJhipsterApplicationJdl(ir),
-  });
+  if(plan.canEmitJdl){
+    await emitFile(context.program,{
+      path:resolvePath(out,"entities.jdl"),content:emitJdl(ir),
+    });
+    await emitFile(context.program,{
+      path:resolvePath(out,"jhipster-app.jdl"),content:emitJhipsterApplicationJdl(ir),
+    });
+  }else{
+    // Never leave a previously emitted scaffold that describes a different
+    // contract. Adapter-local limitations must not block the canonical IR.
+    for(const file of ["entities.jdl","jhipster-app.jdl"])
+      await context.program.host.rm(resolvePath(out,file),{force:true});
+  }
   await emitFile(context.program,{
     path:resolvePath(out,"jhipster-capability-report.json"),
     content:JSON.stringify(plan,null,2)+"\n",
