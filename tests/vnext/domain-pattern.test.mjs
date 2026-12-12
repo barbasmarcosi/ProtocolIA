@@ -12,3 +12,10 @@ test('reject dialect-specific, ambiguous or unsafe forms and wrong bounds',()=>{
  assert.equal(supportsDomainPattern(f('^[a-z]+$',1,256)),false);
  assert.throws(()=>domainPatternSql('name;drop',f('^[A-Z]+$',1,20)));
 });
+
+test('calendar UI retains month semantics; no combinatorial alternatives',()=>{
+ assert.equal(supportsDomainPattern({...f('^[0-9]{4}-[0-9]{2}$',7,7),uiControl:'month'}),false);
+ assert.equal(supportsDomainPattern({...f('^[0-9]{4}-(0[1-9]|1[0-2])$',7,7),uiControl:'month'}),true);
+ assert.equal(supportsDomainPattern(f('^[0-9]{4}-[0-9]{2}$',7,7)),true);
+ assert.equal(supportsDomainPattern(f('^(A|A)(B|B)C$',3,3)),false);
+});
