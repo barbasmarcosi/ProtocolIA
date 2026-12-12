@@ -13,6 +13,7 @@ import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
 import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
+import { supportsDomainPattern } from "../../adapters/domain-pattern.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster } from "@protocolia/jhipster";
@@ -185,10 +186,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
         (value.initial!==undefined&&!value.choices.some(x=>x.value===value.initial))))
         reject("invalid-enum-field",m.name+"."+prop.name+
           " string enum must have distinct safe bounded values, no identity/reference, and declared initial value",prop);
-      if(value.pattern!==undefined&&(value.pattern!=="^[0-9]{4}-(0[1-9]|1[0-2])$"||
-         value.type!=="string"||value.minLength!==7||value.maxLength!==7))
+      if(value.pattern!==undefined&&!supportsDomainPattern(value))
         reject("unsupported-pattern",m.name+"."+prop.name+
-          " requires a supported, portable YYYY-MM regex on seven-character string",prop);
+          " requires a bounded portable ASCII full-match pattern with explicit matching length bounds",prop);
       if(value.uiSection!==undefined&&(value.uiSection.trim()!==value.uiSection||
          value.uiSection.length<1||value.uiSection.length>64||/[\r\n<>]/.test(value.uiSection)||
          value.initial!==undefined||value.computedSum!==undefined))

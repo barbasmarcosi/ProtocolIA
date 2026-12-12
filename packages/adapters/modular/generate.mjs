@@ -29,6 +29,7 @@ import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-re
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
+import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
 import {intervalExclusionSql} from "../interval-exclusion.mjs";
 import {cardinalitySql} from "../cardinality.mjs";
 import {batchIncrementPlans} from "../batch-increment.mjs";
@@ -98,7 +99,6 @@ export function generate(ir, openapi, outDir) {
   if(placement&&priced&&(!normalized||!priced.placement?.receipt||!placement.receipt))throw Error("Unsupported grouped placement and priced document composition");
   const receiptPlan=priced?.receipt??placement?.receipt;
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
-  const YEAR_MONTH_PATTERN="^[0-9]{4}-(0[1-9]|1[0-2])$";
   const entities=ir.entities;
   const entityMap=new Map();
   const tableNames=new Set();
@@ -140,8 +140,7 @@ export function generate(ir, openapi, outDir) {
           source.initial!==undefined||!source.choices?.some(x=>x.value===f.requiredWhen.equals))
           throw Error("Invalid conditional requirement "+e.name+"."+f.name);
       }
-      if(f.pattern!==undefined&&(f.pattern!==YEAR_MONTH_PATTERN||f.type!=="string"||
-         f.minLength!==7||f.maxLength!==7))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
+      if(f.pattern!==undefined&&!supportsDomainPattern(f))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
       if(!["string","int32","utcDateTime","decimal"].includes(f.type))
         throw Error("Unsupported field type: "+f.type);
       assertDecimalField(f,e.name+"."+f.name);
@@ -670,7 +669,7 @@ export function generate(ir, openapi, outDir) {
         checks.push("CHECK (char_length("+col+") >= "+f.minLength+")");
       if(f.type==="string"&&f.required&&!f.nullable)
         checks.push("CHECK ("+(allowsEmptyText(e,f)?col+" = '' OR ":"")+"char_length(btrim("+col+")) > 0)");
-      if(f.pattern!==undefined)checks.push("CHECK ("+col+" ~ '"+YEAR_MONTH_PATTERN+"' )");
+      if(f.pattern!==undefined)checks.push(domainPatternSql(col,f));
       if(f.choices?.length)checks.push("CHECK ("+col+" IN ("+f.choices.map(c=>"'"+c.value+"'").join(",")+"))");
       if(f.min!==undefined)checks.push("CHECK ("+col+">="+f.min+")");
       if(f.max!==undefined)checks.push("CHECK ("+col+"<="+f.max+")");

@@ -1721,7 +1721,7 @@ jobs:
         run: node experiments/five-system-holdout/probe-derived-reference.mjs "${RUNNER_TEMP}/derived" ${{ matrix.target }}
 
   shared-interval:
-    if: ${{ inputs.suite == 'shared-interval' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:shared-interval') }}
+    if: ${{ inputs.suite == 'shared-interval' || (github.event_name == 'pull_request' && (github.event.label.name == 'ci:shared-interval' || github.event.label.name == 'ci:portable-domain-formats')) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     strategy:
@@ -1748,6 +1748,11 @@ jobs:
         run: node experiments/five-system-holdout/probe-shared-interval.mjs "${RUNNER_TEMP}/shared" ${{ matrix.target }}
       - name: Verify explicitly empty text and unchanged identity restrictions
         run: node experiments/five-system-holdout/s10-empty-text.mjs "${RUNNER_TEMP}/shared" ${{ matrix.target }}
+      - name: Generate unchanged iTrust2 registry and verify portable formats
+        if: github.event.label.name == 'ci:portable-domain-formats'
+        run: |
+          npm run app:build -- examples/vnext/itrust-holdout-partial --target ${{ matrix.target }} --out "${RUNNER_TEMP}/itrust-formats" --passport
+          node experiments/five-system-holdout/s10-domain-formats.mjs "${RUNNER_TEMP}/itrust-formats" ${{ matrix.target }}
 
   cardinality:
     if: ${{ inputs.suite == 'cardinality' || (github.event_name == 'pull_request' && github.event.label.name == 'ci:cardinality') }}

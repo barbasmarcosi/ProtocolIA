@@ -120,7 +120,7 @@ test("year-month domain pattern generates equal DB constraints for unrelated bac
   spring(irPattern,openapi,dirSpring);nest(irPattern,openapi,dirNest);
   const sqlSpring=readFileSync(join(dirSpring,"src/main/resources/db/migration/V1__contract_baseline.sql"),"utf8");
   const sqlNest=readFileSync(join(dirNest,"src/schema.sql"),"utf8");
-  for(const ddl of [sqlSpring,sqlNest])assert.ok(ddl.includes("period ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'"));
+  for(const ddl of [sqlSpring,sqlNest])assert.ok(ddl.includes("period COLLATE \"C\" ~ '^[0-9]{4}-(0[1-9]|1[0-2])$'"));
   const manifest=JSON.parse(readFileSync(join(dirNest,"src/manifest.json"),"utf8"));
   assert.equal(manifest.entities[0].fields.find(field=>field.name==="period").pattern,"^[0-9]{4}-(0[1-9]|1[0-2])$");
   const invalid=structuredClone(irPattern);
