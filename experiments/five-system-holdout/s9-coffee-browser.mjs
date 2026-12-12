@@ -121,8 +121,11 @@ for(const target of ['nestjs','modular-spring']){
    for(const name of ['browser-sugar','browser-cocoa']){
     await page.getByTestId('open-create').click();const dialog=page.getByTestId('create-dialog');
     await dialog.getByTestId('create-name').fill(name);await dialog.getByTestId('create-units').fill('5');
-    const response=page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/ingredients');
-    await dialog.getByRole('button',{name:'Crear',exact:true}).click();assert.equal((await response).status(),201);await dialog.waitFor({state:'hidden'});
+    const [response]=await Promise.all([
+     page.waitForResponse(r=>r.request().method()==='POST'&&new URL(r.url()).pathname==='/api/ingredients'),
+     dialog.getByRole('button',{name:'Crear',exact:true}).click()
+    ]);
+    assert.equal(response.status(),201);await dialog.waitFor({state:'hidden'});
    }
    evidence.repeatedCreates=true;
    await page.getByTestId('open-create').click();const dialog=page.getByTestId('create-dialog');
