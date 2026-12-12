@@ -65,5 +65,11 @@
     "script": "experiments/five-system-holdout/s12-read-nullable.mjs",
     "fixture": "examples/vnext/read-nullable-s12/",
     "test": "tests/vnext/read-nullable.test.mjs"
+  },
+  {
+    "id": "s12-read-timestamp",
+    "script": "experiments/five-system-holdout/s12-read-timestamp.mjs",
+    "fixture": "examples/vnext/read-timestamp-s12/",
+    "test": "tests/vnext/read-timestamp.test.mjs"
   }
 ]

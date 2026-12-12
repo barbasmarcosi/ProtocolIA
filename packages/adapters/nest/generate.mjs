@@ -26,6 +26,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
+import {portableTimestampFields} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -595,7 +596,7 @@ export function generate(ir,spec,out){
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
-    fields:e.fields.map(f=>({...f,column:snake(f.name),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{})}))})),
+    fields:e.fields.map(f=>({...f,column:snake(f.name),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),
     operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
     hasOverdueRules:overdueRules.length>0,

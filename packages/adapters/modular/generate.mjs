@@ -28,6 +28,7 @@ import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
 import {compileOwnerScopes} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
+import {portableTimestampFields} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
 import {allowsEmptyText} from "../empty-text.mjs";
 import {supportsDomainPattern,domainPatternSql} from "../domain-pattern.mjs";
@@ -489,6 +490,7 @@ export function generate(ir, openapi, outDir) {
     "  public static final PricedDocument PRICED_DOCUMENT="+(priced?"new PricedDocument("+[priced.wire.functionName,priced.wire.scope,priced.wire.tender,priced.wire.rows,priced.wire.catalogRef,priced.wire.units,priced.wire.catalogWrite].map(j).join(",")+",List.of("+priced.wire.requiredRead.map(j).join(",")+"),"+j(priced.wire.expectedPrice)+")":"null")+";",
     "  public static final java.util.Map<String,String> PRINCIPAL_READ_ISSUERS=java.util.Map.ofEntries("+[...relatedReads].filter(([,p])=>p.principalIssuer).map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.principalIssuer)+")").join(",")+");",
     "  public static final java.util.Map<String,String> RELATED_READ_SQL=java.util.Map.ofEntries("+[...relatedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.spring)+")").join(",")+");",
+    "  public static final java.util.Set<String> PORTABLE_TIMESTAMP_FIELDS=java.util.Set.of("+ir.entities.flatMap(e=>portableTimestampFields(ir,e).map(f=>j(e.name+"."+f.name))).join(",")+");",
     "  public record ReadFilter(String parameter,int minLength,int maxLength) {}",
     "  public static final java.util.Map<String,List<ReadFilter>> RELATED_READ_FILTERS=java.util.Map.ofEntries("+[...relatedReads].filter(([,p])=>p.filters?.length).map(([name,p])=>"java.util.Map.entry("+j(name)+",List.of("+p.filters.map(f=>"new ReadFilter("+j(f.parameter)+","+f.minLength+","+f.maxLength+")").join(",")+"))").join(",")+");",
     "  public record ReadResponse(String envelope,List<String> fields,String count) {}",

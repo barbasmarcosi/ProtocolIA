@@ -28,6 +28,12 @@ function scalar(api,s,type){
 // property, arbitrary union, or unconstrained schema. TypeSpec OpenAPI 3.1
 // may emit a type array or an explicit two-branch anyOf.
 export function assertProjectedScalar(api,s,field){
+ if(field?.type==="utcDateTime"){
+  const v=resolve(api,s);
+  if(!field.required||field.nullable||field.unique||field.reference||v?.type!=="string"||v.format!=="date-time"||
+     Object.keys(v).some(k=>!["type","format","description","title","example","examples"].includes(k)))fail("portable timestamp wire shape");
+  return;
+ }
  if(!field?.nullable){scalar(api,s,field?.type==="int32"?"integer":"string");return;}
  if(field.type!=="string"||!field.required||field.reference||field.unique)fail("nullable scalar profile");
  const v=resolve(api,s),meta=["description","title","examples","example"];
@@ -40,14 +46,28 @@ export function assertProjectedScalar(api,s,field){
 }
 // Validate graph authority before any adapter may relax isolation. A target
 // field must be independently published by both of its ordinary GETs.
-export const ordinaryField=f=>["string","int32"].includes(f.type)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&!f.ownerManaged&&!f.readCapability&&
+export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&!f.ownerManaged&&!f.readCapability&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference"].includes(k));
 const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
 const literal=v=>{if(!safe(v))fail("JSON key");return "'"+v+"'";};
-const objectSql=(fields,alias)=>"jsonb_build_object("+fields.flatMap(k=>[literal(k),alias+"."+ident(k)]).join(",")+")";
+const objectSql=(fields,alias,entity)=>"jsonb_build_object("+fields.flatMap(k=>{
+ const column=alias+"."+ident(k);
+ return [literal(k),entity?.fields.find(f=>f.name===k)?.type==="utcDateTime"?
+  "to_char("+column+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":column];
+}).join(",")+")";
+// Only explicit paired public publication opts into the portable time profile.
+export function portableTimestampFields(ir,e){
+ return e.fields.filter(f=>f.type==="utcDateTime"&&reads(ir,e).some(o=>o.capability==="public"&&o.responseMapping?.fields?.includes(f.name)));
+}
+function validateTimestampProfile(ir,e){
+ const temporal=portableTimestampFields(ir,e);
+ if(!temporal.length)return;
+ if(!ordinaryEntity(e)||!pair(reads(ir,e))||temporal.some(f=>!ordinaryField(f)||!reads(ir,e).every(o=>o.responseMapping.fields.includes(f.name))))fail("portable timestamp publication");
+}
+
 // Public equality filters bind only already published projection fields.
 // Each predicate is optional and every request value is a bound parameter.
 function filterPlan(m,root,target,relation,collection,forward){
@@ -105,7 +125,7 @@ export function relatedReadPlans(ir){
      [m.collection?.child,m.through?.link].includes(c.link)||!link||!ordinaryEntity(target)||target.maxCardinality!==undefined||target.fields.some(f=>f.reference)||
      e===target||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
-     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable)||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
+     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable||f.type==="utcDateTime")||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>1000000||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
@@ -133,7 +153,7 @@ export function relatedReadPlans(ir){
   countProjections.set(op.name,projection);
   edges.push({source:link.name,field:a.name,target:e.name});
  }
- const baseProjection=(op)=>objectSql(op.responseMapping.fields,"s")+(countProjections.get(op.name)??"");
+ const baseProjection=(op)=>objectSql(op.responseMapping.fields,"s",ir.entities.find(e=>e.name===op.entity))+(countProjections.get(op.name)??"");
  for(const op of ir.operations){
   const m=op.responseMapping,r=m?.related;
   if(r===undefined)continue;
@@ -151,7 +171,7 @@ export function relatedReadPlans(ir){
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?!safe(m.count)||m.count===m.envelope:m.count!==undefined))fail("related response binding");
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity);
-  let nested=objectSql(r.fields,"t");
+  let nested=objectSql(r.fields,"t",target);
   if(r.principalField!==undefined){
    const targetReads=reads(ir,target),bindings=targetReads.map(o=>principalExpressions.get(o.name));
    if(!reads(ir,e).every(o=>o.responseMapping.related?.principalField===r.principalField)||
@@ -191,7 +211,7 @@ export function relatedReadPlans(ir){
      !edges.some(x=>x.source===child.name&&x.field===fk.name&&x.target===e.name)||
      !pair(reads(ir,e))||!reads(ir,e).every(o=>o.responseMapping.collection?.child===child.name&&o.responseMapping.collection?.reference===fk.name)||
      !pair(reads(ir,child))||reads(ir,child).some(o=>o.responseMapping.collection!==undefined||!Array.isArray(o.responseMapping.fields))||
-     c.fields.some(n=>!safe(n)||!child.fields.some(f=>f.name===n&&!f.reference&&!f.nullable)||!reads(ir,child).every(o=>o.responseMapping.fields.includes(n))))fail("collection authority or cardinality");
+     c.fields.some(n=>!safe(n)||!child.fields.some(f=>f.name===n&&!f.reference&&!f.nullable&&f.type!=="utcDateTime")||!reads(ir,child).every(o=>o.responseMapping.fields.includes(n))))fail("collection authority or cardinality");
   if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("collection response binding");
@@ -223,7 +243,7 @@ export function relatedReadPlans(ir){
      new Set(c.fields).size!==c.fields.length||(m.related!==undefined&&!composed)||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
      !(composed||leaf(e))||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
-     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable)||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
+     link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable||f.type==="utcDateTime")||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
      !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
@@ -232,7 +252,7 @@ export function relatedReadPlans(ir){
      reads(ir,link).length!==2||new Set(reads(ir,link).map(o=>o.behavior.kind)).size!==2||
      reads(ir,link).some(o=>o.capability==="public"||o.responseMapping!==undefined)||
      ir.operations.some(o=>o.entity===link.name&&(!["get","listPage","create","delete"].includes(o.behavior?.kind)||o.capability==="public"))||
-     c.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference&&!f.nullable)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("junction authority or cardinality");
+     c.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference&&!f.nullable&&f.type!=="utcDateTime")||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("junction authority or cardinality");
   if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("junction response binding");
@@ -246,6 +266,17 @@ export function relatedReadPlans(ir){
   const filters=filterPlan(m,e,target,c,true,forward);
   plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filters,target,undefined,c));
   edges.push({source:link.name,field:a.name,target:e.name},{source:link.name,field:b.name,target:target.name});
+ }
+ // A standalone temporal projection uses the same explicit SQL formatter as
+ // the one-hop plan, not framework-dependent row date serialization.
+ for(const e of ir.entities)validateTimestampProfile(ir,e);
+ for(const op of ir.operations.filter(o=>o.responseMapping&&!plans.has(o.name)&&!o.responseMapping.countRelation)){
+  const e=ir.entities.find(x=>x.name===op.entity),m=op.responseMapping;
+  if(!e||!portableTimestampFields(ir,e).length)continue;
+  if(op.capability!=="public"||m.related||m.collection||m.through||m.filters!==undefined||e.fields.some(f=>f.reference))fail("unbound temporal projection");
+  const from=" FROM "+ident(e.name)+" s",key=ident(e.publicIdentity),projection=baseProjection(op);
+  const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
+  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,[]));
  }
  // A count may also be the sole projection; no implicit filters or FK grants.
  for(const op of ir.operations.filter(o=>o.responseMapping?.countRelation&&!plans.has(o.name))){
@@ -297,6 +328,19 @@ export function assertProjectedFilterParameter(api,param,f){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
+ for(const e of ir.entities){
+  const temporal=portableTimestampFields(ir,e);
+  if(!temporal.length)continue;
+  const creates=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
+  if(creates.length!==1||creates[0].capability==="public"||creates[0].method!=="POST")fail("portable timestamp create authority");
+  const body=api?.paths?.[creates[0].path]?.post?.requestBody;
+  const schema=resolve(api,body?.content?.["application/json"]?.schema);
+  if(!body?.required||schema?.type!=="object"||!Array.isArray(schema.required))fail("portable timestamp create wire shape");
+  for(const f of temporal){
+   if(!schema.required.includes(f.name))fail("portable timestamp required create field");
+   assertProjectedScalar(api,schema.properties?.[f.name],f);
+  }
+ }
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
@@ -307,7 +351,7 @@ export function assertReadResponseMappings(ir,api){
      !e||Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!["get","listPage","create","delete","health"].includes(x.behavior?.kind)||
        Object.keys(x.behavior).some(k=>k!=="kind")||/\.(tenant|checked)$/.test(x.capability??""))||
-     e.fields.some(f=>!ordinaryField(f)||(f.nullable&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
+     e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
   const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;

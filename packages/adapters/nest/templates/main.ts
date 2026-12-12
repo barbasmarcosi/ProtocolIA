@@ -12,7 +12,7 @@ import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhook
 import "reflect-metadata";
 import contract from "./manifest.json";
 
-type Field={name:string;column:string;allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+type Field={name:string;column:string;portableTimestamp?:boolean;allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -115,6 +115,21 @@ function parseTimestamp(value:unknown):string{
   if(!Number.isFinite(date.valueOf()))throw new Problem(400,"Invalid date-time");
   return date.toISOString();
 }
+// Public mapped timestamps use one strict cross-target input profile.
+function parsePortableTimestamp(value:unknown):string{
+  if(typeof value!=="string")throw new Problem(400,"Invalid date-time");
+  const m=/^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,3}))?(Z|[+-]\d{2}:\d{2})$/.exec(value);
+  if(!m||value.includes("\n")||value.includes("\r"))throw new Problem(400,"Invalid date-time");
+  const [y,month,day,h,min,sec]=m.slice(1,7).map(Number);
+  const zone=m[8],zh=zone==="Z"?0:Number(zone.slice(1,3)),zm=zone==="Z"?0:Number(zone.slice(4,6));
+  const leap=y%4===0&&(y%100!==0||y%400===0);
+  const days=[31,leap?29:28,31,30,31,30,31,31,30,31,30,31];
+  if(y<1||month<1||month>12||day<1||day>days[month-1]||h>23||min>59||sec>59||zh>18||zm>59||(zh===18&&zm!==0))
+    throw new Problem(400,"Invalid date-time");
+  const normalized=parseTimestamp(value);
+  if(!/^\d{4}-/.test(normalized)||normalized.startsWith("0000-"))throw new Problem(400,"Invalid date-time");
+  return normalized;
+}
 function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):Record<string,unknown>{
   if(!isRecord(body))throw new Problem(400,"Expected JSON object");
   if(Object.keys(body).some(key=>!writable.includes(key)))throw new Problem(400,"Unknown field");
@@ -145,7 +160,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
       const error=decimalIssue(value,f);if(error)throw invalidField(f,error);
     }
     if(f.type==="utcDateTime"){
-      try{parseTimestamp(value);}catch{throw invalidField(f,"invalid_format");}
+      try{if(f.portableTimestamp)parsePortableTimestamp(value);else parseTimestamp(value);}catch{throw invalidField(f,"invalid_format");}
     }
   }
   if(create)for(const f of e.fields){

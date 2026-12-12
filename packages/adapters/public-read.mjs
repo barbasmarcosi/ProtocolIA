@@ -44,7 +44,7 @@ export function assertPublicReadProfile(ir,api){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
   const e=ir.entities.find(e=>e.name===op.entity);
   if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
-     e.fields.some(f=>!ordinaryField(f)||(f.nullable&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
+     e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
   if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail('referenced public entity');
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||

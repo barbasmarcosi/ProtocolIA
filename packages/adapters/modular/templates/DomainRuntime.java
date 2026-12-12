@@ -618,8 +618,8 @@ public class DomainRuntime {
     for (var f : e.fields()) {
       Object value = converted.get(f.name());
       if (f.type().equals("decimal") && value instanceof BigDecimal bd) converted.put(f.name(), bd.toPlainString());
-      else if (f.type().equals("utcDateTime") && value instanceof Timestamp ts) converted.put(f.name(), ts.toInstant().toString());
-      else if (f.type().equals("utcDateTime") && value instanceof OffsetDateTime odt) converted.put(f.name(), odt.toInstant().toString());
+      else if (f.type().equals("utcDateTime") && value instanceof Timestamp ts) converted.put(f.name(), portableTimestamp(e,f)?portableInstant(ts.toInstant()):ts.toInstant().toString());
+      else if (f.type().equals("utcDateTime") && value instanceof OffsetDateTime odt) converted.put(f.name(), portableTimestamp(e,f)?portableInstant(odt.toInstant()):odt.toInstant().toString());
     }
     return converted;
   }
@@ -907,6 +907,20 @@ public class DomainRuntime {
     }
   }
 
+  private static OffsetDateTime parsePortableTimestamp(String value) {
+    if(!value.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\\.[0-9]{1,3})?(?:Z|[+-][0-9]{2}:[0-9]{2})"))
+      throw new IllegalArgumentException("Invalid date-time");
+    var parsed=OffsetDateTime.parse(value,java.time.format.DateTimeFormatter.ISO_OFFSET_DATE_TIME);
+    int utcYear=parsed.withOffsetSameInstant(java.time.ZoneOffset.UTC).getYear();
+    if(parsed.getYear()<1||utcYear<1||utcYear>9999)throw new IllegalArgumentException("Invalid date-time");
+    return parsed;
+  }
+  private static boolean portableTimestamp(Manifest.Entity e,Manifest.Field f){
+    return Manifest.PORTABLE_TIMESTAMP_FIELDS.contains(e.name()+"."+f.name());
+  }
+  private static String portableInstant(java.time.Instant value){
+    return new java.time.format.DateTimeFormatterBuilder().appendInstant(3).toFormatter().format(value);
+  }
   private void validate(Manifest.Entity e, Map<String,Object> body, boolean create, Set<String> writable) {
     if (body == null || !writable.containsAll(body.keySet())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown input property");
     if (create) {
@@ -962,7 +976,7 @@ public class DomainRuntime {
           throw new InvalidInputField(f.name(),"out_of_range");
       } else if (f.type().equals("utcDateTime")) {
         if (!(v instanceof String s)) throw new InvalidInputField(f.name(),"invalid_type");
-        try { OffsetDateTime.parse(s); } catch (RuntimeException ex) { throw new InvalidInputField(f.name(),"invalid_format"); }
+        try { if(portableTimestamp(e,f))parsePortableTimestamp(s);else OffsetDateTime.parse(s); } catch (RuntimeException ex) { throw new InvalidInputField(f.name(),"invalid_format"); }
       } else {
         throw new IllegalStateException("Unsupported field type");
       }
