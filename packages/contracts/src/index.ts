@@ -61,6 +61,7 @@ export const $lib = createTypeSpecLibrary({
     behavior: {description:"ProtocolIA behavior contract metadata"},
     capability: {description:"ProtocolIA capability contract metadata"},
     queryFilter: {description:"Explicit typed HTTP query filter on an entity or one FK hop"},
+    readCollection: {description:"Explicit bounded reverse FK read collection"},
     readRelated: {description:"Explicit public one-hop read projection"},
     readResponse: {description:"Explicit bounded HTTP read projection"},
     queryOrder: {description:"Deterministic declared query ordering"},
@@ -308,6 +309,10 @@ function capability(context: DecoratorContext, target: Operation, name: string):
 function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
   context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
 }
+function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string): void {
+  context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields});
+}
+
 function readRelated(context: DecoratorContext, target: Operation, name: string, reference: string, fields: string): void {
   context.program.stateMap($lib.stateKeys.readRelated).set(target,{name,reference,fields});
 }
@@ -388,6 +393,7 @@ export const $decorators = {
     behavior,
     capability,
     queryFilter,
+    readCollection,
     readRelated,
     readResponse,
     queryOrder,

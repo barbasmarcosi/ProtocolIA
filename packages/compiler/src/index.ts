@@ -519,8 +519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
-    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op);
-    if(relatedMeta&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op);
+    if((relatedMeta||collectionMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -543,6 +543,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
           reject("invalid-read-related",op.name+" requires explicit public one-hop restricted reference projection",op);continue;
         }
         responseMapping.related={name,reference,fields:relatedFields};
+      }
+      if(collectionMeta){
+        const name=collectionMeta.name,child=collectionMeta.child,reference=collectionMeta.reference;
+        const selected=typeof collectionMeta.fields==="string"?collectionMeta.fields.split(","):[];
+        const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
+        if(relatedMeta||cap.name!=="public"||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name)||
+           !target||target===entity||!fk||!fk.required||fk.nullable||fk.reference?.target!==entity.name||fk.reference.onDelete!=="restrict"||
+           target.maxCardinality?.scope!==reference||!Number.isInteger(target.maxCardinality.maximum)||target.maxCardinality.maximum<1||target.maxCardinality.maximum>50||
+           selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
+           selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
+          reject("invalid-read-collection",op.name+" needs bounded public reverse FK and declared child fields",op);continue;
+        }
+        responseMapping.collection={name,child,reference,fields:selected};
       }
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.

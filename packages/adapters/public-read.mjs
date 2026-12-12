@@ -43,7 +43,7 @@ export function assertPublicReadProfile(ir,api){
  for(const op of publicOps){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
   const e=ir.entities.find(e=>e.name===op.entity);
-  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields'].includes(k))||
+  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
      e.fields.some(f=>!['string','int32'].includes(f.type)||!f.required||f.nullable||
        Object.keys(f).some(k=>!['name','type','required','nullable','unique','min','max','minLength','maxLength','pattern','uiLabel','uiHelp','uiPlaceholder','uiSection','reference'].includes(k))||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
   if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail('referenced public entity');
