@@ -1477,7 +1477,7 @@ jobs:
         run: git diff --exit-code 1b88e4e7ecebefb30b129298da37ceac3316301c HEAD -- packages package.json package-lock.json
       - name: Verify S9 generator, contracts and original acceptance are frozen
         if: github.event.label.name == 'ci:five-system-s9'
-        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md' ':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs' ':(exclude)experiments/five-system-holdout/s9-wolf-acceptance.mjs'
+        run: git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout ':(exclude)experiments/five-system-holdout/s9-baseline.mjs' ':(exclude)experiments/five-system-holdout/S9.md' ':(exclude)experiments/five-system-holdout/s9-coffee-browser.mjs' ':(exclude)experiments/five-system-holdout/s9-wolf-acceptance.mjs' ':(exclude)experiments/five-system-holdout/s9-realworld-acceptance.mjs'
       - uses: actions/setup-java@v4
         if: github.event.label.name == 'ci:five-system-s9'
         with:
@@ -1502,6 +1502,26 @@ jobs:
       - name: Evaluate WolfScheduler original criteria against existing shared-interval contract
         if: ${{ !cancelled() && github.event.label.name == 'ci:five-system-s9' }}
         run: node experiments/five-system-holdout/s9-wolf-acceptance.mjs "${RUNNER_TEMP}/s9-wolf" "${RUNNER_TEMP}/five-system-reports"
+      - name: Execute original RealWorld HTTP suite if unchanged partial candidate builds
+        if: ${{ !cancelled() && github.event.label.name == 'ci:five-system-s9' }}
+        run: |
+          git clone --no-checkout https://github.com/realworld-apps/realworld.git "${RUNNER_TEMP}/s9-realworld-source"
+          git -C "${RUNNER_TEMP}/s9-realworld-source" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
+          hurl_dir="${RUNNER_TEMP}/s9-hurl"
+          mkdir -p "$hurl_dir"
+          curl -fL --retry 2 --connect-timeout 15 --max-time 120 "https://github.com/Orange-OpenSource/hurl/releases/download/7.1.0/hurl-7.1.0-x86_64-unknown-linux-gnu.tar.gz" -o "$hurl_dir/hurl.tar.gz"
+          echo "bed802fea307d330d899935e76614ae1d9bdd1b3139e5cf77cb717033260880c  $hurl_dir/hurl.tar.gz" | sha256sum --check
+          tar -xzf "$hurl_dir/hurl.tar.gz" -C "$hurl_dir"
+          hurl_bin="$(find "$hurl_dir" -type f -name hurl -print -quit)"
+          test -n "$hurl_bin"
+          export PATH="$(dirname "$hurl_bin"):$PATH"
+          node experiments/five-system-holdout/s9-realworld-acceptance.mjs "${RUNNER_TEMP}/s9-realworld-source" "${RUNNER_TEMP}/s9-realworld-apps" "${RUNNER_TEMP}/five-system-reports"
+      - name: Inventory original iTrust2 requirements and acceptance scenarios
+        if: ${{ !cancelled() && github.event.label.name == 'ci:five-system-s9' }}
+        run: |
+          git clone --no-checkout https://github.com/ncsu-csc326/iTrust2.git "${RUNNER_TEMP}/s9-itrust-source"
+          git -C "${RUNNER_TEMP}/s9-itrust-source" checkout --detach e8b26efce9bfc08c65150640f08fdeddcc08a96f
+          node experiments/five-system-holdout/probe-itrust-source.mjs "${RUNNER_TEMP}/s9-itrust-source" "${RUNNER_TEMP}/five-system-reports"
       - name: Acquire public document hashes
         if: always()
         run: python experiments/five-system-holdout/acquire_sources.py "${RUNNER_TEMP}/five-system-reports"
