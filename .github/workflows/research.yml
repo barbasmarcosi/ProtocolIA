@@ -1457,6 +1457,57 @@ jobs:
           name: credit-optimized-comparison-reports
           path: ${{ runner.temp }}/credit-final-reports/
 
+  s11-realworld-recheck:
+    if: github.event_name == 'pull_request' && github.event.label.name == 'ci:s11-realworld'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify current engine and original RealWorld attempts are unchanged
+        id: freeze
+        run: |
+          git diff --exit-code 57e0f1e2c68eac961a23adcb1ea7a3db46c42fff HEAD -- packages package.json package-lock.json examples/vnext tests/vnext experiments/five-system-holdout/sources.json experiments/five-system-holdout/s9-realworld-acceptance.mjs
+          git diff --exit-code 4d06e5fe4c00dcd2e3bd4667a39af29fd804fb08 HEAD -- examples/vnext/realworld-holdout examples/vnext/realworld-bound-health experiments/five-system-holdout/sources.json
+      - name: Install pinned compiler dependencies
+        id: install
+        run: |
+          npm ci
+          npm run build:vnext
+      - name: Recheck original full contract on both targets
+        run: node experiments/five-system-holdout/s11-realworld-recheck.mjs "${RUNNER_TEMP}/s11-full" "${RUNNER_TEMP}/s11-reports"
+      - name: Reuse unchanged upstream acceptance runner on original partial candidate
+        if: ${{ !cancelled() && steps.freeze.outcome != 'failure' && steps.install.outcome != 'failure' }}
+        run: |
+          git clone --no-checkout https://github.com/realworld-apps/realworld.git "${RUNNER_TEMP}/s11-realworld-source"
+          git -C "${RUNNER_TEMP}/s11-realworld-source" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
+          hurl_dir="${RUNNER_TEMP}/s11-hurl"
+          mkdir -p "$hurl_dir"
+          curl -fL --retry 2 --connect-timeout 15 --max-time 120 "https://github.com/Orange-OpenSource/hurl/releases/download/7.1.0/hurl-7.1.0-x86_64-unknown-linux-gnu.tar.gz" -o "$hurl_dir/hurl.tar.gz"
+          echo "bed802fea307d330d899935e76614ae1d9bdd1b3139e5cf77cb717033260880c  $hurl_dir/hurl.tar.gz" | sha256sum --check
+          tar -xzf "$hurl_dir/hurl.tar.gz" -C "$hurl_dir"
+          hurl_bin="$(find "$hurl_dir" -type f -name hurl -print -quit)"
+          test -n "$hurl_bin"
+          export PATH="$(dirname "$hurl_bin"):$PATH"
+          mkdir -p "${RUNNER_TEMP}/s11-reports/partial"
+          node experiments/five-system-holdout/s9-realworld-acceptance.mjs "${RUNNER_TEMP}/s11-realworld-source" "${RUNNER_TEMP}/s11-partial" "${RUNNER_TEMP}/s11-reports/partial"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: s11-realworld-recheck-evidence
+          path: ${{ runner.temp }}/s11-reports/
+          if-no-files-found: error
+
   five-system-round0:
     if: ${{ inputs.suite == 'five-system-round0' || (github.event_name == 'pull_request' && (github.event.label.name == 'ci:five-system-round0' || github.event.label.name == 'ci:five-system-s9' || github.event.label.name == 'ci:five-system-s9-tpcc' || github.event.label.name == 'ci:s10-conditional-stock' || github.event.label.name == 'ci:s10-public-read')) }}
     runs-on: ubuntu-24.04
