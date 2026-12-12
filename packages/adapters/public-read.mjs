@@ -29,7 +29,7 @@ function record(api,s,e){
 }
 function overlap(a,b){
  const x=a.split('/'),y=b.split('/');
- return x.length===y.length&&x.every((v,i)=>v===y[i]||placeholder.test(v)||placeholder.test(y[i]));
+ return x.length===y.length&&x.every((v,i)=>v.toLowerCase()===y[i].toLowerCase()||placeholder.test(v)||placeholder.test(y[i]));
 }
 export function assertPublicReadProfile(ir,api){
  const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health');
@@ -50,7 +50,7 @@ export function assertPublicReadProfile(ir,api){
      related.filter(x=>x.behavior.kind==='listPage'&&x.capability==='public').length!==1||
      related.some(x=>!['get','listPage','health'].includes(x.behavior.kind)&&x.capability==='public'))fail('read pair or writer authority');
   const segments=op.path.split('/');
-  if(segments[0]!==''||segments[1]!=='api'||segments.length<3||segments[2]==='_protocolia'||
+  if(segments[0]!==''||segments[1]!=='api'||segments.length<3||segments[2].toLowerCase()==='_protocolia'||
      segments.slice(2).some(v=>!pathSegment.test(v)&&!placeholder.test(v))||
      segments.filter(v=>placeholder.test(v)).length!==(op.behavior.kind==='get'?1:0)||
      (op.behavior.kind==='get'&&segments.at(-1)!=='{'+e.publicIdentity+'}'))fail('route');
