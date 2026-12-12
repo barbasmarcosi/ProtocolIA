@@ -580,14 +580,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const {name,link,sourceReference,targetReference}=countMeta;
         const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
         const target=entities.find(e=>e.name===dest?.reference?.target);
-        if(cap.name!=="public"||![name,link,sourceReference,targetReference].every(safe)||fields.includes(name)||
+        if(cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||fields.includes(name)||
            [responseMapping.related?.name,responseMapping.collection?.name,responseMapping.through?.name].includes(name)||
            [responseMapping.collection?.child,responseMapping.through?.link].includes(link)||
            !junction||!source||!dest||!target||target===entity||sourceReference===targetReference||
            !source.required||source.nullable||!dest.required||dest.nullable||source.reference?.target!==entity.name||
            source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
            junction.uniqueTogether?.length!==2||!junction.uniqueTogether.includes(sourceReference)||!junction.uniqueTogether.includes(targetReference)||
-           junction.maxCardinality?.scope!==sourceReference||!Number.isInteger(junction.maxCardinality.maximum)||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>1000000){
+           !junction.maxCardinality||junction.maxCardinality.scope!==sourceReference||!Number.isInteger(junction.maxCardinality.maximum)||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>1000000){
           reject("invalid-read-count",op.name+" requires explicit protected unique bounded junction count",op);continue;
         }
         responseMapping.countRelation={name,link,sourceReference,targetReference};
