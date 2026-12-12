@@ -51,6 +51,27 @@ function bindIdempotency(policy){
   throw Error('Unsupported idempotency policy');
  return {identity:policy.identity,equivalence:policy.equivalence,onRepeat:policy.onRepeat,onFailure:policy.onFailure};
 }
+// Closed boolean tree for stable authorization state. Negation is never
+// applied to actor, relationship, scope or validity checks.
+function mapAuthorizationTree(node,leaf,depth=0,budget={nodes:0}){
+ if(depth>6||++budget.nodes>64)throw Error('Authorization policy bound');
+ if(node?.op==='and'||node?.op==='or'){
+  shape(node,['op','args']);array(node.args,2,8);
+  return {op:node.op,args:node.args.map(n=>mapAuthorizationTree(n,leaf,depth+1,budget))};
+ }
+ if(node?.op==='not'){
+  shape(node,['op','arg']);return {op:'not',arg:mapAuthorizationTree(node.arg,leaf,depth+1,budget)};
+ }
+ shape(node,['row','field','op','value']);return leaf(node);
+}
+function authorizationActorFields(b){
+ const hasAlternatives=Object.hasOwn(b??{},'alternatives');
+ shape(b,['row','field',...(hasAlternatives?['alternatives']:[])]);
+ if(hasAlternatives)array(b.alternatives,1,4);
+ const fields=[b.field,...(hasAlternatives?b.alternatives:[])];
+ if(!id(b.row)||!fields.every(id)||new Set(fields).size!==fields.length)throw Error('Invalid actor alternatives');
+ return fields;
+}
 export function compileAtomicCommand(spec){
  const reporting=spec?.version==='atomic-period-report/v1';
  const opening=spec?.version==='atomic-opening/v1';
@@ -285,8 +306,8 @@ export function compileAtomicCommand(spec){
  const authorityChecks=[];
  if(hasAuthorization){
   if(!idempotency)throw Error('Contextual authorization requires explicit idempotency');
-  const policy=spec.authorization,hasState=Object.hasOwn(policy??{},'stateConditions');
-  shape(policy,['mode','bindings','links',...(hasState?['stateConditions']:[])]);
+  const policy=spec.authorization,hasState=Object.hasOwn(policy??{},'stateConditions'),hasTree=Object.hasOwn(policy??{},'statePolicy');
+  shape(policy,['mode','bindings','links',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[])]);
   const inherited=policy.mode==='related-actor';
   if(policy.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
   if(inherited&&resources.size<2)throw Error('Related authorization requires an authority resource');
@@ -294,12 +315,15 @@ export function compileAtomicCommand(spec){
   array(policy.bindings,required,required);array(policy.links,resources.size-1,resources.size-1);
   const covered=new Set(),linked=new Set();
   for(const b of policy.bindings){
-   shape(b,['row','field']);
-   const f=resources.get(b.row)?.fields.get(b.field);
-   if(!id(b.row)||!id(b.field)||!f?.id||covered.has(b.row)||effects.has(b.row+'.'+b.field))
-    throw Error('Unsafe actor binding');
+   const names=authorizationActorFields(b),fields=names.map(name=>resources.get(b.row)?.fields.get(name));
+   if(covered.has(b.row)||fields.some((f,i)=>!f?.id||effects.has(b.row+'.'+names[i])))throw Error('Unsafe actor binding');
    covered.add(b.row);
-   authorityChecks.push(unless(f.sql+'=p_actor','ROW_NOT_FOUND'));
+   if(names.length===1)authorityChecks.push(unless(fields[0].sql+'=p_actor','ROW_NOT_FOUND'));
+   else{
+    // All candidate identity fields must be valid, even if one matches.
+    for(const f of fields)authorityChecks.push(unless(validValue(f.sql,f),'ROW_NOT_FOUND'));
+    authorityChecks.push(unless(fields.map(f=>'('+f.sql+'=p_actor)').join(' OR '),'ROW_NOT_FOUND'));
+   }
   }
   let anchor;
   for(const l of policy.links){
@@ -319,28 +343,46 @@ export function compileAtomicCommand(spec){
   // Only bound persisted fields and typed contract constants are allowed.
   // A command may not write its own authorization attributes, including
   // generated revision effects. Replay rechecks the current attributes.
+  function bindStateLeaf(c){
+   const f=resources.get(c.row)?.fields.get(c.field),key=c.row+'.'+c.field;
+   if(!id(c.row)||!id(c.field)||!f||effects.has(key))throw Error('Unsafe authorization state field');
+   let rhs;
+   if(f.type==='int'){
+    const n=num(c.value);
+    if(n<f.lo||n>f.hi||!['eq','ne','gte','lte'].includes(c.op))throw Error('Invalid integer authorization condition');
+    rhs=literal(n);
+   }else if(f.values){
+    if(!f.values.includes(c.value)||!['eq','ne'].includes(c.op))throw Error('Invalid enum authorization condition');
+    rhs=text(c.value);
+   }else throw Error('Unsupported authorization state type');
+   return {valid:validValue(f.sql,f),sql:f.sql+' '+({eq:'=',ne:'<>',gte:'>=',lte:'<='}[c.op])+' '+rhs};
+  }
   if(hasState){
    array(policy.stateConditions,1,16);
    const seenState=new Set();
    for(const c of policy.stateConditions){
     shape(c,['row','field','op','value']);
-    const f=resources.get(c.row)?.fields.get(c.field),key=c.row+'.'+c.field;
-    if(!id(c.row)||!id(c.field)||!f||effects.has(key)||seenState.has(key))throw Error('Unsafe authorization state field');
+    const key=c.row+'.'+c.field;
+    if(seenState.has(key))throw Error('Unsafe authorization state field');
     seenState.add(key);
-    let rhs;
-    if(f.type==='int'){
-     const n=num(c.value);
-     if(n<f.lo||n>f.hi||!['eq','ne','gte','lte'].includes(c.op))throw Error('Invalid integer authorization condition');
-     rhs=literal(n);
-    }else if(f.values){
-     if(!f.values.includes(c.value)||!['eq','ne'].includes(c.op))throw Error('Invalid enum authorization condition');
-     rhs=text(c.value);
-    }else throw Error('Unsupported authorization state type');
-    const cmp={eq:'=',ne:'<>',gte:'>=',lte:'<='}[c.op];
-    // Validate persisted state as part of authorization, so an invalid
-    // non-null value cannot grant access through a negative comparison.
-    authorityChecks.push(unless('('+validValue(f.sql,f)+') AND ('+f.sql+' '+cmp+' '+rhs+')','ROW_NOT_FOUND'));
+    const leaf=bindStateLeaf(c);
+    authorityChecks.push(unless('('+leaf.valid+') AND ('+leaf.sql+')','ROW_NOT_FOUND'));
    }
+  }
+  if(hasTree){
+   const tree=mapAuthorizationTree(policy.statePolicy,c=>{
+    const leaf=bindStateLeaf(c);
+    // Mandatory validity checks outside the boolean tree: NOT or OR
+    // can never turn invalid persisted state into authorization.
+    authorityChecks.push(unless(leaf.valid,'ROW_NOT_FOUND'));
+    return {sql:leaf.sql};
+   });
+   function render(n){
+    if(n.op==='not')return 'NOT ('+render(n.arg)+')';
+    if(n.op==='and'||n.op==='or')return n.args.map(x=>'('+render(x)+')').join(n.op==='and'?' AND ':' OR ');
+    return n.sql;
+   }
+   authorityChecks.push(unless(render(tree),'ROW_NOT_FOUND'));
   }
  }
  // Scoped sibling aggregate. The linked parent must be written and locked
@@ -632,8 +674,8 @@ export function bindAtomicCommand(entities,spec,anchor){
  const parameters=spec.parameters.map(p=>{if(p.name==='command'||p.name==='actor'||p.name==='scope')throw Error('Reserved context parameter');return p;});
  let actorBindings;
  if(hasAuthorization){
-  const hasState=Object.hasOwn(spec.authorization??{},'stateConditions');
-  shape(spec.authorization,['mode','bindings',...(hasState?['stateConditions']:[])]);
+  const hasState=Object.hasOwn(spec.authorization??{},'stateConditions'),hasTree=Object.hasOwn(spec.authorization??{},'statePolicy');
+  shape(spec.authorization,['mode','bindings',...(hasState?['stateConditions']:[]),...(hasTree?['statePolicy']:[])]);
   if(hasState)array(spec.authorization.stateConditions,1,16);
   const inherited=spec.authorization.mode==='related-actor';
   if(spec.authorization.mode!=='actor-match'&&!inherited)throw Error('Unsupported authorization policy');
@@ -642,9 +684,9 @@ export function bindAtomicCommand(entities,spec,anchor){
   array(spec.authorization.bindings,required,required);
   actorBindings=new Map();
   for(const b of spec.authorization.bindings){
-   shape(b,['row','field']);
-   if(!id(b.row)||!id(b.field)||actorBindings.has(b.row))throw Error('Invalid actor binding');
-   actorBindings.set(b.row,b.field);
+   const fields=authorizationActorFields(b);
+   if(actorBindings.has(b.row))throw Error('Invalid actor binding');
+   actorBindings.set(b.row,new Set(fields));
   }
  }
  const rs=new Map(),participants=new Set([scope.name]);
@@ -662,7 +704,7 @@ export function bindAtomicCommand(entities,spec,anchor){
    const f=get(e,name),column=snake(name);
    if(!id(column)||!f||f.unique||name===e.publicIdentity||name===x.scope)throw Error('Unsafe bound field');
    let lowered;
-   if(actorBindings?.get(x.alias)===name){
+   if(actorBindings?.get(x.alias)?.has(name)){
     if(f.reference||!identity(f,false))throw Error('Actor binding requires a bounded non-reference identity field');
     lowered={name:column,type:'id'};
    }
@@ -814,12 +856,14 @@ export function bindAtomicCommand(entities,spec,anchor){
   });
  }
  const authorization=hasAuthorization?{mode:spec.authorization.mode,
-  bindings:spec.authorization.bindings.map(b=>({...b,field:resolveField(b.row,b.field).name})),
+  bindings:spec.authorization.bindings.map(b=>({...b,field:resolveField(b.row,b.field).name,
+   ...(Object.hasOwn(b,'alternatives')?{alternatives:b.alternatives.map(f=>resolveField(b.row,f).name)}:{})})),
   links:spec.links.map(l=>({...l,field:resolveField(l.from,l.field).name})),
   ...(Object.hasOwn(spec.authorization,'stateConditions')?{stateConditions:spec.authorization.stateConditions.map(c=>{
    shape(c,['row','field','op','value']);
    return {...c,field:resolveField(c.row,c.field).name};
-  })}:{})}:undefined;
+  })}:{}),
+  ...(Object.hasOwn(spec.authorization,'statePolicy')?{statePolicy:mapAuthorizationTree(spec.authorization.statePolicy,c=>({...c,field:resolveField(c.row,c.field).name}))}:{})}:undefined;
  const lowered={version:loweredReport?'atomic-period-report/v1':opening?'atomic-opening/v1':creating?'atomic-create/v1':decision?'atomic-decision/v1':replaying?'atomic-replay/v1':dependent?'atomic-append/v1':appended?'atomic-append/v0':writtenFlow?'atomic-effect-flow/v1':'atomic-command/v0',name:spec.name,parameters,resources:[...rs].map(([alias,r])=>({
   alias,table:snake(r.entity.name),key:snake(r.entity.publicIdentity),scope:snake(r.scope),parameter:r.parameter,fields:[...r.fields.values()]
  })),guards:[...linkGuards.filter(Boolean),...spec.guards].map(g=>bindGuard(g)),effects,...(hasPost?{postconditions}:{}),...(hasConcurrency?{concurrency}:{}),...(hasIdempotency?{idempotency:spec.idempotency}:{}),...(hasCollections?{collectionInvariants}:{}),...(hasAuthorization?{authorization}:{}),...(appended?{appends}:{}),...(replaying?{replay:spec.replay}:{}),...(decision?{decision:spec.decision}:{}),...(creating?{creation:spec.creation}:{}),...(opening?{opening:spec.opening}:{}),...(loweredReport?{report:loweredReport}:{})};
