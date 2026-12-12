@@ -637,7 +637,7 @@ export function generate(ir,spec,out){
     copy("web/"+f,join(uiRoot,f));
   write("web/vite.config.mjs",'import {defineConfig} from "vite";\n'+
     'export default defineConfig({base:"/",build:{outDir:"../dist/static",emptyOutDir:false}});\n');
-  const apiOnlyResources=ir.entities.filter(entity=>ir.operations.some(op=>op.entity===entity.name&&op.responseMapping)).map(entity=>entity.name);
+  const apiOnlyResources=ir.entities.filter(entity=>ir.operations.some(op=>(op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name)).map(entity=>entity.name);
   const resources=ir.entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ir.operations.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
