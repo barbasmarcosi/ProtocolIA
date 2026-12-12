@@ -37,7 +37,7 @@ type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type Operation={createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -928,9 +928,11 @@ class RuntimeService{
     const scoped=!!scopeColumn||this.tenantEntity(e);
     if(scoped)tenant=this.trustedTenant(tenant);
     const args:unknown[]=owner?[id,subject]:[id];
-    const clause=(owner?" AND "+owner.column+"=$2":"")+
+    let clause=(owner?" AND "+owner.column+"=$2":"")+
       (scoped?" AND "+safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+(args.length+1):"");
     if(scoped)args.push(tenant);
+    const read=spec.contextualReads?.[e.name];
+    if(read){if(!subject||!scoped)throw new Problem(403,"Contextual identity required");args.push(subject);clause+=" AND public."+safeIdentifier(read)+"($"+(args.length-1)+",$"+args.length+","+safeIdentifier(e.identityColumn)+")";}
     const response=await this.sqlPool().query(this.select(e)+" WHERE "+e.identityColumn+"=$1"+clause,args);
     if(!response.rows.length)throw new Problem(404,"Not found");
     return response.rows[0];
@@ -1059,6 +1061,16 @@ class RuntimeService{
     const args:unknown[]=[];
     if(owner){args.push(subject);predicates.push(owner.column+"=$"+args.length);}
     if(scoped){args.push(tenant);predicates.push(safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+args.length);}
+    const read=spec.contextualReads?.[e.name];
+    if(read){
+      if(!subject||!scoped)throw new Problem(403,"Contextual identity required");
+      args.push(subject);
+      predicates.push("public."+safeIdentifier(read)+"($"+(args.length-1)+",$"+args.length+","+safeIdentifier(e.identityColumn)+")");
+      const visible=this.select(e)+" WHERE "+predicates.join(" AND ");
+      const identity='"'+e.publicIdentity+'"';
+      const result=await this.sqlPool().query("WITH visible AS MATERIALIZED ("+visible+"), page AS (SELECT * FROM visible ORDER BY "+identity+" LIMIT $"+(args.length+1)+" OFFSET $"+(args.length+2)+") SELECT page.*, totals._pia_total FROM (SELECT count(*)::integer AS _pia_total FROM visible) totals LEFT JOIN page ON TRUE ORDER BY page."+identity,[...args,limit,offset]);
+      return {items:result.rows.filter((r:any)=>r[e.publicIdentity]!=null).map(({_pia_total,...r}:any)=>r),total:result.rows[0]._pia_total,limit,offset};
+    }
     const clause=predicates.length?" WHERE "+predicates.join(" AND "):"";
     const [items,count]=await Promise.all([
       this.sqlPool().query(this.select(e)+clause+" ORDER BY "+e.identityColumn+

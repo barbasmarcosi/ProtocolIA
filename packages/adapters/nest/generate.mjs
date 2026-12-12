@@ -589,7 +589,7 @@ export function generate(ir,spec,out){
   if(receiptPlan)schema.push(receiptPlan.sql);
   if(placement)schema.push(placement.sql);
   if(atomic)schema.push(...atomic.ddl);
-  const manifest={...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  const manifest={...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),

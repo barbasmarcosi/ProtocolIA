@@ -441,6 +441,7 @@ export function generate(ir, openapi, outDir) {
     "  public record AtomicCommand(String name,String functionName,List<AtomicParameter> parameters,java.util.Map<String,String> scopeColumns,List<String> requiredRead) {}",
     "  public static final List<AtomicCommand> ATOMIC_COMMANDS=List.of("+(atomic?atomic.commands.map(command=>"new AtomicCommand("+[j(command.name),j(command.functionName),"List.of("+command.parameters.map(p=>"new AtomicParameter("+j(p.name)+","+j(p.type)+")").join(",")+")","java.util.Map.ofEntries("+Object.entries(atomic.scopeColumns).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+")","List.of("+atomic.requiredRead.map(j).join(",")+")"].join(",")+")").join(","):"")+");",
     "  public static final AtomicCommand ATOMIC_COMMAND=ATOMIC_COMMANDS.isEmpty()?null:ATOMIC_COMMANDS.get(0);",
+    "  public static final java.util.Map<String,String> CONTEXTUAL_READS=java.util.Map.ofEntries("+Object.entries(atomic?.readFunctions??{}).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+");",
     "  public record ExactBound(String name,String min,String max) {}",
     "  public record ExactTable(String sql,List<ExactBound> parameters,List<ExactBound> columns,String count) {}",
     "  public static final java.util.Map<String,ExactTable> EXACT_TABLES=java.util.Map.ofEntries(",

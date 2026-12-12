@@ -825,6 +825,12 @@ public class DomainRuntime {
       var args=new MapSqlParameterSource().addValue("key",id);
       if(e.ownerField()!=null)args.addValue("owner",subject);
       if(tenant!=null)args.addValue("tenant",tenant);
+      String read=Manifest.CONTEXTUAL_READS.get(e.name());
+      if(read!=null){
+        if(subject==null||tenant==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        args.addValue("subject",subject);
+        condition+=" AND public."+read+"(:tenant,:subject,"+e.identityColumn()+")";
+      }
       return serialized(jdbc.queryForMap(
           selectSql(e) + " WHERE " + e.identityColumn() + " = :key"+condition,
           args), e);
@@ -1393,6 +1399,18 @@ public class DomainRuntime {
     if(tenant!=null)args.addValue("tenant",tenant);
     String predicate=(e.ownerField()==null?"":" WHERE "+e.ownerColumn()+"=:owner")+
       (tenant==null?"":(e.ownerField()==null?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
+    String read=Manifest.CONTEXTUAL_READS.get(e.name());
+    if(read!=null){
+      if(subject==null||tenant==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      args.addValue("subject",subject);
+      predicate+=" AND public."+read+"(:tenant,:subject,"+e.identityColumn()+")";
+      String identity="\""+e.identity()+"\"";
+      var rows=jdbc.queryForList("WITH visible AS MATERIALIZED ("+selectSql(e)+predicate+"), page AS (SELECT * FROM visible ORDER BY "+identity+" LIMIT :limit OFFSET :offset) SELECT page.*,totals._pia_total FROM (SELECT count(*)::integer AS _pia_total FROM visible) totals LEFT JOIN page ON TRUE ORDER BY page."+identity,args);
+      Number total=(Number)rows.get(0).get("_pia_total");
+      List<Map<String,Object>> visibleItems=new java.util.ArrayList<>();
+      for(var r:rows)if(r.get(e.identity())!=null){r.remove("_pia_total");visibleItems.add(serialized(r,e));}
+      return Map.of("items",visibleItems,"total",total.intValue(),"limit",limit,"offset",offset);
+    }
     var result=jdbc.queryForList(selectSql(e)+predicate+" ORDER BY "+e.identityColumn()+
       " LIMIT :limit OFFSET :offset",args);
     List<Map<String,Object>> items = result.stream().map(r -> serialized(r, e)).toList();
