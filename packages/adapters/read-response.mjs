@@ -73,7 +73,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
- const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set();
+ const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  // A count explicitly declassifies only aggregate membership, not link rows or
  // target identities. Bound the exact int32 result using the existing DB invariant.
  for(const op of ir.operations){
@@ -111,7 +111,10 @@ export function relatedReadPlans(ir){
       !reads(ir,e).every(o=>o.responseMapping.principalMembership?.issuer===p.issuer&&o.responseMapping.principalMembership?.name===p.name))
     fail("principal membership binding");
    principalIssuers.add(p.issuer);
-   projection+=" || jsonb_build_object("+literal(p.name)+",EXISTS (SELECT 1 FROM "+ident(link.name)+" q WHERE q."+ident(a.name)+" = s."+ident(e.publicIdentity)+" AND q."+ident(b.name)+" = CAST(__PIA_VERIFIED_PRINCIPAL__ AS text)))";
+   const expression=alias=>"EXISTS (SELECT 1 FROM "+ident(link.name)+" q WHERE q."+ident(a.name)+" = "+alias+"."+ident(e.publicIdentity)+" AND q."+ident(b.name)+" = CAST(__PIA_VERIFIED_PRINCIPAL__ AS text))";
+   principalExpressions.set(op.name,{name:p.name,issuer:p.issuer,subjectEntity:target.name,expression});
+   operationIssuers.set(op.name,p.issuer);
+   projection+=" || jsonb_build_object("+literal(p.name)+","+expression("s")+")";
   }else if(reads(ir,e).some(o=>o.responseMapping.principalMembership!==undefined))fail("principal membership pair");
   countProjections.set(op.name,projection);
   edges.push({source:link.name,field:a.name,target:e.name});
@@ -121,7 +124,8 @@ export function relatedReadPlans(ir){
   const m=op.responseMapping,r=m?.related;
   if(r===undefined)continue;
   const e=ir.entities.find(x=>x.name===op.entity),fk=e?.fields.find(f=>f.name===r?.reference),target=ir.entities.find(x=>x.name===fk?.reference?.target);
-  if(!r||typeof r!=="object"||Array.isArray(r)||Object.keys(r).sort().join(",")!=="fields,name,reference"||
+  if(!r||typeof r!=="object"||Array.isArray(r)||!["fields,name,reference","fields,name,principalField,reference"].includes(Object.keys(r).sort().join(","))||
+     (own(r,"principalField")&&(!safe(r.principalField)||r.fields?.includes(r.principalField)))||
      !safe(r.name)||!safe(r.reference)||!Array.isArray(r.fields)||r.fields.length<1||r.fields.length>16||
      new Set(r.fields).size!==r.fields.length||!Array.isArray(m.fields)||m.fields.includes(r.name)||
      !ordinaryEntity(e)||!ordinaryEntity(target)||e===target||!fk||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
@@ -133,7 +137,19 @@ export function relatedReadPlans(ir){
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?!safe(m.count)||m.count===m.envelope:m.count!==undefined))fail("related response binding");
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity);
-  const projection=baseProjection(op)+" || jsonb_build_object("+literal(r.name)+","+objectSql(r.fields,"t")+")";
+  let nested=objectSql(r.fields,"t");
+  if(r.principalField!==undefined){
+   const targetReads=reads(ir,target),bindings=targetReads.map(o=>principalExpressions.get(o.name));
+   if(!reads(ir,e).every(o=>o.responseMapping.related?.principalField===r.principalField)||
+      bindings.some(b=>!b||b.name!==r.principalField)||
+      !bindings.every(b=>b.issuer===bindings[0].issuer&&b.subjectEntity===bindings[0].subjectEntity))
+    fail("related principal publication");
+   const binding=bindings[0],rootBinding=principalExpressions.get(op.name);
+   if(rootBinding&&(rootBinding.issuer!==binding.issuer||rootBinding.subjectEntity!==binding.subjectEntity))fail("mixed principal namespace");
+   operationIssuers.set(op.name,binding.issuer);
+   nested="("+nested+" || jsonb_build_object("+literal(binding.name)+","+binding.expression("t")+"))";
+  }else if(reads(ir,e).some(o=>o.responseMapping.related?.principalField!==undefined))fail("related principal pair");
+  const projection=baseProjection(op)+" || jsonb_build_object("+literal(r.name)+","+nested+")";
   const join=" FROM "+source+" s JOIN "+destination+" t ON s."+ident(fk.name)+" = t."+ident(target.publicIdentity);
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+key+" = ";
   if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
@@ -231,11 +247,12 @@ export function relatedReadPlans(ir){
   if(e?.maxCardinality!==undefined&&!boundedChildren.has(e.name))fail("unbound collection cardinality");
  }
  if(principalIssuers.size>1)fail("mixed principal issuers");
- for(const op of ir.operations.filter(o=>o.responseMapping?.principalMembership!==undefined)){
-  const plan=plans.get(op.name),p=op.responseMapping.principalMembership;
-  if(!op.responseMapping.countRelation||!plan||!plan.nest.includes("__PIA_VERIFIED_PRINCIPAL__")||!plan.spring.includes("__PIA_VERIFIED_PRINCIPAL__"))fail("unbound principal membership");
+ for(const op of ir.operations.filter(o=>o.responseMapping?.principalMembership!==undefined||o.responseMapping?.related?.principalField!==undefined)){
+  const plan=plans.get(op.name),issuer=operationIssuers.get(op.name);
+  if(!issuer||!plan||!plan.nest.includes("__PIA_VERIFIED_PRINCIPAL__")||!plan.spring.includes("__PIA_VERIFIED_PRINCIPAL__"))fail("unbound principal membership");
+  if(op.responseMapping.principalMembership!==undefined&&!op.responseMapping.countRelation)fail("unbound root principal membership");
   const n=op.behavior.kind==="get"?2:3+(plan.filters?.length??0);
-  plans.set(op.name,{...plan,nest:plan.nest.replaceAll("__PIA_VERIFIED_PRINCIPAL__","$"+n),spring:plan.spring.replaceAll("__PIA_VERIFIED_PRINCIPAL__",":principal"),principalIssuer:p.issuer});
+  plans.set(op.name,{...plan,nest:plan.nest.replaceAll("__PIA_VERIFIED_PRINCIPAL__","$"+n),spring:plan.spring.replaceAll("__PIA_VERIFIED_PRINCIPAL__",":principal"),principalIssuer:issuer});
  }
  return {plans,edges,boundedChildren};
 }
@@ -302,7 +319,8 @@ export function assertReadResponseMappings(ir,api){
   for(const n of m.fields)scalar(api,fields[n],e.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
   if(m.related){
    const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
-   const nested=shape(api,fields[m.related.name],m.related.fields);
+   const nested=shape(api,fields[m.related.name],[...m.related.fields,...(m.related.principalField?[m.related.principalField]:[])]);
+   if(m.related.principalField)scalar(api,nested[m.related.principalField],"boolean");
    for(const n of m.related.fields)scalar(api,nested[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
   }
   if(m.collection){

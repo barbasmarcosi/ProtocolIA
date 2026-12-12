@@ -533,16 +533,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       responseMapping={envelope,fields,...(typeof count==="string"?{count}:{})};
       if(relatedMeta){
-        const name=relatedMeta.name,reference=relatedMeta.reference;
+        const name=relatedMeta.name,reference=relatedMeta.reference,principalField=relatedMeta.principalField;
         const relatedFields=typeof relatedMeta.fields==="string"?relatedMeta.fields.split(","):[];
         const fk=entity.fields.find(f=>f.name===reference);
         const target=entities.find(e=>e.name===fk?.reference?.target);
         if(cap.name!=="public"||!safe(name)||!safe(reference)||fields.includes(name)||!fk||!fk.required||fk.nullable||
+           (principalField!==undefined&&(!safe(principalField)||relatedFields.includes(principalField)))||
            fk.reference?.onDelete!=="restrict"||!target||target===entity||relatedFields.length<1||relatedFields.length>16||
            new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
           reject("invalid-read-related",op.name+" requires explicit public one-hop restricted reference projection",op);continue;
         }
-        responseMapping.related={name,reference,fields:relatedFields};
+        responseMapping.related={name,reference,fields:relatedFields,...(typeof principalField==="string"?{principalField}:{})};
       }
       if(collectionMeta){
         const name=collectionMeta.name,child=collectionMeta.child,reference=collectionMeta.reference;
