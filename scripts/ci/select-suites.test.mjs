@@ -37,3 +37,11 @@ test('actual merge parent excludes unrelated base advancement, invalid merge met
   assert.equal(mergeComparisonBase([actual,head],undefined),null);
  }finally{rmSync(root,{recursive:true,force:true});}
 });
+
+test('standalone S9 research orchestration does not trigger product integrations',()=>{
+ const paths=['.github/workflows/research.yml','experiments/five-system-holdout/s9-baseline.mjs','experiments/five-system-holdout/s9-coffee-browser.mjs','experiments/five-system-holdout/s9-wolf-acceptance.mjs','experiments/five-system-holdout/s9-realworld-acceptance.mjs','experiments/five-system-holdout/S9.md'];
+ assert.deepEqual(plan(paths),[]);
+ assert.deepEqual(plan([...paths,'examples/vnext/credit-append-boundary/contracts/main.tsp']),[['credit','full']]);
+ assert.deepEqual(plan([...paths,'unknown.mjs']),groups.map(g=>[g,'full']));
+ assert.deepEqual(plan(paths,{full:true}),groups.map(g=>[g,'full']));
+});
