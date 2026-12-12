@@ -1,13 +1,14 @@
 import {execFileSync} from 'node:child_process';
 import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
+import {cases as publicReadCases,matchesCase,routingPaths as publicReadRouting} from './public-read-cases.mjs';
 // Product regression families are selected only by direct domain changes,
 // explicit full coverage, or conservative fallback. Technical capabilities
 // use the smallest existing real PostgreSQL witnesses.
 export const groups=['credit','workshop','security','provider','cocome','external','details','semantic','atomic','exact','replay'];
 const ranks={none:0,smoke:1,full:2};
 const standaloneResearch=new Set(['experiments/five-system-holdout/s11-realworld-recheck.mjs','.github/workflows/research.yml','experiments/five-system-holdout/s9-baseline.mjs','experiments/five-system-holdout/s9-coffee-browser.mjs','experiments/five-system-holdout/s9-wolf-acceptance.mjs','experiments/five-system-holdout/s9-realworld-acceptance.mjs','experiments/five-system-holdout/s9-tpcc-payment.mjs','examples/vnext/tpcc-local-payment-s9/contracts/main.tsp','examples/vnext/tpcc-local-payment-s9/tspconfig.yaml']);
-const nonExecutable=p=>standaloneResearch.has(p)||p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
+const nonExecutable=p=>publicReadRouting.has(p)||standaloneResearch.has(p)||p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
 const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml']);
 const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
 const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression|integer-effect)\.test\.mjs$/;
@@ -30,17 +31,8 @@ export function select(paths,{full=false}={}){
  for(const p of executable){
   if(routing.has(p)){mark('semantic');continue;}
   if(p==='scripts/vnext/probe-credit-repayment-native.mjs'){mark('replay');continue;}
-  if(p==='experiments/five-system-holdout/s11-related-principal.mjs'||p.startsWith('examples/vnext/read-related-principal-s11/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s11-principal-read.mjs'||p.startsWith('examples/vnext/read-principal-s11/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s11-count-read.mjs'||p.startsWith('examples/vnext/read-count-s11/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s11-composed-read.mjs'||p.startsWith('examples/vnext/read-composed-s11/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s11-scalar-membership.mjs'||p.startsWith('examples/vnext/read-scalar-membership-s11/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-read-through.mjs'||p==='tests/vnext/read-through.test.mjs'||p.startsWith('examples/vnext/read-through-s10/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-read-filters.mjs'||p==='tests/vnext/read-filters.test.mjs'||p.startsWith('examples/vnext/read-filters-s10/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-read-collection.mjs'||p==='tests/vnext/read-collection.test.mjs'||p.startsWith('examples/vnext/read-collection-s10/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-related-read.mjs'||p==='tests/vnext/related-read.test.mjs'||p.startsWith('examples/vnext/related-read-s10/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-read-response.mjs'||p==='tests/vnext/read-response.test.mjs'||p.startsWith('examples/vnext/read-response-s10/')){mark('semantic');mark('security','full');continue;}
-  if(p==='experiments/five-system-holdout/s10-public-read.mjs'||p==='tests/vnext/public-read.test.mjs'||p.startsWith('examples/vnext/public-catalog-s10/')){mark('semantic');continue;}
+  const publicRead=publicReadCases.find(c=>matchesCase(p,c));
+  if(publicRead){mark('semantic');if(publicRead.id!=='s10-public-read')mark('security','full');continue;}
   if(p==='experiments/five-system-holdout/s10-tpcc-conditional.mjs'||p.startsWith('examples/vnext/tpcc-conditional-stock-s10/')){mark('semantic');mark('atomic');continue;}
   if(p==='experiments/five-system-holdout/s10-domain-formats.mjs'||/^packages\/adapters\/domain-pattern\.(mjs|d\.mts)$/.test(p)||(p==='tests/vnext/domain-pattern.test.mjs'||p==='tests/vnext/a14-query.test.mjs')){mark('semantic');continue;}
   if(p==='experiments/five-system-holdout/s10-empty-text.mjs'||p==='packages/adapters/empty-text.mjs'||p==='tests/vnext/empty-text.test.mjs'){mark('semantic');continue;}
