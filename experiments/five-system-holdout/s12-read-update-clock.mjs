@@ -21,7 +21,7 @@ for(const target of ['nestjs','modular-spring']){
  writeFileSync(join(reports,'s12-update-clock-'+target+'-build.log'),log);assert.equal(build.status,0,log.slice(-3000));
  row.irSha256=hash(join(root,'protocolia-contract-ir.json'));
  const ui=JSON.parse(readFileSync(join(root,target==='nestjs'?'dist/static/protocolia-ui.json':'src/main/resources/static/protocolia-ui.json'),'utf8'));
- assert.deepEqual(ui.apiOnlyResources,['Author','CatalogEntry']);
+ assert.deepEqual(ui.apiOnlyResources,['Author','CatalogEntry','Profile']);
  assert.deepEqual(ui.resources.map(r=>r.entity.name),['PrivateEntry']);
  const portable=exec(process.execPath,['protocolia-passport-verify.mjs','verify','--ir','protocolia-contract-ir.json','--out','passport'],{cwd:root});
  assert.equal(portable.status,0,portable.stderr);
@@ -106,6 +106,34 @@ for(const target of ['nestjs','modular-spring']){
    await call('DELETE','/api/catalog/C',204,manager);
    assert.equal((await call('GET','/api/catalog/A',200)).data.entry.updatedAt,clockA);
   });
+  async function checkNullableProfile(path){
+   const initial=(await call('POST','/api/profiles',201,manager,{code:'P',title:'Profile',description:'Original'})).data;
+   const patch=async description=>(await call('PATCH',path,200,manager,{description})).data;
+   await call('PATCH',path,401,'',{description:null});
+   await call('PATCH',path,403,reader,{description:null});
+   for(const body of [{},{description:42},{description:null,title:'Other'},{description:null,updatedAt:clockA}])
+    await call('PATCH',path,400,manager,body);
+   assert.deepEqual(await patch('Original'),initial);
+   await new Promise(r=>setTimeout(r,25));
+   const cleared=await patch(null);
+   assert.ok(cleared.updatedAt>initial.updatedAt);
+   assert.deepEqual(cleared,{...initial,description:null,updatedAt:cleared.updatedAt});
+   assert.deepEqual(await patch(null),cleared);
+   const values=['First','Second','Third','Fourth'];
+   const written=await Promise.all(values.map(patch));
+   written.forEach((v,i)=>{
+    assert.deepEqual(v,{...initial,description:values[i],updatedAt:v.updatedAt});
+    assert.ok(v.updatedAt>=cleared.updatedAt);
+   });
+   const latest=(await call('GET',path,200)).data.entry;
+   assert.ok(written.some(v=>v.description===latest.description&&v.updatedAt===latest.updatedAt));
+   assert.ok(written.every(v=>v.updatedAt<=latest.updatedAt));
+   const final=await patch(null);
+   assert.ok(final.updatedAt>=latest.updatedAt);
+   const expected={description:null,title:initial.title,createdAt:initial.createdAt,updatedAt:final.updatedAt};
+   assert.deepEqual((await call('GET','/api/profiles',200)).data,{entries:[expected],entryCount:1});
+   return expected;
+  }
   await check('protected_patch_clock_atomic_noop_and_restart',async()=>{
    const path='/api/catalog/A';
    await call('PATCH',path,401,'',{title:'Changed'});
@@ -126,8 +154,11 @@ for(const target of ['nestjs','modular-spring']){
    const other=(await call('GET','/api/catalog/B',200)).data.entry;
    assert.equal(other.updatedAt,clockB);
    await call('PATCH',path,400,manager,{title:'',updatedAt:clockA});
+   const profile='/api/profiles/P';
+   const persisted=await checkNullableProfile(profile);
    docker('restart','app');await ready();
    assert.deepEqual((await call('GET',path,200)).data.entry,current);
+   assert.deepEqual((await call('GET',profile,200)).data.entry,persisted);
   });
   console.log('S12_UPDATE_CLOCK_PASS '+JSON.stringify(row));save();
  }finally{if(started)try{docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}else rmSync(scratch,{recursive:true,force:true});}

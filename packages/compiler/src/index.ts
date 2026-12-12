@@ -2519,12 +2519,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const prop=dto?.kind==="Model"&&f?dto.properties.get(f.name):undefined,parsed=prop?field(p,prop):undefined;
     return fields.length===2&&fields.filter(f=>f.serverTimestamp==="update").length===1&&fields.filter(f=>f.serverTimestamp===true).length===1&&
       operations.filter(x=>x.entity===e.name&&x.behavior.kind==="patchFields").length===1&&
-      Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&!f.nullable&&!f.unique&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&f.serverTimestamp===undefined&&
+      Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&(!f.nullable||(f.minLength===undefined&&f.maxLength===undefined))&&!f.unique&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&f.serverTimestamp===undefined&&
       f.name!==e.publicIdentity&&b.input===f.name&&
       reads.length===2&&reads.every(x=>x.capability==="public"&&x.responseMapping?.fields.includes(f.name))&&
       o.path===reads.find(x=>x.behavior.kind==="get")?.path&&o.method==="PATCH"&&o.capability!=="public"&&o.capability===create?.capability&&
       [200,400,401,403,404].every(n=>o.statuses.includes(n))&&dto?.kind==="Model"&&dto.properties.size===1&&
-      !!parsed&&parsed.required&&!parsed.nullable&&parsed.type==="string"&&!parsed.pattern&&!parsed.choices&&parsed.minLength===f.minLength&&parsed.maxLength===f.maxLength;
+      !!parsed&&parsed.required&&parsed.nullable===f.nullable&&parsed.type==="string"&&!parsed.pattern&&!parsed.choices&&parsed.minLength===f.minLength&&parsed.maxLength===f.maxLength;
   };
   const ordinaryClockOp=(o:IrOperation)=>clockPatch(o)||["get","listPage","create","delete","health"].includes(o.behavior.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
   // Ordinary create-only clock contracts are unchanged.

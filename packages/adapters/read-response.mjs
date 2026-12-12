@@ -73,7 +73,7 @@ export function clockPatchAllowed(ir,o){
  const getPair=reads(ir,e);
  return clock.length===2&&clock.filter(f=>f.serverTimestamp===true).length===1&&clock.filter(f=>f.serverTimestamp==="update").length===1&&
   ir.operations.filter(x=>x.entity===e.name&&x.behavior?.kind==="patchFields").length===1&&ordinaryEntity(e)&&
-  Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&!f.nullable&&!f.unique&&!f.reference&&!f.pattern&&!f.ownerManaged&&!f.readCapability&&f.name!==e.publicIdentity&&b.input===f.name&&
+  Object.keys(b).sort().join(",")==="field,input,kind"&&!!f&&f.type==="string"&&f.required&&(!f.nullable||(f.minLength===undefined&&f.maxLength===undefined))&&!f.unique&&!f.reference&&!f.pattern&&!f.ownerManaged&&!f.readCapability&&f.name!==e.publicIdentity&&b.input===f.name&&
   pair(getPair)&&getPair.every(x=>x.responseMapping.fields.includes(f.name))&&
   o.path===getPair.find(x=>x.behavior.kind==="get")?.path&&o.method==="PATCH"&&o.capability!=="public"&&o.capability===create?.capability&&
   [200,400,401,403,404].every(n=>o.statuses?.includes(n));
@@ -378,7 +378,9 @@ export function assertReadResponseMappings(ir,api){
   const e=ir.entities.find(x=>x.name===op.entity),f=e.fields.find(x=>x.name===op.behavior.field);
   const ep=api?.paths?.[op.path]?.patch,body=ep?.requestBody;
   const props=shape(api,body?.content?.["application/json"]?.schema,[f.name]),v=resolve(api,props[f.name]);
-  if(!body?.required||v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||
+  if(body?.required!==true)fail("clock patch body required");
+  if(f.nullable)assertProjectedScalar(api,props[f.name],f);
+  else if(v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||
      Object.keys(v).some(k=>!["type","minLength","maxLength","description","title"].includes(k)))fail("clock patch wire input");
   const params=ep.parameters??[];
   if(params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true)fail("clock patch path");
