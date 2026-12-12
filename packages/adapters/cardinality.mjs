@@ -16,12 +16,24 @@ export function cardinalitySql(ir){
  if(!rules.length)return [];
  const ops=ir.operations??[],byName=new Map(entities.map(e=>[e.name,e]));
  const tableNames=new Set(entities.map(e=>snake(e.name)));
+ // Public cardinality is only composable with the closed ordinary read
+ // representation profile; the adapters independently verify graph and wire.
+ const publicCollection=rules.every(e=>{
+   const rule=e.maxCardinality,scope=e.fields.find(f=>f.name===rule?.scope);
+   const parent=byName.get(scope?.reference?.target);
+   const childReads=ops.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
+   const parentReads=ops.filter(o=>o.entity===parent?.name&&["get","listPage"].includes(o.behavior?.kind));
+   return rule?.maximum<=50&&parent&&childReads.length===2&&parentReads.length===2&&
+     childReads.every(o=>o.capability==="public"&&o.responseMapping?.related?.reference===rule.scope)&&
+     parentReads.every(o=>o.capability==="public"&&o.responseMapping?.collection?.child===e.name&&o.responseMapping.collection.reference===rule.scope);
+ })&&ops.every(o=>["create","get","listPage","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).length===1&&
+   (o.capability!=="public"||o.behavior.kind==="health"||(["get","listPage"].includes(o.behavior.kind)&&o.responseMapping)));
  if(byName.size!==entities.length||tableNames.size!==entities.length||
     entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.nonOverlapping!==undefined||
       e.referenceTogether!==undefined||e.fields.some(f=>f.ownerManaged||f.readCapability))||
     ops.some(o=>!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
       Object.keys(o.behavior).some(k=>!(o.behavior.kind==="ownedCollectionDelete"?["kind","input"]:o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
-      typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||
+      typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public"&&!publicCollection)||
       o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
       (o.behavior.createDetails!==undefined&&(!o.behavior.createDetails||
        Object.keys(o.behavior.createDetails).some(k=>!["childEntity","parentField","rowsField","maxRows"].includes(k))||
@@ -61,6 +73,7 @@ export function cardinalitySql(ir){
    "IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='PZ409',MESSAGE='Cardinality limit reached'; END IF; RETURN NEW; "+
    "ELSE UPDATE public."+table+" SET used=used-1 WHERE scope_key="+key("OLD")+" AND used>0; IF NOT FOUND THEN RAISE EXCEPTION 'Cardinality counter missing'; END IF; RETURN OLD; END IF; END; $pia$;");
   sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
+  if(publicCollection&&rule.scope!==undefined)sql.push("CREATE INDEX "+table+"_scope_identity ON "+q(e.name)+" ("+q(rule.scope)+","+q(e.publicIdentity)+");");
   const condition=[e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
   sql.push("CREATE FUNCTION public."+guard+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality source cannot be truncated'; END IF; IF "+condition+" THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality identity and scope are immutable'; END IF; RETURN NEW; END; $pia$;");
   sql.push("CREATE TRIGGER "+guard+" BEFORE UPDATE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+guard+"();");
