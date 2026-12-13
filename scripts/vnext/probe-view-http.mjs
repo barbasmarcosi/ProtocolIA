@@ -130,7 +130,9 @@ try{
     await request(null,'schedules/S1/reset',401,{});
     assert.equal((await request('READER','schedules/S1/final',200)).schedule.courses.length,2);
     await request('MANAGER','schedules/absent/reset',404,{});
-    await request('MANAGER','schedules/S1/title',200,{title:'Renamed'});
+    const renamed=await fetch(base+'/api/schedules/S1/title',{method:'PATCH',headers:{Authorization:basic('MANAGER'),'Content-Type':'application/json'},body:JSON.stringify({title:'Renamed'})});
+    assert.equal(renamed.status,200,await renamed.text());
+    assert.equal((await request('READER','schedules/S1',200)).title,'Renamed');
     assert.deepEqual(await request('MANAGER','schedules/S1/reset',200,{}),{code:'S1',title:'My Schedule'});
     assert.deepEqual(await request('READER','schedules/S1/final',200),{schedule:{code:'S1',title:'My Schedule',courses:[],events:[],totalCredits:0}});
     for(const c of ['C1','C2','C3'])await request('READER','courses/'+c,200);  // catalog preserved
