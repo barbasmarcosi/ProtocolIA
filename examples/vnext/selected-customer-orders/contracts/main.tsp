@@ -83,5 +83,18 @@ namespace SelectedCustomerOrders {
  @readResponse("order","code,number") @readCollection("lines","OrderLine","orderCode","code,lineNumber,item","lineNumber","asc") @capability("orders.read")
  op latestOrder(@query @minLength(1) @maxLength(20) customerCode:string):LatestOrderResponse|Missing|Invalid|Unauthorized|Forbidden;
 
+ // S22b order status (TPC-C 2.6 shape, synthetic data): the lower-median
+ // customer, that customer's latest order (or null) and its lines, in one snapshot.
+ model StatusLine { lineNumber:int32; item:string; }
+ model StatusOrder { code:string; number:int32; @maxItems(15) lines:StatusLine[]; }
+ model StatusCustomer { code:string; first:string; last:string; order:StatusOrder|null; }
+ model OrderStatusResponse { customer:StatusCustomer; }
+ @route("/api/order-status") @post @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last")
+ @readNested("order","OrderRecord","customerCode","code,number","number","desc","first")
+ @readCollection("order.lines","OrderLine","orderCode","lineNumber,item","lineNumber","asc")
+ @capability("customers.read")
+ op orderStatus(@body input:CustomerCriteria):OrderStatusResponse|Missing|Invalid|Unauthorized|Forbidden;
+
  @route("/health") @get @behavior("health","District") @capability("public") op health():Health;
 }

@@ -50,7 +50,7 @@ function plan(ir,op){
  // Selecting exposes root rows: it must use the grant of the root's real reads;
  // comparing through a reference also reads the target (its real read grant).
  if(op.capability!==directReadGrant(ir,root,"root"))fail("root grant");
- const {parts,reads:projectionReads,sql:envelope}=envelopeExpression(ir,op,false);
+ const {edges,reads:projectionReads,sql:envelope}=envelopeExpression(ir,op,false);
  const reads=[...new Set([...projectionReads,...targets.map(t=>directReadGrant(ir,t,"criterion target"))])].filter(g=>g!==op.capability).sort();
  const text=order.type==="string"?' COLLATE "C"':"";
  const window="ORDER BY s."+ident(order.name)+text+(sel.order.direction==="desc"?" DESC":" ASC")+",s."+ident(root.publicIdentity)+' COLLATE "C" ASC';
@@ -59,7 +59,7 @@ function plan(ir,op){
  const build=placeholder=>"WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
   ident(root.name)+" s"+[...joins.values()].join("")+" WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
  return {parameters,position:sel.position,source:body?"body":"query",requiredReads:reads,
-  nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),edges:parts.map(p=>p.edge)};
+  nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),edges};
 }
 export function selectedReadPlans(ir){
  const plans=new Map();

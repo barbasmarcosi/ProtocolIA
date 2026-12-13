@@ -531,8 +531,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
     const aggregateMeta=metadata(p,"readAggregate",op) as unknown as {name:string;function:string;child:string;reference:string;field?:string}[]|undefined;
-    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const nestedMeta=metadata(p,"readNested",op) as unknown as Record<string,string>[]|undefined;
+    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta||nestedMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
+    const nestedCollectionMetas:Record<string,unknown>[]=[];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
@@ -559,7 +561,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(collectionMeta){
         // Public projections keep one unordered S13 collection; protected
         // projections may declare several ordered ones (S21/S23b).
-        const metas=(Array.isArray(collectionMeta)?collectionMeta:[collectionMeta]) as Record<string,unknown>[];
+        // "<nested>.<collection>" names belong to a nested selected row (see below).
+        const allMetas=(Array.isArray(collectionMeta)?collectionMeta:[collectionMeta]) as Record<string,unknown>[];
+        const metas=allMetas.filter(x=>!String(x.name).includes("."));
+        nestedCollectionMetas.push(...allMetas.filter(x=>String(x.name).includes(".")));
         const protectedList:NonNullable<NonNullable<IrOperation["responseMapping"]>["collections"]>=[];
         let invalid=false;
         for(const meta of metas){
@@ -581,10 +586,30 @@ export function compileDomain(p: Program): IrDocument | undefined {
           if(protectedRead)protectedList.push({name:name as string,child:child as string,reference:reference as string,fields:selected,order:{field:orderField as string,direction:direction as "asc"|"desc"},...(unbounded?{mode:"all" as const}:{})});
           else responseMapping.collection={name:name as string,child:child as string,reference:reference as string,fields:selected};
         }
-        if(invalid||new Set(protectedList.map(c=>c.name)).size!==protectedList.length||protectedList.length>4){
+        if(invalid||(metas.length===0&&!nestedMeta)||new Set(protectedList.map(c=>c.name)).size!==protectedList.length||protectedList.length>4){
           reject("invalid-read-collection",op.name+" needs bounded (or explicitly unbounded protected) reverse FK collections with declared child fields",op);continue;
         }
         if(protectedList.length)responseMapping.collections=protectedList.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+      }
+      if(nestedMeta||nestedCollectionMetas.length){
+        // Shape only; relations, visibility and grants are checked by the adapter.
+        const list=Array.isArray(nestedMeta)?nestedMeta:[];
+        const okName=(v:unknown)=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
+        const nested=list.map(x=>({name:x.name,child:x.child,reference:x.reference,fields:String(x.fields).split(","),
+          order:{field:x.orderField,direction:x.direction as "asc"|"desc"},position:x.position as "first"|"last",
+          collections:[] as NonNullable<NonNullable<IrOperation["responseMapping"]>["collections"]>}));
+        let bad=cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>4||new Set(list.map(x=>x.name)).size!==list.length||
+          list.some(x=>![x.name,x.child,x.reference,x.orderField].every(okName)||!["asc","desc"].includes(x.direction)||!["first","last"].includes(x.position)||
+            String(x.fields).split(",").some(f=>{const parts=f.split(".");return parts.length>2||!parts.every(okName);}));
+        for(const c of nestedCollectionMetas){
+          const [owner,name]=String(c.name).split(".");
+          const host=nested.find(x=>x.name===owner);
+          if(!host||!okName(name)||![c.child,c.reference,c.orderField].every(okName)||!["asc","desc"].includes(String(c.direction))||(c.mode!==undefined&&c.mode!=="all")){bad=true;break;}
+          host.collections.push({name,child:String(c.child),reference:String(c.reference),fields:String(c.fields).split(","),order:{field:String(c.orderField),direction:c.direction as "asc"|"desc"},...(c.mode==="all"?{mode:"all" as const}:{})});
+        }
+        if(bad){reject("invalid-read-nested",op.name+" requires protected nested rows with an order, a position first/last and named nested collections",op);continue;}
+        responseMapping.nested=nested.sort((a,b)=>a.name<b.name?-1:1).map(x=>({...x,collections:x.collections.sort((a,b)=>a.name<b.name?-1:1)}))
+          .map(({collections,...x})=>collections.length?{...x,collections}:x);
       }
       if(aggregateMeta){
         const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
@@ -669,7 +694,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
       if(diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||cap.name==="public"||!responseMapping||responseMapping.count!==undefined||
-         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined)||
+         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined&&responseMapping.nested===undefined)||
          Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
          keys.length!==1||keys[0]!==entity.publicIdentity||op.parameters.properties.size!==1||
          ![200,400,401,403,404].every(x=>statuses.includes(x))){

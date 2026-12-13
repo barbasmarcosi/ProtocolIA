@@ -73,6 +73,7 @@ export const $lib = createTypeSpecLibrary({
     readCollection: {description:"Explicit bounded reverse FK read collection"},
     selectOne: {description:"Single-row selection by query criteria, order and position"},
     readAggregate: {description:"Repeatable bounded child aggregate in a protected projection"},
+    readNested: {description:"Repeatable nested child row chosen by order in a protected projection"},
     readRelated: {description:"Explicit public one-hop read projection"},
     readResponse: {description:"Explicit bounded HTTP read projection"},
     queryOrder: {description:"Deterministic declared query ordering"},
@@ -357,6 +358,11 @@ function readThrough(context: DecoratorContext, target: Operation, name: string,
   context.program.stateMap($lib.stateKeys.readThrough).set(target,{name,link,sourceReference,targetReference,fields,...(mode!==undefined?{mode}:{})});
 }
 
+function readNested(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField: string, direction: string, position: string): void {
+  const map=context.program.stateMap($lib.stateKeys.readNested);
+  map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{name,child,reference,fields,orderField,direction,position}]);
+}
+
 function readAggregate(context: DecoratorContext, target: Operation, name: string, fn: string, child: string, reference: string, field?: string): void {
   const map=context.program.stateMap($lib.stateKeys.readAggregate);
   const list=(map.get(target) as unknown[]|undefined)??[];
@@ -465,6 +471,7 @@ export const $decorators = {
     readCollection,
     selectOne,
     readAggregate,
+    readNested,
     readRelated,
     readResponse,
     queryOrder,

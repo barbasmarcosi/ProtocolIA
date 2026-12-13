@@ -119,6 +119,15 @@ try{
     await latest('c2','READER',404);
     await latest('c1',null,401);
     await latest('c1','SCOPED',403); // orders.read without lines.read
+    // S22b order status: lower-median customer, its latest order and lines.
+    for(const [code,customerCode,number] of [['o41','c2',41],['o42','c2',42]])await create('orders',{code,customerCode,number});
+    for(const [code,lineNumber,item] of [['q2',2,'Q'],['q1',1,'P']])await create('lines',{code,orderCode:'o42',lineNumber,item});
+    const status=(body,role='READER',code=200)=>request(role,'order-status',code,body);
+    assert.deepEqual(await status({districtCode:'D1',last:'SMITH'}),{customer:{code:'c2',first:'bob',last:'SMITH',
+      order:{code:'o42',number:42,lines:[{lineNumber:1,item:'P'},{lineNumber:2,item:'Q'}]}}});
+    assert.deepEqual(await status({districtCode:'D1',last:'JONES'}),{customer:{code:'c6',first:'Zed',last:'JONES',order:null}});
+    await status({districtCode:'D1',last:'NOBODY'},'READER',404);
+    await status({districtCode:'D1',last:'SMITH'},'SCOPED',403);   // needs customers, orders and lines grants
     // Snapshot: a writer makes o3 the latest and replaces its only line in the
     // same transaction, then reverts; o3 must never appear with the old line.
     await create('lines',{code:'l3old',orderCode:'o3',lineNumber:1,item:'old'});
