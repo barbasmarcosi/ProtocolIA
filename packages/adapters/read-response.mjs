@@ -456,7 +456,7 @@ export function assertReadResponseMappings(ir,api){
   const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
   const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
   if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections"]:[])].includes(k))||
-     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
+     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
