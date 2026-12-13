@@ -24,8 +24,10 @@ for(const name of ["schedule-events","order-lines"]){
  const log=(result.stdout??"")+"\n"+(result.stderr??"");
  writeFileSync(join(evidence,name+".log"),log);
  const clean=log.replace(/\x1b\[[0-9;]*m/g,"");
- const outcome=result.error||result.signal||result.status===null?"blocked":result.status===0?"compiled-not-accepted":/invalid-read-collection/.test(clean)?"expected-rejection":"other-rejection";
- report.results.push({name,status:result.status,signal:result.signal,error:result.error?.message??null,outcome});
+ const diagnostics=[...clean.matchAll(/ - error ([^:]+): ([^\n]+)/g)].map(([,code,reason])=>({code,reason}));
+ const expected=result.status===1&&diagnostics.length>0&&diagnostics.every(d=>d.code==="protocolia-invalid-read-collection");
+ const outcome=result.error||result.signal||result.status===null?"blocked":result.status===0?"compiled-not-accepted":expected?"expected-rejection":"other-rejection";
+ report.results.push({name,status:result.status,signal:result.signal,error:result.error?.message??null,diagnostics,outcome});
 }
 finish();
 console.log(JSON.stringify(report,null,2));
