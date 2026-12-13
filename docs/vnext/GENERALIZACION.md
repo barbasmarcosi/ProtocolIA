@@ -42,16 +42,16 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 
 Última comprobación local de S20 — 510 pruebas aprobadas, control independiente de TypeSpec/IR/OpenAPI y 12 entradas sin cambios de resultado frente a S19. [Calidad](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139620), [integración](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139589) e [investigación](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139530) aprobadas. Integración emparejó eventos con Nest y líneas de pedido con Spring. Ambos casos se probaron localmente con Nest. La prueba móvil local usó Chromium con Nest.
 
-### Punto de continuación (13 de diciembre de 2026)
+### Punto de continuación (13 de diciembre de 2026, actualizado)
 
-S21 integrado; S22, S23 y S24 (servidor) verificados localmente con PostgreSQL real en ambos destinos, cada uno con su evidencia en `experiments/five-system-holdout/S2x.md`. Siguen 0 de 5 sistemas aprobados. Próximas tareas, en orden:
+Integrados S21–S25, S23b, S24b y S22b, cada uno con su evidencia en `experiments/five-system-holdout/S2x.md`. Siguen 0 de 5 sistemas aprobados. WolfScheduler tiene ahora vinculadas `finalSchedule` (UC9) y `reset` (UC8) en el candidato `examples/vnext/wolf-final-view`; quedan importación y exportación de archivos (S27) y sus pantallas (S29). Próximas tareas, en orden:
 
-1. **Hecho en S24b:** la interfaz generada envía `If-Match`, sigue la revisión que devuelve cada escritura y recarga ante 412; verificado con dos sesiones de navegador en ambos destinos.
-2. **Hecho en S23b:** `finalSchedule` de WolfScheduler se vincula en `examples/vnext/wolf-final-view` con vistas, colecciones explícitamente sin máximo y `sumDistinct` (sin inventar un máximo ni una unicidad que la fuente no declara). Quedan 23 de las 24 operaciones originales sin vincular; la pantalla UC9 sigue abierta.
-3. **Hecho en S22b:** sumas decimales exactas, fechas y decimales como hojas, selecciones por cuerpo de un POST de solo lectura, criterios a través de una referencia y filas anidadas con sus colecciones y agregados ([S22b](../../experiments/five-system-holdout/S22b.md)). Lo que separa la traducción fijada de TPC-C 2.6 es la forma de su protocolo (respuesta con raíz en el pedido y alternativas en una sola ruta): queda para S27.
-4. **S25 — efectos sobre conjuntos.** Primer incremento hecho: reinicio atómico de documento (UC8 de Wolf). Resto: Extender el plan de `atomicCommand` antes de crear otro lenguaje: reinicio de agenda de Wolf (compone con S24) y entrega por distrito de TPC-C.
+1. **S29 — menú de tareas para CoffeeMaker.** Las seis acciones de UC1 ya existen como operaciones vinculadas (`createRecipe`, `deleteRecipes`, `editRecipe`, `addInventory`, `purchase`, `createIngredient`) y la interfaz tiene sus paneles (alta, acciones de colección, edición desde el detalle). Falta un mecanismo declarativo, por ejemplo `@uiTask(etiqueta, orden)`, que genere el menú principal, abra cada acción por intención y vuelva al menú tras el éxito; luego una aceptación de navegador nueva de UC1–UC7 en ambos destinos (sin modificar `s9-coffee-browser.mjs`). Es el camino más corto al primer sistema completo.
+2. **S27 — forma del protocolo.** Alternativas de criterios en una sola ruta y respuestas con otra raíz (TPC-C 2.6), envoltorios y errores de RealWorld, importación y exportación de WolfScheduler.
+3. **S26 — identidad y políticas** para RealWorld e iTrust2.
+4. **S25 restante** — selección de conjuntos y actualizaciones masivas (entrega de TPC-C, seguir/favoritos de RealWorld).
 
-Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas.
+Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas. Los jobs de seguridad del CI corren `tests/research/*.test.mjs`, que `check:vnext` no incluye; correrlos localmente. Si la etiqueta `ci:full` no llega al evento de apertura del PR, despachar `integration.yml` con `full: true` sobre el SHA exacto.
 
 ## 3. Tablero de los cinco sistemas
 
