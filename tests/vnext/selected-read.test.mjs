@@ -142,6 +142,6 @@ test("S22 compiler rejects invalid selections before emitting IR",async()=>{
 test("indexes criteria, order and identity once per distinct selection",()=>{
  const ir=example();
  assert.deepEqual(selectedReadIndexes(ir),[
-  'CREATE INDEX pia_selection_0 ON "purchase" ("customer_code" COLLATE "C","number","code" COLLATE "C");',
-  'CREATE INDEX pia_selection_1 ON "customer" ("district" COLLATE "C","last" COLLATE "C","first" COLLATE "C","code" COLLATE "C");']);
+  'CREATE INDEX pia_selection_0 ON "purchase" ("customer_code","number","code" COLLATE "C");',
+  'CREATE INDEX pia_selection_1 ON "customer" ("district","last","first" COLLATE "C","code" COLLATE "C");']);
 });

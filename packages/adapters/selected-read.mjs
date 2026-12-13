@@ -59,7 +59,10 @@ export function selectedReadIndexes(ir){
  for(const [name] of [...selectedReadPlans(ir)].sort(([a],[b])=>a<b?-1:a>b?1:0)){
   const op=ir.operations.find(o=>o.name===name),root=ir.entities.find(e=>e.name===op.entity),sel=op.behavior.select;
   const order=root.fields.find(f=>f.name===sel.order.field);
-  const columns=[...new Set([...sel.criteria.map(c=>c.field),order.name])].map(n=>ident(n)+(root.fields.find(f=>f.name===n).type==="string"?' COLLATE "C"':""));
+  // Criteria use the column collation (equality); the order and the identity
+  // use byte order like the ranking, so the planner can use the index for both.
+  const criteria=sel.criteria.map(c=>c.field);
+  const columns=[...criteria.map(n=>ident(n)),...(criteria.includes(order.name)?[]:[ident(order.name)+(order.type==="string"?' COLLATE "C"':"")])];
   const list=ident(root.name)+" ("+[...columns,ident(root.publicIdentity)+' COLLATE "C"'].join(",")+")";
   if(!lists.has(list))lists.set(list,"CREATE INDEX pia_selection_"+lists.size+" ON "+list+";");
  }
