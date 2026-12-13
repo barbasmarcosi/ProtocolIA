@@ -1,4 +1,8 @@
-# S21 implementation candidate — not verified
+# S21 implementation candidate — superseded
+
+The candidate below was later executed and generalized; see [S21.md](S21.md) for the verified profile and its evidence. This note is kept as written.
+
+## Original note (not verified at the time)
 
 The existing S20 diagnostic candidates and their runner remain frozen at commit 5e8c777026f5961243e02480513a2855bfa96413. To run that preflight use a separate checkout of that commit. The positive S21 candidates are examples/vnext/protected-collection-schedule-events and examples/vnext/protected-collection-order-lines.
 

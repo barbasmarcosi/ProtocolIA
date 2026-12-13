@@ -1,6 +1,17 @@
 # S21 — protected keyed collection: frozen-engine preflight
 
-Status: **prepared, not executed**. Engine baseline `f2613a355b3f4b8d466eb3b4c472406577e35850` (S20).
+Status: **executed 2026-12-13**. Engine baseline `f2613a355b3f4b8d466eb3b4c472406577e35850` (S20), runner commit `5e8c777026f5961243e02480513a2855bfa96413`.
+
+## Observed result
+
+Ubuntu 26.04 (WSL2), Node 24.24.0, TypeSpec 1.17.0, `npm ci` and `npm run build:vnext` on a clean checkout of the runner commit. The runner confirmed an unchanged engine and exited 1 with outcome `other-rejection` for both candidates, not `expected-diagnostic`:
+
+| Candidate | Diagnostic 1 | Diagnostic 2 |
+|---|---|---|
+| schedule-events | `protocolia-invalid-read-collection`: getSchedule needs bounded public reverse FK and declared child fields | `protocolia-invalid-max-cardinality`: Unsupported mixed cardinality write/authorization profile (on `Schedule`) |
+| order-lines | `protocolia-invalid-read-collection`: getOrderRecord needs bounded public reverse FK and declared child fields | `protocolia-invalid-max-cardinality`: Unsupported mixed cardinality write/authorization profile (on `OrderRecord`) |
+
+The predicted diagnostic was observed. The second, unpredicted one comes from the whole-contract operation allowlist in `packages/adapters/cardinality.mjs`, which accepted `queryPage` only for owned lookups; the protected S20 query in both candidates therefore also blocked the maximum. The source inspection above missed it. Both causes are recorded; the candidates and the runner stay unchanged.
 These two synthetic diagnostic candidates derive from the existing S20 event and order-line controls. They are not translations of WolfScheduler or TPC-C and do not replace any frozen source or oracle.
 
 ## Attempt and known static blockers
