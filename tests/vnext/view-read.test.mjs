@@ -57,7 +57,7 @@ test("rejects implicit unbounded scopes, ambiguous sums and misplaced modes",asy
   ['@readAggregate("uniqueSeconds","sumDistinct","Entry","playlistCode","trackCode.seconds")','@readAggregate("uniqueSeconds","sumDistinct","Entry","playlistCode","position")'], // nothing distinct to add
   ['"position","asc","all")','"position","asc","some")'],
   ['@capability("playlists.read")\n op playlistView','@capability("public")\n op playlistView'],
-  ['@route("/api/playlists/{code}/view")','@route("/api/playlists/view")']
+  ['op playlistView(@path code:string)','op playlistView(@path code:string,@query extra:string)']
  ]){
   assert.equal(source.split(from).length,2,from);
   const {ir,program}=await load(undefined,source.replace(from,to));
