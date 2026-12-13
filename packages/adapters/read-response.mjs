@@ -26,6 +26,15 @@ function scalar(api,s,type){
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
 }
+// A selection criterion advertises exactly the bounds the server enforces,
+// which are those of the compared root field.
+function assertSelectionParameter(api,s,field){
+ const v=resolve(api,s),integer=field?.type==="int32";
+ const allowed=new Set(["type","format","description","title","examples","example",...(integer?["minimum","maximum"]:["minLength","maxLength"])]);
+ if(!field||!["string","int32"].includes(field.type)||field.nullable||v?.type!==(integer?"integer":"string")||Object.keys(v).some(k=>!allowed.has(k))||
+    (integer?v.format!=="int32"||v.minimum!==field.min||v.maximum!==field.max:v.format!==undefined||v.minLength!==field.minLength||v.maxLength!==field.maxLength))
+  fail("selection parameter bounds");
+}
 // Required nullable text must be exactly a string/null union, not an optional
 // property, arbitrary union, or unconstrained schema. TypeSpec OpenAPI 3.1
 // may emit a type array or an explicit two-branch anyOf.
@@ -456,7 +465,7 @@ export function assertReadResponseMappings(ir,api){
    const names=selected.parameters.map(x=>x.name);
    if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||
       params.some(p=>p.in!=="query"||p.required!==true||!names.includes(p.name)))fail("selection parameters");
-   for(const p of params)assertProjectedScalar(api,p.schema,e.fields.find(f=>f.name===p.name));
+   for(const p of params)assertSelectionParameter(api,p.schema,e.fields.find(f=>f.name===p.name));
   }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
