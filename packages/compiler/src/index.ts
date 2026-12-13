@@ -1786,7 +1786,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
     }
     const projectedFilterProperties=[...op.parameters.properties.values()].filter(prop=>metadata(p,"queryFilter",prop));
-    const projectedFilterProfile=kind==="listPage"&&cap.name==="public"&&!!responseMapping&&(!!responseMapping.related||!!responseMapping.collection||!!responseMapping.through)&&projectedFilterProperties.length>0;
+    const projectedFilterProfile=kind==="listPage"&&cap.name==="public"&&!!responseMapping&&projectedFilterProperties.length>0;
+    const projectedSort=kind==="listPage"&&cap.name==="public"&&responseMapping?metadata(p,"queryOrder",op):undefined;
+    if(projectedSort&&responseMapping){
+      const column=entity.fields.find(x=>x.name===projectedSort.field);
+      const direction=projectedSort.direction;
+      if(!column||!responseMapping.fields.includes(column.name)||!column.required||column.nullable||
+         column.reference||column.ownerManaged||column.readCapability||(direction!=="asc"&&direction!=="desc")){
+        reject("projected-query-order",op.name+" requires asc or desc on a published required non-null root scalar",op);continue;
+      }
+      responseMapping.sort={field:column.name,direction};
+    }
     if(projectedFilterProfile&&responseMapping){
       const filters:NonNullable<NonNullable<IrOperation["responseMapping"]>["filters"]>=[];
       const safeFilter=(v:string)=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype","limit","offset"].includes(v);
@@ -1800,7 +1810,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           projection&&projection===through&&through?.mode==="scalar"?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
           segments.length===2&&projection&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
-        if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||
+        if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||actual.nullable||!actual.required||actual.reference||actual.readCapability||actual.ownerManaged||
           typeOfField(prop)?.type!=="string"||typeOfField(prop)?.nullable||getPattern(p,prop)!==undefined||
           minLength===undefined||maxLength===undefined||!Number.isInteger(minLength)||!Number.isInteger(maxLength)||minLength<1||maxLength>256||minLength>maxLength){
           reject("projected-query-filter",op.name+"."+prop.name+" requires optional bounded exact equality on an explicitly projected string",op);
@@ -1808,12 +1818,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         filters.push({parameter:prop.name,path,operator:"eq",minLength,maxLength});
       }
-      if(filters.length!==projectedFilterProperties.length||filters.length>8||metadata(p,"queryOrder",op)){
-        reject("projected-query-shape",op.name+" requires 1–8 bounded filters and canonical identity ordering",op);continue;
+      if(filters.length!==projectedFilterProperties.length||filters.length>8){
+        reject("projected-query-shape",op.name+" requires 1–8 bounded filters",op);continue;
       }
       responseMapping.filters=filters.sort((a,b)=>a.parameter.localeCompare(b.parameter,"en"));
     }
-    if(kind!=="queryPage"&&!projectedFilterProfile&&(metadata(p,"queryOrder",op)||
+    if(kind!=="queryPage"&&!projectedFilterProfile&&((!projectedSort&&metadata(p,"queryOrder",op))||
        [...op.parameters.properties.values()].some(prop=>metadata(p,"queryFilter",prop)))){
       reject("orphan-query-decorator",op.name+" applies query decorators to a non-query operation",op);
       continue;

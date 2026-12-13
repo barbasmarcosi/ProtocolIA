@@ -83,5 +83,11 @@
     "script": "experiments/five-system-holdout/s12-read-update-clock.mjs",
     "fixture": "examples/vnext/read-update-clock-s12/",
     "test": "tests/vnext/read-update-clock.test.mjs"
+  },
+  {
+    "id": "s13-read-ordered",
+    "script": "experiments/five-system-holdout/s13-read-ordered.mjs",
+    "fixture": "examples/vnext/read-ordered-s13/",
+    "test": "tests/vnext/read-ordered.test.mjs"
   }
 ]
