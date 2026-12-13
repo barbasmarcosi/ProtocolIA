@@ -437,7 +437,7 @@ export function generate(ir, openapi, outDir) {
     "  public record ExactDebit(String balanceTable,String balanceKey,String balanceColumn,String referenceField,String amountField,String parentWriteCapability) {}",
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
     "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern) {}",
-    "  public record QuerySpec(String projection,String source,String order,List<QueryFilter> filters) {}",
+    "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters) {}",
     "  public record AtomicHistory(String sql,List<String> requiredRead) {}",
     "  public static final java.util.Map<String,AtomicHistory> ATOMIC_HISTORIES=java.util.Map.ofEntries(",
     (atomic?.histories??[]).map(p=>"java.util.Map.entry("+j(p.name)+",new AtomicHistory("+j(p.sqlSpring)+",List.of("+atomic.requiredRead.map(j).join(",")+")))").join(",\n"),
@@ -477,7 +477,7 @@ export function generate(ir, openapi, outDir) {
     "  );",
     "  public static final java.util.Map<String,QuerySpec> QUERIES=java.util.Map.ofEntries(",
     queryPlans.map(({op,plan})=>"    java.util.Map.entry("+j(op.name)+",new QuerySpec("+
-      [j(plan.projection),j(plan.source),j(plan.order),"List.of("+
+      ["List.of("+plan.requiredRead.map(j).join(",")+")",j(plan.projection),j(plan.source),j(plan.order),"List.of("+
         plan.filters.map(f=>"new QueryFilter("+[
           j(f.name),j(f.expression),j(f.comparator),j(f.type),
           n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null"
@@ -656,6 +656,7 @@ export function generate(ir, openapi, outDir) {
     operations:Object.fromEntries(ops.filter(op=>op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
       op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,
+          ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),
           ...(op.behavior.kind==="ownedCollectionDelete"?{requiredCapabilities:ownedCollections.get(op.name).authorities,maxRows:ownedCollections.get(op.name).maxRows}:{}),
           ...(op.behavior.kind==="atomicRelatedDecrement"?{requiredCapabilities:relatedDecrements.get(op.name).requiredRead}:{}),

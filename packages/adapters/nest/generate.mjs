@@ -665,6 +665,7 @@ export function generate(ir,spec,out){
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
         op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,
+          ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),
           ...(op.behavior.kind==="ownedCollectionDelete"?{requiredCapabilities:ownedCollections.get(op.name).authorities,maxRows:ownedCollections.get(op.name).maxRows}:{}),
           ...(op.behavior.kind==="atomicRelatedDecrement"?{requiredCapabilities:relatedDecrements.get(op.name).requiredRead}:{}),

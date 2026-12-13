@@ -485,7 +485,12 @@ public class DomainRuntime {
       case "adjustExact" -> result = adjustExact(entity,publicKey,body,user);
       case "lookupExactAdjustment" -> result = lookupExactAdjustment(entity,publicKey,adjustmentKey,user.getName());
       case "listPage" -> result = page(entity, query, matched, user.getName(),reviewer);
-      case "queryPage" -> result = queryPage(entity, query, matched);
+      case "queryPage" -> {
+        var plan=Manifest.QUERIES.get(matched.name());
+        if(plan==null||plan.requiredRead().stream().anyMatch(c->user.getAuthorities().stream()
+            .noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        result=queryPage(entity,query,matched);
+      }
       case "inboxPage", "ackNotification" -> result = inbox(entity, matched, publicKey, query, body, user, request);
       case "auditPage" -> result = auditPage(entity, publicKey, query, matched);
       case "patchFields" -> result = patch(entity, matched, publicKey, body, user.getName(),request.getHeader("If-Match"));
@@ -1578,10 +1583,16 @@ public class DomainRuntime {
       if(upper.containsKey(key)&&lower.get(key).compareTo(upper.get(key))>0)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Inverted query range");
     }
-    var rows=jdbc.queryForList(plan.projection()+plan.source()+where+plan.order()+
-      " LIMIT :limit OFFSET :offset",args);
-    Number total=jdbc.queryForObject("SELECT COUNT(*) "+plan.source()+where,args,Number.class);
-    var items=rows.stream().map(row->serialized(row,entity)).toList();
+    String source=plan.source()+where;
+    var rows=jdbc.queryForList("WITH page AS ("+plan.projection()+",row_number() OVER ("+
+      plan.order()+") AS _pia_pos"+source+plan.order()+" LIMIT :limit OFFSET :offset) "+
+      "SELECT page.*,counts._pia_total FROM (SELECT count(*)::integer AS _pia_total"+
+      source+") counts LEFT JOIN page ON TRUE ORDER BY page._pia_pos",args);
+    Number total=(Number)rows.get(0).get("_pia_total");
+    List<Map<String,Object>> items=new java.util.ArrayList<>();
+    for(var row:rows)if(row.remove("_pia_pos")!=null){
+      row.remove("_pia_total");items.add(serialized(row,entity));
+    }
     return Map.of("items",items,"total",total.intValue(),"limit",limit,"offset",offset);
   }
 
