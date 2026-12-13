@@ -93,3 +93,21 @@ test("create request integer bounds remain distinct from persisted entity bounds
  assert.deepEqual(revisedOp.createIntegerBounds,[{field:"units",min:2,max:100}]);
  assert.deepEqual(createIntegerBounds(revised.api,revisedOp,revised.ir.entities.find(e=>e.name==="Ingredient")),revisedOp.createIntegerBounds);
 });
+
+test("owned lookup survives the sealed portable Passport dependency review",async()=>{
+ const {bundlePassport}=await import("../../packages/cli/passport-bundle.mjs");
+ const {createHash}=await import("node:crypto");
+ const {tmpdir}=await import("node:os");
+ const out=mkdtempSync(join(tmpdir(),"owned-passport-"));
+ try{
+  const digest=createHash("sha256");
+  for(const file of ["contracts/main.tsp","tspconfig.yaml"])
+   digest.update(file).update(readFileSync(join(root,file)));
+  writeFileSync(join(out,"protocolia-contract-ir.json"),JSON.stringify(compile(source).ir));
+  bundlePassport(out,{project:root,contractSha256:digest.digest("hex")});
+  const check=spawnSync(process.execPath,["protocolia-passport-verify.mjs","verify",
+    "--ir","protocolia-contract-ir.json","--out","passport"],{cwd:out,encoding:"utf8"});
+  assert.equal(check.status,0,check.stderr);
+  assert.match(check.stdout,/PASS_PORTABLE_INTEGRITY_ONLY/);
+ }finally{rmSync(out,{recursive:true,force:true});}
+});

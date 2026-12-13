@@ -17,6 +17,18 @@ test("semantic capabilities select only technical consumers",()=>{
  selected(["packages/adapters/integer-expression.mjs","packages/adapters/atomic-command.mjs","packages/adapters/batch-increment.mjs","packages/adapters/related-collection-candidate.mjs","packages/cli/passport-bundle.mjs","tests/vnext/integer-expression.test.mjs"],["semantic","atomic"]);
  assert.ok(Object.values(select(profile,{full:true})).every(v=>v==="full"));
 });
+test("owned edit browser probe keeps its technical consumers and conservative fallback",()=>{
+ const probe="experiments/five-system-holdout/s15-collection-actions.mjs";
+ selected([probe],["semantic"]);
+ const edits=[probe,"examples/vnext/coffee-round1/contracts/main.tsp",
+   "experiments/five-system-holdout/probe-owned-collection-http.mjs",
+   "packages/adapters/cardinality.mjs","packages/adapters/batch-increment.mjs",
+   "packages/adapters/modular/templates/web/src/App.jsx","packages/adapters/nest/generate.mjs"];
+ selected(edits,["semantic","atomic"]);
+ assert.equal(select([...edits,"packages/adapters/auth-runtime.mjs"]).security,"full");
+ assert.equal(select([...edits,"examples/vnext/credit-foundation/contracts/main.tsp"]).credit,"full");
+ assert.ok(Object.values(select([...edits,probe+".unknown"])).every(v=>v==="full"));
+});
 test("mixed sensitive or unclassified changes cannot silently opt out",()=>{
  assert.ok(Object.values(select([...profile,"unknown-executable.mjs"])).every(v=>v==="full"));
  assert.equal(select([...profile,"packages/adapters/auth-runtime.mjs"]).security,"full");
