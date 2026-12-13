@@ -26,7 +26,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -536,7 +536,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
-      if(!["get","listPage","selectOne"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
+      if(!["get","listPage","selectOne","view"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
          new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))||
          (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
@@ -563,7 +563,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         let invalid=false;
         for(const meta of metas){
           const name=meta.name,child=meta.child,reference=meta.reference,orderField=meta.orderField,direction=meta.direction,mode=meta.mode;
-          const protectedRead=cap.name!=="public"&&(kind==="get"||kind==="selectOne")&&safe(orderField)&&(direction==="asc"||direction==="desc");
+          const protectedRead=cap.name!=="public"&&(kind==="get"||kind==="selectOne"||kind==="view")&&safe(orderField)&&(direction==="asc"||direction==="desc");
           const unbounded=protectedRead&&mode==="all";
           const selected=typeof meta.fields==="string"?meta.fields.split(","):[];
           const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
@@ -587,15 +587,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       if(aggregateMeta){
         const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
-        if(cap.name==="public"||!["get","selectOne"].includes(kind)||list.length<1||list.length>8||
-           list.some(x=>!safe(x?.name)||!["count","countDistinct","sum"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
+        if(cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>8||
+           list.some(x=>!safe(x?.name)||!["count","countDistinct","sum","sumDistinct"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
              (x.field!==undefined&&(typeof x.field!=="string"||x.field.split(".").length>2||!x.field.split(".").every(safe))))||
            new Set(list.map(x=>x.name)).size!==list.length){
           reject("invalid-read-aggregate",op.name+" requires protected, distinctly named count/countDistinct/sum aggregates over child scopes",op);continue;
         }
         // Sorted by name: decorator application order is not source order.
         responseMapping.aggregates=[...list].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
-          .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
+          .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum"|"sumDistinct",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
       }
       if(throughMeta){
         const {name,link,sourceReference,targetReference,mode}=throughMeta;
@@ -643,6 +643,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         responseMapping.principalMembership={name,issuer};
       }
+    }
+    // A keyed protected projection read, distinct from the entity's own GET.
+    if(kind==="view"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      if(diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||cap.name==="public"||!responseMapping||responseMapping.count!==undefined||
+         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined)||
+         Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         keys.length!==1||keys[0]!==entity.publicIdentity||op.parameters.properties.size!==1||
+         ![200,400,401,403,404].every(x=>statuses.includes(x))){
+        reject("invalid-view",op.name+" requires a protected GET by identity with @readResponse and collections or aggregates",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
     }
     if(kind==="selectOne"){
       const [http,diagnostics]=getHttpOperation(p,op);

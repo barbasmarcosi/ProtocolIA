@@ -26,7 +26,7 @@ const plain=f=>f&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&
 const leaf=f=>f&&["string","int32"].includes(f.type)&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
-const ROW_READS=new Set(["get","listPage","queryPage","selectOne"]);
+const ROW_READS=new Set(["get","listPage","queryPage","selectOne","view"]);
 // Every entity reachable through references must be visibility neutral:
 // ownership can be inherited through a reference (owner relation).
 function reachable(ir,start){
@@ -52,7 +52,8 @@ export function directReadGrant(ir,e,label){
  const all=ir.operations.filter(o=>o.entity===e.name&&ROW_READS.has(o.behavior?.kind));
  const direct=all.filter(o=>["get","listPage"].includes(o.behavior.kind));
  if(!direct.length||all.some(o=>o.method!=="GET"||!grant(o.capability)||o.capability!==direct[0].capability)||
-    direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined))fail(label+" read authority");
+    direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined)||
+    all.some(o=>o.behavior.kind==="view"&&o.capability!==direct[0].capability))fail(label+" read authority");
  return direct[0].capability;
 }
 // Root projection expression over alias s; fields are plain required scalars.
@@ -131,7 +132,7 @@ export function collectionParts(ir,op,root,bind){
  if(sorted.some((c,i)=>c!==list[i]))fail("collection order");
  return list.map(c=>collectionPart(ir,op,root,bind,c));
 }
-const FUNCTIONS=new Set(["count","countDistinct","sum"]);
+const FUNCTIONS=new Set(["count","countDistinct","sum","sumDistinct"]);
 const MAX_SAFE=9007199254740991n;
 // Aggregates are independent correlated subqueries, so two relations are never
 // joined together and no row is multiplied. Empty scopes yield 0 / "0.00".
@@ -146,7 +147,7 @@ export function aggregateParts(ir,op,root,bind){
   if(!exact(a,keys)||!safe(a.name)||names.has(a.name)||!FUNCTIONS.has(a.function)||!safe(a.child)||!safe(a.reference)||!child||child===root||
      (a.function==="count")!==(a.field===undefined))fail("aggregate "+a?.name);
   names.add(a.name);
-  const {fk,maximum}=boundedScope(child,root,a.reference,a.function!=="sum");
+  const {fk,maximum}=boundedScope(child,root,a.reference,true);
   const path=a.field===undefined?undefined:childPath(ir,child,root,a.field,fk.name);
   assertNeutralScope(ir,[root,child,...(path?.target?[path.target]:[])]);
   const reads=grants(ir,child,path?[path]:[]);
@@ -156,15 +157,24 @@ export function aggregateParts(ir,op,root,bind){
   if(a.function==="count"){sql="(SELECT count(*)::integer"+from+")";wire="integer";}
   else if(a.function==="countDistinct"){sql="(SELECT count(DISTINCT "+path.expression+")::integer"+from+")";wire="integer";}
   else{
-   // A sum through a reference counts each target once per root only when the
-   // child declares (scope, reference) unique; otherwise the result is ambiguous.
-   if(path.ref&&!(child.uniqueTogether?.length===2&&child.uniqueTogether.includes(fk.name)&&child.uniqueTogether.includes(path.ref.name)))fail("sum through a non-unique reference");
-   if(maximum===undefined)fail("sum over a scope without a declared maximum");
-   if(path.field.type==="int32"){
-    const bound=BigInt(maximum)*BigInt(Math.max(Math.abs(path.field.min??2147483648),Math.abs(path.field.max??2147483647)));
-    if(bound>MAX_SAFE)fail("integer sum may exceed the exact JSON range");
-    sql="(SELECT COALESCE(SUM("+path.expression+"),0)::bigint"+from+")";wire="integer";
-   }else fail("sum of "+path.field.type);
+   // sum adds every child row; through a reference it counts each target once
+   // per root only when the child declares (scope, reference) unique, else the
+   // result is ambiguous. sumDistinct adds each distinct referenced target once
+   // (by its identity, never by value), whatever the child rows.
+   if(a.function==="sum"&&path.ref&&!(child.uniqueTogether?.length===2&&child.uniqueTogether.includes(fk.name)&&child.uniqueTogether.includes(path.ref.name)))fail("sum through a non-unique reference");
+   if(a.function==="sumDistinct"&&!path.ref)fail("sumDistinct needs a reference path");
+   if(path.field.type!=="int32")fail("sum of "+path.field.type);
+   // Exact JSON integers: the declared maximum, or for a scope without one the
+   // documented assumption of fewer than 2^31 rows per scope.
+   const rows=BigInt(maximum??2147483648);
+   const bound=rows*BigInt(Math.max(Math.abs(path.field.min??2147483648),Math.abs(path.field.max??2147483647)));
+   if(bound>MAX_SAFE)fail("integer sum may exceed the exact JSON range");
+   if(a.function==="sum")sql="(SELECT COALESCE(SUM("+path.expression+"),0)::bigint"+from+")";
+   else{
+    const target=ident("g_"+path.ref.name)+"."+ident(path.target.publicIdentity);
+    sql="(SELECT COALESCE(SUM(d.v),0)::bigint FROM (SELECT DISTINCT "+target+" AS k,"+path.expression+" AS v"+from+") d)";
+   }
+   wire="integer";
   }
   return {name:a.name,sql,wire,reads,index:{entity:child.name,columns:[fk.name],text:[false]}};
  });
@@ -184,7 +194,7 @@ export function envelopeExpression(ir,op,bind){
 function profile(ir,op,bind){
  const {root,parts,aggregates,reads,sql:envelope}=envelopeExpression(ir,op,bind);
  if(!parts.length&&!aggregates.length)fail("shape or ordering");
- if(op.method!=="GET"||op.behavior?.kind!=="get"||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
+ if(op.method!=="GET"||!["get","view"].includes(op.behavior?.kind)||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
     ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||!op.path?.endsWith("/{"+root.publicIdentity+"}"))fail("keyed protected operation");
  const sql="SELECT "+envelope+"::text AS result FROM "+ident(root.name)+" s WHERE s."+ident(root.publicIdentity)+" = ";
  return {requiredReads:reads,nest:sql+"$1",spring:sql+":key",edges:parts.map(p=>p.edge),children:parts.map(p=>p.child)};

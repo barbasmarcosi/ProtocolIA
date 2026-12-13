@@ -2390,7 +2390,7 @@ class RuntimeService{
       if(op.relatedReadCapabilities){
         if(op.relatedReadCapabilities.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related read capability");
         const e=this.entities.get(op.entity);
-        if(!e||!op.relatedReadSql||op.kind!=="get"||e.ownerRelation||this.tenantEntity(e)||spec.atomicCommand||e.fields.some(f=>f.ownerManaged||f.readCapability))throw new Problem(403,"Invalid protected collection");
+        if(!e||!op.relatedReadSql||!["get","view"].includes(op.kind)||e.ownerRelation||this.tenantEntity(e)||spec.atomicCommand||e.fields.some(f=>f.ownerManaged||f.readCapability))throw new Problem(403,"Invalid protected collection");
         if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
         const result=await this.sqlPool().query(op.relatedReadSql,[req.params?.[e.publicIdentity]]);
         if(!result.rows.length)throw new Problem(404,"Not found");
