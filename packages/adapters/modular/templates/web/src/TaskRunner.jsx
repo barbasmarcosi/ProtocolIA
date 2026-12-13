@@ -154,6 +154,15 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
       requestAnimationFrame(()=>document.querySelector('[data-testid="task-input-'+Object.keys(found)[0]+'"]')?.focus());
       return;
     }
+    // With alternatives, the filled criteria must be exactly one of them.
+    const alternatives=task.behavior?.alternatives;
+    if(alternatives){
+      const filled=new Set(inputs.filter(i=>String(values[i.name]??"").trim()).map(i=>i.name));
+      if(!alternatives.some(a=>a.criteria.length===filled.size&&a.criteria.every(c=>filled.has(c.parameter)))){
+        const options=inputs.filter(i=>i.optional).map(i=>label(i.name));
+        setMessage({text:"Completá exactamente una de estas opciones: "+options.join(", ")+".",ok:false});return;
+      }
+    }
     if(!read&&!review){setReview(true);setMessage({text:"",ok:false});return;}
     pending.current=true;setBusy(true);setMessage({text:"",ok:false});
     try{
