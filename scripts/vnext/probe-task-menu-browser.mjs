@@ -385,9 +385,13 @@ try{
   ok('no browser errors');
   console.log('TASK_MENU_PASS '+JSON.stringify({target,domain,checks}));
 }catch(error){
+  // Visible text of each open page, then optional screenshots, for diagnosis
+  // (never part of the verdict).
+  if(browser)for(const page of browser.contexts().flatMap(c=>c.pages()))
+    console.error('TASK_MENU_PAGE '+JSON.stringify(redact((await page.locator('body').innerText().catch(()=>'')).slice(0,1500))));
   // Optional failure screenshots for diagnosis (never part of the verdict).
   if(process.env.TASK_MENU_SHOTS&&browser)for(const [i,page] of browser.contexts().flatMap(c=>c.pages()).entries())
-    await page.screenshot({path:join(process.env.TASK_MENU_SHOTS,'task-menu-'+target+'-'+i+'.png'),fullPage:true}).catch(()=>{});
+    await page.screenshot({path:join(process.env.TASK_MENU_SHOTS,'task-menu-'+target+'-'+domain+'-'+i+'.png'),fullPage:true}).catch(()=>{});
   throw error;
 }finally{
   if(browser)await browser.close().catch(()=>{});
