@@ -25,8 +25,9 @@ test('ambiguous, bound, malformed and unrelated declarations cannot be bypassed'
 test('WolfScheduler reduced output can never override its actual blocked result',()=>{
   const path='examples/vnext/wolf-holdout-full-interval/contracts/main.tsp';
   const before=readFileSync(path);
+  const env={...process.env,FORCE_COLOR:'1'};delete env.NO_COLOR;
   const result=spawnSync(process.execPath,['experiments/five-system-holdout/s18-transfer.mjs',
-    '--isolate','wolf-holdout-full-interval'],{encoding:'utf8',timeout:60000});
+    '--isolate','wolf-holdout-full-interval'],{encoding:'utf8',timeout:60000,env});
   assert.equal(result.status,0,result.stderr);
   const [row]=JSON.parse(result.stdout).results;
   assert.equal(row.status,'UNBOUND');assert.equal(row.acceptance,'NOT_RUN');

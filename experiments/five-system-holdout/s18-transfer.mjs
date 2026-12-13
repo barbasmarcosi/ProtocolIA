@@ -1,4 +1,5 @@
 // Local generation only. Preserve the original contract, record variants separately.
+import {stripVTControlCharacters} from 'node:util';
 import {spawnSync} from 'node:child_process';
 import {isolateUnbound} from './isolate-unbound.mjs';
 import {copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
@@ -33,7 +34,7 @@ function generateCase(project,out,row){
     const {name}=row;
     const run=spawnSync('node_modules/.bin/tsp',['compile',project,'--output-dir',out],{encoding:'utf8',timeout:90000});
     if(run.error)throw run.error;
-    const log=run.stdout+'\n'+run.stderr;
+    const log=stripVTControlCharacters(run.stdout+'\n'+run.stderr);
     if(run.status!==0){
       const diagnostics=[...log.matchAll(/ - error ([^:]+): ([^\n]+)/g)].map(([,code,reason])=>({code,reason}));
       if(run.status!==1||!diagnostics.length||diagnostics.some(d=>!d.code.startsWith('protocolia-')))throw Error(name+' compiler infrastructure or source error '+log.slice(-1200));
