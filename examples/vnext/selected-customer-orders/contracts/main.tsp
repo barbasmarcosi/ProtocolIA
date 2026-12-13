@@ -45,6 +45,11 @@ namespace SelectedCustomerOrders {
  @route("/api/customer-lookup") @post @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
  @readResponse("customer","code,first,last") @capability("customers.read")
  op lookupCustomer(@body input:CustomerCriteria):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
+ // A criterion through the customer's district reference, with its own name.
+ model DistrictNameCriteria { @minLength(1) @maxLength(40) districtName:string; @minLength(1) @maxLength(16) last:string; }
+ @route("/api/customer-by-district-name") @post @behavior("selectOne","Customer") @selectOne("districtName=districtCode.name,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last") @capability("customers.read")
+ op lookupByDistrictName(@body input:DistrictNameCriteria):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
  // Exactly one customer by full name, otherwise 409 without disclosing any.
  @route("/api/customer-by-name") @get @behavior("selectOne","Customer") @selectOne("districtCode,last,first","code","asc","only")
  @readResponse("customer","code,first,last") @capability("customers.read")

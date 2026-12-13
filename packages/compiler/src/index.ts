@@ -681,7 +681,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const meta=metadata(p,"selectOne",op);
-      const criteria=typeof meta?.criteria==="string"?meta.criteria.split(","):[];
+      // "param=path" binds a parameter to a root field or to "ref.field"; a bare name is both.
+      const specs=(typeof meta?.criteria==="string"?meta.criteria.split(","):[]).map(item=>{const [param,path=param]=item.split("=");return {param,path};});
+      const criteria=specs.map(s=>s.param);
+      const columnFor=(path:string)=>{
+        const parts=path.split(".");
+        if(parts.length===1)return entity.fields.find(x=>x.name===parts[0]);
+        const ref=entity.fields.find(x=>x.name===parts[0]&&x.reference);
+        return parts.length===2&&ref?declared.get(ref.reference!.target)?.fields.find(x=>x.name===parts[1]):undefined;
+      };
       const order=entity.fields.find(x=>x.name===meta?.orderField);
       const direction=meta?.direction,position=meta?.position;
       const comparable=(x?:IrField)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&!x.assignedReviewer;
@@ -690,8 +698,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       // protocols define reads).
       const post=http.verb==="post";
       const bodyModel=post&&http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
-      const bound=criteria.map(name=>{
-        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=entity.fields.find(x=>x.name===name),t=prop?typeOfField(prop):null;
+      const bound=specs.map(({param:name,path})=>{
+        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=columnFor(path),t=prop?typeOfField(prop):null;
         return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
           !metadata(p,"queryFilter",prop);
       });
@@ -701,7 +709,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
         [cap.name==="public","a protected capability"],
         [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
-        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
+        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||specs.some(s=>![s.param,...s.path.split(".")].every(n=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n))),"1–4 distinct criteria"],
         [bound.some(ok=>!ok),"each criterion a required parameter or body property typed like a required string/int32 root field"],
         [post?op.parameters.properties.size!==1:op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
         [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
@@ -710,7 +718,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const problem=problems.find(([bad])=>bad);
       if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
       operations.push({name:op.name,entity:entity.name,method:post?"POST":"GET",path:http.path,
-        behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}},
+        behavior:{kind:"selectOne",select:{criteria:specs.map(s=>({parameter:s.param,field:s.path})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}},
         capability:cap.name,responseMapping,statuses,...(post&&bodyModel?{request:bodyModel.name}:{})});continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.

@@ -487,13 +487,13 @@ export function assertReadResponseMappings(ir,api){
    const body=resolve(api,ep.requestBody?.content?.["application/json"]?.schema);
    if(params.length||ep.requestBody.required!==true||body?.type!=="object"||Object.keys(body.properties??{}).sort().join()!==[...names].sort().join()||
       [...(body.required??[])].sort().join()!==[...names].sort().join())fail("selection body");
-   for(const n of names)assertSelectionParameter(api,body.properties[n],e.fields.find(f=>f.name===n));
+   for(const c of op.behavior.select.criteria)assertSelectionParameter(api,body.properties[c.parameter],pathField(ir,e,c.field));
   }else if(selected){
    // Criteria are required query parameters typed like their root fields.
    const names=selected.parameters.map(x=>x.name);
    if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||
       params.some(p=>p.in!=="query"||p.required!==true||!names.includes(p.name)))fail("selection parameters");
-   for(const p of params)assertSelectionParameter(api,p.schema,e.fields.find(f=>f.name===p.name));
+   for(const p of params)assertSelectionParameter(api,p.schema,pathField(ir,e,op.behavior.select.criteria.find(c=>c.parameter===p.name)?.field));
   }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);

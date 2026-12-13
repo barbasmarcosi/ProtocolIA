@@ -93,6 +93,9 @@ try{
     await lookup({districtCode:'D1',last:7},400);
     await request('READER','customer-lookup?districtCode=D1',400,{districtCode:'D1',last:'SMITH'});
     await request(null,'customer-lookup',401,{districtCode:'D1',last:'SMITH'});
+    // A criterion through the district reference (its name), same choice.
+    assert.deepEqual(await request('READER','customer-by-district-name',200,{districtName:'District D1',last:'SMITH'}),await select('D1','SMITH'));
+    await request('READER','customer-by-district-name',404,{districtName:'District D9',last:'SMITH'});
     // Exactly one, otherwise 409 without data.
     assert.deepEqual(await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'ann'}),200),{customer:{code:'c1',first:'ann',last:'SMITH'}});
     const ambiguous=await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'bob'}),409);
