@@ -1539,8 +1539,8 @@ export default function App(){
       if(epoch!==listRequestEpoch.current)return;
       commitCreateClose();setItems([]);
       setNotice("Cambios guardados correctamente.");
-      if(taskMatches("ownedCollectionReplace"))finishTask("Cambios guardados correctamente.");
-      await refresh();
+      const finishing=taskMatches("ownedCollectionReplace");
+      try{await refresh();}finally{if(finishing)finishTask("Cambios guardados correctamente.");}
     }catch(e){if(epoch===listRequestEpoch.current)setError(e.message);}
     finally{if(epoch===listRequestEpoch.current)setLoading(false);}
   }
@@ -1886,14 +1886,14 @@ export default function App(){
         createOpener.current=null;setReplacement(null);setDetailRows([{}]);setDetailErrors({});
         setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);
         setTaskIntent(t=>t&&({...t,opened:true}));
-      }else if(!creating)leaveTask();
+      }else if(!creating&&!createSaving.current)leaveTask(); // closed by the user, not by a save
     }else if(taskIntent.kind==="ownedCollectionReplace"){
       if(!taskIntent.opened){
         if(creating&&replacement)setTaskIntent(t=>t&&({...t,opened:true}));
         else if(detailOpen&&selected&&canReplace&&!loading&&!replaceRequested.current){
           replaceRequested.current=true;editCollection();
         }
-      }else if(!creating)leaveTask();
+      }else if(!creating&&!createSaving.current)leaveTask();
     }else if(taskIntent.kind==="listPage"||taskIntent.kind==="queryPage")setTaskIntent(null);
   },[taskIntent,active,creating,replacement,detailOpen,selected,canReplace,loading]);
   useEffect(()=>{
@@ -2018,12 +2018,16 @@ export default function App(){
       }
       const messages={create:"Registro creado correctamente.",delete:"Registro eliminado correctamente.",patchFields:"Cambios guardados correctamente.",patchTogether:operations.patchTogether?.behavior.input.split(",").length===2?"Ambos campos se actualizaron correctamente.":"La clave de negocio se actualizó correctamente.",reassignReference:"Asignación actualizada correctamente.",atomicIncrement:"Cantidad actualizada correctamente."};
       setNotice(messages[kind]??"Operación realizada correctamente.");
-      if(taskMatches(kind))finishTask(messages[kind]??"Operación realizada correctamente.");
-      const args=listing();
-      const pageResult=await request(args.kind,{query:args.query});
-      if(!Array.isArray(pageResult.items)||!Number.isInteger(pageResult.total))
-        throw Error("Invalid paginated response");
-      setItems(pageResult.items);setTotal(pageResult.total);
+      // The task ends after the list reload, so the menu cannot start another
+      // task while this one's form cleanup is still pending.
+      const finishing=taskMatches(kind)?messages[kind]??"Operación realizada correctamente.":null;
+      try{
+        const args=listing();
+        const pageResult=await request(args.kind,{query:args.query});
+        if(!Array.isArray(pageResult.items)||!Number.isInteger(pageResult.total))
+          throw Error("Invalid paginated response");
+        setItems(pageResult.items);setTotal(pageResult.total);
+      }finally{if(finishing!==null)finishTask(finishing);}
       return data;
     }catch(e){
       if(kind==="create"&&Array.isArray(e.issues)&&e.issues.length){
