@@ -1232,6 +1232,7 @@ jobs:
         if: ${{ needs.scope.outputs.security == 'full' }}
         timeout-minutes: 25
         run: |
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
           npx playwright install --with-deps chromium
           # Failure screenshots go to the job's uploaded report folder.
