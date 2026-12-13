@@ -11,17 +11,12 @@ const POSITIONS=new Set(["first","last","lowerMedian","only"]);
 // ceil(c/2)-th row, the lower middle row when c is even.
 const pick={first:"1",last:"s.pia_selection_count",lowerMedian:"(s.pia_selection_count+1)/2",only:"1"};
 const comparable=f=>f&&f.required===true&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.assignedReviewer;
-function plan(ir,op){
- const b=op.behavior,sel=b?.select;
- // GET with query criteria, or a read-only POST whose JSON body holds them.
- const body=sel?.source==="body";
- if((body?op.method!=="POST"||typeof op.request!=="string":op.method!=="GET"||op.request!==undefined)||!exact(b,"kind,select")||b.kind!=="selectOne"||
-    !exact(sel,body?"criteria,order,position,source":"criteria,order,position")||!POSITIONS.has(sel.position)||!exact(sel.order,"direction,field")||
-    !["asc","desc"].includes(sel.order.direction)||!Array.isArray(sel.criteria)||sel.criteria.length<1||sel.criteria.length>4||
-    typeof op.path!=="string"||op.path.includes("{")||
-    ![200,400,401,403,404,...(sel.position==="only"?[409]:[])].every(n=>op.statuses?.includes(n)))fail("operation shape");
- const root=ir.entities.find(e=>e.name===op.entity);
- if(!root)fail("root entity");
+const SELECT_KEYS=body=>body?"criteria,order,position,source":"criteria,order,position";
+// One alternative: candidates by equality criteria, ranked by the declared
+// order with an identity tie-break, the chosen position in one statement.
+function alternative(ir,op,root,sel,body,envelope,rooted){
+ if(!exact(sel,SELECT_KEYS(body))||(body&&sel.source!=="body")||!POSITIONS.has(sel.position)||!exact(sel.order,"direction,field")||
+    !["asc","desc"].includes(sel.order.direction)||!Array.isArray(sel.criteria)||sel.criteria.length<1||sel.criteria.length>4)fail("operation shape");
  // A criterion compares a parameter with a root field, or with a field of
  // the entity a required root reference points to ("ref.field").
  const parameters=[],joins=new Map(),targets=[];
@@ -45,21 +40,52 @@ function plan(ir,op){
  }
  const order=root.fields.find(x=>x.name===sel.order.field);
  if(!comparable(order)||!["string","int32","utcDateTime"].includes(order.type))fail("order");
- if(root.fields.some(f=>/^pia_selection_/.test(f.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("reserved column");
- assertNeutralScope(ir,[root,...targets]);
- // Selecting exposes root rows: it must use the grant of the root's real reads;
- // comparing through a reference also reads the target (its real read grant).
- if(op.capability!==directReadGrant(ir,root,"root"))fail("root grant");
- const {edges,reads:projectionReads,sql:envelope}=envelopeExpression(ir,op,false);
- const reads=[...new Set([...projectionReads,...targets.map(t=>directReadGrant(ir,t,"criterion target"))])].filter(g=>g!==op.capability).sort();
  const text=order.type==="string"?' COLLATE "C"':"";
  const window="ORDER BY s."+ident(order.name)+text+(sel.order.direction==="desc"?" DESC":" ASC")+",s."+ident(root.publicIdentity)+' COLLATE "C" ASC';
  const where=(placeholder)=>sel.criteria.map((c,i)=>columns[i].column+" = "+placeholder(c,i)).join(" AND ");
  // One statement: candidates, their count and the chosen row share a snapshot.
- const build=placeholder=>"WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
-  ident(root.name)+" s"+[...joins.values()].join("")+" WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
- return {parameters,position:sel.position,source:body?"body":"query",requiredReads:reads,
-  nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),edges};
+ // A rooted response without its nested row returns no row (404).
+ const build=placeholder=>{
+  const q="WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
+   ident(root.name)+" s"+[...joins.values()].join("")+" WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
+  return rooted?"SELECT q.result,q.matched FROM ("+q+") q WHERE q.result IS NOT NULL":q;
+ };
+ return {parameters,position:sel.position,targets,nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter)};
+}
+function plan(ir,op){
+ const b=op.behavior;
+ // One selection, or 2–4 alternatives chosen by the parameters present (S27).
+ const list=b?.alternatives!==undefined?b.alternatives:[b?.select];
+ const body=list[0]?.source==="body";
+ if((body?op.method!=="POST"||typeof op.request!=="string":op.method!=="GET"||op.request!==undefined)||b?.kind!=="selectOne"||
+    !exact(b,b?.alternatives!==undefined?"alternatives,kind":"kind,select")||!Array.isArray(list)||list.length<1||list.length>4||
+    (b.alternatives!==undefined&&list.length<2)||typeof op.path!=="string"||op.path.includes("{")||
+    ![200,400,401,403,404,...(list.some(x=>x?.position==="only")?[409]:[])].every(n=>op.statuses?.includes(n)))fail("operation shape");
+ const root=ir.entities.find(e=>e.name===op.entity);
+ if(!root)fail("root entity");
+ if(root.fields.some(f=>/^pia_selection_/.test(f.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("reserved column");
+ const {edges,reads:projectionReads,rooted,sql:envelope}=envelopeExpression(ir,op,false);
+ const alternatives=list.map(sel=>alternative(ir,op,root,sel,body,envelope,rooted));
+ // Each parameter name compares one field in every alternative it appears in,
+ // and each alternative has its own parameter set.
+ const byName=new Map();
+ for(const a of alternatives)for(const p of a.parameters){
+  if(byName.has(p.name)&&JSON.stringify(byName.get(p.name))!==JSON.stringify(p))fail("parameter "+p.name);
+  byName.set(p.name,p);
+ }
+ const sets=alternatives.map(a=>a.parameters.map(p=>p.name).sort().join(","));
+ if(new Set(sets).size!==sets.length)fail("ambiguous alternatives");
+ const targets=alternatives.flatMap(a=>a.targets);
+ assertNeutralScope(ir,[root,...targets]);
+ // Selecting exposes root rows: it must use the grant of the root's real reads;
+ // comparing through a reference also reads the target (its real read grant).
+ if(op.capability!==directReadGrant(ir,root,"root"))fail("root grant");
+ const reads=[...new Set([...projectionReads,...targets.map(t=>directReadGrant(ir,t,"criterion target"))])].filter(g=>g!==op.capability).sort();
+ const shared=[...byName.keys()].filter(n=>alternatives.every(a=>a.parameters.some(p=>p.name===n)));
+ const plans=alternatives.map(({parameters,position,nest,spring})=>({parameters,position,nest,spring}));
+ // A single selection also exposes its statement at the top level.
+ return {source:body?"body":"query",requiredReads:reads,edges,shared,parameters:[...byName.values()],alternatives:plans,
+  ...(plans.length===1?{position:plans[0].position,nest:plans[0].nest,spring:plans[0].spring}:{})};
 }
 export function selectedReadPlans(ir){
  const plans=new Map();
@@ -75,15 +101,17 @@ export function selectedReadPlans(ir){
 export function selectedReadIndexes(ir){
  const lists=new Map();
  for(const [name] of [...selectedReadPlans(ir)].sort(([a],[b])=>a<b?-1:a>b?1:0)){
-  const op=ir.operations.find(o=>o.name===name),root=ir.entities.find(e=>e.name===op.entity),sel=op.behavior.select;
-  const order=root.fields.find(f=>f.name===sel.order.field);
-  // Criteria use the column collation (equality); the order and the identity
-  // use byte order like the ranking, so the planner can use the index for both.
-  // A criterion through a reference is indexed by the root's reference column.
-  const criteria=[...new Set(sel.criteria.map(c=>c.field.split(".")[0]))];
-  const columns=[...criteria.map(n=>ident(n)),...(criteria.includes(order.name)?[]:[ident(order.name)+(order.type==="string"?' COLLATE "C"':"")])];
-  const list=ident(root.name)+" ("+[...columns,ident(root.publicIdentity)+' COLLATE "C"'].join(",")+")";
-  if(!lists.has(list))lists.set(list,"CREATE INDEX pia_selection_"+lists.size+" ON "+list+";");
+  const op=ir.operations.find(o=>o.name===name),root=ir.entities.find(e=>e.name===op.entity);
+  for(const sel of op.behavior.alternatives??[op.behavior.select]){
+   const order=root.fields.find(f=>f.name===sel.order.field);
+   // Criteria use the column collation (equality); the order and the identity
+   // use byte order like the ranking, so the planner can use the index for both.
+   // A criterion through a reference is indexed by the root's reference column.
+   const criteria=[...new Set(sel.criteria.map(c=>c.field.split(".")[0]))];
+   const columns=[...criteria.map(n=>ident(n)),...(criteria.includes(order.name)?[]:[ident(order.name)+(order.type==="string"?' COLLATE "C"':"")])];
+   const list=ident(root.name)+" ("+[...columns,ident(root.publicIdentity)+' COLLATE "C"'].join(",")+")";
+   if(!lists.has(list))lists.set(list,"CREATE INDEX pia_selection_"+lists.size+" ON "+list+";");
+  }
  }
  if(ir.entities.some(e=>/^pia_selection_/.test(e.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("reserved table name");
  return [...lists.values()];

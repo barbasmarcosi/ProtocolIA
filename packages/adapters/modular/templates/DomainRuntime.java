@@ -456,13 +456,16 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-      var names=selection.parameters().stream().map(Manifest.SelectedParameter::name).toList();
       // Criteria: query parameters (GET) or the JSON body of a read-only POST.
       boolean fromBody=selection.source().equals("body");
       if(fromBody&&(!query.isEmpty()||body==null))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-      if((fromBody?body.keySet():query.keySet()).stream().anyMatch(k->!names.contains(k)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      // The alternative whose parameters are exactly the ones present (S27).
+      var present=new java.util.TreeSet<String>(fromBody?body.keySet():query.keySet());
+      Manifest.SelectedAlternative chosen=selection.alternatives().stream()
+        .filter(a->new java.util.TreeSet<String>(a.parameters().stream().map(Manifest.SelectedParameter::name).toList()).equals(present))
+        .findFirst().orElseThrow(()->new ResponseStatusException(HttpStatus.BAD_REQUEST));
       var arguments=new MapSqlParameterSource();
-      for(var parameter:selection.parameters()){
+      for(var parameter:chosen.parameters()){
         String value;
         if(fromBody){
           Object raw=body.get(parameter.name());
@@ -490,10 +493,10 @@ public class DomainRuntime {
           arguments.addValue(parameter.name(),value);
         }
       }
-      var rows=jdbc.queryForList(selection.sql(),arguments);
+      var rows=jdbc.queryForList(chosen.sql(),arguments);
       if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       // "only" never discloses one of several matches.
-      if(selection.position().equals("only")&&((Number)rows.get(0).get("matched")).intValue()!=1)
+      if(chosen.position().equals("only")&&((Number)rows.get(0).get("matched")).intValue()!=1)
         throw new ResponseStatusException(HttpStatus.CONFLICT);
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);

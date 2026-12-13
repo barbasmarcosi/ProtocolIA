@@ -637,6 +637,40 @@ export function compileDomain(p: Program): IrDocument | undefined {
         responseMapping.aggregates=[...list].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
           .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum"|"sumDistinct",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
       }
+      // S27: a nested read may be the response root; the selected row then
+      // only anchors the read (its identity), and optional properties of the
+      // published models are omitted when null instead of sent as null.
+      const rootMeta=metadata(p,"readRoot",op);
+      if(rootMeta){
+        const host=responseMapping.nested?.find(x=>x.name===rootMeta.name);
+        if(cap.name==="public"||!["selectOne","view"].includes(kind)||!host||responseMapping.nested!.length!==1||
+           responseMapping.collections!==undefined||responseMapping.aggregates!==undefined||relatedMeta||throughMeta||countMeta||principalMeta||
+           responseMapping.fields.length!==1||responseMapping.fields[0]!==entity.publicIdentity){
+          reject("invalid-read-root",op.name+" @readRoot requires a protected selection or view whose only published read is that nested row, anchored by the identity",op);continue;
+        }
+        responseMapping.root=String(rootMeta.name);
+      }
+      {
+        const [httpOp]=getHttpOperation(p,op);
+        const success=httpOp.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+        const modelOf=(t:Type|undefined):Model|undefined=>{
+          if(t?.kind==="Model"&&!t.indexer)return t;
+          if(t?.kind==="Union"){const v=[...t.variants.values()].map(x=>x.type).filter(x=>!(x.kind==="Intrinsic"&&x.name==="null"));return v.length===1?modelOf(v[0]):undefined;}
+          return undefined;
+        };
+        const itemOf=(t:Type|undefined)=>t?.kind==="Model"&&t.indexer?modelOf(t.indexer.value):undefined;
+        const optional=(m:Model|undefined,prefix:string)=>m?[...m.properties.values()].filter(x=>x.optional).map(x=>prefix+x.name):[];
+        const top=modelOf(success),omit:string[]=[];
+        for(const n of responseMapping.nested??[]){
+          const own=responseMapping.root===n.name?top?.properties.get(n.name)?.type:top?.properties.get(responseMapping.envelope)?.type;
+          const holder=responseMapping.root===n.name?top:modelOf(own);
+          const object=responseMapping.root===n.name?modelOf(own):modelOf(holder?.properties.get(n.name)?.type);
+          omit.push(...optional(object,n.name+"."));
+          for(const c of n.collections??[])
+            omit.push(...optional(itemOf((responseMapping.root===n.name?top:object)?.properties.get(c.name)?.type),n.name+"."+c.name+"."));
+        }
+        if(omit.length)responseMapping.omitWhenNull=omit.sort();
+      }
       if(throughMeta){
         const {name,link,sourceReference,targetReference,mode}=throughMeta;
         const selected=typeof throughMeta.fields==="string"?throughMeta.fields.split(","):[];
@@ -719,45 +753,56 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="selectOne"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const meta=metadata(p,"selectOne",op);
-      // "param=path" binds a parameter to a root field or to "ref.field"; a bare name is both.
-      const specs=(typeof meta?.criteria==="string"?meta.criteria.split(","):[]).map(item=>{const [param,path=param]=item.split("=");return {param,path};});
-      const criteria=specs.map(s=>s.param);
+      // Each @selectOne is one alternative set of criteria (S27). With several,
+      // the request picks the alternative whose parameters are exactly the
+      // ones present; parameters shared by every alternative are required.
+      const metas=(metadata(p,"selectOne",op) as unknown as Record<string,string>[]|undefined)??[];
       const columnFor=(path:string)=>{
         const parts=path.split(".");
         if(parts.length===1)return entity.fields.find(x=>x.name===parts[0]);
         const ref=entity.fields.find(x=>x.name===parts[0]&&x.reference);
         return parts.length===2&&ref?declared.get(ref.reference!.target)?.fields.find(x=>x.name===parts[1]):undefined;
       };
-      const order=entity.fields.find(x=>x.name===meta?.orderField);
-      const direction=meta?.direction,position=meta?.position;
       const comparable=(x?:IrField)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&!x.assignedReviewer;
-      // Criteria come from required query parameters (GET) or from the
-      // properties of a single JSON body (read-only POST, as some source
-      // protocols define reads).
+      // "param=path" binds a parameter to a root field or to "ref.field"; a bare name is both.
+      const alternatives=metas.map(meta=>({meta,specs:(typeof meta?.criteria==="string"?meta.criteria.split(","):[]).map(item=>{const [param,path=param]=item.split("=");return {param,path};}),
+        order:entity.fields.find(x=>x.name===meta?.orderField)}));
+      const names=[...new Set(alternatives.flatMap(a=>a.specs.map(s=>s.param)))];
+      const shared=names.filter(n=>alternatives.every(a=>a.specs.some(s=>s.param===n)));
+      const pathOf=new Map<string,string>();
+      let inconsistent=false;
+      for(const a of alternatives)for(const s of a.specs){if(pathOf.has(s.param)&&pathOf.get(s.param)!==s.path)inconsistent=true;pathOf.set(s.param,s.path);}
+      const keySets=alternatives.map(a=>[...a.specs.map(s=>s.param)].sort().join(","));
+      // Criteria come from query parameters (GET) or from the properties of a
+      // single JSON body (read-only POST, as some source protocols define reads).
       const post=http.verb==="post";
       const bodyModel=post&&http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
-      const bound=specs.map(({param:name,path})=>{
-        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=columnFor(path),t=prop?typeOfField(prop):null;
-        return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
+      const bound=names.map(name=>{
+        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=columnFor(pathOf.get(name)!),t=prop?typeOfField(prop):null;
+        return !!prop&&prop.optional===!shared.includes(name)&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
           !metadata(p,"queryFilter",prop);
       });
       const problems:[boolean,string][]=[
-        [diagnostics.length>0||http.path.includes("{")||(post?!bodyModel||bodyModel.properties.size!==criteria.length||http.parameters.parameters.length>0:http.verb!=="get"||http.parameters.body!==undefined),
+        [diagnostics.length>0||http.path.includes("{")||(post?!bodyModel||bodyModel.properties.size!==names.length||http.parameters.parameters.length>0:http.verb!=="get"||http.parameters.body!==undefined),
           "a GET with query criteria or a POST with a body of exactly the criteria, and no path parameters"],
-        [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
+        [!metas.length||metas.length>4||!responseMapping||responseMapping.count!==undefined,"1–4 @selectOne with a single-row @readResponse"],
         [cap.name==="public","a protected capability"],
         [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
-        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||specs.some(s=>![s.param,...s.path.split(".")].every(n=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n))),"1–4 distinct criteria"],
-        [bound.some(ok=>!ok),"each criterion a required parameter or body property typed like a required string/int32 root field"],
-        [post?op.parameters.properties.size!==1:op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
-        [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
-        [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
-        [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
+        [alternatives.some(a=>{const c=a.specs.map(s=>s.param);return c.length<1||c.length>4||new Set(c).size!==c.length||a.specs.some(s=>![s.param,...s.path.split(".")].every(n=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)));})||
+          names.length>8||inconsistent||new Set(keySets).size!==keySets.length,"1–4 distinct criteria per alternative, the same field for a repeated parameter and a different parameter set per alternative"],
+        [bound.some(ok=>!ok),"each criterion a parameter or body property typed like a required string/int32 root field, required exactly when every alternative uses it"],
+        [post?op.parameters.properties.size!==1:op.parameters.properties.size!==names.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
+        [alternatives.some(a=>!comparable(a.order)||!["string","int32","utcDateTime"].includes(a.order!.type)),"a required string/int32/utcDateTime order field"],
+        [alternatives.some(a=>!["asc","desc"].includes(String(a.meta?.direction))||!["first","last","lowerMedian","only"].includes(String(a.meta?.position))),"asc/desc and first/last/lowerMedian/only"],
+        [![200,400,401,403,404,...(alternatives.some(a=>a.meta?.position==="only")?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
       const problem=problems.find(([bad])=>bad);
       if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
+      const selects=alternatives.map(a=>({criteria:a.specs.map(s=>({parameter:s.param,field:s.path})),order:{field:a.order!.name,direction:a.meta.direction as "asc"|"desc"},
+        position:a.meta.position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}));
+      // Decorators apply bottom-up: keep source order for a stable IR.
+      selects.reverse();
       operations.push({name:op.name,entity:entity.name,method:post?"POST":"GET",path:http.path,
-        behavior:{kind:"selectOne",select:{criteria:specs.map(s=>({parameter:s.param,field:s.path})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}},
+        behavior:selects.length===1?{kind:"selectOne",select:selects[0]}:{kind:"selectOne",alternatives:selects},
         capability:cap.name,responseMapping,statuses,...(post&&bodyModel?{request:bodyModel.name}:{})});continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
