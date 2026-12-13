@@ -26,11 +26,11 @@ namespace VersionedSchedule {
  op getSchedule(@path code:string):ScheduleView|Missing|Unauthorized|Forbidden;
  @route("/api/schedules") @get @behavior("listPage","Schedule") @capability("schedules.read")
  op listSchedule(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):SchedulePage|Invalid|Unauthorized|Forbidden;
- @route("/api/schedules/{code}/title") @patch @behavior("patchFields","Schedule","title","title") @audit("title") @capability("schedules.write")
+ @route("/api/schedules/{code}/title") @patch @behavior("patchFields","Schedule","title","title") @capability("schedules.write")
  op renameSchedule(@path code:string,@header("If-Match") ifMatch:string,@body input:TitleChange):ScheduleView|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/schedules/{code}/submit") @post @behavior("transition","Schedule","status") @transition("open","submitted") @audit("status") @capability("schedules.write")
  op submitSchedule(@path code:string,@header("If-Match") ifMatch:string):ScheduleView|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
- @route("/api/schedules/{code}") @delete @behavior("delete","Schedule") @audit("title") @capability("schedules.write")
+ @route("/api/schedules/{code}") @delete @behavior("delete","Schedule") @capability("schedules.write")
  op deleteSchedule(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
  @versionedBy("scheduleCode") @entity model Meeting { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Schedule","restrict") @minLength(1) @maxLength(30) scheduleCode:string; @minLength(1) @maxLength(7) day:string; @minValue(0) @maxValue(1439) startMinute:int32; }
@@ -43,9 +43,9 @@ namespace VersionedSchedule {
  op getMeeting(@path code:string):Meeting|Missing|Unauthorized|Forbidden;
  @route("/api/meetings") @get @behavior("listPage","Meeting") @capability("schedules.read")
  op listMeeting(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):MeetingPage|Invalid|Unauthorized|Forbidden;
- @route("/api/meetings/{code}/start") @patch @behavior("patchFields","Meeting","startMinute","startMinute") @audit("startMinute") @capability("schedules.write")
+ @route("/api/meetings/{code}/start") @patch @behavior("patchFields","Meeting","startMinute","startMinute") @capability("schedules.write")
  op moveMeeting(@path code:string,@header("If-Match") ifMatch:string,@body input:StartChange):Meeting|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
- @route("/api/meetings/{code}") @delete @behavior("delete","Meeting") @audit("startMinute") @capability("schedules.write")
+ @route("/api/meetings/{code}") @delete @behavior("delete","Meeting") @capability("schedules.write")
  op deleteMeeting(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
  @route("/health") @get @behavior("health","Schedule") @capability("public") op health():Health;

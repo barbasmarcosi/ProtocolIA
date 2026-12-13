@@ -26,11 +26,11 @@ namespace VersionedPurchaseDraft {
  op getDraft(@path code:string):DraftView|Missing|Unauthorized|Forbidden;
  @route("/api/drafts") @get @behavior("listPage","Draft") @capability("drafts.read")
  op listDraft(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):DraftPage|Invalid|Unauthorized|Forbidden;
- @route("/api/drafts/{code}/title") @patch @behavior("patchFields","Draft","title","title") @audit("title") @capability("drafts.write")
+ @route("/api/drafts/{code}/title") @patch @behavior("patchFields","Draft","title","title") @capability("drafts.write")
  op renameDraft(@path code:string,@header("If-Match") ifMatch:string,@body input:TitleChange):DraftView|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/drafts/{code}/submit") @post @behavior("transition","Draft","status") @transition("open","submitted") @audit("status") @capability("drafts.write")
  op submitDraft(@path code:string,@header("If-Match") ifMatch:string):DraftView|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
- @route("/api/drafts/{code}") @delete @behavior("delete","Draft") @audit("title") @capability("drafts.write")
+ @route("/api/drafts/{code}") @delete @behavior("delete","Draft") @capability("drafts.write")
  op deleteDraft(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
  @versionedBy("draftCode") @entity model DraftLine { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Draft","restrict") @minLength(1) @maxLength(30) draftCode:string; @minLength(1) @maxLength(30) item:string; @minValue(1) @maxValue(1000) units:int32; }
@@ -43,9 +43,9 @@ namespace VersionedPurchaseDraft {
  op getDraftLine(@path code:string):DraftLine|Missing|Unauthorized|Forbidden;
  @route("/api/draft-lines") @get @behavior("listPage","DraftLine") @capability("drafts.read")
  op listDraftLine(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):DraftLinePage|Invalid|Unauthorized|Forbidden;
- @route("/api/draft-lines/{code}/units") @patch @behavior("patchFields","DraftLine","units","units") @audit("units") @capability("drafts.write")
+ @route("/api/draft-lines/{code}/units") @patch @behavior("patchFields","DraftLine","units","units") @capability("drafts.write")
  op changeUnits(@path code:string,@header("If-Match") ifMatch:string,@body input:UnitsChange):DraftLine|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
- @route("/api/draft-lines/{code}") @delete @behavior("delete","DraftLine") @audit("units") @capability("drafts.write")
+ @route("/api/draft-lines/{code}") @delete @behavior("delete","DraftLine") @capability("drafts.write")
  op deleteDraftLine(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
  @route("/health") @get @behavior("health","Draft") @capability("public") op health():Health;
