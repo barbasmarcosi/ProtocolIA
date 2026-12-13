@@ -1,0 +1,166 @@
+// S27 acceptance probe: a selection whose criteria come in alternative sets,
+// a response rooted at a nested read, and optional values omitted when absent,
+// against the external shape of the contract. TPC-C clause 2.6 (Order-Status,
+// POST body, synthetic data) and a help desk (GET query). Runs only against a
+// generated app in a random disposable Compose project.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+import { selectedReadPlans } from '../../packages/adapters/selected-read.mjs';
+
+if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-protocol-selection-http.mjs GENERATED_APP TARGET');
+const root=resolve(process.argv[2]),target=process.argv[3];
+const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
+assert.equal(metadata.target,target);
+const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
+const domain={TpccOrderStatus:'tpcc',SelectedTicketStatus:'tickets'}[ir.namespace];
+assert.ok(domain,'unexpected contract '+ir.namespace);
+const project='pia_protocol_'+randomBytes(8).toString('hex');
+const scratch=mkdtempSync(join(tmpdir(),'pia-protocol-'));
+const env={
+  PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_ALLOW_DEMO_AUTH:'true',
+  PROTOCOLIA_MANAGER_USERNAME:'protocol_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_READER_USERNAME:'protocol_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_SCOPED_USERNAME:'protocol_scoped',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),
+  // Can read the selected rows and the nested row, but not the nested children.
+  PROTOCOLIA_SCOPED_CAPABILITIES:domain==='tpcc'?'customers.read,orders.read,districts.read':'accounts.read,tickets.read'
+};
+const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')).map(([,v])=>v);
+const redact=t=>secrets().reduce((s,v)=>s.replaceAll(v,'[redacted]'),t);
+const compose=(...args)=>['compose','--project-name',project,'--env-file',join(scratch,'env'),...args];
+function docker(...args){
+  const r=spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
+  if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+redact((r.stderr||r.error?.message||'').slice(-1800)));
+}
+const writeEnv=()=>writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+const freePort=()=>new Promise((ok,ko)=>{const s=createServer();s.once('error',ko);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?ko(e):ok(p));});});
+async function ready(base){
+  for(let i=0;i<180;i++){
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+    try{if((await fetch(base+'/health',{signal:abort.signal})).status===200)return;}catch{}finally{clearTimeout(timer);}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  throw Error('Generated app not healthy');
+}
+const basic=role=>'Basic '+Buffer.from(env['PROTOCOLIA_'+role+'_USERNAME']+':'+env['PROTOCOLIA_'+role+'_PASSWORD']).toString('base64');
+const keys=o=>Object.keys(o).sort();
+const cents=v=>{assert.match(v,/^-?[0-9]+\.[0-9]{2}$/);const [i,f]=v.replace('-','').split('.');return (v.startsWith('-')?-1n:1n)*(BigInt(i)*100n+BigInt(f));};
+let started=false;
+try{
+  env.PROTOCOLIA_HOST_PORT=String(await freePort());writeEnv();
+  started=true;docker('up','--detach','--build');
+  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;await ready(base);
+  async function request(role,path,status,body,method){
+    const r=await fetch(base+'/api/'+path,{method:method??(body?'POST':'GET'),
+      headers:{...(role?{Authorization:basic(role)}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    const text=await r.text();
+    assert.equal(r.status,status,path+' '+JSON.stringify(body??'')+' '+text.slice(0,300));
+    return r.ok?JSON.parse(text):text;
+  }
+  const create=(path,data)=>request('MANAGER',path,201,data);
+  const t=m=>new Date(Date.UTC(2026,0,1,10,m)).toISOString();
+  // Every published alternative compares one field per parameter; the plan is
+  // the one the generator used.
+  const plan=[...selectedReadPlans(ir).values()][0];
+  if(domain==='tpcc'){
+    assert.equal(plan.alternatives.length,2);
+    assert.deepEqual(plan.shared.sort(),['district','warehouse']);
+    await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
+    await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
+    for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:1});
+    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00'});
+    await customer('C1','D1',1,'ALICE','BARBARBAR');await customer('C2','D1',2,'BOB','BARBARBAR');await customer('C3','D1',3,'CARL','BARBARBAR');
+    await customer('C4','D1',4,'DORA','OUGHTABLE');await customer('C5','D2',1,'BEN','BARBARBAR');await customer('C6','D3',2,'ZOE','BARBARBAR');
+    await create('items',{code:'I1',name:'Widget',price:'5.25'});
+    const order=(code,district,cust,n,entryAt,carrier)=>create('orders',{code,district,customer:cust,orderNumber:n,entryAt,...(carrier?{carrier}:{})});
+    await order('O1','D1','C2',1,t(1),7);await order('O2','D1','C2',2,t(2));await order('O3','D3','C6',1,t(3),2);
+    const line=(code,orderCode,lineNumber,amount,deliveryAt)=>create('order-lines',{code,orderCode,item:'I1',supplyingWarehouse:'W1',lineNumber,quantity:1,amount,...(deliveryAt?{deliveryAt}:{})});
+    await line('L1','O1',1,'1.00',t(4));await line('L21','O2',2,'0.25',t(5));await line('L20','O2',1,'10.50');
+    await line('L3','O3',1,'3.10',t(6));
+    const status=(body,code=200,role='READER')=>request(role,'order-status',code,body);
+    const expectO2=r=>{
+      assert.deepEqual(keys(r),['lines','order','total']);
+      // carrier is optional in OrderRecord: absent, not null.
+      assert.deepEqual(keys(r.order),['code','customer','district','entryAt','orderNumber']);
+      assert.deepEqual([r.order.code,r.order.customer,r.order.district,r.order.orderNumber],['O2','C2','D1',2]);
+      assert.equal(new Date(r.order.entryAt).toISOString(),t(2));
+      assert.deepEqual(r.lines.map(l=>[l.code,l.lineNumber,l.amount,l.orderCode]),[['L20',1,'10.50','O2'],['L21',2,'0.25','O2']]);
+      assert.equal(Object.hasOwn(r.lines[0],'deliveryAt'),false);
+      assert.equal(new Date(r.lines[1].deliveryAt).toISOString(),t(5));
+      assert.equal(r.total,'10.75');
+    };
+    // By number: exactly one customer; by last name: position ceil(n/2) by first name.
+    expectO2(await status({warehouse:'W1',district:1,customerNumber:2}));
+    expectO2(await status({warehouse:'W1',district:1,lastName:'BARBARBAR'}));        // ALICE, BOB, CARL -> BOB
+    await customer('C7','D1',7,'AARON','BARBARBAR');                                   // AARON, ALICE, BOB, CARL -> ALICE
+    await status({warehouse:'W1',district:1,lastName:'BARBARBAR'},404);               // ALICE has no order
+    const other=await status({warehouse:'W2',district:1,lastName:'BARBARBAR'});      // district D3 only: ZOE
+    assert.deepEqual([other.order.code,other.order.carrier,other.total],['O3',2,'3.10']);
+    await status({warehouse:'W1',district:2,customerNumber:1},404);                    // BEN, no orders
+    await status({warehouse:'W1',district:1,customerNumber:99},404);                   // in bounds, absent
+    // Each request names exactly one alternative; values keep the field bounds.
+    for(const body of [{warehouse:'W1',district:1},{warehouse:'W1',district:1,customerNumber:2,lastName:'BARBARBAR'},
+      {district:1,customerNumber:2},{warehouse:'W1',district:1,customerNumber:'2'},{warehouse:'W1',district:11,customerNumber:2},
+      {warehouse:'W1',district:1,customerNumber:2,extra:true},{warehouse:'W1',district:1,lastName:null}])await status(body,400);
+    await status({warehouse:'W1',district:1,customerNumber:2},401,null);
+    await status({warehouse:'W1',district:1,customerNumber:2},403,'SCOPED');           // lacks order-lines.read
+    // One snapshot: while lines are added, every answer's total is its lines' sum.
+    let added=0;
+    const writer=(async()=>{for(let i=3;i<=12;i++){await line('LX'+i,'O2',i,'1.01');added++;}})();
+    const seen=new Set();
+    while(added<10){
+      const r=await status({warehouse:'W1',district:1,customerNumber:2});
+      assert.equal(r.lines.reduce((s,l)=>s+cents(l.amount),0n),cents(r.total));
+      seen.add(r.lines.length);
+    }
+    await writer;
+    console.log('PROTOCOL_SELECTION_RACE '+JSON.stringify([...seen].sort((a,b)=>a-b)));
+  }
+  if(domain==='tickets'){
+    assert.equal(plan.alternatives.length,3);
+    assert.deepEqual(plan.shared,['region']);
+    for(const code of ['R1','R2'])await create('regions',{code,name:'Region '+code});
+    const account=(code,region,n,email,surname,givenName)=>create('accounts',{code,region,accountNumber:n,email,surname,givenName});
+    await account('A1','R1',100,'ana@example.test','Diaz','Ana');await account('A2','R1',101,'bea@example.test','Diaz','Bea');
+    await account('A3','R2',100,'ana2@example.test','Diaz','Ana');
+    await create('tickets',{code:'T1',account:'A1',number:1,openedAt:t(1),closedAt:t(2),subject:'Printer'});
+    await create('tickets',{code:'T2',account:'A1',number:2,openedAt:t(3),subject:'Login'});
+    await create('ticket-notes',{code:'N2',ticket:'T2',position:2,body:'Reset sent'});
+    await create('ticket-notes',{code:'N1',ticket:'T2',position:1,body:'Reported',author:'ops'});
+    const q=o=>'ticket-status?'+new URLSearchParams(o);
+    const expectT2=r=>{
+      assert.deepEqual(keys(r),['noteCount','notes','ticket']);
+      assert.deepEqual(keys(r.ticket),['account','code','number','openedAt','subject']);      // closedAt omitted
+      assert.deepEqual(r.notes,[{position:1,body:'Reported',author:'ops'},{position:2,body:'Reset sent'}]);
+      assert.equal(r.noteCount,2);
+    };
+    expectT2(await request('READER',q({region:'R1',accountNumber:'100'}),200));
+    expectT2(await request('READER',q({region:'R1',email:'ana@example.test'}),200));
+    expectT2(await request('READER',q({region:'R1',surname:'Diaz'}),200));               // Ana before Bea
+    await request('READER',q({region:'R2',accountNumber:'100'}),404);                    // A3: no ticket
+    await request('READER',q({region:'R1',accountNumber:'101'}),404);
+    // A closed ticket carries closedAt.
+    await create('tickets',{code:'T3',account:'A2',number:3,openedAt:t(5),closedAt:t(6),subject:'Done'});
+    const closed=await request('READER',q({region:'R1',email:'bea@example.test'}),200);
+    assert.equal(new Date(closed.ticket.closedAt).toISOString(),t(6));
+    assert.deepEqual([closed.notes,closed.noteCount],[[],0]);
+    // A repeated e-mail is ambiguous for an "only" alternative: 409, nothing disclosed.
+    await account('A4','R1',102,'ana@example.test','Zeta','Zed');
+    const conflict=await request('READER',q({region:'R1',email:'ana@example.test'}),409);
+    assert.doesNotMatch(String(conflict),/Login|Printer|A1|A4/);
+    for(const o of [{region:'R1'},{region:'R1',accountNumber:'100',email:'ana@example.test'},{accountNumber:'100'},
+      {region:'R1',accountNumber:'x'},{region:'R1',accountNumber:'1000000'},{region:'R1',surname:'Diaz',limit:'1'}])
+      await request('READER',q(o),400);
+    await request(null,q({region:'R1',accountNumber:'100'}),401);
+    await request('SCOPED',q({region:'R1',accountNumber:'100'}),403);                    // lacks notes.read
+  }
+  console.log('PROTOCOL_SELECTION_PASS '+target+' '+domain);
+}finally{
+  if(started)try{docker('down','--volumes','--remove-orphans');}catch(e){console.error(redact(e.message));}
+  rmSync(scratch,{recursive:true,force:true});
+}

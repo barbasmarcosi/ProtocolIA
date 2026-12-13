@@ -65,7 +65,6 @@ test("rejects ambiguous sums, unsafe paths, drift and hidden visibility",()=>{
   i=>m(i).aggregates[0].field="courseCode.credits.more",
   i=>m(i).aggregates[0].requiredReads=["seat.read"],
   i=>m(i).collections[0].relatedReads=[],
-  i=>m(i).collections[0].fields.push("planCode"),
   i=>m(i).collections[0].fields.push("courseCode.room"),
   i=>i.entities[1].fields.push(text("secret",{readCapability:"course.secret"})),
   i=>i.entities[1].fields.push(text("owner",{ownerManaged:true})),

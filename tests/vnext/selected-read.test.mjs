@@ -106,7 +106,7 @@ for(const [domain,position] of [["customer-orders","lowerMedian"],["machine-work
     const out=join(temp,name);generate(structuredClone(ir),structuredClone(result.document),out);
     if(name==="nest"){
      const manifest=JSON.parse(readFileSync(join(out,"src/manifest.json"),"utf8"));
-     assert.ok(manifest.operations.filter(o=>o.kind==="selectOne").every(o=>o.selectedRead?.sql.includes("pia_selection_row")));
+     assert.ok(manifest.operations.filter(o=>o.kind==="selectOne").every(o=>o.selectedRead?.alternatives.length===1&&o.selectedRead.alternatives.every(a=>a.sql.includes("pia_selection_row"))));
     }else assert.match(readFileSync(join(out,"src/main/java/dev/protocolia/modular/Manifest.java"),"utf8"),/SELECTED_READS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry/);
     // OpenAPI cannot advertise wider criterion bounds than the server enforces.
     const api=structuredClone(result.document);

@@ -61,6 +61,11 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/versioned-write.test.mjs'||/^packages\/adapters\/versioning\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
   }
+  // S27 protocol-shaped selections: alternatives, rooted responses, omitted optionals.
+  if(/^examples\/vnext\/(tpcc-order-status|selected-ticket-status)\//.test(p)||p==='scripts/vnext/probe-protocol-selection-http.mjs'||
+     p==='tests/vnext/protocol-selection.test.mjs'){
+    mark('semantic');mark('security','full');continue;
+  }
   // S23b protected views: several and unbounded collections on both targets.
   if(/^examples\/vnext\/(wolf-final-view|view-playlist|view-expense-report)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'||p==='tests/vnext/decimal-body-selection.test.mjs'){
     mark('semantic');mark('security','full');continue;
