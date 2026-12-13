@@ -663,7 +663,10 @@ export function generate(ir,spec,out){
     operations:Object.fromEntries(ir.operations.filter(op=>
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
-        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
+        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,
+          ...(op.behavior.kind==="ownedCollectionDelete"?{requiredCapabilities:ownedCollections.get(op.name).authorities,maxRows:ownedCollections.get(op.name).maxRows}:{}),
+          ...(op.behavior.kind==="atomicRelatedDecrement"?{requiredCapabilities:relatedDecrements.get(op.name).requiredRead}:{}),
+          ...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
       ]))};
   });
   write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");

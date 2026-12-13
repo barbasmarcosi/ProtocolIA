@@ -22,7 +22,7 @@ function adjustmentOutcomeRoute(operation,identity,adjustmentId){
   return operation.path.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g,(_,key)=>
     encodeURIComponent(key==="adjustmentId"?adjustmentId:identity));
 }
-const fieldWords={badge:"legajo",volunteer:"personal",period:"período",incident:"emergencias",mandatory:"asistencia",guard:"guardia",internal:"orden interno",other:"adicionales",base:"base",points:"puntos",status:"estado",number:"número",name:"nombre",code:"código",section:"sección",rank:"rango",leave:"licencia",kind:"tipo",days:"días",units:"unidades",available:"disponible",sku:"SKU",notes:"observaciones",evaluation:"evaluación",monthly:"mensual",created:"creado",updated:"actualizado"};
+const fieldWords={price:"precio",payment:"pago",change:"vuelto",badge:"legajo",volunteer:"personal",period:"período",incident:"emergencias",mandatory:"asistencia",guard:"guardia",internal:"orden interno",other:"adicionales",base:"base",points:"puntos",status:"estado",number:"número",name:"nombre",code:"código",section:"sección",rank:"rango",leave:"licencia",kind:"tipo",days:"días",units:"unidades",available:"disponible",sku:"SKU",notes:"observaciones",evaluation:"evaluación",monthly:"mensual",created:"creado",updated:"actualizado"};
 function label(field){
   if(field.uiLabel)return field.uiLabel;
   if(field.label)return field.label;
@@ -1145,6 +1145,112 @@ function workspaceUrl(resource,view){
   return url.pathname+url.search+url.hash;
 }
 const workspaceHref=()=>window.location.pathname+window.location.search+window.location.hash;
+// These operations use the identities of the visible page. The server
+// revalidates every selection and commits the whole request atomically.
+function CollectionAction({operation,items,identity,request,onCommit,disabled}){
+  const b=operation.behavior, batch=b.batchIncrement, effect=b.relatedEffect;
+  const diff=effect?.difference, deleting=b.kind==="ownedCollectionDelete";
+  const title=deleting?"Eliminar registros":batch?"Incrementar cantidades":"Pagar consumo (simulación)";
+  const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
+  const [values,setValues]=useState(()=>new Map()),[review,setReview]=useState(false);
+  const [message,setMessage]=useState(""),[finished,setFinished]=useState(false);
+  const pending=useRef(false);
+  const ids=items.map(row=>row[identity]);
+  const selected=ids.filter(id=>values.has(id));
+  const maximum=batch?.maxRows??(deleting?operation.maxRows:1);
+  const amount=id=>values.get(id);
+  const valid=n=>/^(0|[1-9][0-9]*)$/.test(n)&&Number(n)>=(batch?1:0)&&Number(n)<=(batch?.amountMax??2147483647);
+  function change(id,value){
+    setMessage("");
+    setValues(prev=>{
+      const next=diff?new Map():new Map(prev);
+      if(value===null)next.delete(id);else next.set(id,value);
+      return next;
+    });
+  }
+  async function submit(event){
+    event.preventDefault();
+    if(pending.current||finished)return;
+    if(!Number.isInteger(maximum)||!selected.length||selected.length>maximum){
+      setMessage("Elegí entre 1 y "+maximum+" registros de esta página.");return;
+    }
+    if(!deleting&&selected.some(id=>!valid(amount(id)))){
+      setMessage(batch?"Ingresá cantidades enteras de 1 a "+batch.amountMax+".":"Ingresá un entero entre 0 y 2147483647.");return;
+    }
+    if(!review){setReview(true);setMessage("");return;}
+    pending.current=true;setBusy(true);setMessage("");
+    const body=deleting?{[b.input]:selected}:batch?
+      {[b.input]:selected.map(id=>({[batch.key]:id,[batch.amount]:Number(amount(id))}))}:
+      {[effect.input]:selected[0],[diff.suppliedField]:Number(amount(selected[0]))};
+    try{
+      const result=await request(b.kind,{body});
+      setFinished(true);
+      const outcome=diff?result?.[diff.resultField]:result?.updated;
+      setMessage(deleting?"Registros eliminados: "+selected.length:
+        !Number.isInteger(outcome)?"Respuesta inesperada. Revisá los registros antes de repetir la operación.":
+        diff?label({name:diff.resultField})+" · "+outcome:"Registros actualizados: "+outcome);
+    }catch(error){
+      if(!error.status||error.status>=500){
+        setFinished(true);
+        setMessage("No se pudo confirmar el resultado. Revisá los registros antes de volver a intentarlo.");
+      }else{
+        setReview(false);
+        setMessage(error.message+(Number.isFinite(error.refund)?" Devolución: "+error.refund:""));
+      }
+    }finally{pending.current=false;setBusy(false);}
+  }
+  return <Dialog.Root open={open} onOpenChange={next=>{
+    if(pending.current)return;
+    setOpen(next);
+    if(next){setValues(new Map());setReview(false);setMessage("");setFinished(false);}
+    else if(finished)onCommit();
+  }}>
+    <Dialog.Trigger asChild><button type="button" className="ghost" disabled={disabled||!ids.length}
+      data-testid={"open-"+b.kind}>{title}</button></Dialog.Trigger>
+    <Dialog.Portal>
+      <Dialog.Overlay className="modal-overlay"/>
+      <Dialog.Content className="modal-content" data-testid={"dialog-"+b.kind}
+        onInteractOutside={event=>{if(!finished)event.preventDefault();}}>
+        <div className="modal-header"><div>
+          <Dialog.Title className="modal-title">{title}</Dialog.Title>
+          <Dialog.Description className="modal-description">
+            {finished?"Resultado de la solicitud":review?(deleting?
+              "Se eliminarán los registros indicados y sus renglones. Esta acción no se puede deshacer.":"Revisá los datos antes de confirmar."):
+              batch?"Completá solo las cantidades que querés sumar.":deleting?"Elegí los registros de esta página que querés eliminar.":"Elegí un registro e ingresá el importe."}
+            {diff&&!finished&&" Se descuenta inventario al confirmar. El pago es simulado y no se transfiere dinero."}
+          </Dialog.Description>
+        </div></div>
+        <div className="modal-scroll"><form onSubmit={submit} noValidate>
+          {message&&<p role={finished?"status":"alert"} className={finished?"message":"message error"}>{message}</p>}
+          {!finished&&<div className="fields">{items.map(row=>{
+            const id=row[identity],checked=values.has(id);
+            if(review)return checked?<p key={id}>{id}
+              {batch&&" · +"+amount(id)}
+              {diff&&" · "+label({name:diff.compareField})+" "+row[diff.compareField]+" · "+label({name:diff.suppliedField})+" "+amount(id)}
+            </p>:null;
+            if(batch)return <label key={id} className="field">
+              <span>{id} · {label({name:b.field})} · {row[b.field]}</span>
+              <input inputMode="numeric" aria-label={"Sumar a "+id} placeholder="Sin cambios" value={amount(id)??""}
+                onChange={e=>change(id,e.target.value||null)}/>
+            </label>;
+            return <div key={id}>
+              <label><input type={deleting?"checkbox":"radio"} name="selected" checked={checked}
+                onChange={e=>change(id,e.target.checked?"":null)}/> {id}{diff&&" · "+label({name:diff.compareField})+" "+row[diff.compareField]}</label>
+              {diff&&checked&&<label className="field"><span>{label({name:diff.suppliedField})}</span>
+                <input inputMode="numeric" data-testid="supplied-amount" value={amount(id)} onChange={e=>change(id,e.target.value)}/></label>}
+            </div>;
+          })}</div>}
+          <div className="modal-actions">
+            <Dialog.Close asChild><button type="button" className="ghost" disabled={busy}>{finished?"Cerrar":"Cancelar"}</button></Dialog.Close>
+            {review&&!finished&&<button type="button" className="ghost" disabled={busy} onClick={()=>setReview(false)}>Volver</button>}
+            {!finished&&<button type="submit" disabled={busy}>{busy?"Guardando…":review?(deleting?"Confirmar eliminación":"Confirmar"):"Revisar"}</button>}
+          </div>
+        </form></div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
+
 export default function App(){
   const [config,setConfig]=useState(null);
   const [resourceIndex,setResourceIndex]=useState(0);
@@ -1558,6 +1664,7 @@ export default function App(){
       };
       const failure=Error(descriptions[response.status]??"Error HTTP "+response.status+" — "+kind);
       failure.status=response.status;
+      if(kind==="atomicRelatedDecrement"&&[400,409].includes(response.status)&&Number.isFinite(data?.refund))failure.refund=data.refund;
       if(response.status===400&&Array.isArray(data.issues)){
         // Fail closed: never render arbitrary server-provided properties as field names or messages.
         const fields=new Set(active.entity.fields.map(field=>field.name));
@@ -1803,6 +1910,15 @@ export default function App(){
       </details>}
       <section className="panel records-panel">
         <div className="heading records-heading"><div><h2 ref={listHeading} tabIndex={-1}>Registros <span className="record-count">{total}</span></h2><p className="panel-helper">Toda la información, en un solo lugar.</p></div><div className="toolbar">
+          {["atomicBatchIncrement","ownedCollectionDelete","atomicRelatedDecrement"].map(kind=>{
+            const op=operations[kind];
+            if(!can(kind)||!can("listPage")||kind!=="atomicBatchIncrement"&&
+              (!Array.isArray(op.requiredCapabilities)||!op.requiredCapabilities.every(c=>capabilities.includes(c))))return null;
+            if(kind==="atomicRelatedDecrement"&&!op.behavior.relatedEffect?.difference)return null;
+            return <CollectionAction key={active.entity.name+":"+kind+":"+offset} operation={op}
+              identity={active.entity.publicIdentity} items={items} disabled={loading} request={request}
+              onCommit={()=>{if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();}}/>;
+          })}
           {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
           <button className="ghost" onClick={refresh}>Actualizar</button></div></div>
         {loading&&<div className="list-loading"><LoadingIndicator message="Actualizando registros…"/></div>}

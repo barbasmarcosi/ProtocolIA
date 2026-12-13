@@ -133,7 +133,7 @@ export function ownedCollectionPlans(ir,api){
    const pairs=parent.fields.flatMap(f=>[lit(f.name),q(f.name)]).join(",");
    sql=sql.replace("RETURNS integer","RETURNS jsonb").replace("RETURN n; END;","RETURN (SELECT jsonb_build_object("+pairs+") FROM public."+q(parent.name)+" WHERE "+q(parent.publicIdentity)+"=parent_key); END;");
   }
-  result.set(o.name,{functionName,sql,authorities:p.authorities,...(deleting?{input:o.behavior.input}:{})});
+  result.set(o.name,{functionName,sql,authorities:p.authorities,...(deleting?{input:o.behavior.input,maxRows:p.maxRows}:{})});
  }
  return result;
 }
