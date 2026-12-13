@@ -40,7 +40,7 @@ export function select(paths,{full=false}={}){
   if(p.startsWith('examples/vnext/measurement-effect-flow/')||p==='scripts/vnext/probe-measurement-effect-flow-http.mjs'){mark('semantic');mark('atomic');continue;}
   if(/^packages\/adapters\/projection-dataflow\.(mjs|d\.mts)$/.test(p)){mark('atomic');mark('replay');continue;}
   if(/^packages\/adapters\/integer-(expression|effect)\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('atomic');continue;}
-  if(collection.test(p)||collectionTests.test(p)||/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http)\.mjs$)/.test(p)){mark('semantic');continue;}
+  if(collection.test(p)||collectionTests.test(p)||/^(examples\/vnext\/coffee-round1\/|experiments\/five-system-holdout\/(probe-coffee-round1|probe-owned-collection-http|s15-collection-actions)\.mjs$)/.test(p)){mark('semantic');continue;}
   if(/^packages\/adapters\/atomic-command\.(mjs|d\.mts)$/.test(p)){mark('atomic');continue;}
   if(/^packages\/adapters\/exact-table\.(mjs|d\.mts)$/.test(p)){mark('exact');mark('atomic');continue;}
   if(/^packages\/adapters\/(ordered-replay|replay-transaction)\.(mjs|d\.mts)$/.test(p)){mark('replay');mark('atomic');continue;}

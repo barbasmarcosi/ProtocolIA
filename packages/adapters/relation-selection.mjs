@@ -1,3 +1,4 @@
+import {ownedLookup} from "./batch-increment.mjs";
 /** Technology-neutral bounded relational selection, independent of effects.
  * The caller remains responsible for transaction locks, authorization enforcement
  * and the effect-specific graph restrictions. This plan admits only the checked
@@ -25,7 +26,7 @@ export function bindRelationSelection(ir,spec){
     new Set([d.parentField,spec.targetRef,child.publicIdentity]).size!==3||
     child.uniqueTogether?.length!==2||!child.uniqueTogether.includes(d.parentField)||!child.uniqueTogether.includes(spec.targetRef)||
     !Number.isInteger(d.maxRows)||d.maxRows<1||d.maxRows>100||
-    ir.operations.some(o=>o.entity===child.name&&!["create","get","listPage"].includes(o.behavior.kind)))
+    ir.operations.some(o=>o.entity===child.name&&!["create","get","listPage"].includes(o.behavior.kind)&&!(o.behavior.kind==="queryPage"&&ownedLookup(ir,o))))
   throw Error("Unproven bounded relational selection");
  const requiredRead=[...new Set([parent,child,target].map(e=>{
   const reads=ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior.kind));

@@ -76,7 +76,9 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindIntegerAdjustment} from "./integer-effect.mjs";',"integer-effect.mjs"],
       ['import {compileGuardedInt32Difference} from "./integer-expression.mjs";',"integer-expression.mjs"]
     ]},
-    {from:"../../packages/adapters/relation-selection.mjs",name:"relation-selection.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/relation-selection.mjs",name:"relation-selection.mjs",direct:false,edges:[
+      ['import {ownedLookup} from "./batch-increment.mjs";',"batch-increment.mjs"]
+    ]},
     {from:"../../packages/adapters/related-collection-candidate.mjs",name:"related-collection-candidate.mjs",direct:true,edges:[
       ['import {bindRelationSelection,plainRelationField as plain} from "./relation-selection.mjs";',"relation-selection.mjs"],
       ['import {compileGuardedInt32Difference} from "./integer-expression.mjs";',"integer-expression.mjs"],

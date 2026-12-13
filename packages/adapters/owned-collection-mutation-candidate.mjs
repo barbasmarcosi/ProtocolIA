@@ -35,7 +35,7 @@ export function planOwnedCollectionMutation(ir,parentName){
     parent.fields.some(f=>!bounded(f)||f.reference)||child.fields.some(f=>!bounded(f))||
     parentFields.some(f=>f.unique||f.name===d.rowsField)||!id(d.rowsField)||
     ir.entities.some(e=>e.fields.some(f=>f.reference&&(f.reference.target===child.name||f.reference.target===parent.name&&!(e.name===child.name&&f.name===d.parentField))))||
-    ir.operations.some(o=>o.entity===child.name&&!["create","get","listPage"].includes(o.behavior.kind))||
+    ir.operations.some(o=>o.entity===child.name&&!["create","get","listPage","queryPage"].includes(o.behavior.kind))||
     ir.entities.some(e=>new Set(e.fields.map(f=>snake(f.name))).size!==e.fields.length)||new Set(ir.entities.map(e=>snake(e.name))).size!==ir.entities.length)
   throw Error("Unproven exclusive bounded collection lifecycle");
  const relation=child.fields.find(f=>f.name===d.parentField);
