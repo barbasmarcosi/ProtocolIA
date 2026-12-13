@@ -32,7 +32,7 @@ test("revision triggers check the transaction revision, bump it and follow it",a
  assert.match(sql,/BEFORE TRUNCATE ON "draft_line"/);
  // Only versioned-document operations carry a precondition; creation of a document needs none.
  const marked=ir.operations.filter(o=>o.precondition==="ifMatch").map(o=>o.name).sort();
- assert.deepEqual(marked,["changeItem","createDraftLine","deleteDraft","deleteDraftLine","renameDraft","submitDraft"]);
+ assert.deepEqual(marked,["changeItem","clearDraft","createDraftLine","deleteDraft","deleteDraftLine","renameDraft","submitDraft"]);
  assert.equal(validateIr(ir),ir);
  for(const [value,expected] of [[undefined,""],['"7"',"7"],['W/"7"',null],['"0"',null],['"2147483648"',null],['"1", "2"',null],["7",null]])
   assert.equal(expectedRevision(value),expected,String(value));

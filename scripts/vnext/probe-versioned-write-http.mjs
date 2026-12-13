@@ -122,6 +122,22 @@ try{
   r=sql("TRUNCATE "+d.childTable);
   assert.notEqual(r.status,0);
   assert.equal(await version('D1'),10);
+  // S25 reset composed with revisions: one transaction removes every line and
+  // renames the draft; a stale revision changes nothing.
+  if(domain==='drafts'){
+    await call('MANAGER','POST',d.root,{status:201,body:{code:'D4',title:'To clear'}});
+    await call('MANAGER','POST',d.child,{status:201,body:{code:'C1',[d.fk]:'D4',...d.childValue()},ifMatch:tag(1)});
+    await call('MANAGER','POST',d.child,{status:201,body:{code:'C2',[d.fk]:'D4',...d.childValue()},ifMatch:tag(2)});
+    await call('MANAGER','POST',d.root+'/D4/clear',{status:412,ifMatch:tag(2)});
+    await call('MANAGER','POST',d.root+'/D4/clear',{status:428});
+    await call('READER','GET',d.child+'/C1',{status:200});
+    const cleared=await call('MANAGER','POST',d.root+'/D4/clear',{status:200,ifMatch:tag(3)});
+    assert.equal(cleared.body.title,'Untitled draft');assert.ok(cleared.body.documentVersion>3);
+    assert.equal(cleared.etag,tag(cleared.body.documentVersion));
+    assert.equal(await version('D4'),cleared.body.documentVersion);
+    for(const c of ['C1','C2'])await call('READER','GET',d.child+'/'+c,{status:404});
+    await call('READER','POST',d.root+'/D4/clear',{status:403,ifMatch:tag(cleared.body.documentVersion)});
+  }
   // Restart: revisions persist.
   docker('up','--detach','--force-recreate','app');await ready(base);
   assert.equal(await version('D1'),10);

@@ -13,6 +13,7 @@ import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
+import { resetPlans } from "../../adapters/document-reset.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
@@ -26,7 +27,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -643,6 +644,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         responseMapping.principalMembership={name,issuer};
       }
+    }
+    // Document reset: child scopes and root constants, planned by document-reset.mjs.
+    if(kind==="reset"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const scopes=(metadata(p,"resetScope",op) as unknown as {child:string;reference:string}[]|undefined)??[];
+      const assignments=(metadata(p,"resetField",op) as unknown as {field:string;value:string}[]|undefined)??[];
+      const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const ifMatch=(entity.versioned||entity.versionedBy!==undefined)&&http.parameters.parameters.some(x=>x.type==="header"&&String(x.name).toLowerCase()==="if-match"&&!x.param.optional);
+      const allowed=1+(ifMatch?1:0);
+      if(diagnostics.length||http.verb!=="post"||http.parameters.body!==undefined||responseMapping||cap.name==="public"||
+         Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         keys.length!==1||keys[0]!==entity.publicIdentity||op.parameters.properties.size!==allowed||!scopes.length){
+        reject("invalid-reset",op.name+" requires a protected bodyless POST by identity with at least one @resetScope",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,...(ifMatch?{precondition:"ifMatch" as const}:{}),
+        behavior:{kind:"reset",reset:{scopes:[...scopes].sort((a,b)=>a.child<b.child?-1:1),assignments:[...assignments].sort((a,b)=>a.field<b.field?-1:1)}},
+        capability:cap.name,statuses});continue;
     }
     // A keyed protected projection read, distinct from the entity's own GET.
     if(kind==="view"){
@@ -2981,6 +3000,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-select-one",String(e),models[0]);}
   try{versionedDocuments({entities,operations});}
   catch(e){reject("invalid-versioned-document",String(e),models[0]);}
+  try{resetPlans({entities,operations});}
+  catch(e){reject("invalid-reset",String(e),models[0]);}
   try{cardinalitySql({entities,operations});}
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   try{batchIncrementPlans({entities,operations});}

@@ -33,6 +33,11 @@ namespace VersionedPurchaseDraft {
  @route("/api/drafts/{code}") @delete @behavior("delete","Draft") @capability("drafts.write")
  op deleteDraft(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
+ // S25 composed with S24: one transaction removes every line and renames the
+ // draft, under the revision the editor last read.
+ @route("/api/drafts/{code}/clear") @post @behavior("reset","Draft") @resetScope("DraftLine","draftCode") @resetField("title","Untitled draft") @capability("drafts.write")
+ op clearDraft(@path code:string,@header("If-Match") ifMatch:string):DraftView|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
+
  @versionedBy("draftCode") @entity model DraftLine { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Draft","restrict") @minLength(1) @maxLength(30) draftCode:string; @minLength(1) @maxLength(30) item:string; @minValue(1) @maxValue(1000) units:int32; }
  model DraftLineInput { @minLength(1) @maxLength(30) code:string; @minLength(1) @maxLength(30) draftCode:string; @minLength(1) @maxLength(30) item:string; @minValue(1) @maxValue(1000) units:int32; }
  model DraftLinePage {items:DraftLine[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}

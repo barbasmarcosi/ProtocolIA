@@ -86,6 +86,12 @@ test('protected views run the two-target probe with security coverage',()=>{
   }
 });
 
+test('document resets run the two-target probes with security coverage',()=>{
+  for(const path of ['packages/adapters/document-reset.mjs','tests/vnext/document-reset.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){

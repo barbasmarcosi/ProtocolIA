@@ -432,6 +432,22 @@ public class DomainRuntime {
       }
       jdbc.queryForList("SELECT set_config('protocolia.if_match',:expected,true)",Map.of("expected",expected));
     }
+    Manifest.ResetPlan reset=Manifest.RESETS.get(authorized.name());
+    if(reset!=null){
+      if(user==null||reset.requiredWrites().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(!query.isEmpty()||!reset.functionName().matches("pia_reset_[0-9]{1,4}"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      try{
+        var rows=jdbc.queryForList("SELECT public."+reset.functionName()+"(:key)::text AS result",Map.of("key",publicKey));
+        var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+        var response=ResponseEntity.ok().header("Cache-Control","no-store");
+        if(data.get("documentVersion") instanceof Number number)response=response.header("ETag","\""+number.intValue()+"\"");
+        return response.body(data);
+      }catch(DataAccessException ex){
+        if(constraintSqlState(ex,"PZ404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        throw ex;
+      }
+    }
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
       if(!authorized.kind().equals("selectOne")||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);

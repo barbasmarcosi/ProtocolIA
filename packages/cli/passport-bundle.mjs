@@ -67,6 +67,9 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/protected-collection.mjs",name:"protected-collection.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/versioning.mjs",name:"versioning.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/document-reset.mjs",name:"document-reset.mjs",direct:true,edges:[
+      ['import {assertNeutralScope} from "./protected-collection.mjs";',"protected-collection.mjs"]
+    ]},
     {from:"../../packages/adapters/selected-read.mjs",name:"selected-read.mjs",direct:true,edges:[
       ['import {assertNeutralScope,directReadGrant,envelopeExpression} from "./protected-collection.mjs";',"protected-collection.mjs"]
     ]},

@@ -9,7 +9,7 @@ const id=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(v);
 const fail=reason=>{throw Error("Unsupported versioned document: "+reason);};
 const snake=v=>{if(!id(v))fail("identifier");return v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const q=v=>'"'+snake(v)+'"';
-const WRITES=new Set(["create","patchFields","patchTogether","transition","delete"]);
+const WRITES=new Set(["create","patchFields","patchTogether","transition","delete","reset"]);
 const READS=new Set(["get","listPage","queryPage","selectOne","health"]);
 // Expected revision of the current transaction; '' means none was supplied.
 export const EXPECTED_REVISION_SETTING="protocolia.if_match";
