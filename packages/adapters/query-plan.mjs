@@ -46,7 +46,8 @@ export function buildQueryPlan(ir,operation){
     throw Error("Invalid one-hop query reference "+filter.via);
    const reads=ir.operations.filter(o=>o.entity===owner.name&&o.behavior.kind==="get");
    if(reads.length!==1||reads[0].method!=="GET"||!reads[0].capability||
-      reads[0].capability==="public"||reads[0].responseMapping||
+      // A protected keyed collection projects the same grant-protected row.
+      reads[0].capability==="public"||(reads[0].responseMapping&&reads[0].responseMapping.collection?.order===undefined)||
       owner.fields.some(f=>f.ownerManaged||f.readCapability))
      throw Error("Unproven query reference authority");
    requiredRead.add(reads[0].capability);
