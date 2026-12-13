@@ -1412,7 +1412,8 @@ export default function App(){
   const transitions=active?.transitions??[];
   const assignedField=active?.entity.fields.find(f=>f.assignedReviewer);
   const ownerField=active?.entity.fields.find(f=>f.ownerManaged);
-  const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability));
+  const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability)&&
+    (operations[kind].requiredCapabilities??[]).every(c=>capabilities.includes(c)));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
   const detailPlan=operations.create?.behavior?.createDetails;
   const detailResource=detailPlan?config?.resources?.find(r=>
@@ -1426,7 +1427,7 @@ export default function App(){
     f.field===detailPlan?.parentField&&f.operator==="eq"&&
     !f.via&&f.type==="string");
   const canReadDetails=Boolean(detailPlan&&detailResource&&detailQuery&&detailFilter&&
-    capabilities.includes(detailQuery.capability)&&
+    capabilities.includes(detailQuery.capability)&&(detailQuery.requiredCapabilities??[]).every(c=>capabilities.includes(c))&&
     capabilities.includes(detailResource.operations.get?.capability));
   const canReplace=canReadDetails&&can("get")&&can("ownedCollectionReplace")&&
     operations.ownedCollectionReplace.requiredCapabilities?.every(c=>capabilities.includes(c));

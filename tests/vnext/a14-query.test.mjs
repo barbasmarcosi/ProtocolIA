@@ -61,6 +61,8 @@ test("A14.2 independently compiles one-hop FK/equality/date-range search, sorted
  const query=nestManifest.operations.find(o=>o.name==="searchTickets");
  assert.equal(query.kind,"queryPage");
  assert.match(java,/QuerySpec/);
+ assert.deepEqual(query.query.requiredRead,["machines.read"]);
+ assert.match(java,/new QuerySpec\(List.of\("machines.read"\)/);
  assert.match(java,/j_machine_tag/);
  assert.match(query.query.source,/INNER JOIN "machine" j_machine_tag/);
  assert.match(query.query.order,/due_at.*NULLS LAST.*number/);
@@ -227,5 +229,17 @@ test("A14 upgrades compare repeatable full pg_dump snapshots rather than random 
   assert.match(source,/test "\$before" = "\$repeat"/);
   assert.match(source,/test "\$before" = "\$after"/);
   assert.doesNotMatch(source,/pg_dump[^\n]*\| sed/);
+ }
+});
+
+test("related filter refuses missing, public or field-scoped target grants",()=>{
+ for(const change of [
+   (doc,get)=>{get.capability="public";},
+   (doc,get)=>{doc.operations=doc.operations.filter(o=>o!==get);},
+   doc=>{doc.entities.find(e=>e.name==="Machine").fields[1].readCapability="restricted.read";}
+ ]){
+   const doc=structuredClone(ir);
+   change(doc,doc.operations.find(o=>o.entity==="Machine"&&o.behavior.kind==="get"));
+   assert.throws(()=>buildQueryPlan(doc,doc.operations.find(o=>o.name==="searchTickets")),/reference authority/);
  }
 });

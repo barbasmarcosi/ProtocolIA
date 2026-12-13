@@ -29,6 +29,8 @@ export function buildQueryPlan(ir,operation){
    throw Error("Invalid queryPage operation "+operation.name);
  const sort=entity.fields.find(f=>f.name===b.sort.field);
  if(!sort)throw Error("Unknown query sort field");
+ const requiredRead=new Set();
+ if(entity.fields.some(f=>f.ownerManaged||f.readCapability))throw Error("Unsafe scoped query root");
  const same=new Set(),viaMap=new Map(),filters=[],indexes=new Map();
  for(const filter of b.filters){
   if(!filter||!safe(filter.parameter)||same.has(filter.parameter)||
@@ -42,6 +44,12 @@ export function buildQueryPlan(ir,operation){
    owner=ir.entities.find(x=>x.name===fk?.reference?.target);
    if(!owner||!fk?.reference||fk.reference.onDelete!=="restrict"||!fk.required||fk.nullable)
     throw Error("Invalid one-hop query reference "+filter.via);
+   const reads=ir.operations.filter(o=>o.entity===owner.name&&o.behavior.kind==="get");
+   if(reads.length!==1||reads[0].method!=="GET"||!reads[0].capability||
+      reads[0].capability==="public"||reads[0].responseMapping||
+      owner.fields.some(f=>f.ownerManaged||f.readCapability))
+     throw Error("Unproven query reference authority");
+   requiredRead.add(reads[0].capability);
    alias="j_"+snake(filter.via);
    viaMap.set(filter.via,{alias,target:owner.name,sourceColumn:fk.name,targetKey:owner.publicIdentity});
   }
@@ -68,7 +76,7 @@ export function buildQueryPlan(ir,operation){
    return "CREATE INDEX IF NOT EXISTS idx_pia_"+digest+" ON "+
      table(entry.entity)+" ("+col(entry.field)+");";
  });
- return {projection,source,order,filters,ddl};
+ return {projection,source,order,filters,ddl,requiredRead:[...requiredRead].sort()};
 }
 
 /** Verify the official TypeSpec/OpenAPI query surface against compiled allowlisted IR. */

@@ -38,6 +38,8 @@ export function select(paths,{full=false}={}){
   if(p==='experiments/five-system-holdout/s10-empty-text.mjs'||p==='packages/adapters/empty-text.mjs'||p==='tests/vnext/empty-text.test.mjs'){mark('semantic');continue;}
   if(p==='scripts/vnext/probe-atomic-command-composition.mjs'){mark('atomic');continue;}
   if(['experiments/five-system-holdout/s18-transfer.mjs','experiments/five-system-holdout/isolate-unbound.mjs','tests/vnext/isolate-unbound.test.mjs'].includes(p)){mark('semantic');continue;}
+  if(/^examples\/vnext\/query-(event|orderline)\//.test(p)||p==='scripts/vnext/probe-related-query-http.mjs'||
+     p==='packages/adapters/query-plan.mjs'){mark('semantic');mark('security','full');continue;}
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;

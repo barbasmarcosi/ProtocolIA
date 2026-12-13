@@ -26,7 +26,7 @@ type ExactDebit={balanceTable:string;balanceKey:string;balanceColumn:string;refe
 type ExactReverse=ExactDebit&{referenceColumn:string;amountColumn:string;maxBalance:string};
 type Release={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceColumn:string;amountColumn:string;stockWriteCapability:string};
 type QueryFilter={name:string;expression:string;comparator:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
-type QuerySpec={projection:string;source:string;order:string;filters:QueryFilter[]};
+type QuerySpec={requiredRead:string[];projection:string;source:string;order:string;filters:QueryFilter[]};
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
@@ -1156,12 +1156,17 @@ class RuntimeService{
     for(const [column,start] of lower){
       if(upper.has(column)&&start>upper.get(column)!)throw new Problem(400,"Inverted query range");
     }
-    const [items,count]=await Promise.all([
-      this.sqlPool().query(plan.projection+plan.source+clause+plan.order+
-        " LIMIT $"+(values.length+1)+" OFFSET $"+(values.length+2),[...values,limit,offset]),
-      this.sqlPool().query("SELECT COUNT(*)::integer AS total"+plan.source+clause,values)
-    ]);
-    return {items:items.rows,total:count.rows[0].total,limit,offset};
+    // One statement snapshot. Preserve the total even beyond the last page.
+    const source=plan.source+clause;
+    const sql="WITH page AS ("+plan.projection+",row_number() OVER ("+plan.order+") AS _pia_pos"+
+      source+plan.order+" LIMIT $"+(values.length+1)+" OFFSET $"+(values.length+2)+
+      ") SELECT page.*,counts._pia_total FROM (SELECT count(*)::integer AS _pia_total"+
+      source+") counts LEFT JOIN page ON TRUE ORDER BY page._pia_pos";
+    const {rows}=await this.sqlPool().query(sql,[...values,limit,offset]);
+    const total=rows[0]._pia_total;
+    const items=rows.filter(r=>r._pia_pos!=null);
+    for(const item of items){delete item._pia_total;delete item._pia_pos;}
+    return {items,total,limit,offset};
   }
   // For contract-backed exact ledgers, parent row serialization MUST precede
   // a fresh READ COMMITTED journal snapshot. A single UPDATE with a correlated
@@ -2368,7 +2373,10 @@ class RuntimeService{
         case "lookupExactAdjustment":data=await this.lookupExactAdjustment(
           entity,identity,req.params?.adjustmentId,session.username);break;
         case "listPage":data=await this.page(entity,op,req.query??{},session.username,session.tenant,reviewer);break;
-        case "queryPage":data=await this.queryPage(entity,op,req.query??{});break;
+        case "queryPage":
+          if(!op.query?.requiredRead.every(c=>session.capabilities.includes(c)))
+            throw new Problem(403,"Missing related read authority");
+          data=await this.queryPage(entity,op,req.query??{});break;
         case "inboxPage":case "ackNotification":data=await this.inbox(entity,op,req,session.username);break;
         case "auditPage":data=await this.auditPage(entity,identity,op,req.query??{});break;
         case "patchFields":data=await this.patch(entity,op,identity,req.body,session.username,req.headers["if-match"]);break;
