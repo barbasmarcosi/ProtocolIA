@@ -429,14 +429,18 @@ export function assertReadResponseMappings(ir,api){
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
+  // A protected keyed collection was validated by its own visibility profile
+  // (protected-collection.mjs) when the graph was built; only the public
+  // projection profile requires an entirely ordinary contract.
+  const guarded=m?.collection?.order!==undefined&&graph.plans.get(op.name)?.requiredRead!==undefined&&op.capability!=="public";
   if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership"].includes(k))||
      op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
-     !e||Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
-     ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail("operation or entity profile");
+     ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
   const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
   if(!result||ep.requestBody)fail("missing GET response");
