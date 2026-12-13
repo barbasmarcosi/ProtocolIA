@@ -116,6 +116,8 @@ export interface IrOperation {
     sort?: {field:string;direction:"asc"|"desc"};
   };
   capability: string;
+  /** Main task menu entry of the generated UI; presentation only. */
+  uiTask?: {label:string;order:number};
   /** Strong If-Match revision required (versioned documents only). */
   precondition?: "ifMatch";
   request?: string;
