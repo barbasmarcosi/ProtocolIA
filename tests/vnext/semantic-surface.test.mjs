@@ -11,6 +11,7 @@ const families = {
   lifecycle: ["reset", "transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   identity: ["login", "currentAccount", "relate", "unrelate"],
+  transport: ["importRecords", "exportRecords"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",
     "receiveFrozenOrder", "commitPricedDocument", "lookupExactAdjustment", "adjustExact", "reconcileExact"],

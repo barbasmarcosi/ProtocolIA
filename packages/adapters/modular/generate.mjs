@@ -158,7 +158,7 @@ export function generate(ir, openapi, outDir) {
       assertComputedDiscountedTotal(f,e);
       if(f.greaterThanField!==undefined){
         const source=e.fields.find(x=>x.name===f.greaterThanField);
-        if(!source||source===f||!source.required||source.nullable||
+        if(!source||source===f||(!source.required&&f.required)||source.nullable||
            source.greaterThanField||source.computedSum||source.reference||
            !((source.type==="int32"&&f.type==="int32")||
              (source.type==="decimal"&&f.type==="decimal"&&source.decimal&&f.decimal))||
@@ -184,9 +184,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["relate","unrelate","login","currentAccount","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["importRecords","exportRecords","relate","unrelate","login","currentAccount","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const accountEntity=ir.entities.find(e=>e.account);
   const inboxes=compileRecipientInboxes(ir);
@@ -218,7 +218,7 @@ export function generate(ir, openapi, outDir) {
     }
     const key=bound.publicIdentity;
     const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]);
-    const requiresKey=["reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(op.behavior.kind);
+    const requiresKey=["exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(op.behavior.kind);
     // S25: relate/unrelate name the related row (the reference's target) in the path.
     const relatedKey=["relate","unrelate"].includes(op.behavior.kind)?ir.entities.find(x=>x.name===bound.fields.find(f=>f.name===op.behavior.field)?.reference?.target)?.publicIdentity:undefined;
     if(relatedKey!==undefined){
@@ -378,7 +378,8 @@ export function generate(ir, openapi, outDir) {
       }
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
-      const expected=["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      // S27: importing creates rows (the write grant); exporting reads them.
+      const expected=op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -521,6 +522,23 @@ export function generate(ir, openapi, outDir) {
     "  public static final Account ACCOUNT="+(accountEntity?"new Account("+[j(accountEntity.name),j(accountEntity.account.login),j(snake(accountEntity.name)),j(snake(accountEntity.publicIdentity)),
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme)].join(",")+")":"null")+";",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
+    "  public record TextField(String name,String codec) {}",
+    "  public record TextImport(String createOp,List<TextField> fields,String tailField,String tailEquals,List<String> identityFrom,String list,String skipped,String request) {}",
+    "  public static final java.util.Map<String,TextImport> TEXT_IMPORTS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="importRecords").map(o=>{
+      const t=o.textRecords,create=ops.find(x=>x.entity===o.entity&&x.behavior.kind==="create");
+      return "java.util.Map.entry("+j(o.name)+",new TextImport("+[j(create.name),"List.of("+t.fields.map(f=>"new TextField("+j(f.name)+","+(f.codec?j(f.codec):"null")+")").join(",")+")",
+        t.tailWhen?j(t.tailWhen.field):"null",t.tailWhen?j(t.tailWhen.equals):"null","List.of("+(t.identityFrom??[]).map(j).join(",")+")",j(t.list),j(t.skipped),j(t.request)].join(",")+"))";}).join(",")+");",
+    "  public record TextColumn(String codec,String column,String joinTable,String joinAlias,String joinOn,String joinKey) {}",
+    "  public record TextSection(String table,String referenceColumn,String identityColumn,List<String> requiredReads,List<TextColumn> columns) {}",
+    "  public static final java.util.Map<String,List<TextSection>> TEXT_EXPORTS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="exportRecords").map(o=>"java.util.Map.entry("+j(o.name)+",List.of("+
+      o.textExport.map(x=>{const child=ir.entities.find(e=>e.name===x.child);
+        const reads=[...new Set([ops.find(z=>z.entity===x.child&&z.behavior.kind==="get")?.capability,...x.fields.filter(f=>f.path.includes(".")).map(f=>{
+          const t=child.fields.find(z=>z.name===f.path.split(".")[0]).reference.target;return ops.find(z=>z.entity===t&&z.behavior.kind==="get")?.capability;})].filter(Boolean))];
+        const cols=x.fields.map(f=>{const [a,b2]=f.path.split(".");
+          if(b2===undefined)return "new TextColumn("+(f.codec?j(f.codec):"null")+","+j("t."+snake(a))+",null,null,null,null)";
+          const target=ir.entities.find(e=>e.name===child.fields.find(z=>z.name===a).reference.target);
+          return "new TextColumn("+(f.codec?j(f.codec):"null")+","+j("j_"+snake(a)+"."+snake(b2))+","+j(snake(target.name))+","+j("j_"+snake(a))+","+j(snake(a))+","+j(snake(target.publicIdentity))+")";});
+        return "new TextSection("+[j(snake(x.child)),j(snake(x.reference)),j(snake(child.publicIdentity)),"List.of("+reads.map(j).join(",")+")","List.of("+cols.join(",")+")"].join(",")+")";}).join(",")+"))").join(",")+");",
     "  public record Relation(String table,String identityColumn,String ownerColumn,String fieldColumn,String respondWith) {}",
     "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
       const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);

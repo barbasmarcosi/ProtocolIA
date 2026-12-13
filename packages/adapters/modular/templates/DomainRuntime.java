@@ -580,6 +580,10 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
+      case "importRecords" -> result = importRecords(entity, matched, body, user);
+      case "exportRecords" -> {
+        return exportRecords(entity, matched, publicKey, user);
+      }
       case "relate", "unrelate" -> {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(relation(matched,publicKey,user.getName()));
       }
@@ -699,6 +703,109 @@ public class DomainRuntime {
     var copy=new LinkedHashMap<String,Object>(record);
     if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
     return copy;
+  }
+  /** S27: one delimited line as a record, or null when it is malformed. */
+  private Map<String,Object> parseRecord(Manifest.Entity e, Manifest.TextImport t, String line){
+    String[] values=line.split(",",-1);
+    int tailStart=t.fields().size();
+    while(tailStart>0){
+      String name=t.fields().get(tailStart-1).name();
+      var field=e.fields().stream().filter(f->f.name().equals(name)).findFirst().orElse(null);
+      if(field==null||field.required())break;
+      tailStart--;
+    }
+    boolean omitted=values.length==tailStart&&tailStart<t.fields().size();
+    if(!omitted&&values.length!=t.fields().size())return null;
+    var record=new LinkedHashMap<String,Object>();
+    for(int i=0;i<values.length;i++){
+      var spec=t.fields().get(i);
+      var field=e.fields().stream().filter(f->f.name().equals(spec.name())).findFirst().orElse(null);
+      String raw=values[i];
+      if(field==null)return null;
+      if("hhmm".equals(spec.codec())){
+        if(!raw.matches("[0-9]{4}"))return null;
+        int h=Integer.parseInt(raw.substring(0,2)),m=Integer.parseInt(raw.substring(2));
+        if(h>23||m>59)return null;
+        record.put(spec.name(),h*60+m);
+      }else if(field.type().equals("int32")){
+        if(!raw.matches("-?[0-9]{1,10}"))return null;
+        long n=Long.parseLong(raw);
+        if(n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)return null;
+        record.put(spec.name(),(int)n);
+      }else record.put(spec.name(),raw);
+    }
+    // The optional tail is absent exactly when the declared field has the value.
+    if(t.tailField()!=null&&t.tailEquals().equals(record.get(t.tailField()))!=omitted)return null;
+    if(!t.identityFrom().isEmpty())
+      record.put(e.identity(),String.join("-",t.identityFrom().stream().map(n->String.valueOf(record.get(n))).toList()));
+    return record;
+  }
+  /** S27: each line an ordinary create (in its own savepoint); refused lines are skipped and counted. */
+  private Object importRecords(Manifest.Entity e, Manifest.Op op, Map<String,Object> body, Authentication user){
+    var t=Manifest.TEXT_IMPORTS.get(op.name());
+    var create=t==null?null:Manifest.OPS.stream().filter(x->x.name().equals(t.createOp())).findFirst().orElse(null);
+    if(t==null||create==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(body==null||body.size()!=1||!(body.get(t.request()) instanceof String text)||text.length()>1000000)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var lines=java.util.Arrays.stream(text.split("\\r?\\n")).filter(l->!l.isBlank()).toList();
+    if(lines.size()>5000)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var created=new java.util.ArrayList<Object>();
+    int skipped=0;
+    var status=org.springframework.transaction.interceptor.TransactionAspectSupport.currentTransactionStatus();
+    for(String line:lines){
+      var record=parseRecord(e,t,line);
+      if(record==null){skipped++;continue;}
+      Object savepoint=status.createSavepoint();
+      try{
+        created.add(create(e,create,record,user,null,false));
+        status.releaseSavepoint(savepoint);
+      }catch(ResponseStatusException ex){
+        status.rollbackToSavepoint(savepoint);
+        int code=ex.getStatusCode().value();
+        if(code!=400&&code!=409)throw ex;
+        skipped++;
+      }catch(DataIntegrityViolationException ex){
+        status.rollbackToSavepoint(savepoint);
+        skipped++;
+      }
+    }
+    var result=new LinkedHashMap<String,Object>();
+    result.put(t.list(),created);
+    result.put(t.skipped(),skipped);
+    return result;
+  }
+  /** S27: delimited text export of one row's child sections, in identity order. */
+  private ResponseEntity<Object> exportRecords(Manifest.Entity e, Manifest.Op op, String key, Authentication user){
+    var sections=Manifest.TEXT_EXPORTS.get(op.name());
+    if(sections==null||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    for(var section:sections)if(section.requiredReads().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    var args=new MapSqlParameterSource("key",key);
+    if(jdbc.queryForList("SELECT 1 FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",args).isEmpty())
+      throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    var out=new StringBuilder();
+    for(var section:sections){
+      var joins=new LinkedHashMap<String,String>();
+      for(var c:section.columns())if(c.joinTable()!=null)
+        joins.putIfAbsent(c.joinAlias()," JOIN "+c.joinTable()+" "+c.joinAlias()+" ON "+c.joinAlias()+"."+c.joinKey()+"=t."+c.joinOn());
+      var select=new java.util.ArrayList<String>();
+      for(int i=0;i<section.columns().size();i++)select.add(section.columns().get(i).column()+" AS c"+i);
+      var rows=jdbc.queryForList("SELECT "+String.join(",",select)+" FROM "+section.table()+" t"+String.join("",joins.values())+
+        " WHERE t."+section.referenceColumn()+"=:key ORDER BY t."+section.identityColumn()+" COLLATE \"C\"",args);
+      for(var row:rows){
+        var values=new java.util.ArrayList<String>();
+        for(int i=0;i<section.columns().size();i++){
+          Object v=row.get("c"+i);
+          if(v==null){values.add(null);continue;}
+          if("hhmm".equals(section.columns().get(i).codec())){int n=((Number)v).intValue();values.add(String.format("%02d%02d",n/60,n%60));}
+          else values.add(String.valueOf(v));
+        }
+        // Absent trailing values are left out; an absent value inside the line stays empty.
+        while(!values.isEmpty()&&values.get(values.size()-1)==null)values.remove(values.size()-1);
+        out.append(String.join(",",values.stream().map(v->v==null?"":v).toList())).append("\n");
+      }
+    }
+    return ResponseEntity.ok().header("Cache-Control","no-store").header("Content-Type","text/plain; charset=utf-8").body(out.toString());
   }
   /** S25: idempotently relate or unrelate the signed-in subject to the row named by the key. */
   private Object relation(Manifest.Op op, String key, String subject){

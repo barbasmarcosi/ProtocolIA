@@ -27,7 +27,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["relate","unrelate","login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -243,7 +243,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     for(const greater of fields.filter(f=>f.greaterThanField!==undefined)){
       const source=fields.find(f=>f.name===greater.greaterThanField);
       if(!greater.greaterThanField||!/^[A-Za-z][A-Za-z0-9_]*$/.test(greater.greaterThanField)||
-        !source||source===greater||!source.required||source.nullable||
+        // S27: an optional pair compares only when both values are present.
+        !source||source===greater||(!source.required&&greater.required)||source.nullable||
         source.greaterThanField||source.computedSum||source.reference||
         !((source.type==="int32"&&greater.type==="int32")||
           (source.type==="decimal"&&greater.type==="decimal"&&source.decimal&&greater.decimal))||
@@ -743,6 +744,63 @@ export function compileDomain(p: Program): IrDocument | undefined {
         capability:cap.name,statuses});continue;
     }
     // A keyed protected projection read, distinct from the entity's own GET.
+    // S27: delimited text import (each line an ordinary create, invalid lines
+    // skipped and counted) and export (lines per child section of one row).
+    if(kind==="importRecords"||kind==="exportRecords"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const okName=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
+      const fail=(why:string)=>{reject("invalid-text-records",op.name+" "+why,op);};
+      const codecOf=(spec:string,field?:IrField)=>{const [n,c]=spec.split(":");return {name:n,codec:c,ok:okName(n)&&(c===undefined||c==="hhmm"&&field?.type==="int32")};};
+      if(diagnostics.length||cap.name==="public"){fail("requires a protected operation");continue;}
+      if(kind==="importRecords"){
+        const meta=metadata(p,"textRecords",op);
+        const body=http.parameters.body?.type.kind==="Model"?http.parameters.body.type:undefined;
+        const success=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+        const result=success?.kind==="Model"?success:undefined;
+        const bodyProps=body?[...body.properties.values()]:[];
+        const resultProps=result?[...result.properties.values()]:[];
+        const list=resultProps.find(x=>x.type.kind==="Model"&&!!x.type.indexer),count=resultProps.find(x=>typeOfField(x)?.type==="int32");
+        const specs=String(meta?.fields??"").split(",").map(x=>x.trim()).filter(Boolean);
+        const fields=specs.map(x=>codecOf(x,entity.fields.find(f=>f.name===x.split(":")[0])));
+        const tail=meta?.tailWhen!==undefined?String(meta.tailWhen).split("="):undefined;
+        const idFrom=meta?.identityFrom!==undefined?String(meta.identityFrom).split(",").map(x=>x.trim()):undefined;
+        const byName=(n:string)=>entity.fields.find(f=>f.name===n);
+        let firstTail=fields.length;
+        while(firstTail>0&&byName(fields[firstTail-1].name)&&!byName(fields[firstTail-1].name)!.required)firstTail--;
+        const creates=relevant.filter(o=>metadata(p,"behavior",o)?.kind==="create"&&metadata(p,"behavior",o)?.entity===entity.name);
+        const bad=!meta||http.verb!=="post"||http.path.includes("{")||bodyProps.length!==1||typeOfField(bodyProps[0])?.type!=="string"||bodyProps[0].optional||
+          resultProps.length!==2||!list||!count||creates.length!==1||![200,400,401,403].every(x=>statuses.includes(x))||
+          fields.length<1||fields.length>32||fields.some(f=>!f.ok||!byName(f.name)||byName(f.name)!.ownerManaged)||
+          new Set(fields.map(f=>f.name)).size!==fields.length||
+          (idFrom?(fields.some(f=>f.name===entity.publicIdentity)||idFrom.some(n=>!fields.slice(0,firstTail).some(f=>f.name===n))):!fields.some(f=>f.name===entity.publicIdentity))||
+          entity.fields.some(f=>f.required&&f.initial===undefined&&!f.serverTimestamp&&!f.ownerManaged&&f.name!==entity.publicIdentity&&!fields.some(x=>x.name===f.name))||
+          (tail!==undefined&&(tail.length!==2||firstTail===fields.length||!fields.slice(0,firstTail).some(f=>f.name===tail[0])||byName(tail[0])?.type!=="string"));
+        if(bad){fail("requires a POST of one text property answered by the created rows and a skipped count, @textRecords naming every required field once (the identity directly or through identityFrom), optional trailing fields only, and one create of the entity");continue;}
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,
+          textRecords:{fields:fields.map(f=>({name:f.name,...(f.codec?{codec:"hhmm" as const}:{})})),...(tail?{tailWhen:{field:tail[0],equals:tail[1]}}:{}),
+            ...(idFrom?{identityFrom:idFrom}:{}),list:list.name,skipped:count.name,request:bodyProps[0].name}});continue;
+      }
+      const sections=(metadata(p,"textExport",op) as unknown as Record<string,string>[]|undefined)??[];
+      const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const success=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+      const parsed=sections.map(sec=>{
+        const child=entities.find(e=>e.name===sec.child),fk=child?.fields.find(f=>f.name===sec.reference);
+        const fields=String(sec.fields).split(",").map(x=>x.trim()).map(spec=>{
+          const [path,codec]=spec.split(":"),parts=path.split(".");
+          const ref=parts.length===2?child?.fields.find(f=>f.name===parts[0]&&f.reference):undefined;
+          const leaf=parts.length===1?child?.fields.find(f=>f.name===parts[0]):entities.find(e=>e.name===ref?.reference?.target)?.fields.find(f=>f.name===parts[1]);
+          return {path,codec,ok:parts.length<=2&&parts.every(okName)&&!!leaf&&!leaf.ownerManaged&&!leaf.readCapability&&(codec===undefined||codec==="hhmm"&&leaf.type==="int32")};
+        });
+        return {child,fk,fields,sec};
+      });
+      const bad=http.verb!=="get"||keys.length!==1||keys[0]!==entity.publicIdentity||!(success?.kind==="Scalar"&&success.name==="string")||
+        ![200,401,403,404].every(x=>statuses.includes(x))||parsed.length<1||parsed.length>4||
+        parsed.some(x=>!x.child||!x.fk||x.fk.reference?.target!==entity.name||!x.fk.required||x.fk.nullable||x.fields.length<1||x.fields.length>16||x.fields.some(f=>!f.ok));
+      if(bad){fail("requires a GET by the row's identity answering text, with 1–4 @textExport sections of children referencing it");continue;}
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind},capability:cap.name,statuses,
+        textExport:parsed.reverse().map(x=>({child:x.child!.name,reference:x.fk!.name,fields:x.fields.map(f=>({path:f.path,...(f.codec?{codec:"hhmm" as const}:{})}))}))});continue;
+    }
     // S25: relate/unrelate the signed-in subject to the row named in the path:
     // an idempotent insert or delete of the subject's junction row.
     if(kind==="relate"||kind==="unrelate"){
