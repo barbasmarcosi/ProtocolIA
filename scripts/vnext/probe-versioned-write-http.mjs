@@ -55,7 +55,7 @@ try{
       headers:{...(role?{Authorization:basic(role)}:{}),...(body?{'Content-Type':'application/json'}:{}),...(ifMatch!==undefined?{'If-Match':ifMatch}:{})},...(body?{body:JSON.stringify(body)}:{})});
     const text=await r.text();
     if(status!==undefined)assert.equal(r.status,status,method+' '+path+' '+text.slice(0,300));
-    return {status:r.status,etag:r.headers.get('etag'),body:text?JSON.parse(text):null};
+    return {status:r.status,etag:r.headers.get('etag'),revision:r.headers.get('x-protocolia-document-version'),body:text?JSON.parse(text):null};
   }
   const version=async code=>{const r=await call('READER','GET',d.root+'/'+code,{status:200});assert.equal(r.etag,'"'+r.body.documentVersion+'"');return r.body.documentVersion;};
   const tag=n=>'"'+n+'"';
@@ -71,21 +71,22 @@ try{
   assert.equal(await version('D1'),1);
   assert.equal((await call('READER','GET',d.root+'/D1',{status:200})).body.title,'First');
   const renamed=await call('MANAGER','PATCH',d.root+'/D1/title',{status:200,body:{title:'Second'},ifMatch:tag(1)});
-  assert.equal(renamed.body.documentVersion,2);assert.equal(renamed.etag,tag(2));
+  assert.equal(renamed.body.documentVersion,2);assert.equal(renamed.etag,tag(2));assert.equal(renamed.revision,'2');
   await call('MANAGER','PATCH',d.root+'/D1/title',{status:412,body:{title:'Lost'},ifMatch:tag(1)});
   assert.equal((await call('READER','GET',d.root+'/D1',{status:200})).body.title,'Second');
   // Every child write requires the document revision and invalidates drafts.
   await call('MANAGER','POST',d.child,{status:428,body:{code:'L1',[d.fk]:'D1',...d.childValue()}});
   await call('MANAGER','POST',d.child,{status:412,body:{code:'L1',[d.fk]:'D1',...d.childValue()},ifMatch:tag(1)});
   await call('READER','GET',d.child+'/L1',{status:404});
-  await call('MANAGER','POST',d.child,{status:201,body:{code:'L1',[d.fk]:'D1',...d.childValue()},ifMatch:tag(2)});
+  // Child writes return the document revision they reached (S24b).
+  assert.equal((await call('MANAGER','POST',d.child,{status:201,body:{code:'L1',[d.fk]:'D1',...d.childValue()},ifMatch:tag(2)})).revision,'3');
   assert.equal(await version('D1'),3);
   await call('MANAGER','PATCH',d.child+'/L1/'+d.childPatch,{status:412,body:{[d.childPatch]:d.patched},ifMatch:tag(2)});
-  await call('MANAGER','PATCH',d.child+'/L1/'+d.childPatch,{status:200,body:{[d.childPatch]:d.patched},ifMatch:tag(3)});
+  assert.equal((await call('MANAGER','PATCH',d.child+'/L1/'+d.childPatch,{status:200,body:{[d.childPatch]:d.patched},ifMatch:tag(3)})).revision,'4');
   assert.equal(await version('D1'),4);
   await call('MANAGER','POST',d.child,{status:201,body:{code:'L2',[d.fk]:'D1',...d.childValue()},ifMatch:tag(4)});
   await call('MANAGER','DELETE',d.child+'/L2',{status:412,ifMatch:tag(4)});
-  await call('MANAGER','DELETE',d.child+'/L2',{status:204,ifMatch:tag(5)});
+  assert.equal((await call('MANAGER','DELETE',d.child+'/L2',{status:204,ifMatch:tag(5)})).revision,'6');
   assert.equal(await version('D1'),6);
   // Authority is checked as before; a reader cannot write even with a revision.
   await call('READER','PATCH',d.root+'/D1/title',{status:403,body:{title:'x'},ifMatch:tag(6)});

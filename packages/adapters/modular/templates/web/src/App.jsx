@@ -1278,6 +1278,8 @@ export default function App(){
   const [draftFilters,setDraftFilters]=useState({});
   const [appliedFilters,setAppliedFilters]=useState({});
   const [selected,setSelected]=useState(null);
+  // S24b: last observed revision of each versioned document ("Entity:key").
+  const documentRevisions=useRef(new Map());
   const [detailOpen,setDetailOpen]=useState(false);
   const [replacement,setReplacement]=useState(null);
   const [creating,setCreating]=useState(false);
@@ -1695,9 +1697,37 @@ export default function App(){
     return {kind,query};
   }
 
+  // The document a versioned write belongs to: the root itself, or the root
+  // named by the child's document reference.
+  function documentOf(entity,body,code){
+    if(entity.versioned)return {entity:entity.name,key:code??body?.[entity.publicIdentity]};
+    if(!entity.versionedBy)return null;
+    const ref=entity.fields.find(f=>f.name===entity.versionedBy)?.reference?.target;
+    const key=body?.[entity.versionedBy]??(selected&&selected[entity.publicIdentity]===code?selected[entity.versionedBy]:undefined);
+    return ref&&key!==undefined?{entity:ref,key}:null;
+  }
+  // The revision the user worked from: the one our last write reached, else
+  // the one on screen; only when neither exists is it read now.
+  async function documentRevision(entity,body,code){
+    const document=documentOf(entity,body,code);
+    if(!document||document.key===undefined)throw Error("No se pudo identificar el documento de esta operación.");
+    const cacheKey=document.entity+":"+document.key;
+    const cached=documentRevisions.current.get(cacheKey);
+    const onScreen=[selected,...items].find(r=>r&&entity.versioned&&r[entity.publicIdentity]===document.key&&Number.isSafeInteger(r.documentVersion));
+    const known=[cached,onScreen?.documentVersion].filter(Number.isSafeInteger);
+    if(known.length)return {cacheKey,revision:Math.max(...known)};
+    const resource=config?.resources?.find(r=>r.entity.name===document.entity);
+    const get=resource?.operations?.get;
+    if(!get)throw Error("No se puede leer la revisión del documento.");
+    const response=await authenticatedFetch(route(get,document.key),{headers:{"Authorization":auth},cache:"no-store"});
+    const data=await response.json().catch(()=>({}));
+    if(!response.ok||!Number.isSafeInteger(data?.documentVersion))throw Error("No se pudo leer la revisión del documento.");
+    return {cacheKey,revision:data.documentVersion};
+  }
   async function request(kind,{body,code,query}={}){
     const operation=operations[kind]??transitions.find(x=>x.name===kind);
     if(!operation)throw Error("Operation is not in the contract: "+kind);
+    const versioned=operation.precondition==="ifMatch"?await documentRevision(active.entity,body,code):null;
     const suffix=query?"?"+new URLSearchParams(query):"";
     const plan=operations.create?.behavior?.createDetails;
     const terminal=plan?.versioned&&plan.closeField&&plan.closeState&&
@@ -1710,11 +1740,31 @@ export default function App(){
     const response=await authenticatedFetch(route(operation,code)+suffix,{
       method:operation.method,
       headers:{"Authorization":auth,...(terminal?{"If-Match":'"'+selected.documentVersion+'"'}:{}),
+        ...(versioned?{"If-Match":'"'+versioned.revision+'"'}:{}),
         ...(body===undefined?{}:{"Content-Type":"application/json"})},
       ...(body===undefined?{}:{body:JSON.stringify(body)})
     });
     const text=await response.text();
     let data;try{data=JSON.parse(text);}catch{data={};}
+    if(versioned){
+      const reached=Number(response.headers.get("X-ProtocolIA-Document-Version"));
+      if(response.ok&&Number.isSafeInteger(reached)&&reached>0)documentRevisions.current.set(versioned.cacheKey,reached);
+      else documentRevisions.current.delete(versioned.cacheKey);
+      if(response.status===412||response.status===428){
+        const failure=Error(response.status===412?
+          "El documento cambió desde que lo cargaste. Se recargaron los datos: revisá los cambios y volvé a intentar.":
+          "Falta la revisión del documento. Recargá los datos y volvé a intentar.");
+        failure.status=response.status;
+        refresh();
+        // The open record is reloaded too, so what is shown is what the next write will be checked against.
+        const get=operations.get;
+        if(get&&selected&&selected[active.entity.publicIdentity]!==undefined){
+          const fresh=await authenticatedFetch(route(get,selected[active.entity.publicIdentity]),{headers:{"Authorization":auth},cache:"no-store"}).catch(()=>null);
+          if(fresh?.ok){const record=await fresh.json().catch(()=>null);if(record)setSelected(record);}
+        }
+        throw failure;
+      }
+    }
     if(!response.ok){
       const descriptions={
         400:"La operación fue rechazada. Revisá los campos marcados y sus límites.",

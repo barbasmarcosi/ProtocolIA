@@ -57,7 +57,7 @@ export function select(paths,{full=false}={}){
     mark('semantic');mark('security','full');continue;
   }
   // S24 versioned documents: revision triggers and If-Match on both targets.
-  if(/^examples\/vnext\/versioned-(purchase-draft|schedule)\//.test(p)||p==='scripts/vnext/probe-versioned-write-http.mjs'||
+  if(/^examples\/vnext\/versioned-(purchase-draft|schedule)\//.test(p)||p==='scripts/vnext/probe-versioned-write-http.mjs'||p==='scripts/vnext/probe-versioned-ui.mjs'||
      p==='tests/vnext/versioned-write.test.mjs'||/^packages\/adapters\/versioning\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
   }

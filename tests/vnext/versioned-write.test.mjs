@@ -67,6 +67,11 @@ for(const domain of ["purchase-draft","schedule"]){
   try{
    for(const [name,generate] of [["nest",nest],["spring",spring]]){
     const out=join(temp,name);generate(structuredClone(ir),structuredClone(api),out);
+    // S24b: the UI manifest tells the client which writes need a revision.
+    const ui=JSON.parse(readFileSync(join(out,name==="nest"?"dist/static/protocolia-ui.json":"src/main/resources/static/protocolia-ui.json"),"utf8"));
+    const uiOps=ui.resources.flatMap(r=>[...Object.values(r.operations),...r.transitions,...r.patchFieldsOptions]);
+    assert.ok(uiOps.filter(o=>o.precondition==="ifMatch").length>=5,name+" UI preconditions");
+    assert.ok(ui.resources.some(r=>r.entity.versioned===true)&&ui.resources.some(r=>r.entity.versionedBy!==undefined));
     if(name==="nest"){
      const manifest=JSON.parse(readFileSync(join(out,"src/manifest.json"),"utf8"));
      assert.ok(manifest.entities.some(e=>e.versioned===true));
