@@ -104,6 +104,26 @@ for(const target of ['nestjs','modular-spring']){
    for(const query of ['?body=x','?authorCode=AU1','?subject=M1','?order=asc','?following=true'])await call('GET','/api/articles'+query,400,member);
    await call('GET','/api/articles',401,token('M1',[],{iss:'https://other.example'}));
   });
+  await check('complete_scalar_array_over_fifty_preserves_filter_and_total',async()=>{
+   // An article filter selects rows, never a subset of the tags on each row.
+   const codes=Array.from({length:52},(_,i)=>'X'+String(i).padStart(2,'0'));
+   for(let start=0;start<codes.length;start+=4){
+    await Promise.all(codes.slice(start,start+4).map(async code=>{
+     await post('tags',{code,label:'Label'+code,internalNote:'hidden'});
+     await post('entry-tags',{code:'L'+code,entryCode:'A',tagCode:code});
+    }));
+   }
+   a.tagList.push(...codes.map(code=>'Label'+code));
+   await post('entry-tags',{code:'DUP',entryCode:'A',tagCode:'X51'},409);
+   await call('GET','/api/entry-tags',401);
+   await call('DELETE','/api/tags/X51',409,manager);
+   assert.deepEqual(await get('articles?tag=LabelX51',member),{articles:[{...a,favorited:true}],articlesCount:1});
+   assert.deepEqual(await get('articles?tag=Blue&limit=1&offset=1'),{articles:[a],articlesCount:2});
+   assert.deepEqual(await get('articles/A'),{article:{...a,body:'Full A'}});
+   await call('DELETE','/api/entry-tags/LX51',204,manager);
+   a.tagList.pop();
+   assert.deepEqual(await get('articles?tag=LabelX51'),{articles:[],articlesCount:0});
+  });
   await check('patch_preserves_links_creation_order_and_context_after_restart',async()=>{
    const path='/api/articles/A',edit={title:'Edited'};
    await call('PATCH',path,401,'',edit);await call('PATCH',path,403,member,edit);
@@ -117,6 +137,18 @@ for(const target of ['nestjs','modular-spring']){
    assert.deepEqual(await get('articles'),{articles:summaries,articlesCount:2});
    assert.deepEqual(await get('articles/A',member),{article:{...a,body:'Full A',favorited:true}});
    assert.deepEqual(await get('articles?tag=Blue&limit=1',member),{articles:[{...z,author:{...z.author,following:true}}],articlesCount:2});
+  });
+  await check('frozen_slug_length_and_link_reference_boundary',async()=>{
+   const slug='s'.repeat(120);
+   const input={slug,title:'Boundary',description:'Intro',body:'Details',authorCode:'AU1'};
+   await post('articles',{...input,slug:slug+'s'},400);
+   await post('articles',input);
+   await post('entry-tags',{code:'BOUND',entryCode:slug,tagCode:'T1'});
+   await post('favorites',{code:'BOUND',entryCode:slug,memberCode:'M1'});
+   const {article}=await get('articles/'+slug,member);
+   assert.equal(article.slug,slug);assert.equal(article.favorited,true);
+   assert.deepEqual(article.tagList,['Red']);
+   assert.equal((await get('articles?tag=Red')).articlesCount,1);
   });
   console.log('S13_READ_ORDERED_PASS '+JSON.stringify(row));save();
  }finally{try{if(started)docker('down','--volumes','--remove-orphans');}finally{await new Promise(ok=>jwks.close(ok));rmSync(scratch,{recursive:true,force:true});}}

@@ -116,6 +116,7 @@ function validateTimestampProfile(ir,e){
 
 // Public equality filters bind only already published projection fields.
 // Each predicate is optional and every request value is a bound parameter.
+const scalarJunction=c=>c?.mode==="scalar"||c?.mode==="scalarAll";
 function filterPlan(m,root,target,relation={},collection,forward){
  if(m.filters===undefined)return [];
  if(!Array.isArray(m.filters)||m.filters.length<1||m.filters.length>8||
@@ -127,7 +128,7 @@ function filterPlan(m,root,target,relation={},collection,forward){
      !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength>256||f.minLength>f.maxLength)fail("filter binding");
   const keys=f.path.split(".");
   const local=keys.length===1&&m.fields.includes(keys[0]);
-  const scalarMembership=relation.mode==="scalar";
+  const scalarMembership=scalarJunction(relation);
   const nested=scalarMembership?keys.length===1&&relation.name===keys[0]:keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
   const forwardMatch=!!forward&&keys.length===2&&forward.relation.name===keys[0]&&forward.relation.fields.includes(keys[1]);
   const field=(local?root:nested?target:forwardMatch?forward.target:undefined)?.fields.find(x=>x.name===(!local&&nested&&scalarMembership?relation.fields[0]:keys.at(-1)));
@@ -296,19 +297,21 @@ export function relatedReadPlans(ir){
   const a=link?.fields.find(f=>f.name===c?.sourceReference),b=link?.fields.find(f=>f.name===c?.targetReference);
   const target=ir.entities.find(x=>x.name===b?.reference?.target),rule=link?.maxCardinality;
   const fk=f=>f&&ordinaryField(f)&&!f.nullable&&f.type==="string"&&f.unique===false&&f.reference?.onDelete==="restrict";
-  const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference,x?.mode??null,...(x?.mode==="scalar"?x.fields??[]:[])]);
+  const signature=x=>JSON.stringify([x?.link,x?.sourceReference,x?.targetReference,x?.mode??null,...(scalarJunction(x)?x.fields??[]:[])]);
   const leaf=x=>ordinaryEntity(x)&&x.maxCardinality===undefined&&x.fields.every(f=>!f.reference);
   const forward=forwardPlans.get(op.name);
   const composed=!!forward&&ordinaryEntity(e)&&e.maxCardinality===undefined&&e.fields.filter(f=>f.reference).length===1&&forward.target!==target;
   if(!c||typeof c!=="object"||Array.isArray(c)||![ "fields,link,name,sourceReference,targetReference","fields,link,mode,name,sourceReference,targetReference"].includes(Object.keys(c).sort().join(","))||
-     (Object.hasOwn(c,"mode")&&(c.mode!=="scalar"||c.fields?.length!==1))||
+     (Object.hasOwn(c,"mode")&&(!scalarJunction(c)||c.fields?.length!==1))||
      ![c.name,c.link,c.sourceReference,c.targetReference].every(safe)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
      new Set(c.fields).size!==c.fields.length||(m.related!==undefined&&!composed)||m.collection!==undefined||!Array.isArray(m.fields)||m.fields.includes(c.name)||
      !(composed||leaf(e))||!leaf(target)||e===target||!link||link===e||link===target||!fk(a)||!fk(b)||a===b||a.reference.target!==e.name||
      Object.keys(link).some(k=>!["name","publicIdentity","fields","uniqueTogether","maxCardinality"].includes(k))||
      link.fields.length!==3||link.fields.some(f=>!ordinaryField(f)||f.nullable||f.type==="utcDateTime")||!link.fields.some(f=>f.name===link.publicIdentity&&f.unique&&!f.reference&&f.type==="string")||
      !Array.isArray(link.uniqueTogether)||link.uniqueTogether.length!==2||!link.uniqueTogether.includes(a.name)||!link.uniqueTogether.includes(b.name)||
-     !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50||
+     (c.mode==="scalarAll"?
+       rule!==undefined||link.uniqueTogether[0]!==a.name:
+       !rule||Object.keys(rule).sort().join(",")!=="maximum,scope"||rule.scope!==a.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50)||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===link.name))||
      !pair(reads(ir,e))||!reads(ir,e).every(o=>signature(o.responseMapping.through)===signature(c)&&!!o.responseMapping.related===!!forward)||
      !pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||o.responseMapping.collection!==undefined||o.responseMapping.through!==undefined||!Array.isArray(o.responseMapping.fields))||
@@ -320,7 +323,7 @@ export function relatedReadPlans(ir){
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?(!safe(m.count)||m.count===m.envelope):m.count!==undefined))fail("junction response binding");
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity),targetKey=ident(target.publicIdentity);
-  const item=c.mode==="scalar"?"t."+ident(c.fields[0]):objectSql(c.fields,"t");
+  const item=scalarJunction(c)?"t."+ident(c.fields[0]):objectSql(c.fields,"t");
   const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY t."+targetKey+"),'[]'::jsonb) FROM "+ident(link.name)+" j JOIN "+destination+" t ON j."+ident(b.name)+" = t."+targetKey+" WHERE j."+ident(a.name)+" = s."+key+")";
   const projection=(forward?.projection??baseProjection(op))+" || jsonb_build_object("+literal(c.name)+","+nested+")";
   const from=forward?.join??(" FROM "+source+" s");
@@ -464,8 +467,10 @@ export function assertReadResponseMappings(ir,api){
   }
   if(m.through){
    const c=m.through,link=ir.entities.find(x=>x.name===c.link),target=ir.entities.find(x=>x.name===link.fields.find(f=>f.name===c.targetReference).reference.target),arr=resolve(api,fields[c.name]);
-   if(arr?.type!=="array"||arr.maxItems!==link.maxCardinality.maximum||Object.keys(arr).some(k=>!["type","items","maxItems","description","title"].includes(k)))fail("bounded junction wire shape");
-   if(c.mode==="scalar")scalar(api,arr.items,target.fields.find(f=>f.name===c.fields[0]).type==="int32"?"integer":"string");
+   const full=c.mode==="scalarAll";
+   if(arr?.type!=="array"||(full?own(arr,"maxItems"):arr.maxItems!==link.maxCardinality.maximum)||
+      Object.keys(arr).some(k=>!["type","items","maxItems","description","title"].includes(k)))fail("junction cardinality wire shape");
+   if(scalarJunction(c))scalar(api,arr.items,target.fields.find(f=>f.name===c.fields[0]).type==="int32"?"integer":"string");
    else{
     const item=shape(api,arr.items,c.fields);
     for(const n of c.fields)scalar(api,item[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
