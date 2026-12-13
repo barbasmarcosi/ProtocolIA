@@ -116,7 +116,7 @@ function validateTimestampProfile(ir,e){
 
 // Public equality filters bind only already published projection fields.
 // Each predicate is optional and every request value is a bound parameter.
-function filterPlan(m,root,target,relation,collection,forward){
+function filterPlan(m,root,target,relation={},collection,forward){
  if(m.filters===undefined)return [];
  if(!Array.isArray(m.filters)||m.filters.length<1||m.filters.length>8||
     new Set(m.filters.map(f=>f?.parameter)).size!==m.filters.length)fail("filter cardinality");
@@ -144,16 +144,33 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
    "EXISTS (SELECT 1 FROM "+ident(child.name)+" f WHERE f."+ident(reference)+" = s."+key+" AND "+eq("f")+")"):eq("t")):eq("s");
   return "("+bind+" IS NULL OR "+match+")";
  });
+ // Apply identical ordering to the page slice and its JSON aggregation.
+ const sort=m.sort,dir=sort?.direction==="desc"?" DESC":" ASC";
+ const extra=sort?",s."+ident(sort.field)+" AS sort_value":"";
+ const order=sort?"s."+ident(sort.field)+dir+", ":"";
+ const aggregate=sort?"sort_value"+dir+", ":"";
  const sql=(limit,offset,param)=>{
   const conditions=predicates(param),where=conditions.length?" WHERE "+conditions.join(" AND "):"";
   // A single statement gives a shared snapshot; only the selected page builds
   // nested JSON. Count uses the same predicates, never the page cardinality.
-  return "WITH page AS (SELECT s."+key+" AS identity,"+projection+" AS item"+from+where+" ORDER BY s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer"+from+where+"))::text AS result";
+  return "WITH page AS (SELECT s."+key+" AS identity"+extra+","+projection+" AS item"+from+where+" ORDER BY "+order+"s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY "+aggregate+"identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer"+from+where+"))::text AS result";
  };
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
+ for(const op of ir.operations){
+  const m=op.responseMapping;
+  if(!m||(!own(m,"sort")&&!own(m,"filters")))continue;
+  const e=ir.entities.find(x=>x.name===op.entity);
+  if(!e||op.behavior?.kind!=="listPage"||op.method!=="GET"||op.capability!=="public"||
+     !pair(reads(ir,e))||!Array.isArray(m.fields))fail("public page query");
+  if(!own(m,"sort"))continue;
+  const sort=m.sort,column=e.fields.find(f=>f.name===sort?.field);
+  if(!sort||Object.keys(sort).sort().join(",")!=="direction,field"||
+     !["asc","desc"].includes(sort.direction)||!safe(sort.field)||!m.fields.includes(sort.field)||
+     !column||!ordinaryField(column)||column.nullable||column.reference)fail("public page order");
+ }
  // A count explicitly declassifies only aggregate membership, not link rows or
  // target identities. Bound the exact int32 result using the existing DB invariant.
  for(const op of ir.operations){
@@ -313,24 +330,17 @@ export function relatedReadPlans(ir){
   plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filters,target,undefined,c));
   edges.push({source:link.name,field:a.name,target:e.name},{source:link.name,field:b.name,target:target.name});
  }
- // A standalone temporal projection uses the same explicit SQL formatter as
- // the one-hop plan, not framework-dependent row date serialization.
+ // Standalone mapped pages share the relational planner for ordering,
+ // equality predicates, temporal formatting and contextual counts.
  for(const e of ir.entities)validateTimestampProfile(ir,e);
- for(const op of ir.operations.filter(o=>o.responseMapping&&!plans.has(o.name)&&!o.responseMapping.countRelation)){
+ for(const op of ir.operations.filter(o=>o.responseMapping&&!plans.has(o.name))){
   const e=ir.entities.find(x=>x.name===op.entity),m=op.responseMapping;
-  if(!e||!portableTimestampFields(ir,e).length)continue;
-  if(op.capability!=="public"||m.related||m.collection||m.through||m.filters!==undefined||e.fields.some(f=>f.reference))fail("unbound temporal projection");
+  if(!e)fail("unbound projection");
+  if(!m.countRelation&&!m.sort&&!m.filters&&!portableTimestampFields(ir,e).length)continue;
+  if(op.capability!=="public"||m.related||m.collection||m.through||e.fields.some(f=>f.reference))fail("unbound standalone projection");
   const from=" FROM "+ident(e.name)+" s",key=ident(e.publicIdentity),projection=baseProjection(op);
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
-  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,[]));
- }
- // A count may also be the sole projection; no implicit filters or FK grants.
- for(const op of ir.operations.filter(o=>o.responseMapping?.countRelation&&!plans.has(o.name))){
-  const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity);
-  if(m.related||m.collection||m.through||m.filters!==undefined||e.fields.some(f=>f.reference))fail("unbound count plan");
-  const from=" FROM "+ident(e.name)+" s",key=ident(e.publicIdentity),projection=baseProjection(op);
-  const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
-  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,[]));
+  plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filterPlan(m,e)));
  }
  // A cardinality exception is admitted only for a checked collection child.
  for(const op of ir.operations.filter(o=>o.responseMapping)){
@@ -411,7 +421,7 @@ export function assertReadResponseMappings(ir,api){
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","countRelation","principalMembership"].includes(k))||
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership"].includes(k))||
      op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
