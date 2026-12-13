@@ -5,7 +5,22 @@ namespace ProtocolIA.Domain {
   extern dec entity(target: Model);
   extern dec publicIdentity(target: ModelProperty);
   // Server-derived authenticated owner of an isolated entity (S1a).
-  extern dec ownerIdentity(target: ModelProperty);
+  // Owner of the row, set from the signed-in subject. By default the row is
+  // private to its owner; with scope "writes" (S26) anyone holding the read
+  // grant may read it, and only the owner may change or delete it.
+  extern dec ownerIdentity(target: ModelProperty, scope?: valueof string);
+  // S26: the entity is a local account. `login` is a unique string field used
+  // to sign in; every authenticated account holds `capabilities` (comma list);
+  // requests carry the issued token with the `scheme` ("Bearer" or "Token").
+  extern dec account(target: Model, login: valueof string, capabilities: valueof string, scheme?: valueof string);
+  // S26: a write-only secret of an account's registration or login body. It is
+  // never stored in the entity: the runtime keeps only a salted PBKDF2 hash.
+  extern dec password(target: ModelProperty);
+  // S26: the operation's response carries a newly issued account token in `field`.
+  extern dec issueToken(target: Operation, field: valueof string);
+  // S26/S27: request or response body wrapped in one named property ({"user":{...}}).
+  extern dec requestEnvelope(target: Operation, name: valueof string);
+  extern dec responseEnvelope(target: Operation, name: valueof string);
   // Required immutable subject selected at creation. Decision also needs a separate role.
   extern dec assignedReviewer(target: ModelProperty);
   // S1c: optional output field omitted unless actor has an independent read capability.

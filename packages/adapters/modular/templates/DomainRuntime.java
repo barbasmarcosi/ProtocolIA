@@ -349,7 +349,7 @@ public class DomainRuntime {
   @RequestMapping("/api/**")
   public ResponseEntity<Object> dispatch(
       HttpServletRequest request,
-      @RequestBody(required = false) Map<String, Object> body,
+      @RequestBody(required = false) Map<String, Object> rawBody,
       @RequestParam Map<String, String> query,
       Authentication user) {
     Manifest.Op matched = null;
@@ -368,6 +368,12 @@ public class DomainRuntime {
       }
     }
     if (matched == null) throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    // One-property request envelope ({"user":{...}}): the operation sees its content.
+    final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
+    final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
+    if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query);
+    if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
+      return accountSignUp(matched, accountOp, body, query);
     Manifest.Op authorized = matched;
     if (!authorized.capability().equals("public") &&
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
@@ -514,7 +520,7 @@ public class DomainRuntime {
     }
     if(authorized.capability().equals("public")){
       String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());
-      if(!Set.of("get","listPage").contains(authorized.kind())||entity.ownerField()!=null||
+      if(!Set.of("get","listPage").contains(authorized.kind())||privateOwner(entity)||
           entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||
           entity.fields().stream().anyMatch(f->f.readCapability()!=null||(f.referenceTarget()!=null&&relatedSql==null)))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -574,6 +580,10 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
+      case "currentAccount" -> {
+        if (Manifest.ACCOUNT == null || !entity.name().equals(Manifest.ACCOUNT.entity())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        result = row(entity, user.getName());
+      }
       case "atomicHistory" -> result = atomicHistory(matched,publicKey,query,user,request);
       case "atomicCommand" -> result = atomicCommand(matched,body,request,user);
       case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
@@ -660,7 +670,67 @@ public class DomainRuntime {
       Object reached=jdbc.queryForList("SELECT current_setting('protocolia.if_match',true) AS revision",Map.of()).get(0).get("revision");
       if(reached instanceof String r&&r.matches("[1-9][0-9]{0,9}"))response.header("X-ProtocolIA-Document-Version",r);
     }
-    return response.body(readResponse(matched,result));
+    Object payload=readResponse(matched,result);
+    if(matched.kind().equals("currentAccount")&&accountOp!=null&&accountOp.issueToken()!=null&&payload instanceof Map<?,?> m){
+      var copy=new LinkedHashMap<String,Object>();
+      m.forEach((k,v)->copy.put(String.valueOf(k),v));
+      copy.put(accountOp.issueToken(),AccountTokens.sign(user.getName()));
+      payload=copy;
+    }
+    return response.body(wrapEnvelope(accountOp,payload));
+  }
+
+  @SuppressWarnings("unchecked")
+  private static Map<String,Object> unwrapEnvelope(Manifest.AccountOp op, Map<String,Object> raw){
+    if(op==null||op.requestEnvelope()==null)return raw;
+    if(raw==null||raw.size()!=1||!(raw.get(op.requestEnvelope()) instanceof Map<?,?> inner))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected {\""+op.requestEnvelope()+"\":{...}}");
+    var copy=new LinkedHashMap<String,Object>();
+    inner.forEach((k,v)->copy.put(String.valueOf(k),v));
+    return copy;
+  }
+  private static Object wrapEnvelope(Manifest.AccountOp op, Object payload){
+    return op==null||op.responseEnvelope()==null?payload:Map.of(op.responseEnvelope(),payload);
+  }
+  private Map<String,Object> withToken(Manifest.AccountOp op, Map<String,Object> record, String subject){
+    var copy=new LinkedHashMap<String,Object>(record);
+    if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
+    return copy;
+  }
+  /** S26: sign in with the login field and the password. */
+  private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
+    var a=Manifest.ACCOUNT;
+    if(a==null||accountOp==null||accountOp.password()==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!query.isEmpty()||body==null||!new java.util.TreeSet<>(body.keySet()).equals(new java.util.TreeSet<>(List.of(a.login(),accountOp.password()))))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
+       !(body.get(accountOp.password()) instanceof String password)||password.length()>256)
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var rows=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash FROM "+a.table()+
+      " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",
+      new MapSqlParameterSource("login",login));
+    String hash=rows.isEmpty()?null:(String)rows.get(0).get("hash");
+    if(!AccountTokens.verify(password,hash)||rows.isEmpty())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    String id=(String)rows.get(0).get("id");
+    var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+    return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
+  }
+  /** S26: public sign-up creates the account and its credential in one transaction. */
+  private ResponseEntity<Object> accountSignUp(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
+    var a=Manifest.ACCOUNT;
+    if(a==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!query.isEmpty()||body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    String password=AccountTokens.password(body.get(accountOp.password()));
+    if(password==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have 8 to 256 characters");
+    var fields=new LinkedHashMap<String,Object>(body);
+    fields.remove(accountOp.password());
+    var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+    Map<String,Object> record=create(entity,op,fields,null,null,false);
+    String id=String.valueOf(record.get(entity.identity()));
+    jdbc.update("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES (:id,:hash)",
+      new MapSqlParameterSource("id",id).addValue("hash",AccountTokens.hash(password)));
+    return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
   }
 
   private Map<String,Object> projectRead(Manifest.ReadResponse mapping,Object value){
@@ -998,6 +1068,10 @@ public class DomainRuntime {
   private Map<String,Object> row(Manifest.Entity e, String id) {
     return row(e,id,null);
   }
+  /** Rows only their owner may read (S26: an owner scope "writes" keeps reads open). */
+  private static boolean privateOwner(Manifest.Entity e) {
+    return e.ownerField()!=null&&!Manifest.OWNER_SHARED_READS.contains(e.name());
+  }
   private String visibility(Manifest.Entity e,boolean reviewer) {
     var review=Manifest.REVIEWS.get(e.name());
     return "("+e.ownerColumn()+"=:owner"+(reviewer&&review!=null?" OR "+review.column()+"=:owner":"")+")";
@@ -1007,13 +1081,13 @@ public class DomainRuntime {
   }
   private Map<String,Object> row(Manifest.Entity e, String id, String subject,boolean reviewer) {
     if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-    if(e.ownerField()!=null && subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(privateOwner(e) && subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     try {
       String tenant=currentTenant(e);
-      String condition=(e.ownerField()==null?"":" AND "+visibility(e,reviewer))+
+      String condition=(!privateOwner(e)?"":" AND "+visibility(e,reviewer))+
         (tenant==null?"":" AND "+scopeColumn(e)+"=:tenant");
       var args=new MapSqlParameterSource().addValue("key",id);
-      if(e.ownerField()!=null)args.addValue("owner",subject);
+      if(privateOwner(e))args.addValue("owner",subject);
       if(tenant!=null)args.addValue("tenant",tenant);
       String read=Manifest.CONTEXTUAL_READS.get(e.name());
       if(read!=null){
@@ -1311,7 +1385,7 @@ public class DomainRuntime {
         body.put(plan.chargeTotalField(),total.toPlainString());
       }
     }
-    String subject=user.getName();
+    String subject=user==null?null:user.getName();
     if(e.ownerField()!=null){
       if(body==null||body.containsKey(e.ownerField()))
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Owner field cannot be supplied");
@@ -1598,14 +1672,14 @@ public class DomainRuntime {
     if (limit < op.limitMin() || limit > op.limitMax() || offset < 0 || offset > op.offsetMax())
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     var args=new MapSqlParameterSource().addValue("limit",limit).addValue("offset",offset);
-    if(e.ownerField()!=null){
+    if(privateOwner(e)){
       if(subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       args.addValue("owner",subject);
     }
     String tenant=currentTenant(e);
     if(tenant!=null)args.addValue("tenant",tenant);
-    String predicate=(e.ownerField()==null?"":" WHERE "+visibility(e,reviewer))+
-      (tenant==null?"":(e.ownerField()==null?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
+    String predicate=(!privateOwner(e)?"":" WHERE "+visibility(e,reviewer))+
+      (tenant==null?"":(!privateOwner(e)?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
     String read=Manifest.CONTEXTUAL_READS.get(e.name());
     if(read!=null){
       if(subject==null||tenant==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -1819,7 +1893,10 @@ public class DomainRuntime {
       throw ex;
     }
     if(changed==0){
-      row(e,id,subject);
+      var current=row(e,id,subject);
+      // Someone else's row (readable under an owner scope "writes") is not found for writing.
+      if(e.ownerField()!=null&&!java.util.Objects.equals(current.get(e.ownerField()),subject))
+        throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Stale expected value");
     }
     if(versionedParent!=null)incrementDocumentVersion(versionedParent,versionedParentId);
@@ -1950,7 +2027,10 @@ public class DomainRuntime {
         throw new IllegalStateException("Nonversioned audited delete is unsupported");
       int affected;
       try{
-        affected=jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id));
+        // An owned row is deleted only by its owner (S26); others see 404.
+        if(e.ownerField()!=null&&actor==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id)):
+          jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));
       }catch(DataIntegrityViolationException ex){
         if(constraintSqlState(ex,"23503"))
           throw new ResponseStatusException(HttpStatus.CONFLICT,"Referenced by another resource");

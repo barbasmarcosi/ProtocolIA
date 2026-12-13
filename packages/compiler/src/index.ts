@@ -27,7 +27,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -72,7 +72,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
   return {
     name: prop.name, type: parsed.type, required: !prop.optional,
     ...(metadata(p,"assignedReviewer",prop)?{assignedReviewer:true as const}:{}),
-    ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true}:{}),
+    ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true,...(metadata(p,"ownerIdentity",prop)?.scope!==undefined?{ownerScope:String(metadata(p,"ownerIdentity",prop)?.scope) as "writes"}:{})}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
     ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
@@ -474,6 +474,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
       ...(metadata(p,"view",m)?.label !== undefined ? {view:String(metadata(p,"view",m)?.label)} : {}),
+      ...(metadata(p,"account",m)?{account:{login:String(metadata(p,"account",m)!.login),
+        capabilities:String(metadata(p,"account",m)!.capabilities).split(",").map(v=>v.trim()).filter(Boolean).sort(),
+        scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token"}}:{}),
       ...(alert ? {overdueAlert:{
         dueField:String(alert.dueField),stateField:String(alert.stateField),
         terminalState:String(alert.terminalState),recipientField:String(alert.recipientField),
@@ -528,7 +531,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (!supported.includes(kind) || !entity) {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
-    if (cap.name === "public" && !["get","listPage","auditPage","health"].includes(kind)) {
+    const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -739,6 +743,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
         capability:cap.name,statuses});continue;
     }
     // A keyed protected projection read, distinct from the entity's own GET.
+    // S26: sign in with the account's login field and password, and read the
+    // signed-in account. Both answer with the account row (and a new token).
+    if(kind==="login"||kind==="currentAccount"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const login=kind==="login";
+      const bad=diagnostics.length>0||!entity.account||http.path.includes("{")||http.parameters.parameters.length>0||
+        (login?http.verb!=="post"||http.parameters.body?.bodyKind!=="single"||cap.name!=="public"||![200,400,401].every(x=>statuses.includes(x)):
+          http.verb!=="get"||http.parameters.body!==undefined||!entity.account.capabilities.includes(cap.name)||![200,401].every(x=>statuses.includes(x)));
+      if(bad){reject("invalid-account-operation",op.name+(login?" requires a public POST with a login body and 200/400/401":" requires a GET without parameters, one of the account capabilities and 200/401"),op);continue;}
+      operations.push({name:op.name,entity:entity.name,method:login?"POST":"GET",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
     if(kind==="view"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
@@ -2808,7 +2824,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         ![200,400,401,403,404].every(status=>o.statuses.includes(status))||
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
-    if(entityOps.some(o=>!["create","get","listPage","patchFields"].includes(o.behavior.kind)&&
+    // S26: with owner scope "writes" the owner may also delete the row.
+    if(entityOps.some(o=>!["create","get","listPage","patchFields",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
       !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||
       ["create","get","listPage"].some(k=>entityOps.filter(o=>o.behavior.kind===k).length!==1)||
       patches.length>1||invalidPatch)
@@ -3094,6 +3111,53 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   try{compoundReferenceSql({entities,operations});}
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
+  // S26: account credentials, issued tokens and one-property body envelopes.
+  {
+    for(const e of entities)for(const f of e.fields)if(f.ownerScope!==undefined&&(f.ownerScope!=="writes"||!f.ownerManaged))
+      reject("invalid-owner-scope",e.name+"."+f.name+" @ownerIdentity scope must be \"writes\"",models.find(m=>m.name===e.name)??models[0]);
+    const accounts=entities.filter(e=>e.account);
+    for(const e of accounts){
+      const a=e.account!,login=e.fields.find(f=>f.name===a.login);
+      if(accounts.length>1||!login||login.type!=="string"||!login.required||login.nullable||!login.unique||login.ownerManaged||
+         !a.capabilities.length||a.capabilities.length>32||new Set(a.capabilities).size!==a.capabilities.length||
+         a.capabilities.some(c=>!/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(c)||c==="public"||/\.(tenant|checked)$/.test(c))||!["Bearer","Token"].includes(a.scheme))
+        reject("invalid-account",e.name+" @account requires one entity, a unique required string login field, 1–32 grant names and Bearer or Token",models.find(m=>m.name===e.name)??models[0]);
+    }
+    const modelOf=(t:Type|undefined):Model|undefined=>t?.kind==="Model"&&!t.indexer?t:undefined;
+    for(const o of operations){
+      const source=sourceOperations.get(o.name);
+      if(!source)continue;
+      const req=metadata(p,"requestEnvelope",source),res=metadata(p,"responseEnvelope",source),tok=metadata(p,"issueToken",source);
+      const [http]=getHttpOperation(p,source);
+      const unwrap=(m:Model|undefined,name:unknown)=>{
+        if(name===undefined)return m;
+        const only=m&&m.properties.size===1?m.properties.get(String(name)):undefined;
+        return only&&!only.optional?modelOf(only.type):undefined;
+      };
+      const ok=(v:unknown)=>v===undefined||typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
+      const body=unwrap(modelOf(http.parameters.body?.type),req?.name);
+      const success=http.responses.find(r=>r.statusCodes===200||r.statusCodes===201)?.responses[0]?.body?.type;
+      const result=unwrap(modelOf(success),res?.name);
+      const passwords=body?[...body.properties.values()].filter(x=>metadata(p,"password",x)):[];
+      const account=entities.find(e=>e.name===o.entity)?.account;
+      const tokenOps=["login","currentAccount"].includes(o.behavior.kind)||o.behavior.kind==="create"&&!!account;
+      const problems=[
+        !ok(req?.name)||!ok(res?.name)||!ok(tok?.field),
+        req!==undefined&&(!http.parameters.body||!body),
+        res!==undefined&&!result,
+        passwords.length>1||(passwords.length===1&&(!account||!["create","login"].includes(o.behavior.kind)||passwords[0].optional||typeOfField(passwords[0])?.type!=="string")),
+        (o.behavior.kind==="login"||o.behavior.kind==="create"&&!!account)&&passwords.length!==1,
+        o.behavior.kind==="login"&&(body?.properties.size!==2||!body.properties.has(account?.login??"")),
+        tok!==undefined&&(!tokenOps||!result||typeOfField(result.properties.get(String(tok.field))!)?.type!=="string"),
+        tokenOps&&tok===undefined&&o.behavior.kind!=="currentAccount"
+      ];
+      if(problems.some(Boolean)){reject("invalid-account-operation",o.name+" requires one required string @password on account sign-up or login bodies, @issueToken on a string response field and one-property envelopes",source);continue;}
+      if(passwords.length)o.password=passwords[0].name;
+      if(tok)o.issueToken=String(tok.field);
+      if(req)o.requestEnvelope=String(req.name);
+      if(res)o.responseEnvelope=String(res.name);
+    }
+  }
   // Task menu entries (presentation only) for operations that have a UI form.
   const TASK_KINDS=new Set(["create","listPage","patchFields","patchTogether","transition","delete","reset","view","selectOne",
     "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement"]);
