@@ -52,7 +52,7 @@ export function directReadGrant(ir,e,label){
  const all=ir.operations.filter(o=>o.entity===e.name&&ROW_READS.has(o.behavior?.kind));
  const direct=all.filter(o=>["get","listPage"].includes(o.behavior.kind));
  if(!direct.length||all.some(o=>o.method!=="GET"||!grant(o.capability)||o.capability!==direct[0].capability)||
-    direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collection?.order===undefined))fail(label+" read authority");
+    direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined))fail(label+" read authority");
  return direct[0].capability;
 }
 // Root projection expression over alias s; fields are plain required scalars.
@@ -81,23 +81,26 @@ function childFrom(child,fk,root,paths){
  return " FROM "+ident(child.name)+" t"+joins.join("")+" WHERE t."+ident(fk.name)+" = s."+ident(root.publicIdentity);
 }
 // Reverse FK from child to root bounded by a database maximum.
-function boundedScope(child,root,reference){
+function boundedScope(child,root,reference,unbounded=false){
  const fk=child.fields.find(f=>f.name===reference),rule=child.maxCardinality;
- if(!fk||fk.type!=="string"||!fk.required||fk.nullable||fk.unique!==false||fk.reference?.target!==root.name||fk.reference.onDelete!=="restrict"||
-    !exact(rule,"maximum,scope")||rule.scope!==fk.name||!Number.isInteger(rule.maximum)||rule.maximum<1)fail("relation or cardinality");
- return {fk,maximum:rule.maximum};
+ if(!fk||fk.type!=="string"||!fk.required||fk.nullable||fk.unique!==false||fk.reference?.target!==root.name||fk.reference.onDelete!=="restrict")fail("relation or cardinality");
+ // Without a declared maximum a scope may only be read in explicit "all" mode.
+ if(rule?.scope===fk.name&&exact(rule,"maximum,scope")&&Number.isInteger(rule.maximum)&&rule.maximum>=1)return {fk,maximum:rule.maximum};
+ if(unbounded)return {fk,maximum:undefined};
+ fail("relation or cardinality");
 }
 const grants=(ir,child,paths)=>[...new Set([directReadGrant(ir,child,"child"),...paths.filter(x=>x.target).map(x=>directReadGrant(ir,x.target,"related"))])].sort();
-// Bounded ordered child collection of the root row aliased s.
-export function collectionPart(ir,op,root,bind){
- const m=op.responseMapping,c=m.collection,child=ir.entities.find(e=>e.name===c?.child);
- const keys=["child","fields","name","order","reference",...(c&&Object.hasOwn(c,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
- if(!exact(c,keys)||!exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||
+// One ordered child collection of the root row aliased s: bounded by the
+// child's declared maximum (at most 50) or explicitly unbounded ("all").
+export function collectionPart(ir,op,root,bind,c){
+ const m=op.responseMapping,child=ir.entities.find(e=>e.name===c?.child);
+ const keys=["child","fields","name","order","reference",...(c&&Object.hasOwn(c,"mode")?["mode"]:[]),...(c&&Object.hasOwn(c,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
+ if(!exact(c,keys)||!exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||(c.mode!==undefined&&c.mode!=="all")||
     !safe(c.child)||!safe(c.reference)||!safe(c.order.field)||!child||root===child||!identity(child)||
     !Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||new Set(c.fields).size!==c.fields.length||m.fields.includes(c.name)||
     c.order.field===child.publicIdentity)fail("shape or ordering");
- const {fk,maximum}=boundedScope(child,root,c.reference);
- if(maximum>50)fail("relation or cardinality");
+ const {fk,maximum}=boundedScope(child,root,c.reference,c.mode==="all");
+ if(c.mode==="all"?maximum!==undefined:maximum>50)fail("relation or cardinality");
  const paths=c.fields.map(n=>childPath(ir,child,root,n,fk.name));
  if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("duplicate wire key");
  // The scope reference only repeats the root key.
@@ -107,7 +110,7 @@ export function collectionPart(ir,op,root,bind){
  // Ordering by the scope reference is constant within a root: a misdeclaration.
  if(!order||!leaf(order)||!order.required||order.nullable||order.name===fk.name)fail("shape or ordering");
  assertNeutralScope(ir,[root,child,...paths.filter(x=>x.target).map(x=>x.target)]);
- if(ir.operations.some(o=>o.entity===child.name&&o.responseMapping?.collection!==undefined))fail("child read authority");
+ if(ir.operations.some(o=>o.entity===child.name&&(o.responseMapping?.collections!==undefined||o.responseMapping?.collection!==undefined)))fail("child read authority");
  // The child grant (and each referenced target's) is derived from real reads.
  const reads=grants(ir,child,paths),requiredRead=directReadGrant(ir,child,"child"),related=reads.filter(g=>g!==requiredRead);
  if(!bind&&(c.requiredRead!==requiredRead||JSON.stringify(c.relatedReads??[])!==JSON.stringify(related)))fail("child grant drift");
@@ -116,7 +119,17 @@ export function collectionPart(ir,op,root,bind){
  const sort="t."+ident(order.name)+text+(c.order.direction==="desc"?" DESC":" ASC")+",t."+ident(child.publicIdentity)+' COLLATE "C" ASC';
  const item="jsonb_build_object("+paths.flatMap(x=>[jsonKey(x.key),x.expression]).join(",")+")";
  const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY "+sort+"),'[]'::jsonb)"+childFrom(child,fk,root,paths)+")";
- return {requiredRead,related,reads,name:c.name,nested,edge:{source:child.name,field:fk.name,target:root.name},child:child.name};
+ return {requiredRead,related,reads,name:c.name,nested,maximum,edge:{source:child.name,field:fk.name,target:root.name},child:child.name,
+  index:{entity:child.name,columns:[fk.name,order.name,child.publicIdentity],text:[false,order.type==="string",true]}};
+}
+// Every protected collection of an operation, in IR order (sorted by name).
+export function collectionParts(ir,op,root,bind){
+ const list=op.responseMapping?.collections;
+ if(list===undefined)return [];
+ if(!Array.isArray(list)||list.length<1||list.length>4||new Set(list.map(c=>c?.name)).size!==list.length)fail("collections");
+ const sorted=[...list].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
+ if(sorted.some((c,i)=>c!==list[i]))fail("collection order");
+ return list.map(c=>collectionPart(ir,op,root,bind,c));
 }
 const FUNCTIONS=new Set(["count","countDistinct","sum"]);
 const MAX_SAFE=9007199254740991n;
@@ -126,14 +139,14 @@ export function aggregateParts(ir,op,root,bind){
  const list=op.responseMapping.aggregates;
  if(list===undefined)return [];
  if(!Array.isArray(list)||list.length<1||list.length>8)fail("aggregates");
- const names=new Set([...op.responseMapping.fields,op.responseMapping.collection?.name].filter(Boolean));
+ const names=new Set([...op.responseMapping.fields,...(op.responseMapping.collections??[]).map(c=>c.name)].filter(Boolean));
  return list.map(a=>{
   const keys=["child","function","name","reference",...(a&&Object.hasOwn(a,"field")?["field"]:[]),...(bind?[]:["requiredReads"])].sort().join(",");
   const child=ir.entities.find(e=>e.name===a?.child);
   if(!exact(a,keys)||!safe(a.name)||names.has(a.name)||!FUNCTIONS.has(a.function)||!safe(a.child)||!safe(a.reference)||!child||child===root||
      (a.function==="count")!==(a.field===undefined))fail("aggregate "+a?.name);
   names.add(a.name);
-  const {fk,maximum}=boundedScope(child,root,a.reference);
+  const {fk,maximum}=boundedScope(child,root,a.reference,a.function!=="sum");
   const path=a.field===undefined?undefined:childPath(ir,child,root,a.field,fk.name);
   assertNeutralScope(ir,[root,child,...(path?.target?[path.target]:[])]);
   const reads=grants(ir,child,path?[path]:[]);
@@ -146,44 +159,43 @@ export function aggregateParts(ir,op,root,bind){
    // A sum through a reference counts each target once per root only when the
    // child declares (scope, reference) unique; otherwise the result is ambiguous.
    if(path.ref&&!(child.uniqueTogether?.length===2&&child.uniqueTogether.includes(fk.name)&&child.uniqueTogether.includes(path.ref.name)))fail("sum through a non-unique reference");
+   if(maximum===undefined)fail("sum over a scope without a declared maximum");
    if(path.field.type==="int32"){
     const bound=BigInt(maximum)*BigInt(Math.max(Math.abs(path.field.min??2147483648),Math.abs(path.field.max??2147483647)));
     if(bound>MAX_SAFE)fail("integer sum may exceed the exact JSON range");
     sql="(SELECT COALESCE(SUM("+path.expression+"),0)::bigint"+from+")";wire="integer";
    }else fail("sum of "+path.field.type);
   }
-  return {name:a.name,sql,wire,reads};
+  return {name:a.name,sql,wire,reads,index:{entity:child.name,columns:[fk.name],text:[false]}};
  });
 }
-// Envelope expression: root projection, plus the collection when declared.
+// Envelope expression: root projection, collections and aggregates.
 export function envelopeExpression(ir,op,bind){
- const withCollection=op.responseMapping?.collection!==undefined,withAggregates=op.responseMapping?.aggregates!==undefined;
- const {root,envelope,expression}=rootProjection(ir,op,[...(withCollection?["collection"]:[]),...(withAggregates?["aggregates"]:[])]);
- const part=withCollection?collectionPart(ir,op,root,bind):undefined;
+ const m=op.responseMapping;
+ const {root,envelope,expression}=rootProjection(ir,op,[...(m?.collections!==undefined?["collections"]:[]),...(m?.aggregates!==undefined?["aggregates"]:[])]);
+ const parts=collectionParts(ir,op,root,bind);
  const aggregates=aggregateParts(ir,op,root,bind);
- const extra=[...(part?[jsonKey(part.name),part.nested]:[]),...aggregates.flatMap(a=>[jsonKey(a.name),a.sql])];
+ const extra=[...parts.flatMap(p=>[jsonKey(p.name),p.nested]),...aggregates.flatMap(a=>[jsonKey(a.name),a.sql])];
  const body=extra.length?expression+" || jsonb_build_object("+extra.join(",")+")":expression;
  // Every grant the response depends on, checked before any SQL.
- const reads=[...new Set([...(part?.reads??[]),...aggregates.flatMap(a=>a.reads)])].sort();
- return {root,part,aggregates,reads,sql:"jsonb_build_object("+jsonKey(envelope)+","+body+")"};
+ const reads=[...new Set([...parts.flatMap(p=>p.reads),...aggregates.flatMap(a=>a.reads)])].sort();
+ return {root,parts,aggregates,reads,sql:"jsonb_build_object("+jsonKey(envelope)+","+body+")"};
 }
 function profile(ir,op,bind){
- const {root,part,aggregates,reads,sql:envelope}=envelopeExpression(ir,op,bind);
- if(!part&&!aggregates.length)fail("shape or ordering");
+ const {root,parts,aggregates,reads,sql:envelope}=envelopeExpression(ir,op,bind);
+ if(!parts.length&&!aggregates.length)fail("shape or ordering");
  if(op.method!=="GET"||op.behavior?.kind!=="get"||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
     ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||!op.path?.endsWith("/{"+root.publicIdentity+"}"))fail("keyed protected operation");
  const sql="SELECT "+envelope+"::text AS result FROM "+ident(root.name)+" s WHERE s."+ident(root.publicIdentity)+" = ";
- return {requiredRead:part?.requiredRead,requiredReads:reads,nest:sql+"$1",spring:sql+":key",...(part?{edge:part.edge,child:part.child}:{})};
+ return {requiredReads:reads,nest:sql+"$1",spring:sql+":key",edges:parts.map(p=>p.edge),children:parts.map(p=>p.child)};
 }
 export function protectedCollectionPlans(ir){
  const plans=new Map();
  for(const op of ir.operations){
-  const m=op.responseMapping,c=m?.collection;
-  // A selected root (selectOne) is planned by selected-read.mjs; public
-  // collections without an order keep the S13 public profile.
-  if(op.behavior?.kind==="selectOne")continue;
-  if(c===undefined&&m?.aggregates===undefined)continue;
-  if(c!==undefined&&m.aggregates===undefined&&op.capability==="public"&&!Object.hasOwn(c??{},"order")&&!Object.hasOwn(c??{},"requiredRead"))continue;
+  const m=op.responseMapping;
+  // A selected root (selectOne) is planned by selected-read.mjs; a public
+  // collection keeps the S13 public profile.
+  if(op.behavior?.kind==="selectOne"||(m?.collections===undefined&&m?.aggregates===undefined))continue;
   if(plans.has(op.name))fail("duplicate operation");
   plans.set(op.name,profile(ir,op,false));
  }
@@ -192,13 +204,13 @@ export function protectedCollectionPlans(ir){
 // The compiler derives every grant; contracts never supply an authority string.
 export function bindProtectedCollections(ir){
  for(const op of ir.operations){
-  const m=op.responseMapping,c=m?.collection;
-  if(c?.order===undefined&&m?.aggregates===undefined)continue;
+  const m=op.responseMapping;
+  if(m?.collections===undefined&&m?.aggregates===undefined)continue;
   const root=ir.entities.find(e=>e.name===op.entity);
   if(!root)fail("root projection");
-  if(c?.order!==undefined){
+  for(const c of m.collections??[]){
    delete c.relatedReads;
-   const part=collectionPart(ir,op,root,true);
+   const part=collectionPart(ir,op,root,true,c);
    c.requiredRead=part.requiredRead;
    if(part.related.length)c.relatedReads=part.related;
   }
@@ -208,4 +220,23 @@ export function bindProtectedCollections(ir){
   }
  }
  return protectedCollectionPlans(ir);
+}
+// Indexes for every protected child scope: (scope, order, identity) for
+// collections, (scope) for aggregate-only scopes. Deterministic names.
+export function collectionIndexes(ir){
+ const specs=new Map();
+ for(const op of ir.operations){
+  const m=op.responseMapping;
+  if(op.capability==="public"||(m?.collections===undefined&&m?.aggregates===undefined))continue;
+  const root=ir.entities.find(e=>e.name===op.entity);
+  for(const x of [...collectionParts(ir,op,root,false),...aggregateParts(ir,op,root,false)]){
+   const key=x.index.entity+":"+x.index.columns.join(",")+":"+x.index.text.join(",");
+   if(!specs.has(key))specs.set(key,x.index);
+  }
+ }
+ const covered=[...specs.values()];
+ // An aggregate scope already led by a collection index needs no other index.
+ const needed=covered.filter(i=>!(i.columns.length===1&&covered.some(o=>o!==i&&o.entity===i.entity&&o.columns[0]===i.columns[0])));
+ return needed.sort((a,b)=>{const x=a.entity+a.columns.join(),y=b.entity+b.columns.join();return x<y?-1:x>y?1:0;})
+  .map((i,n)=>"CREATE INDEX pia_scope_"+n+" ON "+ident(i.entity)+" ("+i.columns.map((c,k)=>ident(c)+(i.text[k]?' COLLATE "C"':"")).join(",")+");");
 }

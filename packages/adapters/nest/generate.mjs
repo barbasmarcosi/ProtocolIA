@@ -1,5 +1,6 @@
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
+import {collectionIndexes} from "../protected-collection.mjs";
 import {createIntegerBounds} from "../create-integer-bounds.mjs";
 import {compileExactTableOperations} from "../exact-table.mjs";
 import {atomicCommandComposition} from "../atomic-command.mjs";
@@ -575,7 +576,7 @@ export function generate(ir,spec,out){
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   schema.push(...clockUpdateSql(ir));
-  schema.push(...intervals,...compoundReferences,...cardinalities,...versioningSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
+  schema.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const parent=entities.get(f.reference.target);

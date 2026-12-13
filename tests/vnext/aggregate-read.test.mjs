@@ -24,7 +24,7 @@ function example(){
   statuses:kind==="get"?[200,400,401,403,404]:kind==="create"?[201,400,401,403,409]:[200,400,401,403]})));
  operations.push({name:"health",entity:"Plan",method:"GET",path:"/health",capability:"public",behavior:{kind:"health"},statuses:[200]});
  operations[0].responseMapping={envelope:"plan",fields:["code","title"],
-  collection:{name:"courses",child:"Seat",reference:"planCode",fields:["courseCode.credits","courseCode.room"],order:{field:"slot",direction:"asc"}},
+  collections:[{name:"courses",child:"Seat",reference:"planCode",fields:["courseCode.credits","courseCode.room"],order:{field:"slot",direction:"asc"}}],
   aggregates:[{name:"credits",function:"sum",child:"Seat",reference:"planCode",field:"courseCode.credits"},
    {name:"events",function:"count",child:"Event",reference:"planCode"},
    {name:"teachers",function:"countDistinct",child:"Seat",reference:"planCode",field:"courseCode.teacher"}]};
@@ -36,8 +36,8 @@ const m=ir=>ir.operations[0].responseMapping;
 
 test("binds every grant and plans independent subqueries without joining relations",()=>{
  const ir=example(),plan=protectedCollectionPlans(ir).get("Planget");
- assert.equal(m(ir).collection.requiredRead,"seat.read");
- assert.deepEqual(m(ir).collection.relatedReads,["course.read"]);
+ assert.equal(m(ir).collections[0].requiredRead,"seat.read");
+ assert.deepEqual(m(ir).collections[0].relatedReads,["course.read"]);
  assert.deepEqual(m(ir).aggregates.map(a=>a.requiredReads),[["course.read","seat.read"],["event.read"],["course.read","seat.read"]]);
  assert.deepEqual(plan.requiredReads,["course.read","event.read","seat.read"]);
  assert.match(plan.nest,/'credits',\(SELECT COALESCE\(SUM\("g_course_code"\."credits"\),0\)::bigint FROM "seat" t JOIN "course" "g_course_code" ON "g_course_code"\."code" = t\."course_code" WHERE t\."plan_code" = s\."code"\)/);
@@ -61,9 +61,9 @@ test("rejects ambiguous sums, unsafe paths, drift and hidden visibility",()=>{
   i=>m(i).aggregates[0].field="planCode.title",
   i=>m(i).aggregates[0].field="courseCode.credits.more",
   i=>m(i).aggregates[0].requiredReads=["seat.read"],
-  i=>m(i).collection.relatedReads=[],
-  i=>m(i).collection.fields.push("planCode"),
-  i=>m(i).collection.fields.push("courseCode.room"),
+  i=>m(i).collections[0].relatedReads=[],
+  i=>m(i).collections[0].fields.push("planCode"),
+  i=>m(i).collections[0].fields.push("courseCode.room"),
   i=>i.entities[1].fields.push(text("secret",{readCapability:"course.secret"})),
   i=>i.entities[1].fields.push(text("owner",{ownerManaged:true})),
   i=>{i.entities[1].fields[1].max=2147483647;i.entities[2].maxCardinality.maximum=1000000;i.entities[2].maxCardinality.maximum=5000000;},

@@ -33,7 +33,7 @@ function plan(ir,op){
  assertNeutralScope(ir,[root]);
  // Selecting exposes root rows: it must use the grant of the root's real reads.
  if(op.capability!==directReadGrant(ir,root,"root"))fail("root grant");
- const {part,reads,sql:envelope}=envelopeExpression(ir,op,false);
+ const {parts,reads,sql:envelope}=envelopeExpression(ir,op,false);
  const text=order.type==="string"?' COLLATE "C"':"";
  const window="ORDER BY s."+ident(order.name)+text+(sel.order.direction==="desc"?" DESC":" ASC")+",s."+ident(root.publicIdentity)+' COLLATE "C" ASC';
  const where=(placeholder)=>sel.criteria.map((c,i)=>"s."+ident(c.field)+" = "+placeholder(c,i)).join(" AND ");
@@ -41,7 +41,7 @@ function plan(ir,op){
  const build=placeholder=>"WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
   ident(root.name)+" s WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
  return {parameters,position:sel.position,requiredReads:reads,
-  nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),...(part?{edge:part.edge,child:part.child}:{})};
+  nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),edges:parts.map(p=>p.edge)};
 }
 export function selectedReadPlans(ir){
  const plans=new Map();

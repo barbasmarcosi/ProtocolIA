@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindProtectedCollections,protectedCollectionPlans} from "../../packages/adapters/protected-collection.mjs";
+import {bindProtectedCollections,protectedCollectionPlans,collectionIndexes} from "../../packages/adapters/protected-collection.mjs";
 import {relatedReadPlans,assertReadResponseMappings} from "../../packages/adapters/read-response.mjs";
 import {cardinalitySql} from "../../packages/adapters/cardinality.mjs";
 import {validateIr} from "../../scripts/research/project-passport.mjs";
@@ -15,11 +15,11 @@ function example(){
  path:"/api/"+e.name.toLowerCase()+(kind==="get"?"/{code}":""),capability:e.name.toLowerCase()+(kind==="create"?".write":".read"),behavior:{kind},
  statuses:kind==="get"?[200,400,401,403,404]:kind==="create"?[201,400,401,403,409]:[200,400,401,403]})));
  operations.push({name:"health",entity:"Header",method:"GET",path:"/health",capability:"public",behavior:{kind:"health"},statuses:[200]});
- operations[0].responseMapping={envelope:"header",fields:["code","title"],collection:{name:"details",child:"Detail",reference:"headerCode",fields:["code","rank"],order:{field:"rank",direction:"asc"}}};
+ operations[0].responseMapping={envelope:"header",fields:["code","title"],collections:[{name:"details",child:"Detail",reference:"headerCode",fields:["code","rank"],order:{field:"rank",direction:"asc"}}]};
  return {irVersion:"vnext-a0.1",namespace:"Test",entities,operations};
 }
 const bind=()=>{const ir=example();bindProtectedCollections(ir);return ir;};
-const mapping=i=>i.operations[0].responseMapping.collection;
+const mapping=i=>i.operations[0].responseMapping.collections[0];
 const schema=(properties)=>({type:"object",properties,required:Object.keys(properties)});
 const str={type:"string"},int={type:"integer",format:"int32"};
 function api(){
@@ -27,7 +27,7 @@ function api(){
 }
 test("binds actual child grant, one SQL statement, deterministic order, empty array and exact projection",()=>{
  const ir=bind(),plan=protectedCollectionPlans(ir).get("Headerget");
- assert.equal(mapping(ir).requiredRead,"detail.read");assert.equal(plan.requiredRead,"detail.read");
+ assert.equal(mapping(ir).requiredRead,"detail.read");assert.deepEqual(plan.requiredReads,["detail.read"]);
  assert.match(plan.nest,/ORDER BY t\."rank" ASC,t\."code" COLLATE "C" ASC/);
  assert.match(plan.nest,/WHERE t\."header_code" = s\."code"/);
  assert.match(plan.nest,/'\[\]'::jsonb/);
@@ -93,13 +93,13 @@ function composed(){
 test("composes with other entities, references and protected queries",()=>{
  const ir=composed();bindProtectedCollections(ir);
  const plan=protectedCollectionPlans(ir).get("Headerget");
- assert.equal(plan.requiredRead,"detail.read");
+ assert.deepEqual(plan.requiredReads,["detail.read"]);
  assert.match(plan.nest,/WHERE t\."header_code" = s\."code"/);
  // One grant may legitimately cover root and child rows.
  const same=example();same.operations[3].capability=same.operations[4].capability="header.read";
  bindProtectedCollections(same);assert.equal(mapping(same).requiredRead,"header.read");
  // Text order is byte order, independent of the database locale.
- const text=example();text.operations[0].responseMapping.collection={...mapping(text),fields:["code","privateNote"],order:{field:"privateNote",direction:"desc"}};
+ const text=example();text.operations[0].responseMapping.collections=[{...mapping(text),fields:["code","privateNote"],order:{field:"privateNote",direction:"desc"}}];
  bindProtectedCollections(text);
  assert.match(protectedCollectionPlans(text).get("Headerget").nest,/ORDER BY t\."private_note" COLLATE "C" DESC,t\."code" COLLATE "C" ASC/);
 });
@@ -113,13 +113,13 @@ test("rejects inherited, tenant and contextual visibility around the collection"
   i=>i.operations.find(o=>o.name==="Detailcreate").capability="detail.write.tenant",
   i=>i.operations.push({name:"cmd",entity:"Customer",method:"POST",path:"/api/cmd",capability:"cmd.run",behavior:{kind:"atomicCommand",atomicCommand:{}},statuses:[200]}),
   i=>i.operations.find(o=>o.name==="searchDetail").capability="search.read",
-  i=>i.operations.find(o=>o.name==="searchDetail").responseMapping.collection={...mapping(i)}
+  i=>i.operations.find(o=>o.name==="searchDetail").responseMapping.collections=[{...mapping(i)}]
  ]){
   const ir=composed();bindProtectedCollections(ir);mutate(ir);
   assert.throws(()=>protectedCollectionPlans(ir),/Unsupported protected collection/);
  }
 });
 test("indexes the child scope in the declared collection order",()=>{
- const ir=bind(),ddl=cardinalitySql(ir).filter(s=>s.startsWith("CREATE INDEX"));
- assert.ok(ddl.some(s=>/ON "detail" \("header_code","rank","code" COLLATE "C"\);$/.test(s)),ddl.join("\n"));
+ const ir=bind(),ddl=collectionIndexes(ir);
+ assert.deepEqual(ddl,['CREATE INDEX pia_scope_0 ON "detail" ("header_code","rank","code" COLLATE "C");']);
 });

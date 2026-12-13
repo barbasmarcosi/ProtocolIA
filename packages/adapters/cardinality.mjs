@@ -88,15 +88,6 @@ export function cardinalitySql(ir){
    "ELSE UPDATE public."+table+" SET used=used-1 WHERE scope_key="+key("OLD")+" AND used>0; IF NOT FOUND THEN RAISE EXCEPTION 'Cardinality counter missing'; END IF; RETURN OLD; END IF; END; $pia$;");
   sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
   if(publicCollection&&rule.scope!==undefined)sql.push("CREATE INDEX "+table+"_scope_identity ON "+q(e.name)+" ("+q(rule.scope)+","+q(e.publicIdentity)+");");
-  // A protected keyed collection reads one scope in declared order; an index
-  // matching its ORDER BY avoids scanning the whole child table per request.
-  const ordered=[...new Set(ops.filter(o=>o.capability!=="public"&&o.responseMapping?.collection?.child===e.name&&
-    o.responseMapping.collection.reference===rule.scope&&o.responseMapping.collection.order!==undefined).map(o=>o.responseMapping.collection.order.field))].sort();
-  for(const [k,field] of ordered.entries()){
-   const f=e.fields.find(x=>x.name===field);
-   if(!f||!["string","int32"].includes(f.type))throw Error("Unsupported protected collection order index");
-   sql.push("CREATE INDEX "+table+"_order_"+k+" ON "+q(e.name)+" ("+q(rule.scope)+","+q(field)+(f.type==="string"?' COLLATE "C"':"")+","+q(e.publicIdentity)+' COLLATE "C");');
-  }
   const condition=[...new Set([e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope]),...(publicCollection?e.uniqueTogether??[]:[])])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
   sql.push("CREATE FUNCTION public."+guard+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality source cannot be truncated'; END IF; IF "+condition+" THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality identity and scope are immutable'; END IF; RETURN NEW; END; $pia$;");
   sql.push("CREATE TRIGGER "+guard+" BEFORE UPDATE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+guard+"();");

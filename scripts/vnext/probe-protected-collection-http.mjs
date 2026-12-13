@@ -13,7 +13,7 @@ const metadata = JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf
 assert.equal(metadata.target,process.argv[3]);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
 assert.equal(ir.namespace,'RelatedLookup');
-assert.equal(ir.operations.filter(o=>o.responseMapping?.collection?.requiredRead==='lines.read'&&o.capability==='parents.read').length,1);
+assert.equal(ir.operations.filter(o=>o.responseMapping?.collections?.[0]?.requiredRead==='lines.read'&&o.capability==='parents.read').length,1);
 const event=ir.entities.some(e=>e.name==='Event');
 const [field,key,sort,envelope,collection,parentTable,childTable]=event?['title','scheduleCode','startMinute','schedule','events','schedule','event']:['customer','orderCode','lineNumber','order','lines','order_record','order_line'];
 const project = 'pia_review_' + randomBytes(8).toString('hex');
