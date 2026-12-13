@@ -1,5 +1,7 @@
 # ProtocolIA
 
+> [Roadmap de generalización · S21–S32](docs/vnext/GENERALIZACION.md) · Estado de los cinco sistemas, próximas entregas y criterios de aceptación tras S20.
+
 **Contracts before code. Evidence before claims. Intelligence only where it is needed.**
 
 ProtocolIA is a provider-independent research and engineering project for compiling typed software contracts into deterministic artifacts, and into narrowly constrained, auditable local action plans (v0.4). A separate experimental read-only Docker tool is supported only via a trusted host; arbitrary privileged/external agent tools remain unsupported. It is **not** a general-purpose programming language, a replacement for LLMs, or an autonomous coding agent.
