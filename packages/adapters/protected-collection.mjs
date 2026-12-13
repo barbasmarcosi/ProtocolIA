@@ -195,7 +195,7 @@ function profile(ir,op,bind){
  const {root,parts,aggregates,reads,sql:envelope}=envelopeExpression(ir,op,bind);
  if(!parts.length&&!aggregates.length)fail("shape or ordering");
  if(op.method!=="GET"||!["get","view"].includes(op.behavior?.kind)||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
-    ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||!op.path?.endsWith("/{"+root.publicIdentity+"}"))fail("keyed protected operation");
+    ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||typeof op.path!=="string"||[...op.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join(",")!==root.publicIdentity)fail("keyed protected operation");
  const sql="SELECT "+envelope+"::text AS result FROM "+ident(root.name)+" s WHERE s."+ident(root.publicIdentity)+" = ";
  return {requiredReads:reads,nest:sql+"$1",spring:sql+":key",edges:parts.map(p=>p.edge),children:parts.map(p=>p.child)};
 }
