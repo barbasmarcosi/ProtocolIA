@@ -8,6 +8,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
+import { selectedReadPlans } from '../../packages/adapters/selected-read.mjs';
 
 if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-selected-read-http.mjs GENERATED_APP TARGET');
 const root=resolve(process.argv[2]);
@@ -144,6 +145,15 @@ try{
     // A later opening time changes the selection.
     await create('work-orders',{ref:'W-new',machineSerial:'M1',openedAt:t(4),summary:'new'});
     assert.equal((await latest('M1')).work.ref,'W-new');
+  }
+  // Plan check, not an oracle: with sequential scans disabled the generated
+  // selection must be able to use its index (same collations as the query).
+  for(const [name,plan] of selectedReadPlans(ir)){
+    const literal=plan.parameters.map(p=>p.type==='int32'?'1':"'x'");
+    const statement=plan.nest.replace(/\$([0-9]+)/g,(_,n)=>literal[Number(n)-1]);
+    const r=spawnSync('docker',compose('exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c','SET enable_seqscan=off; EXPLAIN '+statement),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000});
+    assert.equal(r.status,0,'EXPLAIN failed '+name);
+    assert.match(r.stdout,/pia_selection_[0-9]+/,name+' cannot use its selection index\n'+r.stdout);
   }
   // Restart the application only; selections read the same persisted state.
   docker('up','--detach','--force-recreate','app');await ready(base);
