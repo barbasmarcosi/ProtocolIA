@@ -101,3 +101,21 @@ test("a nested selected row and its collection share the selection's statement",
   assert.ok(program.diagnostics.some(d=>d.severity==="error"&&d.code?.startsWith("protocolia-")),program.diagnostics.map(d=>d.code).join(","));
  }
 });
+
+test("timestamps and decimals are projected in canonical text forms; nested rows may aggregate",async()=>{
+ const {ir}=await load("examples/vnext/view-expense-report");
+ const sql=protectedCollectionPlans(ir).get("reportView").nest;
+ assert.match(sql,/'filedAt',to_char\(s\."filed_at" AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS\.MS"Z"'\)/);
+ assert.match(sql,/'allowance',\(s\."allowance"\)::text/);
+ assert.match(sql,/'spentAt',to_char\(t\."spent_at" AT TIME ZONE 'UTC'/);
+ assert.match(sql,/'largest',\(SELECT jsonb_build_object\('position',n\."position",'amount',\(n\."amount"\)::text,'label',"n_g_category_code"\."label"\) FROM "expense" n JOIN "category" "n_g_category_code"/);
+ assert.match(sql,/ORDER BY n\."amount" DESC,n\."code" COLLATE "C" ASC LIMIT 1\)/);
+ const status=selectedReadPlans((await load("examples/vnext/selected-customer-orders")).ir).get("orderStatus");
+ assert.match(status.nest,/'lineCount',\(SELECT count\(\*\)::integer FROM "order_line" t WHERE t\."order_code" = n\."code"\)/);
+ // A plain protected GET (not planned by the projection profile) cannot publish a decimal root field.
+ const source=readFileSync("examples/vnext/view-expense-report/contracts/main.tsp","utf8");
+ const from='@route("/api/reports/{code}") @get @behavior("get","Report") @capability("reports.read")';
+ assert.equal(source.split(from).length,2);
+ const {ir:bad}=await load(undefined,source.replace(from,from.replace('@capability','@readResponse("report","code,allowance") @capability')));
+ assert.equal(bad,undefined);
+});
