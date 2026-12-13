@@ -119,3 +119,7 @@ test("rejects inherited, tenant and contextual visibility around the collection"
   assert.throws(()=>protectedCollectionPlans(ir),/Unsupported protected collection/);
  }
 });
+test("indexes the child scope in the declared collection order",()=>{
+ const ir=bind(),ddl=cardinalitySql(ir).filter(s=>s.startsWith("CREATE INDEX"));
+ assert.ok(ddl.some(s=>/ON "detail" \("header_code","rank","code" COLLATE "C"\);$/.test(s)),ddl.join("\n"));
+});
