@@ -646,7 +646,10 @@ export function generate(ir, openapi, outDir) {
   copy("pom.xml","pom.xml");
   copy("src/main/resources/application.properties","application.properties");
   copy("src/main/resources/db/migration/V2__protocolia_bff_http_session.sql","BffHttpSessionSchema.sql");
-  const apiOnlyResources=entities.filter(entity=>ops.some(op=>(op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name)).map(entity=>entity.name);
+  // Views and selections carry their own response shape and renderer, so they
+  // do not hide the entity's ordinary screens (S29); mapped reads still do.
+  const ownResponseShape=new Set(["view","selectOne"]);
+  const apiOnlyResources=entities.filter(entity=>ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -678,12 +681,14 @@ export function generate(ir, openapi, outDir) {
     ]))
   };
   });
+  const uiTasks=ir.operations.filter(o=>o.uiTask).map(o=>({name:o.name,label:o.uiTask.label,order:o.uiTask.order,entity:o.entity,kind:o.behavior.kind,capability:o.capability,method:o.method,path:o.path,behavior:o.behavior,...(o.precondition?{precondition:o.precondition}:{})}))
+    .sort((a,b)=>a.order-b.order||(a.label<b.label?-1:a.label>b.label?1:0));
   write("src/main/resources/static/protocolia-ui.json",JSON.stringify({
-    ...resources[0], resources,...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
+    ...resources[0], resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",
-    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/style.css"
+    "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"
   ]) copy("web/"+file,"web/"+file);
   for(const file of ["Dockerfile","compose.yaml",".env.example",".dockerignore"])
     copy(file,file);

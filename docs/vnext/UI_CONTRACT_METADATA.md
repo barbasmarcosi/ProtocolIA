@@ -98,3 +98,53 @@ Los hints solo afectan presentación; NestJS, Spring Boot, PostgreSQL, OpenAPI, 
 `@forbidWhen("quality", "ready")` en un campo de texto opcional indica que **debe omitirse** cuando un enum hermano tenga el valor indicado. La restricción es de dominio, no una pista de presentación. El compilador verifica enums y valores declarados, tipo de destino, optionalidad, referencias inseguras y contradicciones con `@requiredWhen`; el IR conserva `forbidWhen: {field,equals}`. NestJS y Spring Boot rechazan un `POST` incompatible con HTTP 400 e `issues: [{field,code:"invalid_combination"}]`; PostgreSQL genera un `CHECK` y React señala el campo antes del envío.
 
 Los PATCH del campo protegido o de su disparador se rechazan en compilación mientras no exista una mutación transaccional que revalide el registro completo. La regla soportada es una comparación de igualdad contra un solo valor de un enum de texto, con destino `string` opcional no nullable; no soporta predicados anidados, condiciones entre entidades ni migraciones automáticas a esquemas ya poblados. OpenAPI conserva el tipo y la estructura del DTO, pero la restricción condicional vive en el IR y la implementación; no se finge que un esquema OpenAPI de propiedades independientes la expresa. [Evidencia empírica](./evidence/B1_3D_FORBIDDEN_COMBINATIONS_20261016.md).
+
+## S29 — Main task menu (`@uiTask`)
+
+`@uiTask(label, order?)` on an operation lists it in the generated UI's main
+menu ("Inicio"). It is presentation only: it adds no operation, route or
+capability, and removing it leaves the IR operations and the OpenAPI paths
+unchanged.
+
+```typespec
+@route("/api/schedules/{code}/reset") @post @behavior("reset","Schedule")
+@resetScope("ScheduledCourse","scheduleCode") @resetField("title","My Schedule")
+@capability("schedules.write")
+@uiTask("Reiniciar horario", 70) op reset(@path code:string):Schedule|Missing|Conflict|Unauthenticated|Forbidden;
+```
+
+The compiler refuses (`invalid-ui-task`) a label that is empty, longer than 80
+characters, contains control characters or `<`/`>`, or repeats another task's
+label ignoring case; an order outside 0–999 (default 100); a `public`
+operation; and kinds that are not user actions on their own (`get`, `health`,
+internal reads). Accepted kinds: `create`, `listPage`, `patchFields`,
+`patchTogether`, `transition`, `delete`, `reset`, `view`, `selectOne`,
+`ownedCollectionDelete`, `ownedCollectionReplace`, `atomicBatchIncrement` and
+`atomicRelatedDecrement`.
+
+Both generators publish the tasks in `protocolia-ui.json` (`tasks`, sorted by
+order then label) with the operation's entity, kind, method, path and
+capability. The UI then:
+
+- shows the menu as the home screen only to users holding each task's
+  capability; the server still authorizes every request (a hidden task is
+  refused with 403);
+- opens the generated screen for the kind (create form, collection dialog, or
+  the list with a banner asking to pick a record for record actions) after
+  reloading the section's data;
+- runs kinds without a screen (`view`, `reset`, `selectOne`, and path-only
+  `delete`/`transition` tasks whose resource has no matching screen) in a
+  generic runner: inputs come from the path parameters (with the entity's
+  records as suggestions) and the declared selection criteria; writes are
+  reviewed before they are sent; the JSON response is rendered as fields and
+  tables;
+- returns to the menu after the task's own operation succeeds, with
+  "label: listo." and the result (for example a purchase's change), and moves
+  focus to the menu heading; cancelling also returns to the menu; a stale
+  selection or an error keeps the user where the problem can be fixed.
+
+Entities whose only reshaped responses are `view` or `selectOne` operations
+keep their ordinary screens; entities with mapped `get` reads remain API-only.
+
+Not covered: nested menus or groups, per-task icons, default filters, a task
+that chains several operations, calendar views.

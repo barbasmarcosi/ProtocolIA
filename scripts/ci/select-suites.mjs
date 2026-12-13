@@ -69,6 +69,11 @@ export function select(paths,{full=false}={}){
   if(/^packages\/adapters\/document-reset\.(mjs|d\.mts)$/.test(p)||p==='tests/vnext/document-reset.test.mjs'){
     mark('semantic');mark('security','full');continue;
   }
+  // S29 task menus: generated UI tasks in a real browser on both targets.
+  if(/^examples\/vnext\/(coffee|wolf)-task-menu\//.test(p)||p==='scripts/vnext/probe-task-menu-browser.mjs'||
+     p==='tests/vnext/ui-task.test.mjs'||p==='packages/adapters/modular/templates/web/src/TaskRunner.jsx'){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;

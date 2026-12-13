@@ -486,3 +486,26 @@ button.discard-button:hover:not(:disabled){background:#79262a}
 }
 
 .priced-panel .priced-scan{display:flex;align-items:end;gap:10px;flex-wrap:wrap;margin-bottom:14px}.priced-scan .field{margin:0;min-width:170px}.priced-lines{display:grid;gap:8px}.priced-line{display:flex;gap:10px;align-items:center;justify-content:space-between;flex-wrap:wrap;padding:10px;border-bottom:1px solid #e1e7ef;overflow-wrap:anywhere}.priced-total{font-size:1.2rem;text-align:right}.priced-receipt{border:1px solid #d5deeb;border-radius:12px;padding:16px;margin-top:14px}.priced-panel button{min-height:44px}.priced-panel .toolbar{margin-top:12px}.priced-panel [data-testid="priced-id"]{overflow-wrap:anywhere}
+
+/* S29: task-oriented home declared by the contract (@uiTask) and generic task runner. */
+.task-home h2{outline:none}
+.task-grid{list-style:none;margin:18px 0 0;padding:0;display:grid;gap:12px;
+  grid-template-columns:repeat(auto-fill,minmax(210px,1fr))}
+.task-card{width:100%;min-height:86px;display:flex;flex-direction:column;align-items:flex-start;justify-content:space-between;gap:10px;
+  padding:16px 18px;border:1px solid #d3ddeb;border-radius:14px;background:#fff;color:#1c2a44;text-align:left;
+  box-shadow:0 1px 2px #17243d12;transition:border-color .12s,box-shadow .12s,transform .12s}
+button.task-card:hover:not(:disabled){border-color:#8fb0ef;box-shadow:0 8px 22px #17243d1f;transform:translateY(-1px);background:#f7faff;color:#1c2a44}
+.task-card:focus-visible{outline:3px solid #4078df;outline-offset:2px}
+.task-card-label{font-size:1rem;font-weight:700;letter-spacing:-.01em}
+.task-card-area{font-size:.8rem;font-weight:500;color:#5d6e86}
+.task-banner{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;
+  margin:0 0 14px;padding:10px 14px;border:1px solid #c7d7f6;border-radius:12px;background:#eef4ff;color:#1d3767}
+.task-result{margin-top:12px}
+.task-result-section{margin:0 0 14px}
+.task-result-section h3,.task-result-section h4{margin:10px 0 8px;font-size:.95rem}
+.task-result-fields{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 16px;margin:0 0 10px}
+.task-result-fields div{min-width:0}
+.task-result-fields dt{font-size:.76rem;color:#5d6e86}
+.task-result-fields dd{margin:2px 0 0;font-weight:600;overflow-wrap:anywhere}
+.task-result-scalar{font-weight:600}
+@media (max-width:560px){.task-grid{grid-template-columns:1fr}.task-card{min-height:64px}}
