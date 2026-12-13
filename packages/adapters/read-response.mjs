@@ -467,7 +467,7 @@ export function assertReadResponseMappings(ir,api){
   const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
   const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
   if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections"]:[])].includes(k))||
-     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
+     op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
@@ -475,12 +475,20 @@ export function assertReadResponseMappings(ir,api){
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
-  const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
-  if(!result||ep.requestBody)fail("missing GET response");
+  const bodySelection=selected?.source==="body";
+  const ep=api?.paths?.[op.path]?.[bodySelection?"post":"get"], result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
+  if(!result||(bodySelection?!ep.requestBody:ep.requestBody))fail("missing GET response");
   const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
   if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
-  if(selected){
+  if(bodySelection){
+   // Criteria are exactly the required properties of the JSON body.
+   const names=selected.parameters.map(x=>x.name);
+   const body=resolve(api,ep.requestBody?.content?.["application/json"]?.schema);
+   if(params.length||ep.requestBody.required!==true||body?.type!=="object"||Object.keys(body.properties??{}).sort().join()!==[...names].sort().join()||
+      [...(body.required??[])].sort().join()!==[...names].sort().join())fail("selection body");
+   for(const n of names)assertSelectionParameter(api,body.properties[n],e.fields.find(f=>f.name===n));
+  }else if(selected){
    // Criteria are required query parameters typed like their root fields.
    const names=selected.parameters.map(x=>x.name);
    if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||

@@ -13,8 +13,10 @@ const pick={first:"1",last:"s.pia_selection_count",lowerMedian:"(s.pia_selection
 const comparable=f=>f&&f.required===true&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.assignedReviewer;
 function plan(ir,op){
  const b=op.behavior,sel=b?.select;
- if(op.method!=="GET"||op.request!==undefined||!exact(b,"kind,select")||b.kind!=="selectOne"||
-    !exact(sel,"criteria,order,position")||!POSITIONS.has(sel.position)||!exact(sel.order,"direction,field")||
+ // GET with query criteria, or a read-only POST whose JSON body holds them.
+ const body=sel?.source==="body";
+ if((body?op.method!=="POST"||typeof op.request!=="string":op.method!=="GET"||op.request!==undefined)||!exact(b,"kind,select")||b.kind!=="selectOne"||
+    !exact(sel,body?"criteria,order,position,source":"criteria,order,position")||!POSITIONS.has(sel.position)||!exact(sel.order,"direction,field")||
     !["asc","desc"].includes(sel.order.direction)||!Array.isArray(sel.criteria)||sel.criteria.length<1||sel.criteria.length>4||
     typeof op.path!=="string"||op.path.includes("{")||
     ![200,400,401,403,404,...(sel.position==="only"?[409]:[])].every(n=>op.statuses?.includes(n)))fail("operation shape");
@@ -40,7 +42,7 @@ function plan(ir,op){
  // One statement: candidates, their count and the chosen row share a snapshot.
  const build=placeholder=>"WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
   ident(root.name)+" s WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
- return {parameters,position:sel.position,requiredReads:reads,
+ return {parameters,position:sel.position,source:body?"body":"query",requiredReads:reads,
   nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter),edges:parts.map(p=>p.edge)};
 }
 export function selectedReadPlans(ir){

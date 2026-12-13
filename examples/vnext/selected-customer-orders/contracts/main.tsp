@@ -39,6 +39,12 @@ namespace SelectedCustomerOrders {
  @route("/api/customer-selection") @get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
  @readResponse("customer","code,first,last") @capability("customers.read")
  op selectCustomer(@query @minLength(1) @maxLength(20) districtCode:string,@query @minLength(1) @maxLength(16) last:string):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
+ // The same selection as a read-only POST whose JSON body holds the criteria,
+ // as source protocols such as TPC-C order-status define it (S22b).
+ model CustomerCriteria { @minLength(1) @maxLength(20) districtCode:string; @minLength(1) @maxLength(16) last:string; }
+ @route("/api/customer-lookup") @post @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last") @capability("customers.read")
+ op lookupCustomer(@body input:CustomerCriteria):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
  // Exactly one customer by full name, otherwise 409 without disclosing any.
  @route("/api/customer-by-name") @get @behavior("selectOne","Customer") @selectOne("districtCode,last,first","code","asc","only")
  @readResponse("customer","code,first,last") @capability("customers.read")

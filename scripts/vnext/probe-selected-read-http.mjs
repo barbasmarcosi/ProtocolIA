@@ -83,6 +83,16 @@ try{
     assert.equal((await select('D1','JONES')).customer.code,'c6');
     await select('D1','NOBODY','READER',404);
     await select('D3','SMITH','READER',404);
+    // S22b: the same choice from the JSON body of a read-only POST.
+    const lookup=(body,status=200)=>request('READER','customer-lookup',status,body);
+    assert.deepEqual(await lookup({districtCode:'D1',last:'SMITH'}),await select('D1','SMITH'));
+    assert.deepEqual(await lookup({districtCode:'D1',last:'JONES'}),await select('D1','JONES'));
+    await lookup({districtCode:'D1',last:'NOBODY'},404);
+    await lookup({districtCode:'D1'},400);
+    await lookup({districtCode:'D1',last:'SMITH',extra:'x'},400);
+    await lookup({districtCode:'D1',last:7},400);
+    await request('READER','customer-lookup?districtCode=D1',400,{districtCode:'D1',last:'SMITH'});
+    await request(null,'customer-lookup',401,{districtCode:'D1',last:'SMITH'});
     // Exactly one, otherwise 409 without data.
     assert.deepEqual(await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'ann'}),200),{customer:{code:'c1',first:'ann',last:'SMITH'}});
     const ambiguous=await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'bob'}),409);

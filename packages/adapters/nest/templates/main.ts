@@ -37,7 +37,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2411,11 +2411,19 @@ class RuntimeService{
         if(selection.requiredReads.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related read capability");
         const e=this.entities.get(op.entity);
         if(!e||op.kind!=="selectOne"||e.ownerRelation||this.tenantEntity(e)||spec.atomicCommand||e.fields.some(f=>f.ownerManaged||f.readCapability))throw new Problem(403,"Invalid selected read");
-        const query=req.query??{},names=selection.parameters.map(p=>p.name);
-        if(Object.keys(query).some(k=>!names.includes(k)))throw new Problem(400,"Unknown query");
+        // Criteria: query parameters (GET) or the JSON body of a read-only POST.
+        const fromBody=selection.source==="body";
+        if(fromBody&&(Object.keys(req.query??{}).length||!isRecord(req.body)))throw new Problem(400,"Expected a JSON body of criteria");
+        const query=fromBody?req.body:req.query??{},names=selection.parameters.map(p=>p.name);
+        if(Object.keys(query).some(k=>!names.includes(k)))throw new Problem(400,"Unknown criterion");
         const args=selection.parameters.map(p=>{
           const value=Object.hasOwn(query,p.name)?query[p.name]:undefined;
-          if(typeof value!=="string")throw new Problem(400,"Missing criterion "+p.name);
+          // A JSON body carries typed values; a query string carries text.
+          if(fromBody&&p.type==="int32"&&Number.isInteger(value)){
+            if(value<(p.min??-2147483648)||value>(p.max??2147483647))throw new Problem(400,"Invalid criterion "+p.name);
+            return value;
+          }
+          if(typeof value!=="string"||(fromBody&&p.type==="int32"))throw new Problem(400,"Missing criterion "+p.name);
           if(p.type==="int32"){
             const n=/^-?[0-9]{1,10}$/.test(value)?Number(value):NaN;
             if(!Number.isSafeInteger(n)||n<(p.min??-2147483648)||n>(p.max??2147483647))throw new Problem(400,"Invalid criterion "+p.name);

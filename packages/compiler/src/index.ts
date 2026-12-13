@@ -685,27 +685,33 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const order=entity.fields.find(x=>x.name===meta?.orderField);
       const direction=meta?.direction,position=meta?.position;
       const comparable=(x?:IrField)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&!x.assignedReviewer;
+      // Criteria come from required query parameters (GET) or from the
+      // properties of a single JSON body (read-only POST, as some source
+      // protocols define reads).
+      const post=http.verb==="post";
+      const bodyModel=post&&http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
       const bound=criteria.map(name=>{
-        const prop=op.parameters.properties.get(name),column=entity.fields.find(x=>x.name===name),t=prop?typeOfField(prop):null;
+        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=entity.fields.find(x=>x.name===name),t=prop?typeOfField(prop):null;
         return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
           !metadata(p,"queryFilter",prop);
       });
       const problems:[boolean,string][]=[
-        [diagnostics.length>0||http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{"),"a GET without body or path parameters"],
+        [diagnostics.length>0||http.path.includes("{")||(post?!bodyModel||bodyModel.properties.size!==criteria.length||http.parameters.parameters.length>0:http.verb!=="get"||http.parameters.body!==undefined),
+          "a GET with query criteria or a POST with a body of exactly the criteria, and no path parameters"],
         [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
         [cap.name==="public","a protected capability"],
         [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
         [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
-        [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
-        [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
+        [bound.some(ok=>!ok),"each criterion a required parameter or body property typed like a required string/int32 root field"],
+        [post?op.parameters.properties.size!==1:op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
         [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
         [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
         [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
       const problem=problems.find(([bad])=>bad);
       if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
-      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,
-        behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only"}},
-        capability:cap.name,responseMapping,statuses});continue;
+      operations.push({name:op.name,entity:entity.name,method:post?"POST":"GET",path:http.path,
+        behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}},
+        capability:cap.name,responseMapping,statuses,...(post&&bodyModel?{request:bodyModel.name}:{})});continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.

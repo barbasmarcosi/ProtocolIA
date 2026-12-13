@@ -85,7 +85,7 @@ export interface IrOperation {
     /** One row chosen in one snapshot by equality criteria, order with identity tie-break and position. */
     /** Document reset: child scopes removed and root constants assigned in one transaction. */
     reset?: {scopes:{child:string;reference:string}[];assignments:{field:string;value:string}[]};
-    select?: {criteria:{parameter:string;field:string}[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last"|"lowerMedian"|"only"};
+    select?: {criteria:{parameter:string;field:string}[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last"|"lowerMedian"|"only";source?:"body"};
     from?: string;
     to?: string;
     groupedPlacement?: {enterprise:string;store:string;supplier:string;product:string;enrollment:string;stock:string;storeEnterprise:string;productSupplier:string;enrollmentEnterprise:string;enrollmentSupplier:string;stockStore:string;stockProduct:string;quantity:string;minimum:string;maximum:string;line:string;batch:string;orderStore:string;orderSupplier:string;orderedAt:string;lineParent:string;lineProduct:string;lineUnits:string;profile:"local-grouped-placement-v0"};
