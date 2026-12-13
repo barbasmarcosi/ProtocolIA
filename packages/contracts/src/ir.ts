@@ -73,11 +73,13 @@ export interface IrOperation {
   method: string;
   path: string;
   behavior: {
-    kind: "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};
     batchIncrement?: {key:string;amount:string;maxRows:number;amountMax:number};
+    /** One row chosen in one snapshot by equality criteria, order with identity tie-break and position. */
+    select?: {criteria:{parameter:string;field:string}[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last"|"lowerMedian"|"only"};
     from?: string;
     to?: string;
     groupedPlacement?: {enterprise:string;store:string;supplier:string;product:string;enrollment:string;stock:string;storeEnterprise:string;productSupplier:string;enrollmentEnterprise:string;enrollmentSupplier:string;stockStore:string;stockProduct:string;quantity:string;minimum:string;maximum:string;line:string;batch:string;orderStore:string;orderSupplier:string;orderedAt:string;lineParent:string;lineProduct:string;lineUnits:string;profile:"local-grouped-placement-v0"};

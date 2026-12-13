@@ -66,8 +66,12 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/protected-collection.mjs",name:"protected-collection.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/selected-read.mjs",name:"selected-read.mjs",direct:true,edges:[
+      ['import {assertNeutralScope,directReadGrant,envelopeExpression} from "./protected-collection.mjs";',"protected-collection.mjs"]
+    ]},
     {from:"../../packages/adapters/read-response.mjs",name:"read-response.mjs",direct:false,edges:[
-      ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"]
+      ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"],
+      ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"]
     ]},
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/integer-expression.mjs",name:"integer-expression.mjs",direct:false,edges:[]},
