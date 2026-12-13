@@ -14,7 +14,7 @@ const root=resolve(process.argv[2]);
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,process.argv[3]);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-const domain={WolfFinalView:'wolf',ViewPlaylist:'playlist'}[ir.namespace];
+const domain={WolfFinalView:'wolf',ViewPlaylist:'playlist',ViewExpenseReport:'expenses'}[ir.namespace];
 assert.ok(domain,'unexpected contract '+ir.namespace);
 const project='pia_view_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-view-'));
@@ -24,7 +24,7 @@ const env={
   PROTOCOLIA_MANAGER_USERNAME:'aggregate_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
   PROTOCOLIA_READER_USERNAME:'aggregate_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
   PROTOCOLIA_SCOPED_USERNAME:'aggregate_scoped',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),
-  PROTOCOLIA_SCOPED_CAPABILITIES:domain==='wolf'?'schedules.read':'playlists.read,entries.read,tracks.read'
+  PROTOCOLIA_SCOPED_CAPABILITIES:domain==='wolf'?'schedules.read':domain==='expenses'?'reports.read,expenses.read':'playlists.read,entries.read,tracks.read'
 };
 const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')).map(([,v])=>v);
 const redact=t=>secrets().reduce((s,v)=>s.replaceAll(v,'[redacted]'),t);
@@ -98,6 +98,26 @@ try{
       "UPDATE course SET credits=CASE WHEN credits=3 THEN 5 ELSE 3 END,title=CASE WHEN title='CSC226 001' THEN 'CSC226 001 (moved)' ELSE 'CSC226 001' END WHERE code='C2';",
       r=>{assert.equal(r.schedule.courses.reduce((s,c)=>s+c.credits,0),r.schedule.totalCredits);},
       r=>r.schedule.totalCredits);
+  }else if(domain==='expenses'){
+    // Independent oracle in integer cents: no floating point anywhere.
+    const cents=v=>{const [i,f='']=v.split('.');return BigInt(i)*100n+BigInt((f+'00').slice(0,2));};
+    const money=c=>(c/100n).toString()+'.'+String(c%100n).padStart(2,'0');
+    for(const [code,label,budget] of [['MEALS','Meals','250.50'],['TRAVEL','Travel','1000.00']])await create('categories',{code,label,budget});
+    for(const [code,owner] of [['R1','Ana'],['R2','Bo']])await create('reports',{code,owner});
+    const lines=[['x1','MEALS',1,'12.50'],['x2','TRAVEL',2,'7.25'],['x3','MEALS',3,'0.10'],['x4','MEALS',4,'0.20']];
+    for(const [code,categoryCode,position,amount] of lines)await create('expenses',{code,reportCode:'R1',categoryCode,position,amount});
+    const view=r=>request('READER','reports/'+r+'/view',200);
+    const labels={MEALS:'Meals',TRAVEL:'Travel'};
+    const total=money(lines.reduce((s,l)=>s+cents(l[3]),0n));
+    assert.equal(total,'20.05');
+    assert.deepEqual(await view('R1'),{report:{code:'R1',owner:'Ana',expenses:lines.map(([,c,position,amount])=>({position,label:labels[c],amount})),
+      total,budgets:money(cents('250.50')+cents('1000.00')),categories:2}});
+    assert.deepEqual(await view('R2'),{report:{code:'R2',owner:'Bo',expenses:[],total:'0.00',budgets:'0.00',categories:0}});
+    await request('SCOPED','reports/R1/view',403);              // categories.read missing
+    await race(()=>view('R1'),
+      "UPDATE expense SET amount=CASE WHEN amount=12.50 THEN 99.99 ELSE 12.50 END WHERE code='x1';",
+      r=>assert.equal(money(r.report.expenses.reduce((s,e)=>s+cents(e.amount),0n)),r.report.total),
+      r=>r.report.total);
   }else{
     for(const [code,title,seconds] of [['T1','Intro',100],['T2','Theme',200],['T3','Outro',50]])await create('tracks',{code,title,seconds});
     for(const [code,title] of [['P1','Mix'],['P2','Empty']])await create('playlists',{code,title});
@@ -139,6 +159,7 @@ try{
     assert.equal((await request('READER','schedules/S2/final',200)).schedule.events.length,60); // other schedules untouched
     await create('scheduled-courses',{code:'k9',scheduleCode:'S1',courseCode:'C3',courseName:'CSC216'}); // the name is free again
   }
+  else if(domain==='expenses')assert.equal((await request('READER','reports/R2/view',200)).report.total,'0.00');
   else assert.equal((await request('READER','playlists/P1/view',200)).playlist.entryCount,3);
   console.log('VIEW_READ_PASS',metadata.target,domain);
 }finally{
