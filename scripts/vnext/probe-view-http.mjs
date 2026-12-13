@@ -117,8 +117,26 @@ try{
       r=>{const distinct=new Map(r.playlist.entries.map(e=>[e.trackCode,e.seconds]));assert.equal([...distinct.values()].reduce((s,v)=>s+v,0),r.playlist.uniqueSeconds);},
       r=>r.playlist.uniqueSeconds);
   }
+  if(domain==='wolf'){
+    // UC8 reset needs the schedule write grant and every child delete grant.
+    env.PROTOCOLIA_SCOPED_CAPABILITIES='schedules.read,schedules.write,scheduled-courses.write,scheduled-courses.read,courses.read,events.read';
+    writeEnv();
+  }
   docker('up','--detach','--force-recreate','app');await ready(base);
-  if(domain==='wolf')assert.equal((await request('READER','schedules/S2/final',200)).schedule.events.length,60);
+  if(domain==='wolf'){
+    assert.equal((await request('READER','schedules/S2/final',200)).schedule.events.length,60);
+    await request('SCOPED','schedules/S1/reset',403,{});               // no events.write
+    await request('READER','schedules/S1/reset',403,{});
+    await request(null,'schedules/S1/reset',401,{});
+    assert.equal((await request('READER','schedules/S1/final',200)).schedule.courses.length,2);
+    await request('MANAGER','schedules/absent/reset',404,{});
+    await request('MANAGER','schedules/S1/title',200,{title:'Renamed'});
+    assert.deepEqual(await request('MANAGER','schedules/S1/reset',200,{}),{code:'S1',title:'My Schedule'});
+    assert.deepEqual(await request('READER','schedules/S1/final',200),{schedule:{code:'S1',title:'My Schedule',courses:[],events:[],totalCredits:0}});
+    for(const c of ['C1','C2','C3'])await request('READER','courses/'+c,200);  // catalog preserved
+    assert.equal((await request('READER','schedules/S2/final',200)).schedule.events.length,60); // other schedules untouched
+    await create('scheduled-courses',{code:'k9',scheduleCode:'S1',courseCode:'C3',courseName:'CSC216'}); // the name is free again
+  }
   else assert.equal((await request('READER','playlists/P1/view',200)).playlist.entryCount,3);
   console.log('VIEW_READ_PASS',metadata.target,domain);
 }finally{
