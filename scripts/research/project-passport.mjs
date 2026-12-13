@@ -94,7 +94,7 @@ export function validateIr(ir){
      catalog.fields.find(f=>f.name===c.catalogScope)?.reference?.target===c.scopeEntity&&
      parent.fields.find(f=>f.name===c.documentScope)?.reference?.target===c.scopeEntity,"unresolved priced document scope");
   }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
-  if(op.behavior.kind!=="selectOne")check(op.behavior.select===undefined,"unexpected selection metadata");
+  if(op.behavior.kind!=="selectOne")check(op.behavior.select===undefined&&op.behavior.alternatives===undefined,"unexpected selection metadata");
   if(op.behavior.kind!=="reset")check(op.behavior.reset===undefined,"unexpected reset metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }

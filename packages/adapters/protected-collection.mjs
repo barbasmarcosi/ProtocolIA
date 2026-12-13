@@ -12,6 +12,13 @@ const jsonKey=v=>{if(!safe(v))fail("wire key");return "'"+v+"'";};
 // engine's canonical UTC form, everything else as stored.
 const wire=(f,column)=>f?.type==="decimal"?"("+column+")::text":
  f?.type==="utcDateTime"?"to_char("+column+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":column;
+// Keys listed in `omit` are optional properties of the published model: they
+// are left out when null (S27) instead of being sent as JSON null.
+const keyed=(pairs,omit=new Set())=>{
+ const kept=pairs.filter(([k])=>!omit.has(k)),dropped=pairs.filter(([k])=>omit.has(k));
+ const build=list=>"jsonb_build_object("+list.flatMap(([k,v])=>[jsonKey(k),v]).join(",")+")";
+ return dropped.length?"("+build(kept)+" || jsonb_strip_nulls("+build(dropped)+"))":build(kept);
+};
 const object=(fields,alias,entity)=>"jsonb_build_object("+fields.flatMap(n=>[jsonKey(n),wire(entity?.fields.find(f=>f.name===n),alias+"."+ident(n))]).join(",")+")";
 // Field metadata that never changes who may see a row. Unknown keys fail
 // closed so a future visibility policy cannot be bypassed by a collection.
@@ -57,7 +64,7 @@ export function directReadGrant(ir,e,label){
  const all=ir.operations.filter(o=>o.entity===e.name&&ROW_READS.has(o.behavior?.kind));
  const direct=all.filter(o=>["get","listPage"].includes(o.behavior.kind));
  // A read is a GET, or a selection whose criteria come from a POST body.
- const readMethod=o=>o.method==="GET"||o.method==="POST"&&o.behavior?.kind==="selectOne"&&o.behavior.select?.source==="body";
+ const readMethod=o=>o.method==="GET"||o.method==="POST"&&o.behavior?.kind==="selectOne"&&(o.behavior.alternatives??[o.behavior.select]).every(x=>x?.source==="body");
  if(!direct.length||all.some(o=>!readMethod(o)||!grant(o.capability)||o.capability!==direct[0].capability)||
     direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined)||
     all.some(o=>o.behavior.kind==="view"&&o.capability!==direct[0].capability))fail(label+" read authority");
@@ -102,7 +109,7 @@ function boundedScope(child,root,reference,unbounded=false){
 const grants=(ir,child,paths)=>[...new Set([directReadGrant(ir,child,"child"),...paths.filter(x=>x.target).map(x=>directReadGrant(ir,x.target,"related"))])].sort();
 // One ordered child collection of the root row aliased s: bounded by the
 // child's declared maximum (at most 50) or explicitly unbounded ("all").
-export function collectionPart(ir,op,root,bind,c,parent="s",taken=op.responseMapping.fields){
+export function collectionPart(ir,op,root,bind,c,parent="s",taken=op.responseMapping.fields,omit=new Set()){
  const child=ir.entities.find(e=>e.name===c?.child);
  const keys=["child","fields","name","order","reference",...(c&&Object.hasOwn(c,"mode")?["mode"]:[]),...(c&&Object.hasOwn(c,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
  if(!exact(c,keys)||!exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||(c.mode!==undefined&&c.mode!=="all")||
@@ -113,8 +120,8 @@ export function collectionPart(ir,op,root,bind,c,parent="s",taken=op.responseMap
  if(c.mode==="all"?maximum!==undefined:maximum>50)fail("relation or cardinality");
  const paths=c.fields.map(n=>childPath(ir,child,root,n,fk.name));
  if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("duplicate wire key");
- // The scope reference only repeats the root key.
- if(paths.some(x=>!x.ref&&x.field.name===fk.name))fail("redundant scope field");
+ // The scope reference may be published: it only repeats the parent's key,
+ // which external models (S27) often carry in every row.
  // The order field is a required own field of the child; it need not be projected.
  const order=child.fields.find(f=>f.name===c.order.field);
  // Ordering by the scope reference is constant within a root: a misdeclaration.
@@ -127,7 +134,8 @@ export function collectionPart(ir,op,root,bind,c,parent="s",taken=op.responseMap
  // Byte order keeps text ordering identical across database locales.
  const text=order.type==="string"?' COLLATE "C"':"";
  const sort="t."+ident(order.name)+text+(c.order.direction==="desc"?" DESC":" ASC")+",t."+ident(child.publicIdentity)+' COLLATE "C" ASC';
- const item="jsonb_build_object("+paths.flatMap(x=>[jsonKey(x.key),x.expression]).join(",")+")";
+ if([...omit].some(k=>!paths.some(x=>x.key===k&&(!x.field.required||x.field.nullable))))fail("omitted key "+c.name);
+ const item=keyed(paths.map(x=>[x.key,x.expression]),omit);
  const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY "+sort+"),'[]'::jsonb)"+childFrom(child,fk,root,paths,"t",parent)+")";
  return {requiredRead,related,reads,name:c.name,nested,maximum,edge:{source:child.name,field:fk.name,target:root.name},child:child.name,
   index:{entity:child.name,columns:[fk.name,order.name,child.publicIdentity],text:[false,order.type==="string",true]}};
@@ -153,24 +161,27 @@ export function nestedPart(ir,op,root,bind,n){
  const fk=child.fields.find(f=>f.name===n.reference);
  if(!fk||fk.type!=="string"||!fk.required||fk.nullable||fk.reference?.target!==root.name||fk.reference.onDelete!=="restrict")fail("nested relation "+n.name);
  const paths=n.fields.map(f=>childPath(ir,child,root,f,fk.name,"n"));
- if(new Set(paths.map(x=>x.key)).size!==paths.length||paths.some(x=>!x.ref&&x.field.name===fk.name))fail("nested keys "+n.name);
+ if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("nested keys "+n.name);
+ const omitted=prefix=>new Set((op.responseMapping.omitWhenNull??[]).filter(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes(".")).map(k=>k.slice(prefix.length)));
+ const own=omitted(n.name+".");
+ if([...own].some(k=>!paths.some(x=>x.key===k&&(!x.field.required||x.field.nullable))))fail("omitted key "+n.name);
  const order=child.fields.find(f=>f.name===n.order.field);
  if(!order||!leaf(order)||!order.required||order.nullable||order.name===fk.name)fail("nested order "+n.name);
  assertNeutralScope(ir,[root,child,...paths.filter(x=>x.target).map(x=>x.target)]);
- const own=grants(ir,child,paths),requiredRead=directReadGrant(ir,child,"child"),related=own.filter(g=>g!==requiredRead);
+ const ownReads=grants(ir,child,paths),requiredRead=directReadGrant(ir,child,"child"),related=ownReads.filter(g=>g!==requiredRead);
  if(!bind&&(n.requiredRead!==requiredRead||JSON.stringify(n.relatedReads??[])!==JSON.stringify(related)))fail("nested grant drift");
  const list=n.collections??[];
  if(!Array.isArray(list)||list.length>4||new Set(list.map(c=>c?.name)).size!==list.length||
     list.some((c,i)=>i>0&&!(list[i-1].name<c.name)))fail("nested collections "+n.name);
- const inner=list.map(c=>collectionPart(ir,op,child,bind,c,"n",paths.map(x=>x.key)));
+ const inner=list.map(c=>collectionPart(ir,op,child,bind,c,"n",paths.map(x=>x.key),omitted(n.name+"."+c.name+".")));
  const totals=n.aggregates===undefined?[]:aggregateParts(ir,op,child,bind,n.aggregates,"n",[...paths.map(x=>x.key),...inner.map(c=>c.name)]);
  // "last" is the first row in the reversed order, identity tie-break included.
  const last=n.position==="last",dir=d=>(d==="desc")!==last?" DESC":" ASC";
  const text=order.type==="string"?' COLLATE "C"':"";
  const sort="n."+ident(order.name)+text+dir(n.order.direction)+",n."+ident(child.publicIdentity)+' COLLATE "C"'+(last?" DESC":" ASC");
- const body="jsonb_build_object("+[...paths.flatMap(x=>[jsonKey(x.key),x.expression]),...inner.flatMap(c=>[jsonKey(c.name),c.nested]),...totals.flatMap(a=>[jsonKey(a.name),a.sql])].join(",")+")";
+ const body=keyed([...paths.map(x=>[x.key,x.expression]),...inner.map(c=>[c.name,c.nested]),...totals.map(a=>[a.name,a.sql])],own);
  const sql="(SELECT "+body+childFrom(child,fk,root,paths,"n","s")+" ORDER BY "+sort+" LIMIT 1)";
- return {name:n.name,sql,requiredRead,related,reads:[...new Set([...own,...inner.flatMap(c=>c.reads),...totals.flatMap(a=>a.reads)])].sort(),inner,totals,
+ return {name:n.name,sql,requiredRead,related,reads:[...new Set([...ownReads,...inner.flatMap(c=>c.reads),...totals.flatMap(a=>a.reads)])].sort(),inner,totals,
   edges:[{source:child.name,field:fk.name,target:root.name},...inner.map(c=>c.edge)],
   indexes:[{entity:child.name,columns:[fk.name,order.name,child.publicIdentity],text:[false,order.type==="string",true]},...inner.map(c=>c.index),...totals.map(a=>a.index)]};
 }
@@ -240,7 +251,11 @@ export function aggregateParts(ir,op,root,bind,list=op.responseMapping.aggregate
 // Envelope expression: root projection, collections and aggregates.
 export function envelopeExpression(ir,op,bind){
  const m=op.responseMapping;
- const {root,envelope,expression}=rootProjection(ir,op,[...(m?.collections!==undefined?["collections"]:[]),...(m?.aggregates!==undefined?["aggregates"]:[]),...(m?.nested!==undefined?["nested"]:[])]);
+ const {root,envelope,expression}=rootProjection(ir,op,[...(m?.collections!==undefined?["collections"]:[]),...(m?.aggregates!==undefined?["aggregates"]:[]),...(m?.nested!==undefined?["nested"]:[]),
+  ...(m?.root!==undefined?["root"]:[]),...(m?.omitWhenNull!==undefined?["omitWhenNull"]:[])]);
+ const omit=m.omitWhenNull;
+ if(omit!==undefined&&(!Array.isArray(omit)||!omit.length||omit.some(k=>typeof k!=="string"||!k.split(".").every(safe))||new Set(omit).size!==omit.length||
+    omit.some((k,i)=>i>0&&!(omit[i-1]<k))||omit.some(k=>!(m.nested??[]).some(n=>k.startsWith(n.name+".")))))fail("omitted keys");
  const parts=collectionParts(ir,op,root,bind);
  const nested=nestedParts(ir,op,root,bind);
  const aggregates=aggregateParts(ir,op,root,bind);
@@ -251,15 +266,28 @@ export function envelopeExpression(ir,op,bind){
  // Every grant the response depends on, checked before any SQL.
  const reads=[...new Set([...parts.flatMap(p=>p.reads),...nested.flatMap(x=>x.reads),...aggregates.flatMap(a=>a.reads)])].sort();
  const edges=[...parts.map(p=>p.edge),...nested.flatMap(x=>x.edges)];
+ if(m.root!==undefined){
+  // S27: the nested row is the response: its leaves under its name, its
+  // collections and aggregates beside it; NULL (no row) becomes 404.
+  const host=nested.find(x=>x.name===m.root);
+  if(!safe(m.root)||!host||nested.length!==1||parts.length||aggregates.length||m.fields.length!==1||m.fields[0]!==root.publicIdentity)fail("read root");
+  const lifted=[...host.inner.map(c=>c.name),...host.totals.map(a=>a.name)];
+  if(lifted.includes(m.root))fail("read root key");
+  const sql="(SELECT CASE WHEN pia_root.r IS NULL THEN NULL ELSE jsonb_build_object("+[jsonKey(m.root),"pia_root.r"+lifted.map(k=>" - "+jsonKey(k)).join(""),
+   ...lifted.flatMap(k=>[jsonKey(k),"pia_root.r -> "+jsonKey(k)])].join(",")+") END FROM (SELECT "+host.sql+" AS r) pia_root)";
+  return {root,parts,nested,aggregates,reads,edges,rooted:true,sql};
+ }
  return {root,parts,nested,aggregates,reads,edges,sql:"jsonb_build_object("+jsonKey(envelope)+","+body+")"};
 }
 function profile(ir,op,bind){
- const {root,parts,nested,aggregates,reads,edges,sql:envelope}=envelopeExpression(ir,op,bind);
+ const {root,parts,nested,aggregates,reads,edges,rooted,sql:envelope}=envelopeExpression(ir,op,bind);
  if(!parts.length&&!aggregates.length&&!nested.length)fail("shape or ordering");
  if(op.method!=="GET"||!["get","view"].includes(op.behavior?.kind)||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
     ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||typeof op.path!=="string"||[...op.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join(",")!==root.publicIdentity)fail("keyed protected operation");
  const sql="SELECT "+envelope+"::text AS result FROM "+ident(root.name)+" s WHERE s."+ident(root.publicIdentity)+" = ";
- return {requiredReads:reads,nest:sql+"$1",spring:sql+":key",edges,children:edges.map(e=>e.source)};
+ // A rooted view without its nested row has nothing to publish: no row (404).
+ const wrap=key=>rooted?"SELECT q.result FROM ("+sql+key+") q WHERE q.result IS NOT NULL":sql+key;
+ return {requiredReads:reads,nest:wrap("$1"),spring:wrap(":key"),edges,children:edges.map(e=>e.source)};
 }
 export function protectedCollectionPlans(ir){
  const plans=new Map();

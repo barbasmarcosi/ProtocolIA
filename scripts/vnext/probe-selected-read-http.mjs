@@ -170,7 +170,7 @@ try{
   }
   // Plan check, not an oracle: with sequential scans disabled the generated
   // selection must be able to use its index (same collations as the query).
-  for(const [name,plan] of selectedReadPlans(ir)){
+  for(const [name,plan] of [...selectedReadPlans(ir)].flatMap(([name,p])=>p.alternatives.map((a,i)=>[name+'#'+i,a]))){
     const literal=plan.parameters.map(p=>p.type==='int32'?'1':"'x'");
     const statement=plan.nest.replace(/\$([0-9]+)/g,(_,n)=>literal[Number(n)-1]);
     const r=spawnSync('docker',compose('exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c','SET enable_seqscan=off; EXPLAIN '+statement),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000});

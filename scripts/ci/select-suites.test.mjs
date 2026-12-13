@@ -86,6 +86,13 @@ test('protected views run the two-target probe with security coverage',()=>{
   }
 });
 
+test('protocol-shaped selections run the two-target probe with security coverage',()=>{
+  for(const path of ['examples/vnext/tpcc-order-status/contracts/main.tsp','examples/vnext/selected-ticket-status/contracts/main.tsp',
+    'scripts/vnext/probe-protocol-selection-http.mjs','tests/vnext/protocol-selection.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('document resets run the two-target probes with security coverage',()=>{
   for(const path of ['packages/adapters/document-reset.mjs','tests/vnext/document-reset.test.mjs']){
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);

@@ -12,13 +12,32 @@ function resolve(api,s){
  if(v?.$ref)fail("nested schema reference");
  return v;
 }
-function shape(api,s,keys){
+// Closed object: exactly `keys`, all required except `optional` ones (S27:
+// optional properties of external models, omitted by the server when null).
+function shape(api,s,keys,optional=[]){
  const v=resolve(api,s);
  const allowed=new Set(["type","required","properties","description","title","additionalProperties"]);
+ const required=keys.filter(k=>!optional.includes(k));
  if(v?.type!=="object"||Object.keys(v).some(k=>!allowed.has(k))||(v.additionalProperties!==undefined&&v.additionalProperties!==false)||
-    !Array.isArray(v.required)||JSON.stringify([...v.required].sort())!==JSON.stringify([...keys].sort())||
+    optional.some(k=>!keys.includes(k))||(required.length?!Array.isArray(v.required):v.required!==undefined&&!Array.isArray(v.required))||
+    JSON.stringify([...(v.required??[])].sort())!==JSON.stringify([...required].sort())||
     JSON.stringify(Object.keys(v.properties??{}).sort())!==JSON.stringify([...keys].sort()))fail("object shape");
  return v.properties;
+}
+// Bounds a published leaf may advertise: exactly those of its field (S27).
+function boundsOf(f){
+ if(f?.type==="int32")return [["minimum",f.min],["maximum",f.max]];
+ if(f?.type==="string")return [["minLength",f.minLength],["maxLength",f.maxLength]];
+ return [];
+}
+function withoutBounds(api,s,f){
+ const v=resolve(api,s);
+ if(!v||typeof v!=="object")return s;
+ const bounds=boundsOf(f),present=bounds.filter(([k])=>own(v,k));
+ if(!present.length)return v;
+ if(present.some(([k,x])=>v[k]!==x))fail("leaf bounds");
+ const copy={...v};for(const [k] of present)delete copy[k];
+ return copy;
 }
 function scalar(api,s,type){
  const v=resolve(api,s);
@@ -32,9 +51,12 @@ function decimalScalar(api,s){
  if(v?.type!=="string"||Object.keys(v).some(k=>!["type","format","description","title","examples","example"].includes(k))||(v.format!==undefined&&v.format!=="decimal"))fail("decimal wire shape");
 }
 // Wire form of one projected leaf, by field type and optionality.
-function leafWire(api,s,f){
+function leafWire(api,s,f,omitted=false){
  if(!f)fail("projected leaf");
- const optional=!f.required||f.nullable;
+ s=withoutBounds(api,s,f);
+ // An omitted-when-null leaf is the plain type; a published null is T|null.
+ const optional=(!f.required||f.nullable)&&!omitted;
+ if(omitted&&f.required&&!f.nullable)fail("omitted required leaf");
  if(f.type==="utcDateTime"){
   const v=resolve(api,s),meta=["description","title","examples","example"];
   const ok=x=>x?.type==="string"&&x.format==="date-time"&&Object.keys(x).every(k=>["type","format",...meta].includes(k));
@@ -64,6 +86,11 @@ function nullableScalar(api,s,type){
 // which are those of the compared root field.
 function assertSelectionParameter(api,s,field){
  const v=resolve(api,s),integer=field?.type==="int32";
+ // A criterion may also be advertised without bounds (S27: external
+ // protocols); the server still enforces the field's own bounds (400).
+ const keys=integer?["minimum","maximum"]:["minLength","maxLength"];
+ if(v&&keys.every(k=>!own(v,k))&&field&&["string","int32"].includes(field.type)&&!field.nullable&&v.type===(integer?"integer":"string")&&
+    Object.keys(v).every(k=>["type","format","description","title","examples","example"].includes(k))&&(integer?v.format==="int32":v.format===undefined))return;
  const allowed=new Set(["type","format","description","title","examples","example",...(integer?["minimum","maximum"]:["minLength","maxLength"])]);
  if(!field||!["string","int32"].includes(field.type)||field.nullable||v?.type!==(integer?"integer":"string")||Object.keys(v).some(k=>!allowed.has(k))||
     (integer?v.format!=="int32"||v.minimum!==field.min||v.maximum!==field.max:v.format!==undefined||v.minLength!==field.minLength||v.maxLength!==field.maxLength))
@@ -480,7 +507,7 @@ export function assertReadResponseMappings(ir,api){
   // projection profile requires an entirely ordinary contract.
   const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
   const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined||m?.nested!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections","nested"]:[])].includes(k))||
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections","nested","root","omitWhenNull"]:[])].includes(k))||
      op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
@@ -495,22 +522,50 @@ export function assertReadResponseMappings(ir,api){
   const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
   if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
+  // Every criterion of every alternative, once per parameter name.
+  const criteria=selected?[...new Map((op.behavior.alternatives??[op.behavior.select]).flatMap(x=>x.criteria).map(c=>[c.parameter,c])).values()]:[];
   if(bodySelection){
-   // Criteria are exactly the required properties of the JSON body.
+   // Criteria are the properties of the JSON body: required when every
+   // alternative uses them, optional otherwise (S27 alternatives).
    const names=selected.parameters.map(x=>x.name);
    const body=resolve(api,ep.requestBody?.content?.["application/json"]?.schema);
    if(params.length||ep.requestBody.required!==true||body?.type!=="object"||Object.keys(body.properties??{}).sort().join()!==[...names].sort().join()||
-      [...(body.required??[])].sort().join()!==[...names].sort().join())fail("selection body");
-   for(const c of op.behavior.select.criteria)assertSelectionParameter(api,body.properties[c.parameter],pathField(ir,e,c.field));
+      [...(body.required??[])].sort().join()!==[...selected.shared].sort().join())fail("selection body");
+   for(const c of criteria)assertSelectionParameter(api,body.properties[c.parameter],pathField(ir,e,c.field));
   }else if(selected){
-   // Criteria are required query parameters typed like their root fields.
+   // Criteria are query parameters typed like their root fields, required
+   // when every alternative uses them.
    const names=selected.parameters.map(x=>x.name);
    if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||
-      params.some(p=>p.in!=="query"||p.required!==true||!names.includes(p.name)))fail("selection parameters");
-   for(const p of params)assertSelectionParameter(api,p.schema,pathField(ir,e,op.behavior.select.criteria.find(c=>c.parameter===p.name)?.field));
+      params.some(p=>p.in!=="query"||p.required!==selected.shared.includes(p.name)&&!(p.required===undefined&&!selected.shared.includes(p.name))||!names.includes(p.name)))fail("selection parameters");
+   for(const p of params)assertSelectionParameter(api,p.schema,pathField(ir,e,criteria.find(c=>c.parameter===p.name)?.field));
   }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
+  const omitKeys=prefix=>(m.omitWhenNull??[]).filter(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes(".")).map(k=>k.slice(prefix.length));
+  if(m.root!==undefined){
+   // S27: {<root>: nested leaves, <collections>: [...], <aggregates>: n}.
+   const n=(m.nested??[]).find(x=>x.name===m.root);
+   if(!guarded||!n||(m.nested??[]).length!==1||m.collections!==undefined||m.aggregates!==undefined||m.fields.length!==1||m.fields[0]!==e.publicIdentity)fail("read root");
+   const child=ir.entities.find(x=>x.name===n.child);
+   const leaves=n.fields.map(path=>[path.split(".").at(-1),pathField(ir,child,path)]);
+   const top=shape(api,result,[m.root,...(n.collections??[]).map(c=>c.name),...(n.aggregates??[]).map(a=>a.name)]);
+   const rootOmit=omitKeys(n.name+".");
+   const object=shape(api,top[m.root],leaves.map(([k])=>k),rootOmit);
+   for(const [k,f] of leaves){if(!f)fail("nested path");leafWire(api,object[k],f,rootOmit.includes(k));}
+   for(const a of n.aggregates??[]){
+    const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
+    if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,top[a.name]);else scalar(api,top[a.name],"integer");
+   }
+   for(const c of n.collections??[]){
+    const arr=resolve(api,top[c.name]),inner=ir.entities.find(x=>x.name===c.child);
+    if(arr?.type!=="array"||(c.mode!=="all"?arr.maxItems!==inner.maxCardinality?.maximum:own(arr,"maxItems")))fail("nested collection wire shape");
+    const items=c.fields.map(path=>[path.split(".").at(-1),pathField(ir,inner,path)]),skip=omitKeys(n.name+"."+c.name+".");
+    const item=shape(api,arr.items,items.map(([k])=>k),skip);
+    for(const [k,f] of items)leafWire(api,item[k],f,skip.includes(k));
+   }
+   continue;
+  }
   const envelope=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);
   let record=envelope[m.envelope];
   if(page){
@@ -545,22 +600,22 @@ export function assertReadResponseMappings(ir,api){
    const child=ir.entities.find(x=>x.name===n.child),v=resolve(api,fields[n.name]);
    const branch=Array.isArray(v?.anyOf)&&v.anyOf.length===2&&v.anyOf.some(x=>resolve(api,x)?.type==="null")?v.anyOf.find(x=>resolve(api,x)?.type!=="null"):undefined;
    if(!branch)fail("nested object or null");
-   const leaves=n.fields.map(path=>[path.split(".").at(-1),pathField(ir,child,path)]);
-   const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name),...(n.aggregates??[]).map(a=>a.name)]);
+   const leaves=n.fields.map(path=>[path.split(".").at(-1),pathField(ir,child,path)]),ownOmit=omitKeys(n.name+".");
+   const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name),...(n.aggregates??[]).map(a=>a.name)],ownOmit);
    for(const a of n.aggregates??[]){
     const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
     if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,object[a.name]);else scalar(api,object[a.name],"integer");
    }
    for(const [k,f] of leaves){
     if(!f)fail("nested path");
-    leafWire(api,object[k],f);
+    leafWire(api,object[k],f,ownOmit.includes(k));
    }
    for(const c of n.collections??[]){
     const arr=resolve(api,object[c.name]),inner=ir.entities.find(x=>x.name===c.child);
     if(arr?.type!=="array"||(c.mode!=="all"?arr.maxItems!==inner.maxCardinality?.maximum:own(arr,"maxItems")))fail("nested collection wire shape");
-    const items=c.fields.map(path=>[path.split(".").at(-1),pathField(ir,inner,path)]);
-    const item=shape(api,arr.items,items.map(([k])=>k));
-    for(const [k,f] of items)leafWire(api,item[k],f);
+    const items=c.fields.map(path=>[path.split(".").at(-1),pathField(ir,inner,path)]),skip=omitKeys(n.name+"."+c.name+".");
+    const item=shape(api,arr.items,items.map(([k])=>k),skip);
+    for(const [k,f] of items)leafWire(api,item[k],f,skip.includes(k));
    }
   }
   // Protected collections: bounded by the child's maximum, or explicitly unbounded.

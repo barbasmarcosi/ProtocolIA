@@ -44,7 +44,6 @@ test("rejects stale grants and unsupported protected IR before generating",()=>{
  i=>delete mapping(i).requiredRead,
  i=>{delete mapping(i).requiredRead;delete mapping(i).order;},
  i=>mapping(i).reference="privateNote",
- i=>mapping(i).fields.push("headerCode"),
  i=>mapping(i).fields.push("missing"),
  i=>mapping(i).order.field="missingField",
  i=>mapping(i).order.direction="sideways",
@@ -62,6 +61,15 @@ test("rejects stale grants and unsupported protected IR before generating",()=>{
  assert.throws(()=>protectedCollectionPlans(ir),/Unsupported protected collection/);
  assert.throws(()=>relatedReadPlans(ir));
  }
+});
+// S27: a row may publish its scope reference. It only repeats the parent's
+// key, which the parent read already returned, and external models (TPC-C
+// order lines) carry it in every row; the grants are unchanged.
+test("a collection may publish its scope reference without new grants",()=>{
+ const ir=bind(),before=protectedCollectionPlans(ir);
+ mapping(ir).fields.push("headerCode");
+ const after=protectedCollectionPlans(ir);
+ assert.deepEqual([...after].map(([n,p])=>[n,p.requiredReads]),[...before].map(([n,p])=>[n,p.requiredReads]));
 });
 test("OpenAPI cannot silently widen array bounds, projection or element types",()=>{
  for(const mutate of [

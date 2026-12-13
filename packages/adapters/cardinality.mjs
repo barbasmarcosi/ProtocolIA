@@ -15,7 +15,7 @@ const plain=f=>f&&f.type==="string"&&f.required===true&&f.nullable===false&&
  !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
 // A protected query or selection only reads committed rows; it cannot change a counter,
 // a scope or an identity, so it composes with any database-enforced maximum.
-const protectedQuery=o=>(o.method==="GET"&&o.request===undefined||o.method==="POST"&&o.behavior?.kind==="selectOne"&&o.behavior.select?.source==="body")&&typeof o.capability==="string"&&
+const protectedQuery=o=>(o.method==="GET"&&o.request===undefined||o.method==="POST"&&o.behavior?.kind==="selectOne"&&(o.behavior.alternatives??[o.behavior.select]).every(x=>x?.source==="body"))&&typeof o.capability==="string"&&
  /^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(o.capability)&&o.capability!=="public"&&!/\.(tenant|checked)$/.test(o.capability);
 export function cardinalitySql(ir){
  const entities=ir.entities??[],rules=entities.filter(e=>e.maxCardinality!==undefined);

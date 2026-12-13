@@ -40,9 +40,13 @@ export function taskInputs(task,resources){
   const inputs=[...task.path.matchAll(PARAM)].map(([,name])=>({
     name,place:"path",field:identity??{name,type:"string"},records:Boolean(identity)
   }));
-  const select=task.behavior?.select;
-  for(const criterion of select?.criteria??[]){
+  // One selection, or alternatives (S27): every criterion once; those not
+  // shared by all alternatives are optional and sent only when filled.
+  const alternatives=task.behavior?.alternatives??(task.behavior?.select?[task.behavior.select]:[]);
+  for(const select of alternatives)for(const criterion of select.criteria){
+    if(inputs.some(i=>i.name===criterion.parameter))continue;
     inputs.push({name:criterion.parameter,place:select.source==="body"?"body":"query",
+      optional:!alternatives.every(a=>a.criteria.some(c=>c.parameter===criterion.parameter)),
       field:resolveField(resources,task.entity,criterion.field)??{name:criterion.parameter,type:"string"},records:false});
   }
   return inputs;
@@ -50,7 +54,7 @@ export function taskInputs(task,resources){
 
 function invalid(input,value){
   const text=String(value??"").trim();
-  if(!text)return "Completá este dato.";
+  if(!text)return input.optional?"":"Completá este dato.";
   const f=input.field;
   if(f.type==="int32"){
     if(!/^-?(0|[1-9][0-9]*)$/.test(text))return "Ingresá un número entero.";
@@ -150,13 +154,23 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
       requestAnimationFrame(()=>document.querySelector('[data-testid="task-input-'+Object.keys(found)[0]+'"]')?.focus());
       return;
     }
+    // With alternatives, the filled criteria must be exactly one of them.
+    const alternatives=task.behavior?.alternatives;
+    if(alternatives){
+      const filled=new Set(inputs.filter(i=>String(values[i.name]??"").trim()).map(i=>i.name));
+      if(!alternatives.some(a=>a.criteria.length===filled.size&&a.criteria.every(c=>filled.has(c.parameter)))){
+        const options=inputs.filter(i=>i.optional).map(i=>label(i.name));
+        setMessage({text:"Completá exactamente una de estas opciones: "+options.join(", ")+".",ok:false});return;
+      }
+    }
     if(!read&&!review){setReview(true);setMessage({text:"",ok:false});return;}
     pending.current=true;setBusy(true);setMessage({text:"",ok:false});
     try{
       let url=task.path.replace(PARAM,(_,name)=>encodeURIComponent(wireValue(inputs.find(i=>i.name===name),values[name])));
-      const query=inputs.filter(i=>i.place==="query");
+      const filled=i=>String(values[i.name]??"").trim()!=="";
+      const query=inputs.filter(i=>i.place==="query"&&filled(i));
       if(query.length)url+="?"+new URLSearchParams(query.map(i=>[i.name,String(values[i.name]).trim()]));
-      const body=inputs.filter(i=>i.place==="body");
+      const body=inputs.filter(i=>i.place==="body"&&filled(i));
       const headers={Authorization:auth,...(body.length?{"Content-Type":"application/json"}:{})};
       if(task.precondition==="ifMatch"){
         const key=inputs.find(i=>i.place==="path");
@@ -204,7 +218,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
             const id="task-"+task.name+"-"+input.name,error=errors[input.name];
             const listId=input.records&&suggestions.length?id+"-records":undefined;
             return <label className="field" key={input.name}>
-              <span>{input.records&&resource?(resource.view||resource.entity.name):label(input.field.name===input.name?input.name:input.field.name)}</span>
+              <span>{input.records&&resource?(resource.view||resource.entity.name):label(input.field.name===input.name?input.name:input.field.name)}{input.optional&&" (opcional)"}</span>
               <input id={id} data-testid={"task-input-"+input.name} ref={index===0?firstInput:undefined}
                 value={values[input.name]??""} disabled={review||busy} list={listId}
                 inputMode={input.field.type==="int32"?"numeric":undefined}
@@ -214,7 +228,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
               {error&&<span className="field-error" id={id+"-error"}>{error}</span>}
             </label>;
           })}</div>}
-          {review&&!done&&<dl className="task-result-fields" data-testid="task-review">{inputs.map(i=><div key={i.name}>
+          {review&&!done&&<dl className="task-result-fields" data-testid="task-review">{inputs.filter(i=>String(values[i.name]??"").trim()).map(i=><div key={i.name}>
             <dt>{label(i.name)}</dt><dd>{String(values[i.name]).trim()}</dd></div>)}</dl>}
           {done&&result!==undefined&&result!==null&&<div className="task-result" data-testid="task-result">
             <ResultView value={result} label={name=>label(name)} format={format}/>

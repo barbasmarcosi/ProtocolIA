@@ -72,7 +72,8 @@ export const $lib = createTypeSpecLibrary({
     readCount: {description:"Explicit public count of protected junction membership"},
     readThrough: {description:"Explicit public junction projection with declared cardinality semantics"},
     readCollection: {description:"Explicit bounded reverse FK read collection"},
-    selectOne: {description:"Single-row selection by query criteria, order and position"},
+    selectOne: {description:"Single-row selection by query criteria, order and position (repeatable: alternatives)"},
+    readRoot: {description:"Publishes a nested read as the response root (S27)"},
     readAggregate: {description:"Repeatable bounded child aggregate in a protected projection"},
     readNested: {description:"Repeatable nested child row chosen by order in a protected projection"},
     readRelated: {description:"Explicit public one-hop read projection"},
@@ -374,8 +375,14 @@ function readAggregate(context: DecoratorContext, target: Operation, name: strin
   map.set(target,[...list,{name,function:fn,child,reference,...(field!==undefined?{field}:{})}]);
 }
 
+// Repeatable: each application is one alternative set of criteria (S27).
 function selectOne(context: DecoratorContext, target: Operation, criteria: string, orderField: string, direction: string, position: string): void {
-  context.program.stateMap($lib.stateKeys.selectOne).set(target,{criteria,orderField,direction,position});
+  const map=context.program.stateMap($lib.stateKeys.selectOne);
+  map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{criteria,orderField,direction,position}]);
+}
+
+function readRoot(context: DecoratorContext, target: Operation, name: string): void {
+  context.program.stateMap($lib.stateKeys.readRoot).set(target,{name});
 }
 
 function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField?: string, direction?: string, mode?: string): void {
@@ -476,6 +483,7 @@ export const $decorators = {
     readThrough,
     readCollection,
     selectOne,
+    readRoot,
     readAggregate,
     readNested,
     readRelated,

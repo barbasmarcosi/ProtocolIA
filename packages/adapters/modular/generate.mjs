@@ -204,7 +204,7 @@ export function generate(ir, openapi, outDir) {
     const bound=entityMap.get(op.entity);
     if(!bound || !/^[A-Z]+$/.test(op.method) ||
       !/^\/[A-Za-z0-9_\/{}-]+$/.test(op.path)) throw Error("Unsupported routing/entity binding");
-    if(op.method !== (op.behavior.kind==="selectOne"&&op.behavior.select?.source==="body"?"POST":methods[op.behavior.kind]) ||
+    if(op.method !== (op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
        !Array.isArray(op.statuses) || !op.statuses.includes(success[op.behavior.kind]))
       throw Error("Contract HTTP verb/status mismatch in " + op.name);
     if(op.behavior.kind==="patchTogether")assertPatchTogether(bound,op);
@@ -503,8 +503,9 @@ export function generate(ir, openapi, outDir) {
     "  public record ResetPlan(String functionName,List<String> requiredWrites) {}",
     "  public static final java.util.Map<String,ResetPlan> RESETS=java.util.Map.ofEntries("+[...resetPlans(ir)].map(([name,p])=>"java.util.Map.entry("+j(name)+",new ResetPlan("+j(p.functionName)+",List.of("+p.requiredWrites.map(j).join(",")+")))").join(",")+");",
     "  public record SelectedParameter(String name,String type,int minLength,int maxLength,long min,long max) {}",
-    "  public record SelectedRead(String sql,List<SelectedParameter> parameters,String position,String source,List<String> requiredReads) {}",
-    "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead("+j(p.spring)+",List.of("+p.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(p.position)+","+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
+    "  public record SelectedAlternative(String sql,List<SelectedParameter> parameters,String position) {}",
+    "  public record SelectedRead(List<SelectedAlternative> alternatives,String source,List<String> requiredReads) {}",
+    "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead(List.of("+p.alternatives.map(a=>"new SelectedAlternative("+j(a.spring)+",List.of("+a.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(a.position)+")").join(",")+"),"+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
     "  public static final java.util.Map<String,String> RELATED_READ_SQL=java.util.Map.ofEntries("+[...relatedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.spring)+")").join(",")+");",
     "  public static final java.util.Set<String> SERVER_TIMESTAMP_FIELDS=java.util.Set.of("+ir.entities.flatMap(e=>e.fields.filter(f=>f.serverTimestamp===true||f.serverTimestamp==="update").map(f=>j(e.name+"."+f.name))).join(",")+");",
     "  public static final java.util.Set<String> PORTABLE_TIMESTAMP_FIELDS=java.util.Set.of("+ir.entities.flatMap(e=>portableTimestampFields(ir,e).map(f=>j(e.name+"."+f.name))).join(",")+");",
