@@ -34,8 +34,6 @@ namespace AggregateInvoices {
  model InvoicePage {items:Invoice[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/invoices") @post @behavior("create","Invoice") @capability("invoices.write")
  op createInvoice(@body input:InvoiceInput):{@statusCode _:201;@body result:Invoice;}|Invalid|Conflict|Unauthorized|Forbidden;
- @route("/api/invoices/{code}") @get @behavior("get","Invoice") @capability("invoices.read")
- op getInvoice(@path code:string):Invoice|Missing|Unauthorized|Forbidden;
  @route("/api/invoices") @get @behavior("listPage","Invoice") @capability("invoices.read")
  op listInvoice(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):InvoicePage|Invalid|Unauthorized|Forbidden;
  @entity @maxCardinality(30,"invoiceCode") model InvoiceLine { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Invoice","restrict") @minLength(1) @maxLength(30) invoiceCode:string; @reference("Product","restrict") @minLength(1) @maxLength(30) productSku:string; @minValue(1) @maxValue(30) position:int32; @minValue(1) @maxValue(10000) units:int32; }
@@ -50,7 +48,7 @@ namespace AggregateInvoices {
  model LineItem { position:int32; label:string; units:int32; }
  model InvoiceSummary { code:string; number:int32; @maxItems(30) lines:LineItem[]; lineCount:int32; totalUnits:int32; distinctProducts:int32; }
  model InvoiceSummaryResponse { invoice:InvoiceSummary; }
- @route("/api/invoice-summaries/{code}") @get @behavior("get","Invoice") @readResponse("invoice","code,number")
+ @route("/api/invoices/{code}") @get @behavior("get","Invoice") @readResponse("invoice","code,number")
  @readCollection("lines","InvoiceLine","invoiceCode","position,productSku.label,units","position","asc")
  @readAggregate("lineCount","count","InvoiceLine","invoiceCode")
  @readAggregate("totalUnits","sum","InvoiceLine","invoiceCode","units")

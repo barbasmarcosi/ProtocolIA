@@ -16,8 +16,6 @@ namespace AggregateCoursePlan {
  model PlanPage {items:Plan[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/plans") @post @behavior("create","Plan") @capability("plans.write")
  op createPlan(@body input:PlanInput):{@statusCode _:201;@body result:Plan;}|Invalid|Conflict|Unauthorized|Forbidden;
- @route("/api/plans/{code}") @get @behavior("get","Plan") @capability("plans.read")
- op getPlan(@path code:string):Plan|Missing|Unauthorized|Forbidden;
  @route("/api/plans") @get @behavior("listPage","Plan") @capability("plans.read")
  op listPlan(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):PlanPage|Invalid|Unauthorized|Forbidden;
  @entity  model Course { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @minLength(1) @maxLength(80) title:string; @minValue(1) @maxValue(5) credits:int32; @minLength(1) @maxLength(30) instructor:string; @minLength(1) @maxLength(20) room?:string; }
@@ -51,7 +49,7 @@ namespace AggregateCoursePlan {
  model PlanSummary { code:string; title:string; @maxItems(20) courses:CourseItem[]; totalCredits:int32; eventCount:int32; instructors:int32; }
  model PlanSummaryResponse { plan:PlanSummary; }
  // Credits are summed once per enrolled course even when the plan has many events.
- @route("/api/plan-summaries/{code}") @get @behavior("get","Plan") @readResponse("plan","code,title")
+ @route("/api/plans/{code}") @get @behavior("get","Plan") @readResponse("plan","code,title")
  @readCollection("courses","Enrollment","planCode","courseCode.title,courseCode.credits,courseCode.room","slot","asc")
  @readAggregate("totalCredits","sum","Enrollment","planCode","courseCode.credits")
  @readAggregate("eventCount","count","Event","planCode")
