@@ -1218,6 +1218,14 @@ jobs:
           output="${RUNNER_TEMP}/versioned-${domain}"
           npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
+      - name: Check protected views with unbounded collections
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          domain=view-playlist
+          if [ "${{ matrix.target }}" = "nestjs" ]; then domain=wolf-final-view; fi
+          output="${RUNNER_TEMP}/${domain}"
+          npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-view-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

@@ -61,6 +61,10 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/versioned-write.test.mjs'||/^packages\/adapters\/versioning\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
   }
+  // S23b protected views: several and unbounded collections on both targets.
+  if(/^examples\/vnext\/(wolf-final-view|view-playlist)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
