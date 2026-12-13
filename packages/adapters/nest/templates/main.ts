@@ -707,7 +707,9 @@ class RuntimeService{
         query:async(text:any,values?:any)=>{
           if(text==="COMMIT"){
             const reached=await client.query("SELECT current_setting('protocolia.if_match',true) AS revision");
-            context.revision=reached.rows[0]?.revision??undefined;
+            // Read-only transactions (such as re-reading the row) keep the expected value.
+            const value=reached.rows[0]?.revision;
+            if(typeof value==="string"&&value!==context.expected)context.revision=value;
           }
           return client.query(text,values);
         },
