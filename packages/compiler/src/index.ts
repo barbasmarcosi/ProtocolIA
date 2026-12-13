@@ -633,7 +633,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
         [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
         [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
-        [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type)||order!.name===entity.publicIdentity,"a required string/int32/utcDateTime order field other than the identity"],
+        [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
         [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
         [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
       const problem=problems.find(([bad])=>bad);

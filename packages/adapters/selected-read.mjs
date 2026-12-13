@@ -28,7 +28,7 @@ function plan(ir,op){
   parameters.push({name:c.parameter,type:f.type,...(f.type==="string"?{minLength:f.minLength??0,maxLength:f.maxLength??255}:{min:f.min??-2147483648,max:f.max??2147483647})});
  }
  const order=root.fields.find(x=>x.name===sel.order.field);
- if(!comparable(order)||!["string","int32","utcDateTime"].includes(order.type)||order.name===root.publicIdentity)fail("order");
+ if(!comparable(order)||!["string","int32","utcDateTime"].includes(order.type))fail("order");
  if(root.fields.some(f=>/^pia_selection_/.test(f.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("reserved column");
  assertNeutralScope(ir,[root]);
  // Selecting exposes root rows: it must use the grant of the root's real reads.
