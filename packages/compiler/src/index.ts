@@ -595,7 +595,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         if(protectedList.length)responseMapping.collections=protectedList.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       }
-      if(nestedMeta||nestedCollectionMetas.length){
+      // "<nested>.<aggregate>" names belong to a nested selected row.
+      const nestedAggregateMetas=(Array.isArray(aggregateMeta)?aggregateMeta:[]).filter(x=>String(x?.name).includes("."));
+      if(nestedMeta||nestedCollectionMetas.length||nestedAggregateMetas.length){
         // Shape only; relations, visibility and grants are checked by the adapter.
         const list=Array.isArray(nestedMeta)?nestedMeta:[];
         const okName=(v:unknown)=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
@@ -611,12 +613,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
           if(!host||!okName(name)||![c.child,c.reference,c.orderField].every(okName)||!["asc","desc"].includes(String(c.direction))||(c.mode!==undefined&&c.mode!=="all")){bad=true;break;}
           host.collections.push({name,child:String(c.child),reference:String(c.reference),fields:String(c.fields).split(","),order:{field:String(c.orderField),direction:c.direction as "asc"|"desc"},...(c.mode==="all"?{mode:"all" as const}:{})});
         }
+        const nestedAggregates=new Map<string,{name:string;function:"count"|"countDistinct"|"sum"|"sumDistinct";child:string;reference:string;field?:string}[]>();
+        for(const a of nestedAggregateMetas){
+          const [owner,name]=String(a.name).split(".");
+          if(!nested.some(x=>x.name===owner)||!okName(name)||!["count","countDistinct","sum","sumDistinct"].includes(String(a.function))||![a.child,a.reference].every(okName)||
+             (a.field!==undefined&&(typeof a.field!=="string"||a.field.split(".").length>2||!a.field.split(".").every(okName)))){bad=true;break;}
+          nestedAggregates.set(owner,[...(nestedAggregates.get(owner)??[]),{name,function:a.function as "count"|"countDistinct"|"sum"|"sumDistinct",child:a.child,reference:a.reference,...(a.field!==undefined?{field:a.field}:{})}]);
+        }
         if(bad){reject("invalid-read-nested",op.name+" requires protected nested rows with an order, a position first/last and named nested collections",op);continue;}
         responseMapping.nested=nested.sort((a,b)=>a.name<b.name?-1:1).map(x=>({...x,collections:x.collections.sort((a,b)=>a.name<b.name?-1:1)}))
-          .map(({collections,...x})=>collections.length?{...x,collections}:x);
+          .map(({collections,...x})=>collections.length?{...x,collections}:x)
+          .map(x=>nestedAggregates.has(x.name)?{...x,aggregates:nestedAggregates.get(x.name)!.sort((a,b)=>a.name<b.name?-1:1)}:x);
       }
-      if(aggregateMeta){
-        const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
+      if(aggregateMeta&&(Array.isArray(aggregateMeta)?aggregateMeta:[]).some(x=>!String(x?.name).includes("."))){
+        const list=(Array.isArray(aggregateMeta)?aggregateMeta:[]).filter(x=>!String(x?.name).includes("."));
         if(cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>8||
            list.some(x=>!safe(x?.name)||!["count","countDistinct","sum","sumDistinct"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
              (x.field!==undefined&&(typeof x.field!=="string"||x.field.split(".").length>2||!x.field.split(".").every(safe))))||

@@ -146,7 +146,7 @@ export function collectionParts(ir,op,root,bind){
 // collections. Same statement, same snapshot.
 export function nestedPart(ir,op,root,bind,n){
  const child=ir.entities.find(e=>e.name===n?.child);
- const keys=["child","fields","name","order","position","reference",...(n&&Object.hasOwn(n,"collections")?["collections"]:[]),...(n&&Object.hasOwn(n,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
+ const keys=["child","fields","name","order","position","reference",...(n&&Object.hasOwn(n,"collections")?["collections"]:[]),...(n&&Object.hasOwn(n,"aggregates")?["aggregates"]:[]),...(n&&Object.hasOwn(n,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
  if(!exact(n,keys)||!safe(n.name)||!safe(n.child)||!safe(n.reference)||!exact(n.order,"direction,field")||!["asc","desc"].includes(n.order.direction)||
     !["first","last"].includes(n.position)||!child||child===root||!identity(child)||op.responseMapping.fields.includes(n.name)||
     !Array.isArray(n.fields)||n.fields.length<1||n.fields.length>16||new Set(n.fields).size!==n.fields.length)fail("nested "+n?.name);
@@ -163,15 +163,16 @@ export function nestedPart(ir,op,root,bind,n){
  if(!Array.isArray(list)||list.length>4||new Set(list.map(c=>c?.name)).size!==list.length||
     list.some((c,i)=>i>0&&!(list[i-1].name<c.name)))fail("nested collections "+n.name);
  const inner=list.map(c=>collectionPart(ir,op,child,bind,c,"n",paths.map(x=>x.key)));
+ const totals=n.aggregates===undefined?[]:aggregateParts(ir,op,child,bind,n.aggregates,"n",[...paths.map(x=>x.key),...inner.map(c=>c.name)]);
  // "last" is the first row in the reversed order, identity tie-break included.
  const last=n.position==="last",dir=d=>(d==="desc")!==last?" DESC":" ASC";
  const text=order.type==="string"?' COLLATE "C"':"";
  const sort="n."+ident(order.name)+text+dir(n.order.direction)+",n."+ident(child.publicIdentity)+' COLLATE "C"'+(last?" DESC":" ASC");
- const body="jsonb_build_object("+[...paths.flatMap(x=>[jsonKey(x.key),x.expression]),...inner.flatMap(c=>[jsonKey(c.name),c.nested])].join(",")+")";
+ const body="jsonb_build_object("+[...paths.flatMap(x=>[jsonKey(x.key),x.expression]),...inner.flatMap(c=>[jsonKey(c.name),c.nested]),...totals.flatMap(a=>[jsonKey(a.name),a.sql])].join(",")+")";
  const sql="(SELECT "+body+childFrom(child,fk,root,paths,"n","s")+" ORDER BY "+sort+" LIMIT 1)";
- return {name:n.name,sql,requiredRead,related,reads:[...new Set([...own,...inner.flatMap(c=>c.reads)])].sort(),inner,
+ return {name:n.name,sql,requiredRead,related,reads:[...new Set([...own,...inner.flatMap(c=>c.reads),...totals.flatMap(a=>a.reads)])].sort(),inner,totals,
   edges:[{source:child.name,field:fk.name,target:root.name},...inner.map(c=>c.edge)],
-  indexes:[{entity:child.name,columns:[fk.name,order.name,child.publicIdentity],text:[false,order.type==="string",true]},...inner.map(c=>c.index)]};
+  indexes:[{entity:child.name,columns:[fk.name,order.name,child.publicIdentity],text:[false,order.type==="string",true]},...inner.map(c=>c.index),...totals.map(a=>a.index)]};
 }
 export function nestedParts(ir,op,root,bind){
  const list=op.responseMapping?.nested;
@@ -183,11 +184,10 @@ const FUNCTIONS=new Set(["count","countDistinct","sum","sumDistinct"]);
 const MAX_SAFE=9007199254740991n;
 // Aggregates are independent correlated subqueries, so two relations are never
 // joined together and no row is multiplied. Empty scopes yield 0 / "0.00".
-export function aggregateParts(ir,op,root,bind){
- const list=op.responseMapping.aggregates;
+export function aggregateParts(ir,op,root,bind,list=op.responseMapping.aggregates,parent="s",taken){
  if(list===undefined)return [];
  if(!Array.isArray(list)||list.length<1||list.length>8)fail("aggregates");
- const names=new Set([...op.responseMapping.fields,...(op.responseMapping.collections??[]).map(c=>c.name),...(op.responseMapping.nested??[]).map(x=>x.name)].filter(Boolean));
+ const names=new Set(taken??[...op.responseMapping.fields,...(op.responseMapping.collections??[]).map(c=>c.name),...(op.responseMapping.nested??[]).map(x=>x.name)].filter(Boolean));
  return list.map(a=>{
   const keys=["child","function","name","reference",...(a&&Object.hasOwn(a,"field")?["field"]:[]),...(bind?[]:["requiredReads"])].sort().join(",");
   const child=ir.entities.find(e=>e.name===a?.child);
@@ -199,7 +199,7 @@ export function aggregateParts(ir,op,root,bind){
   assertNeutralScope(ir,[root,child,...(path?.target?[path.target]:[])]);
   const reads=grants(ir,child,path?[path]:[]);
   if(!bind&&JSON.stringify(a.requiredReads)!==JSON.stringify(reads))fail("aggregate grant drift");
-  const from=childFrom(child,fk,root,path?[path]:[]);
+  const from=childFrom(child,fk,root,path?[path]:[],"t",parent);
   let sql,wire;
   if(a.function==="count"){sql="(SELECT count(*)::integer"+from+")";wire="integer";}
   else if(a.function==="countDistinct"){sql="(SELECT count(DISTINCT "+path.column+")::integer"+from+")";wire="integer";}
@@ -287,6 +287,7 @@ export function bindProtectedCollections(ir){
    const part=nestedPart(ir,op,root,true,n);
    n.requiredRead=part.requiredRead;if(part.related.length)n.relatedReads=part.related;
    (n.collections??[]).forEach((c,i)=>{c.requiredRead=part.inner[i].requiredRead;if(part.inner[i].related.length)c.relatedReads=part.inner[i].related;});
+   (n.aggregates??[]).forEach((a,i)=>{a.requiredReads=part.totals[i].reads;});
    void child;
   }
   for(const c of m.collections??[]){

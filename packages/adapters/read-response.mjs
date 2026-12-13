@@ -546,7 +546,11 @@ export function assertReadResponseMappings(ir,api){
    const branch=Array.isArray(v?.anyOf)&&v.anyOf.length===2&&v.anyOf.some(x=>resolve(api,x)?.type==="null")?v.anyOf.find(x=>resolve(api,x)?.type!=="null"):undefined;
    if(!branch)fail("nested object or null");
    const leaves=n.fields.map(path=>[path.split(".").at(-1),pathField(ir,child,path)]);
-   const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name)]);
+   const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name),...(n.aggregates??[]).map(a=>a.name)]);
+   for(const a of n.aggregates??[]){
+    const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
+    if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,object[a.name]);else scalar(api,object[a.name],"integer");
+   }
    for(const [k,f] of leaves){
     if(!f)fail("nested path");
     leafWire(api,object[k],f);

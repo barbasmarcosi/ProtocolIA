@@ -103,20 +103,23 @@ try{
     const cents=v=>{const [i,f='']=v.split('.');return BigInt(i)*100n+BigInt((f+'00').slice(0,2));};
     const money=c=>(c/100n).toString()+'.'+String(c%100n).padStart(2,'0');
     for(const [code,label,budget] of [['MEALS','Meals','250.50'],['TRAVEL','Travel','1000.00']])await create('categories',{code,label,budget});
-    for(const [code,owner] of [['R1','Ana'],['R2','Bo']])await create('reports',{code,owner});
+    const filed={R1:'2026-12-01T09:30:00.000Z',R2:'2026-12-02T18:00:00.000Z'},allowance={R1:'500.00',R2:'0.00'};
+    for(const [code,owner] of [['R1','Ana'],['R2','Bo']])await create('reports',{code,owner,filedAt:filed[code],allowance:allowance[code]});
     const lines=[['x1','MEALS',1,'12.50'],['x2','TRAVEL',2,'7.25'],['x3','MEALS',3,'0.10'],['x4','MEALS',4,'0.20']];
-    for(const [code,categoryCode,position,amount] of lines)await create('expenses',{code,reportCode:'R1',categoryCode,position,amount});
+    const spent=p=>'2026-11-'+String(10+p).padStart(2,'0')+'T12:00:00.000Z';
+    for(const [code,categoryCode,position,amount] of lines)await create('expenses',{code,reportCode:'R1',categoryCode,position,amount,spentAt:spent(position)});
     const view=r=>request('READER','reports/'+r+'/view',200);
     const labels={MEALS:'Meals',TRAVEL:'Travel'};
     const total=money(lines.reduce((s,l)=>s+cents(l[3]),0n));
     assert.equal(total,'20.05');
-    assert.deepEqual(await view('R1'),{report:{code:'R1',owner:'Ana',expenses:lines.map(([,c,position,amount])=>({position,label:labels[c],amount})),
+    const largest=[...lines].sort((a,b)=>Number(cents(b[3])-cents(a[3]))||(a[0]<b[0]?-1:1))[0];
+    assert.deepEqual(await view('R1'),{report:{code:'R1',owner:'Ana',filedAt:filed.R1,allowance:'500.00',largest:{position:largest[2],amount:largest[3],label:labels[largest[1]]},expenses:lines.map(([,c,position,amount])=>({position,label:labels[c],amount,spentAt:spent(position)})),
       total,budgets:money(cents('250.50')+cents('1000.00')),categories:2}});
-    assert.deepEqual(await view('R2'),{report:{code:'R2',owner:'Bo',expenses:[],total:'0.00',budgets:'0.00',categories:0}});
+    assert.deepEqual(await view('R2'),{report:{code:'R2',owner:'Bo',filedAt:filed.R2,allowance:'0.00',largest:null,expenses:[],total:'0.00',budgets:'0.00',categories:0}});
     await request('SCOPED','reports/R1/view',403);              // categories.read missing
     await race(()=>view('R1'),
       "UPDATE expense SET amount=CASE WHEN amount=12.50 THEN 99.99 ELSE 12.50 END WHERE code='x1';",
-      r=>assert.equal(money(r.report.expenses.reduce((s,e)=>s+cents(e.amount),0n)),r.report.total),
+      r=>{assert.equal(money(r.report.expenses.reduce((s,e)=>s+cents(e.amount),0n)),r.report.total);const top=r.report.expenses.reduce((m,e)=>cents(e.amount)>cents(m.amount)?e:m);assert.equal(r.report.largest.amount,top.amount);},
       r=>r.report.total);
   }else{
     for(const [code,title,seconds] of [['T1','Intro',100],['T2','Theme',200],['T3','Outro',50]])await create('tracks',{code,title,seconds});

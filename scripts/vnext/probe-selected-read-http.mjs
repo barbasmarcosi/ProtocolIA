@@ -124,7 +124,7 @@ try{
     for(const [code,lineNumber,item] of [['q2',2,'Q'],['q1',1,'P']])await create('lines',{code,orderCode:'o42',lineNumber,item});
     const status=(body,role='READER',code=200)=>request(role,'order-status',code,body);
     assert.deepEqual(await status({districtCode:'D1',last:'SMITH'}),{customer:{code:'c2',first:'bob',last:'SMITH',
-      order:{code:'o42',number:42,lines:[{lineNumber:1,item:'P'},{lineNumber:2,item:'Q'}]}}});
+      order:{code:'o42',number:42,lines:[{lineNumber:1,item:'P'},{lineNumber:2,item:'Q'}],lineCount:2}}});
     assert.deepEqual(await status({districtCode:'D1',last:'JONES'}),{customer:{code:'c6',first:'Zed',last:'JONES',order:null}});
     await status({districtCode:'D1',last:'NOBODY'},'READER',404);
     await status({districtCode:'D1',last:'SMITH'},'SCOPED',403);   // needs customers, orders and lines grants
