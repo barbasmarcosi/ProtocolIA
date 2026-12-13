@@ -10,6 +10,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
+import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
@@ -550,16 +551,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       if(collectionMeta){
         const name=collectionMeta.name,child=collectionMeta.child,reference=collectionMeta.reference;
+        const orderField=collectionMeta.orderField,direction=collectionMeta.direction;
+        const protectedRead=cap.name!=="public"&&kind==="get"&&safe(orderField)&&(direction==="asc"||direction==="desc");
         const selected=typeof collectionMeta.fields==="string"?collectionMeta.fields.split(","):[];
         const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
-        if(relatedMeta||cap.name!=="public"||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name)||
+        if(relatedMeta||(!protectedRead&&(cap.name!=="public"||orderField!==undefined||direction!==undefined))||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name)||
            !target||target===entity||!fk||!fk.required||fk.nullable||fk.reference?.target!==entity.name||fk.reference.onDelete!=="restrict"||
            target.maxCardinality?.scope!==reference||!Number.isInteger(target.maxCardinality.maximum)||target.maxCardinality.maximum<1||target.maxCardinality.maximum>50||
            selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
            selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
           reject("invalid-read-collection",op.name+" needs bounded public reverse FK and declared child fields",op);continue;
         }
-        responseMapping.collection={name,child,reference,fields:selected};
+        responseMapping.collection={name,child,reference,fields:selected,...(protectedRead?{order:{field:orderField as string,direction:direction as "asc"|"desc"}}:{})};
       }
       if(throughMeta){
         const {name,link,sourceReference,targetReference,mode}=throughMeta;
@@ -2890,6 +2893,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   try{compoundReferenceSql({entities,operations});}
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
+  try{bindProtectedCollections({entities,operations});}
+  catch(e){reject("invalid-read-collection",String(e),models[0]);}
   try{cardinalitySql({entities,operations});}
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   try{batchIncrementPlans({entities,operations});}
