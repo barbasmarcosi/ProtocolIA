@@ -31,5 +31,7 @@ namespace RelatedLookup {
  op getOrderLine(@path code:string):OrderLine|Missing|Unauthorized|Forbidden;
  @route("/api/lines") @get @behavior("listPage","OrderLine") @capability("lines.read")
  op listOrderLine(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):OrderLinePage|Invalid|Unauthorized|Forbidden;
+ @route("/api/search") @get @behavior("queryPage","OrderLine") @queryOrder("lineNumber","asc") @capability("lines.read")
+ op search(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0,@query @queryFilter("orderCode.customer","eq") match?:string):OrderLinePage|Invalid|Unauthorized|Forbidden;
  @route("/health") @get @behavior("health","OrderRecord") @capability("public") op health():Health;
 }

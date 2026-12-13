@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -83,24 +83,37 @@ try {
   for(let i=0;i<50;i++)await create('lines',{code:'cap'+i,[key]:'cap',[sort]:i});
   await request('MANAGER','lines',409,{code:'overflow',[key]:'cap',[sort]:50});
   assert.equal((await get('READER','cap'))[envelope][collection].length,50);
-  // Direct SQL only against the disposable generated app database. Root and
-  // child change within one transaction; each HTTP result must be coherent.
-  function sql(statement){
-    const result=spawnSync('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),'exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',statement],{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000});
-    assert.equal(result.status,0,'disposable SQL failed');
-  }
   const snake=x=>x.replace(/([a-z0-9])([A-Z])/g,'$1_$2').toLowerCase();
-  const reads=Array.from({length:12},()=>get('READER','race'));
-  sql("BEGIN; UPDATE "+parentTable+" SET "+field+"='after' WHERE code='race'; UPDATE "+childTable+" SET "+snake(sort)+"=2 WHERE code='r'; COMMIT;");
-  for(const result of await Promise.all(reads)){
-    const root=result[envelope];assert.ok(root[field]==='before'&&root[collection][0][sort]===1||root[field]==='after'&&root[collection][0][sort]===2);
+  // A writer flips root and child together in 401 short transactions while
+  // readers sample concurrently. Every response must be entirely before or
+  // entirely after one commit; both states must be observed or the run proves nothing.
+  const flip="DO $$ BEGIN FOR i IN 1..401 LOOP UPDATE "+parentTable+" SET "+field+"=CASE WHEN "+field+"='before' THEN 'after' ELSE 'before' END WHERE code='race'; "+
+    "UPDATE "+childTable+" SET "+snake(sort)+"=CASE WHEN "+snake(sort)+"=1 THEN 2 ELSE 1 END WHERE code='r'; COMMIT; PERFORM pg_sleep(0.003); END LOOP; END $$;";
+  const writer=spawn('docker',['compose','--project-name',project,'--env-file',join(scratch,'env'),'exec','-T','db','psql','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',flip],{cwd:root,env:{...process.env,...env},stdio:'ignore'});
+  const done=new Promise((ok,ko)=>{writer.on('error',ko);writer.on('exit',code=>code===0?ok():ko(Error('writer exit '+code)));});
+  let running=true;done.finally(()=>{running=false;}).catch(()=>{});
+  const seen={before:0,after:0};let reads=0;
+  while(running){
+    for(const result of await Promise.all(Array.from({length:8},()=>get('READER','race')))){
+      const node=result[envelope];reads++;
+      assert.ok(node[field]==='before'&&node[collection][0][sort]===1||node[field]==='after'&&node[collection][0][sort]===2,'mixed snapshot '+JSON.stringify(node));
+      seen[node[field]]++;
+    }
   }
+  await done;
+  assert.ok(seen.before>0&&seen.after>0,'concurrency not exercised '+JSON.stringify(seen));
+  console.log('PROTECTED_COLLECTION_RACE',reads,JSON.stringify(seen));
+  // The S20 protected query composes with the collection and keeps its grants.
+  const page=await request('READER','search?match=after',200);
+  assert.deepEqual(page.items.map(x=>x.code),['r']);
+  await request(null,'search?match=after',401);
   assert.deepEqual(await get('READER','race'),expected('race','after',[['r',2]]));
   // Recreate only the app with parent-only authority; keep the same DB.
   env.PROTOCOLIA_SCOPED_CAPABILITIES='parents.read';
   writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
   docker('up','--detach','--force-recreate','app');await ready(base);
   await get('SCOPED','a',403);await get('SCOPED','absent',403);
+  await request('SCOPED','search?match=after',403);
   assert.deepEqual(await get('READER','a'),expected('a','before',[['z',1],['a2',2],['b2',2]]));
   console.log('PROTECTED_COLLECTION_PASS',metadata.target,sort);
 }finally{

@@ -31,5 +31,7 @@ namespace RelatedLookup {
  op getEvent(@path code:string):Event|Missing|Unauthorized|Forbidden;
  @route("/api/lines") @get @behavior("listPage","Event") @capability("lines.read")
  op listEvent(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):EventPage|Invalid|Unauthorized|Forbidden;
+ @route("/api/search") @get @behavior("queryPage","Event") @queryOrder("startMinute","asc") @capability("lines.read")
+ op search(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0,@query @queryFilter("scheduleCode.title","eq") match?:string):EventPage|Invalid|Unauthorized|Forbidden;
  @route("/health") @get @behavior("health","Schedule") @capability("public") op health():Health;
 }

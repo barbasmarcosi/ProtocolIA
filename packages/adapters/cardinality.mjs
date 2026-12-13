@@ -13,6 +13,10 @@ const plain=f=>f&&f.type==="string"&&f.required===true&&f.nullable===false&&
  f.maxLength<=120&&f.minLength<=f.maxLength&&!f.choices&&!f.pattern&&!f.ownerManaged&&!f.readCapability&&
  f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&
  !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+// A protected query only reads committed rows; it cannot change a counter,
+// a scope or an identity, so it composes with any database-enforced maximum.
+const protectedQuery=o=>Object.keys(o.behavior).length===1&&o.method==="GET"&&typeof o.capability==="string"&&
+ /^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(o.capability)&&o.capability!=="public"&&!/\.(tenant|checked)$/.test(o.capability);
 export function cardinalitySql(ir){
  const entities=ir.entities??[],rules=entities.filter(e=>e.maxCardinality!==undefined);
  if(!rules.length)return [];
@@ -41,7 +45,7 @@ export function cardinalitySql(ir){
  if(byName.size!==entities.length||tableNames.size!==entities.length||
     entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.nonOverlapping!==undefined||
       e.referenceTogether!==undefined||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ops.some(o=>o.behavior?.kind==="queryPage"?!ownedLookup(ir,o):!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
+    ops.some(o=>o.behavior?.kind==="queryPage"?!(ownedLookup(ir,o)||protectedQuery(o)):!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
       Object.keys(o.behavior).some(k=>!(o.behavior.kind==="ownedCollectionDelete"?["kind","input"]:o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public"&&!publicCollection)||
       o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||

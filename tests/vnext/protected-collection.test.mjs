@@ -75,3 +75,47 @@ test("OpenAPI cannot silently widen array bounds, projection or element types",(
  assert.throws(()=>assertReadResponseMappings(bind(),a),/Unsupported read response mapping/);
  }
 });
+// Composition: the profile depends on the root/child read authority and the
+// visibility of every referenced entity, not on unrelated operations.
+function composed(){
+ const ir=example();
+ const plainEntity=(name,extra=[])=>({name,publicIdentity:"code",fields:[{...field("code"),minLength:1,maxLength:40},...extra]});
+ const ref=(name,target)=>({...field(name,{reference:{target,onDelete:"restrict"}}),minLength:1,maxLength:40});
+ ir.entities.push(plainEntity("Customer"),plainEntity("Item"),plainEntity("Delivery",[ref("headerCode","Header")]));
+ ir.entities[0].fields.push(ref("customerCode","Customer"));
+ ir.entities[0].maxCardinality={maximum:10,scope:"customerCode"};
+ ir.entities[1].fields.push(ref("itemCode","Item"));
+ for(const e of ["Customer","Item","Delivery"])ir.operations.push({name:e+"create",entity:e,method:"POST",path:"/api/"+e.toLowerCase(),capability:e.toLowerCase()+".write",behavior:{kind:"create"},statuses:[201,400,401,403,409]});
+ ir.operations.push({name:"searchDetail",entity:"Detail",method:"GET",path:"/api/search",capability:"detail.read",behavior:{kind:"queryPage"},
+  responseMapping:{envelope:"items",fields:["code","rank"],sort:{field:"rank",direction:"asc"}},statuses:[200,400,401,403]});
+ return ir;
+}
+test("composes with other entities, references and protected queries",()=>{
+ const ir=composed();bindProtectedCollections(ir);
+ const plan=protectedCollectionPlans(ir).get("Headerget");
+ assert.equal(plan.requiredRead,"detail.read");
+ assert.match(plan.nest,/WHERE t\."header_code" = s\."code"/);
+ // One grant may legitimately cover root and child rows.
+ const same=example();same.operations[3].capability=same.operations[4].capability="header.read";
+ bindProtectedCollections(same);assert.equal(mapping(same).requiredRead,"header.read");
+ // Text order is byte order, independent of the database locale.
+ const text=example();text.operations[0].responseMapping.collection={...mapping(text),fields:["code","privateNote"],order:{field:"privateNote",direction:"desc"}};
+ bindProtectedCollections(text);
+ assert.match(protectedCollectionPlans(text).get("Headerget").nest,/ORDER BY t\."private_note" COLLATE "C" DESC,t\."code" COLLATE "C" ASC/);
+});
+test("rejects inherited, tenant and contextual visibility around the collection",()=>{
+ for(const mutate of [
+  i=>i.entities.find(e=>e.name==="Item").fields.push({...field("owner"),ownerManaged:true}),
+  i=>i.entities.find(e=>e.name==="Customer").fields.push({...field("secret"),readCapability:"customer.secret"}),
+  i=>i.entities[1].fields.push({...field("reviewer"),assignedReviewer:true}),
+  i=>i.entities[0].futurePolicy=true,
+  i=>i.entities[1].fields[0].futureVisibility="x",
+  i=>i.operations.find(o=>o.name==="Detailcreate").capability="detail.write.tenant",
+  i=>i.operations.push({name:"cmd",entity:"Customer",method:"POST",path:"/api/cmd",capability:"cmd.run",behavior:{kind:"atomicCommand",atomicCommand:{}},statuses:[200]}),
+  i=>i.operations.find(o=>o.name==="searchDetail").capability="search.read",
+  i=>i.operations.find(o=>o.name==="searchDetail").responseMapping.collection={...mapping(i)}
+ ]){
+  const ir=composed();bindProtectedCollections(ir);mutate(ir);
+  assert.throws(()=>protectedCollectionPlans(ir),/Unsupported protected collection/);
+ }
+});
