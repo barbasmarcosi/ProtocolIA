@@ -686,12 +686,18 @@ class RuntimeService{
       throw new Problem(401,"Verified organization identity required");
     return raw;
   }
+  // S24: the routed pool is unchanged; a versioned write only wraps it so
+  // its connections carry the expected document revision.
   private sqlPool():Pool{
+    const pool=this.routedPool();
     const expected=this.revisionContext.getStore();
-    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return expected===undefined?this.pool:this.revisionPool(this.pool,expected);
+    return expected===undefined?pool:this.revisionPool(pool,expected);
+  }
+  private routedPool():Pool{
+    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return this.pool;
     const pool=this.tenantSqlContext.getStore();
     if(!pool)throw Error("Tenant SQL query without authenticated routing context");
-    return expected===undefined?pool:this.revisionPool(pool,expected);
+    return pool;
   }
   // Every connection lent during a versioned write carries the expected
   // revision for the database triggers and is cleared before it is returned.
