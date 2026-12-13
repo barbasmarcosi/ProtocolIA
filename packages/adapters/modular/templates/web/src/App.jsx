@@ -1154,6 +1154,7 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
   const [open,setOpen]=useState(false),[busy,setBusy]=useState(false);
   const [values,setValues]=useState(()=>new Map()),[review,setReview]=useState(false);
   const [message,setMessage]=useState(""),[finished,setFinished]=useState(false);
+  const [stale,setStale]=useState(false);
   const pending=useRef(false);
   const ids=items.map(row=>row[identity]);
   const selected=ids.filter(id=>values.has(id));
@@ -1190,7 +1191,11 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
         !Number.isInteger(outcome)?"Respuesta inesperada. Revisá los registros antes de repetir la operación.":
         diff?label({name:diff.resultField})+" · "+outcome:"Registros actualizados: "+outcome);
     }catch(error){
-      if(!error.status||error.status>=500){
+      if(deleting&&[404,409].includes(error.status)){
+        // The reviewed selection may no longer exist. Never retry it blindly.
+        setStale(true);setFinished(true);
+        setMessage(error.message+" Cerrá para actualizar la lista y revisar qué registros quedan.");
+      }else if(!error.status||error.status>=500){
         setFinished(true);
         setMessage("No se pudo confirmar el resultado. Revisá los registros antes de volver a intentarlo.");
       }else{
@@ -1202,8 +1207,8 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
   return <Dialog.Root open={open} onOpenChange={next=>{
     if(pending.current)return;
     setOpen(next);
-    if(next){setValues(new Map());setReview(false);setMessage("");setFinished(false);}
-    else if(finished)onCommit();
+    if(next){setValues(new Map());setReview(false);setMessage("");setFinished(false);setStale(false);}
+    else if(finished)onCommit({stale});
   }}>
     <Dialog.Trigger asChild><button type="button" className="ghost" disabled={disabled||!ids.length}
       data-testid={"open-"+b.kind}>{title}</button></Dialog.Trigger>
@@ -1221,7 +1226,7 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
           </Dialog.Description>
         </div></div>
         <div className="modal-scroll"><form onSubmit={submit} noValidate>
-          {message&&<p role={finished?"status":"alert"} className={finished?"message":"message error"}>{message}</p>}
+          {message&&<p role={finished&&!stale?"status":"alert"} className={finished&&!stale?"message":"message error"}>{message}</p>}
           {!finished&&<div className="fields">{items.map(row=>{
             const id=row[identity],checked=values.has(id);
             if(review)return checked?<p key={id}>{id}
@@ -1917,7 +1922,11 @@ export default function App(){
             if(kind==="atomicRelatedDecrement"&&!op.behavior.relatedEffect?.difference)return null;
             return <CollectionAction key={active.entity.name+":"+kind+":"+offset} operation={op}
               identity={active.entity.publicIdentity} items={items} disabled={loading} request={request}
-              onCommit={()=>{if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();}}/>;
+              onCommit={({stale})=>{
+                // Invalidate the stale page even if the subsequent refresh fails.
+                if(stale)setItems([]);
+                if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();
+              }}/>;
           })}
           {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
           <button className="ghost" onClick={refresh}>Actualizar</button></div></div>
