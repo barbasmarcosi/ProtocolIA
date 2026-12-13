@@ -442,6 +442,7 @@ public class DomainRuntime {
         var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
         var response=ResponseEntity.ok().header("Cache-Control","no-store");
         if(data.get("documentVersion") instanceof Number number)response=response.header("ETag","\""+number.intValue()+"\"");
+        if(data.get("documentVersion") instanceof Number number)response=response.header("X-ProtocolIA-Document-Version",String.valueOf(number.intValue()));
         return response.body(data);
       }catch(DataAccessException ex){
         if(constraintSqlState(ex,"PZ404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -635,6 +636,11 @@ public class DomainRuntime {
     if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
       response.header("ETag","\""+number.intValue()+"\"");
+    // S24b: the document revision reached by this write, read in its transaction.
+    if(Manifest.PRECONDITION_OPS.contains(matched.name())){
+      Object reached=jdbc.queryForList("SELECT current_setting('protocolia.if_match',true) AS revision",Map.of()).get(0).get("revision");
+      if(reached instanceof String r&&r.matches("[1-9][0-9]{0,9}"))response.header("X-ProtocolIA-Document-Version",r);
+    }
     return response.body(readResponse(matched,result));
   }
 

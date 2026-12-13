@@ -206,7 +206,7 @@ class RuntimeService{
   private readonly pool:Pool;
   private readonly tenantSqlContext=new AsyncLocalStorage<Pool>();
   // S24: expected document revision of the current versioned write.
-  private readonly revisionContext=new AsyncLocalStorage<string>();
+  private readonly revisionContext=new AsyncLocalStorage<{expected:string;revision?:string}>();
   private readonly tenantSqlEnabled:boolean;
   private readonly tenantSqlBeta:Pool|null;
   private readonly humanSqlEnabled:boolean;
@@ -687,22 +687,30 @@ class RuntimeService{
     return raw;
   }
   private sqlPool():Pool{
-    const expected=this.revisionContext.getStore();
-    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return expected===undefined?this.pool:this.revisionPool(this.pool,expected);
+    const revision=this.revisionContext.getStore();
+    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return revision===undefined?this.pool:this.revisionPool(this.pool,revision);
     const pool=this.tenantSqlContext.getStore();
     if(!pool)throw Error("Tenant SQL query without authenticated routing context");
-    return expected===undefined?pool:this.revisionPool(pool,expected);
+    return revision===undefined?pool:this.revisionPool(pool,revision);
   }
   // Every connection lent during a versioned write carries the expected
   // revision for the database triggers and is cleared before it is returned.
-  private revisionPool(base:Pool,expected:string):Pool{
+  // Before every COMMIT the revision reached inside the transaction is kept,
+  // so the response can carry the document's new revision.
+  private revisionPool(base:Pool,context:{expected:string;revision?:string}):Pool{
     const lend=async()=>{
       const client=await base.connect();
-      try{await client.query("SELECT set_config('protocolia.if_match',$1,false)",[expected]);}
+      try{await client.query("SELECT set_config('protocolia.if_match',$1,false)",[context.expected]);}
       catch(error){client.release(true);throw error;}
       let released=false;
       return {
-        query:(text:any,values?:any)=>client.query(text,values),
+        query:async(text:any,values?:any)=>{
+          if(text==="COMMIT"){
+            const reached=await client.query("SELECT current_setting('protocolia.if_match',true) AS revision");
+            context.revision=reached.rows[0]?.revision??undefined;
+          }
+          return client.query(text,values);
+        },
         release:(error?:any)=>{
           if(released)return;released=true;
           if(error){client.release(error);return;}
@@ -712,7 +720,16 @@ class RuntimeService{
     };
     const pool={
       connect:lend,
-      query:async(text:any,values?:any)=>{const client=await lend();try{return await client.query(text,values);}finally{client.release();}}
+      // A single statement runs in its own explicit transaction (same atomicity)
+      // so the revision it reached can be read before it commits.
+      query:async(text:any,values?:any)=>{
+        const client=await lend();
+        try{
+          await client.query("BEGIN");
+          try{const result=await client.query(text,values);await client.query("COMMIT");return result;}
+          catch(error){await client.query("ROLLBACK").catch(()=>{});throw error;}
+        }finally{client.release();}
+      }
     };
     return pool as unknown as Pool;
   }
@@ -2323,7 +2340,14 @@ class RuntimeService{
     const header=req.headers?.["if-match"];
     const expected=header===undefined?"":typeof header==="string"&&/^"[1-9][0-9]{0,9}"$/.test(header)&&Number(header.slice(1,-1))<=2147483647?header.slice(1,-1):null;
     if(expected===null){sendProblem(res,new Problem(400,"Expected a strong If-Match document revision"));return;}
-    return this.revisionContext.run(expected,()=>this.dispatchOperation(op,req,res));
+    const context:{expected:string;revision?:string}={expected};
+    // The document revision reached by this write, once it is known.
+    const send=res.writeHead.bind(res);
+    res.writeHead=(...args:any[])=>{
+      if(context.revision&&/^[1-9][0-9]{0,9}$/.test(context.revision)&&!res.headersSent)res.setHeader("X-ProtocolIA-Document-Version",context.revision);
+      return send(...args);
+    };
+    return this.revisionContext.run(context,()=>this.dispatchOperation(op,req,res));
   }
   private async dispatchOperation(op:Operation,req:any,res:any):Promise<void>{
     try{
