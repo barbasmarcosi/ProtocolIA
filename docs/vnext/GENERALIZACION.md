@@ -2,7 +2,7 @@
 
 **Corte del 12 de diciembre de 2026 · [motor f2613a3](https://github.com/barbasmarcosi/ProtocolIA/commit/f2613a355b3f4b8d466eb3b4c472406577e35850) · S20 integrado · 0 de 5 sistemas completos aprobados.**
 
-**Próxima entrega propuesta — S21.** Demostrar una lectura protegida de una cabecera con sus filas relacionadas en dos dominios, con orden estable y una sola instantánea de PostgreSQL. Empezar por los contratos y los casos de aceptación de la sección 4.
+**S21 verificado localmente — colección protegida por clave.** Lectura de una raíz con su colección hija ordenada y acotada, bajo el permiso de la raíz y el derivado del hijo, en una sola sentencia de PostgreSQL. Ver [S21](../../experiments/five-system-holdout/S21.md). **Próxima entrega — S22**, selección de una fila por criterio, orden y posición en una sola instantánea.
 
 Este documento organiza el trabajo posterior a S20. Los números S21–S32 son una propuesta de ejecución. Ninguno implica una funcionalidad entregada, una fecha comprometida ni una estimación de esfuerzo. Conserva las condiciones del [roadmap semántico](../../research/semantic-core/ROADMAP.md), los [criterios de producto](PRODUCT_COMPLETION.md) y las [fuentes fijadas](../../experiments/five-system-holdout/sources.json).
 
@@ -32,6 +32,7 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 | Autorización | [S18](../../experiments/five-system-holdout/S18.md) comprueba dueño, revisor asignado, separación de actores, auditoría y reversión en turnos y compras | Una entidad, asignación inmutable, sin directorio ni delegación. La autoasignación puede impedir la resolución |
 | Diagnóstico | [S19](../../experiments/five-system-holdout/S19.md) separa errores y conserva el original | Aislamiento para ejemplos de un archivo. No demuestra aceptación |
 | Consulta protegida | [S20](../../experiments/five-system-holdout/S20.md) exige lectura del destino de la relación y calcula página y total en una sentencia | Filas planas. Pedidos HTTP sucesivos pueden ver estados distintos |
+| Colección protegida | [S21](../../experiments/five-system-holdout/S21.md) lee raíz e hijos ordenados en una sentencia, deriva el permiso del hijo de sus lecturas reales y se compone con el resto del contrato | Un nivel, campos escalares obligatorios, sin políticas de dueño, tenant ni campo |
 
 Última comprobación local de S20 — 510 pruebas aprobadas, control independiente de TypeSpec/IR/OpenAPI y 12 entradas sin cambios de resultado frente a S19. [Calidad](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139620), [integración](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139589) e [investigación](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139530) aprobadas. Integración emparejó eventos con Nest y líneas de pedido con Spring. Ambos casos se probaron localmente con Nest. La prueba móvil local usó Chromium con Nest.
 
