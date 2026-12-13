@@ -7,7 +7,7 @@ import ts from "typescript";
 // Explicit categories force review when the semantic surface changes.
 const families = {
   resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether"],
-  projection: ["queryPage", "selectOne", "sumRelated", "sumDetails"],
+  projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails"],
   lifecycle: ["transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],

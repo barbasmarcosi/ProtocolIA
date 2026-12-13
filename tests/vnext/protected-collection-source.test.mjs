@@ -22,11 +22,11 @@ for(const [domain,order] of [['schedule-events','startMinute'],['order-lines','l
    const [result]=await getOpenAPI3(program,{'openapi-versions':['3.1.0']});
    assert.deepEqual(result.diagnostics.filter(d=>d.severity==='error'),[]);
    const api=result.document;
-   const op=ir.operations.find(o=>o.responseMapping?.collection?.order);
+   const op=ir.operations.find(o=>o.responseMapping?.collections?.[0]?.order);
    assert.ok(op);
    assert.equal(op.capability,'parents.read');
-   assert.deepEqual(op.responseMapping.collection.order,{field:order,direction:'asc'});
-   assert.equal(op.responseMapping.collection.requiredRead,'lines.read');
+   assert.deepEqual(op.responseMapping.collections[0].order,{field:order,direction:'asc'});
+   assert.equal(op.responseMapping.collections[0].requiredRead,'lines.read');
    assert.equal(validateIr(ir),ir);
    for(const [name,generate] of [['nest',nest],['spring',spring]]){
     const out=join(temp,name);
@@ -47,9 +47,9 @@ for(const [domain,order] of [['schedule-events','startMinute'],['order-lines','l
      assert.match(source,/relatedReads.stream\(\).anyMatch/);
     }
     for(const mutate of [
-     x=>x.responseMapping.collection.requiredRead='public',
-     x=>x.responseMapping.collection.order.field='unbound',
-     x=>{delete x.responseMapping.collection.order;delete x.responseMapping.collection.requiredRead;}
+     x=>x.responseMapping.collections[0].requiredRead='public',
+     x=>x.responseMapping.collections[0].order.field='unbound',
+     x=>{delete x.responseMapping.collections[0].order;delete x.responseMapping.collections[0].requiredRead;}
     ]){
      const invalid=structuredClone(ir);mutate(invalid.operations.find(x=>x.name===op.name));
      assert.throws(()=>validateIr(invalid),/Unsupported protected collection/);

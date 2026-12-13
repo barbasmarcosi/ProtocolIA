@@ -47,7 +47,7 @@ export function buildQueryPlan(ir,operation){
    const reads=ir.operations.filter(o=>o.entity===owner.name&&o.behavior.kind==="get");
    if(reads.length!==1||reads[0].method!=="GET"||!reads[0].capability||
       // A protected keyed collection projects the same grant-protected row.
-      reads[0].capability==="public"||(reads[0].responseMapping&&reads[0].responseMapping.collection?.order===undefined)||
+      reads[0].capability==="public"||(reads[0].responseMapping&&reads[0].responseMapping.collections===undefined&&reads[0].responseMapping.aggregates===undefined)||
       owner.fields.some(f=>f.ownerManaged||f.readCapability))
      throw Error("Unproven query reference authority");
    requiredRead.add(reads[0].capability);

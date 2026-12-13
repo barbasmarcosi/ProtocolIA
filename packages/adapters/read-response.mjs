@@ -282,15 +282,15 @@ export function relatedReadPlans(ir){
  }
  // Protected keyed collections have a separate closed authority profile.
  for(const [name,plan] of protectedCollectionPlans(ir)){
-  plans.set(name,plan);if(plan.edge){edges.push(plan.edge);boundedChildren.add(plan.child);}
+  plans.set(name,plan);for(const edge of plan.edges){edges.push(edge);boundedChildren.add(edge.source);}
  }
  // Selected roots (selectOne) keep their own plans; only their edges join the graph.
- for(const [,plan] of selectedReadPlans(ir))if(plan.edge){edges.push(plan.edge);boundedChildren.add(plan.child);}
+ for(const [,plan] of selectedReadPlans(ir))for(const edge of plan.edges){edges.push(edge);boundedChildren.add(edge.source);}
  // Reverse collections reuse a previously validated forward edge. The
  // maximum is a database invariant, not a response truncation limit.
  for(const op of ir.operations){
   const m=op.responseMapping,c=m?.collection;
-  if(c===undefined||c?.order!==undefined&&(plans.has(op.name)||op.behavior?.kind==="selectOne"))continue;
+  if(c===undefined)continue;
   const e=ir.entities.find(x=>x.name===op.entity),child=ir.entities.find(x=>x.name===c?.child),fk=child?.fields.find(f=>f.name===c?.reference),rule=child?.maxCardinality;
   if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).sort().join(",")!=="child,fields,name,reference"||
      !safe(c.name)||!safe(c.child)||!safe(c.reference)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
@@ -454,9 +454,9 @@ export function assertReadResponseMappings(ir,api){
   // (protected-collection.mjs) when the graph was built; only the public
   // projection profile requires an entirely ordinary contract.
   const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
-  const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collection?.order!==undefined||m?.aggregates!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates"]:[])].includes(k))||
-     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
+  const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections"]:[])].includes(k))||
+     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
@@ -486,7 +486,7 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
   for(const n of m.fields)assertProjectedScalar(api,fields[n],e.fields.find(f=>f.name===n));
@@ -496,9 +496,18 @@ export function assertReadResponseMappings(ir,api){
    if(m.related.principalField)scalar(api,nested[m.related.principalField],"boolean");
    for(const n of m.related.fields)assertProjectedScalar(api,nested[n],target.fields.find(f=>f.name===n));
   }
+  // Public S13 collection: bounded, plain fields.
   if(m.collection){
    const c=m.collection,child=ir.entities.find(x=>x.name===c.child),arr=resolve(api,fields[c.name]);
    if(arr?.type!=="array"||arr.maxItems!==child.maxCardinality.maximum||Object.keys(arr).some(k=>!["type","items","maxItems","description","title"].includes(k)))fail("bounded collection wire shape");
+   const item=shape(api,arr.items,c.fields);
+   for(const n of c.fields)scalar(api,item[n],child.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
+  }
+  // Protected collections: bounded by the child's maximum, or explicitly unbounded.
+  for(const c of m.collections??[]){
+   const child=ir.entities.find(x=>x.name===c.child),arr=resolve(api,fields[c.name]);
+   const bounded=c.mode!=="all";
+   if(arr?.type!=="array"||(bounded?arr.maxItems!==child.maxCardinality?.maximum:own(arr,"maxItems"))||Object.keys(arr).some(k=>!["type","items","maxItems","description","title"].includes(k)))fail("bounded collection wire shape");
    // Wire keys are the last path segment; a path reads through one reference.
    const leaves=c.fields.map(n=>{const [a,b]=n.split(".");const target=b===undefined?child:ir.entities.find(e=>e.name===child.fields.find(f=>f.name===a)?.reference?.target);return [b??a,target?.fields.find(f=>f.name===(b??a))];});
    const item=shape(api,arr.items,leaves.map(([k])=>k));

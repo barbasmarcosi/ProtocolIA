@@ -142,7 +142,9 @@ namespace ProtocolIA.Domain {
   // count, countDistinct(field) or exact sum(field). A field may read through
   // one forward reference of the child ("ref.field").
   extern dec readAggregate(target: Operation, name: valueof string, function: valueof string, child: valueof string, reference: valueof string, field?: valueof string);
-  extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string, orderField?: valueof string, direction?: valueof string);
+  // Repeatable on protected projections. mode "all" explicitly publishes every
+  // child row of a scope that declares no maximum (never truncated).
+  extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string, orderField?: valueof string, direction?: valueof string, mode?: valueof string);
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
   extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);

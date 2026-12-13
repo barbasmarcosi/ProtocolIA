@@ -26,7 +26,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -536,7 +536,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
-      if(!["get","listPage","selectOne"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
+      if(!["get","listPage","selectOne","view"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
          new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))||
          (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
@@ -556,32 +556,46 @@ export function compileDomain(p: Program): IrDocument | undefined {
         responseMapping.related={name,reference,fields:relatedFields,...(typeof principalField==="string"?{principalField}:{})};
       }
       if(collectionMeta){
-        const name=collectionMeta.name,child=collectionMeta.child,reference=collectionMeta.reference;
-        const orderField=collectionMeta.orderField,direction=collectionMeta.direction;
-        const protectedRead=cap.name!=="public"&&(kind==="get"||kind==="selectOne")&&safe(orderField)&&(direction==="asc"||direction==="desc");
-        const selected=typeof collectionMeta.fields==="string"?collectionMeta.fields.split(","):[];
-        const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
-        if(relatedMeta||(!protectedRead&&(cap.name!=="public"||orderField!==undefined||direction!==undefined))||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name)||
-           !target||target===entity||!fk||!fk.required||fk.nullable||fk.reference?.target!==entity.name||fk.reference.onDelete!=="restrict"||
-           target.maxCardinality?.scope!==reference||!Number.isInteger(target.maxCardinality.maximum)||target.maxCardinality.maximum<1||target.maxCardinality.maximum>50||
-           selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
-           (protectedRead?selected.some(n=>{const parts=n.split(".");return parts.length>2||!parts.every(safe);}):
-            selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type))))){
-          reject("invalid-read-collection",op.name+" needs bounded public reverse FK and declared child fields",op);continue;
+        // Public projections keep one unordered S13 collection; protected
+        // projections may declare several ordered ones (S21/S23b).
+        const metas=(Array.isArray(collectionMeta)?collectionMeta:[collectionMeta]) as Record<string,unknown>[];
+        const protectedList:NonNullable<NonNullable<IrOperation["responseMapping"]>["collections"]>=[];
+        let invalid=false;
+        for(const meta of metas){
+          const name=meta.name,child=meta.child,reference=meta.reference,orderField=meta.orderField,direction=meta.direction,mode=meta.mode;
+          const protectedRead=cap.name!=="public"&&(kind==="get"||kind==="selectOne"||kind==="view")&&safe(orderField)&&(direction==="asc"||direction==="desc");
+          const unbounded=protectedRead&&mode==="all";
+          const selected=typeof meta.fields==="string"?meta.fields.split(","):[];
+          const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
+          if((metas.length>1&&!protectedRead)||(mode!==undefined&&!unbounded)||
+             relatedMeta||(!protectedRead&&(cap.name!=="public"||orderField!==undefined||direction!==undefined))||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name as string)||
+             !target||target===entity||!fk||!fk.required||fk.nullable||fk.reference?.target!==entity.name||fk.reference.onDelete!=="restrict"||
+             (unbounded?target.maxCardinality?.scope===reference:
+               target.maxCardinality?.scope!==reference||!Number.isInteger(target.maxCardinality.maximum)||target.maxCardinality.maximum<1||target.maxCardinality.maximum>50)||
+             selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
+             (protectedRead?selected.some(n=>{const parts=n.split(".");return parts.length>2||!parts.every(safe);}):
+              selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type))))){
+            invalid=true;break;
+          }
+          if(protectedRead)protectedList.push({name:name as string,child:child as string,reference:reference as string,fields:selected,order:{field:orderField as string,direction:direction as "asc"|"desc"},...(unbounded?{mode:"all" as const}:{})});
+          else responseMapping.collection={name:name as string,child:child as string,reference:reference as string,fields:selected};
         }
-        responseMapping.collection={name,child,reference,fields:selected,...(protectedRead?{order:{field:orderField as string,direction:direction as "asc"|"desc"}}:{})};
+        if(invalid||new Set(protectedList.map(c=>c.name)).size!==protectedList.length||protectedList.length>4){
+          reject("invalid-read-collection",op.name+" needs bounded (or explicitly unbounded protected) reverse FK collections with declared child fields",op);continue;
+        }
+        if(protectedList.length)responseMapping.collections=protectedList.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       }
       if(aggregateMeta){
         const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
-        if(cap.name==="public"||!["get","selectOne"].includes(kind)||list.length<1||list.length>8||
-           list.some(x=>!safe(x?.name)||!["count","countDistinct","sum"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
+        if(cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>8||
+           list.some(x=>!safe(x?.name)||!["count","countDistinct","sum","sumDistinct"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
              (x.field!==undefined&&(typeof x.field!=="string"||x.field.split(".").length>2||!x.field.split(".").every(safe))))||
            new Set(list.map(x=>x.name)).size!==list.length){
           reject("invalid-read-aggregate",op.name+" requires protected, distinctly named count/countDistinct/sum aggregates over child scopes",op);continue;
         }
         // Sorted by name: decorator application order is not source order.
         responseMapping.aggregates=[...list].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
-          .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
+          .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum"|"sumDistinct",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
       }
       if(throughMeta){
         const {name,link,sourceReference,targetReference,mode}=throughMeta;
@@ -609,7 +623,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const junction=entities.find(e=>e.name===link),source=junction?.fields.find(f=>f.name===sourceReference),dest=junction?.fields.find(f=>f.name===targetReference);
         const target=entities.find(e=>e.name===dest?.reference?.target);
         if(cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||fields.includes(name)||
-           [responseMapping.related?.name,responseMapping.collection?.name,responseMapping.through?.name].includes(name)||
+           [responseMapping.related?.name,responseMapping.collection?.name,...(responseMapping.collections??[]).map(c=>c.name),responseMapping.through?.name].includes(name)||
            [responseMapping.collection?.child,responseMapping.through?.link].includes(link)||
            !junction||!source||!dest||!target||target===entity||sourceReference===targetReference||
            !source.required||source.nullable||!dest.required||dest.nullable||source.reference?.target!==entity.name||
@@ -629,6 +643,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         responseMapping.principalMembership={name,issuer};
       }
+    }
+    // A keyed protected projection read, distinct from the entity's own GET.
+    if(kind==="view"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      if(diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||cap.name==="public"||!responseMapping||responseMapping.count!==undefined||
+         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined)||
+         Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         keys.length!==1||keys[0]!==entity.publicIdentity||op.parameters.properties.size!==1||
+         ![200,400,401,403,404].every(x=>statuses.includes(x))){
+        reject("invalid-view",op.name+" requires a protected GET by identity with @readResponse and collections or aggregates",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
     }
     if(kind==="selectOne"){
       const [http,diagnostics]=getHttpOperation(p,op);

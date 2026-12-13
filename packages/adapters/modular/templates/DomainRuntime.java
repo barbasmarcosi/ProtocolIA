@@ -469,7 +469,7 @@ public class DomainRuntime {
     if(relatedReads!=null){
       if(user==null||relatedReads.stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       String sql=Manifest.RELATED_READ_SQL.get(authorized.name());
-      if(sql==null||!authorized.kind().equals("get")||entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(sql==null||!Set.of("get","view").contains(authorized.kind())||entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       var rows=jdbc.queryForList(sql,new MapSqlParameterSource().addValue("key",publicKey));
       if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);

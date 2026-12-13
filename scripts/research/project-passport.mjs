@@ -16,7 +16,7 @@ import {protectedCollectionPlans} from "../../packages/adapters/protected-collec
 import {selectedReadPlans} from "../../packages/adapters/selected-read.mjs";
 import {versionedDocuments} from "../../packages/adapters/versioning.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("selectOne atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
+const KINDS=new Set("view selectOne atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");

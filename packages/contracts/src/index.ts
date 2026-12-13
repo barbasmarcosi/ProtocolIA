@@ -355,8 +355,10 @@ function selectOne(context: DecoratorContext, target: Operation, criteria: strin
   context.program.stateMap($lib.stateKeys.selectOne).set(target,{criteria,orderField,direction,position});
 }
 
-function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField?: string, direction?: string): void {
-  context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields,orderField,direction});
+function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField?: string, direction?: string, mode?: string): void {
+  const map=context.program.stateMap($lib.stateKeys.readCollection);
+  const list=(map.get(target) as unknown[]|undefined)??[];
+  map.set(target,[...list,{name,child,reference,fields,orderField,direction,...(mode!==undefined?{mode}:{})}]);
 }
 
 function readRelated(context: DecoratorContext, target: Operation, name: string, reference: string, fields: string, principalField?: string): void {

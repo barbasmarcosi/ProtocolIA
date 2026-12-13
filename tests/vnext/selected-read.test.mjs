@@ -26,7 +26,7 @@ function example(){
   responseMapping:{envelope:"customer",fields:["code","first"]},statuses:[200,400,401,403,404]});
  operations.push({name:"latestPurchase",entity:"Purchase",method:"GET",path:"/api/latest-purchase",capability:"purchase.read",
   behavior:{kind:"selectOne",select:{criteria:[{parameter:"customerCode",field:"customerCode"}],order:{field:"number",direction:"desc"},position:"first"}},
-  responseMapping:{envelope:"purchase",fields:["code","number"],collection:{name:"lines",child:"Line",reference:"purchaseCode",fields:["code","position"],order:{field:"position",direction:"asc"}}},
+  responseMapping:{envelope:"purchase",fields:["code","number"],collections:[{name:"lines",child:"Line",reference:"purchaseCode",fields:["code","position"],order:{field:"position",direction:"asc"}}]},
   statuses:[200,400,401,403,404]});
  const ir={irVersion:"vnext-a0.1",namespace:"Test",entities,operations};
  bindProtectedCollections(ir);
@@ -80,8 +80,8 @@ test("rejects selections that widen authority, visibility or shape",()=>{
   i=>i.entities[0].fields[1].readCapability="district.read",
   i=>op(i,"Customercreate").capability="customer.write.tenant",
   i=>op(i,"Customerget").capability="different.read",
-  i=>op(i,"latestPurchase").responseMapping.collection.requiredRead="public",
-  i=>op(i,"latestPurchase").responseMapping.collection.order.field="code",
+  i=>op(i,"latestPurchase").responseMapping.collections[0].requiredRead="public",
+  i=>op(i,"latestPurchase").responseMapping.collections[0].order.field="code",
   i=>i.entities[2].fields.push({...text("note"),readCapability:"line.note"}),
   i=>i.entities[0].futurePolicy=true
  ]){
