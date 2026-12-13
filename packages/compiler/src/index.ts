@@ -525,7 +525,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
-    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const aggregateMeta=metadata(p,"readAggregate",op) as unknown as {name:string;function:string;child:string;reference:string;field?:string}[]|undefined;
+    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
@@ -560,10 +561,23 @@ export function compileDomain(p: Program): IrDocument | undefined {
            !target||target===entity||!fk||!fk.required||fk.nullable||fk.reference?.target!==entity.name||fk.reference.onDelete!=="restrict"||
            target.maxCardinality?.scope!==reference||!Number.isInteger(target.maxCardinality.maximum)||target.maxCardinality.maximum<1||target.maxCardinality.maximum>50||
            selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
-           selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
+           (protectedRead?selected.some(n=>{const parts=n.split(".");return parts.length>2||!parts.every(safe);}):
+            selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type))))){
           reject("invalid-read-collection",op.name+" needs bounded public reverse FK and declared child fields",op);continue;
         }
         responseMapping.collection={name,child,reference,fields:selected,...(protectedRead?{order:{field:orderField as string,direction:direction as "asc"|"desc"}}:{})};
+      }
+      if(aggregateMeta){
+        const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
+        if(cap.name==="public"||!["get","selectOne"].includes(kind)||list.length<1||list.length>8||
+           list.some(x=>!safe(x?.name)||!["count","countDistinct","sum"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
+             (x.field!==undefined&&(typeof x.field!=="string"||x.field.split(".").length>2||!x.field.split(".").every(safe))))||
+           new Set(list.map(x=>x.name)).size!==list.length){
+          reject("invalid-read-aggregate",op.name+" requires protected, distinctly named count/countDistinct/sum aggregates over child scopes",op);continue;
+        }
+        // Sorted by name: decorator application order is not source order.
+        responseMapping.aggregates=[...list].sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0)
+          .map(x=>({name:x.name,function:x.function as "count"|"countDistinct"|"sum",child:x.child,reference:x.reference,...(x.field!==undefined?{field:x.field}:{})}));
       }
       if(throughMeta){
         const {name,link,sourceReference,targetReference,mode}=throughMeta;

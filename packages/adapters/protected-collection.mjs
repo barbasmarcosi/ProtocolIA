@@ -21,6 +21,8 @@ const identity=e=>e.fields.find(f=>f.name===e.publicIdentity&&f.type==="string"&
 // Projected values are plain required scalars; references, decimals, dates and
 // optional values belong to later projection profiles.
 const plain=f=>f&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+// Nested leaves may be optional (JSON null) but never computed or references.
+const leaf=f=>f&&["string","int32"].includes(f.type)&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
 const ROW_READS=new Set(["get","listPage","queryPage","selectOne"]);
@@ -58,63 +60,147 @@ export function rootProjection(ir,op,extraKeys){
  if(!m||!exact(m,["envelope","fields",...extraKeys].sort().join(","))||!safe(m.envelope)||!root||!identity(root)||!projected(root,m.fields,32))fail("root projection");
  return {root,envelope:m.envelope,expression:object(m.fields,"s")};
 }
+// A child field path: "field" on the child, or "ref.field" through one
+// required forward reference of the child (never back to the root). The wire
+// key is the last segment.
+function childPath(ir,child,root,path,via){
+ const parts=typeof path==="string"?path.split("."):[];
+ if(parts.length<1||parts.length>2||!parts.every(safe))fail("field path "+path);
+ if(parts.length===1){const f=child.fields.find(x=>x.name===parts[0]);if(!leaf(f))fail("field "+path);return {key:parts[0],field:f,expression:"t."+ident(f.name)};}
+ const ref=child.fields.find(x=>x.name===parts[0]&&x.reference),target=ir.entities.find(e=>e.name===ref?.reference?.target);
+ if(!ref||ref.name===via||!target||target===root||!ref.required||ref.nullable||ref.reference.onDelete!=="restrict"||!identity(target))fail("reference path "+path);
+ const f=target.fields.find(x=>x.name===parts[1]);
+ if(!leaf(f))fail("field "+path);
+ return {key:parts[1],field:f,ref,target,expression:ident("g_"+ref.name)+"."+ident(f.name)};
+}
+// FROM clause for one child scope with a LEFT JOIN per referenced target.
+function childFrom(child,fk,root,paths){
+ const joins=[...new Map(paths.filter(x=>x.ref).map(x=>[x.ref.name,x])).values()]
+  .map(x=>" JOIN "+ident(x.target.name)+" "+ident("g_"+x.ref.name)+" ON "+ident("g_"+x.ref.name)+"."+ident(x.target.publicIdentity)+" = t."+ident(x.ref.name));
+ return " FROM "+ident(child.name)+" t"+joins.join("")+" WHERE t."+ident(fk.name)+" = s."+ident(root.publicIdentity);
+}
+// Reverse FK from child to root bounded by a database maximum.
+function boundedScope(child,root,reference){
+ const fk=child.fields.find(f=>f.name===reference),rule=child.maxCardinality;
+ if(!fk||fk.type!=="string"||!fk.required||fk.nullable||fk.unique!==false||fk.reference?.target!==root.name||fk.reference.onDelete!=="restrict"||
+    !exact(rule,"maximum,scope")||rule.scope!==fk.name||!Number.isInteger(rule.maximum)||rule.maximum<1)fail("relation or cardinality");
+ return {fk,maximum:rule.maximum};
+}
+const grants=(ir,child,paths)=>[...new Set([directReadGrant(ir,child,"child"),...paths.filter(x=>x.target).map(x=>directReadGrant(ir,x.target,"related"))])].sort();
 // Bounded ordered child collection of the root row aliased s.
 export function collectionPart(ir,op,root,bind){
  const m=op.responseMapping,c=m.collection,child=ir.entities.find(e=>e.name===c?.child);
- if(!exact(c,bind?"child,fields,name,order,reference":"child,fields,name,order,reference,requiredRead")||
-    !exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||
-    !safe(c.child)||!safe(c.reference)||!safe(c.order.field)||!child||root===child||
-    !identity(child)||!projected(child,c.fields,16)||m.fields.includes(c.name)||
+ const keys=["child","fields","name","order","reference",...(c&&Object.hasOwn(c,"relatedReads")?["relatedReads"]:[]),...(bind?[]:["requiredRead"])].sort().join(",");
+ if(!exact(c,keys)||!exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||
+    !safe(c.child)||!safe(c.reference)||!safe(c.order.field)||!child||root===child||!identity(child)||
+    !Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||new Set(c.fields).size!==c.fields.length||m.fields.includes(c.name)||
     !c.fields.includes(c.order.field)||c.order.field===child.publicIdentity)fail("shape or ordering");
- const fk=child.fields.find(f=>f.name===c.reference),rule=child.maxCardinality;
- if(!fk||fk.type!=="string"||!fk.required||fk.nullable||fk.unique!==false||fk.reference?.target!==root.name||fk.reference.onDelete!=="restrict"||
-    !exact(rule,"maximum,scope")||rule.scope!==fk.name||!Number.isInteger(rule.maximum)||rule.maximum<1||rule.maximum>50)fail("relation or cardinality");
- assertNeutralScope(ir,[root,child]);
+ const {fk,maximum}=boundedScope(child,root,c.reference);
+ if(maximum>50)fail("relation or cardinality");
+ const paths=c.fields.map(n=>childPath(ir,child,root,n,fk.name));
+ if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("duplicate wire key");
+ const order=child.fields.find(f=>f.name===c.order.field);
+ if(!order.required||order.nullable)fail("shape or ordering");
+ assertNeutralScope(ir,[root,child,...paths.filter(x=>x.target).map(x=>x.target)]);
  if(ir.operations.some(o=>o.entity===child.name&&o.responseMapping?.collection!==undefined))fail("child read authority");
- // The child grant is derived from real child reads and must be unambiguous.
- const requiredRead=directReadGrant(ir,child,"child");
- if(!bind&&c.requiredRead!==requiredRead)fail("child grant drift");
+ // The child grant (and each referenced target's) is derived from real reads.
+ const reads=grants(ir,child,paths),requiredRead=directReadGrant(ir,child,"child"),related=reads.filter(g=>g!==requiredRead);
+ if(!bind&&(c.requiredRead!==requiredRead||JSON.stringify(c.relatedReads??[])!==JSON.stringify(related)))fail("child grant drift");
  // Byte order keeps text ordering identical across database locales.
- const text=child.fields.find(f=>f.name===c.order.field).type==="string"?' COLLATE "C"':"";
- const sort="t."+ident(c.order.field)+text+(c.order.direction==="desc"?" DESC":" ASC")+",t."+ident(child.publicIdentity)+' COLLATE "C" ASC';
- const nested="(SELECT COALESCE(jsonb_agg("+object(c.fields,"t")+" ORDER BY "+sort+"),'[]'::jsonb) FROM "+ident(child.name)+" t WHERE t."+ident(fk.name)+" = s."+ident(root.publicIdentity)+")";
- return {requiredRead,name:c.name,nested,edge:{source:child.name,field:fk.name,target:root.name},child:child.name};
+ const text=order.type==="string"?' COLLATE "C"':"";
+ const sort="t."+ident(order.name)+text+(c.order.direction==="desc"?" DESC":" ASC")+",t."+ident(child.publicIdentity)+' COLLATE "C" ASC';
+ const item="jsonb_build_object("+paths.flatMap(x=>[jsonKey(x.key),x.expression]).join(",")+")";
+ const nested="(SELECT COALESCE(jsonb_agg("+item+" ORDER BY "+sort+"),'[]'::jsonb)"+childFrom(child,fk,root,paths)+")";
+ return {requiredRead,related,reads,name:c.name,nested,edge:{source:child.name,field:fk.name,target:root.name},child:child.name};
+}
+const FUNCTIONS=new Set(["count","countDistinct","sum"]);
+const MAX_SAFE=9007199254740991n;
+// Aggregates are independent correlated subqueries, so two relations are never
+// joined together and no row is multiplied. Empty scopes yield 0 / "0.00".
+export function aggregateParts(ir,op,root,bind){
+ const list=op.responseMapping.aggregates;
+ if(list===undefined)return [];
+ if(!Array.isArray(list)||list.length<1||list.length>8)fail("aggregates");
+ const names=new Set([...op.responseMapping.fields,op.responseMapping.collection?.name].filter(Boolean));
+ return list.map(a=>{
+  const keys=["child","function","name","reference",...(a&&Object.hasOwn(a,"field")?["field"]:[]),...(bind?[]:["requiredReads"])].sort().join(",");
+  const child=ir.entities.find(e=>e.name===a?.child);
+  if(!exact(a,keys)||!safe(a.name)||names.has(a.name)||!FUNCTIONS.has(a.function)||!safe(a.child)||!safe(a.reference)||!child||child===root||
+     (a.function==="count")!==(a.field===undefined))fail("aggregate "+a?.name);
+  names.add(a.name);
+  const {fk,maximum}=boundedScope(child,root,a.reference);
+  const path=a.field===undefined?undefined:childPath(ir,child,root,a.field,fk.name);
+  assertNeutralScope(ir,[root,child,...(path?.target?[path.target]:[])]);
+  const reads=grants(ir,child,path?[path]:[]);
+  if(!bind&&JSON.stringify(a.requiredReads)!==JSON.stringify(reads))fail("aggregate grant drift");
+  const from=childFrom(child,fk,root,path?[path]:[]);
+  let sql,wire;
+  if(a.function==="count"){sql="(SELECT count(*)::integer"+from+")";wire="integer";}
+  else if(a.function==="countDistinct"){sql="(SELECT count(DISTINCT "+path.expression+")::integer"+from+")";wire="integer";}
+  else{
+   // A sum through a reference counts each target once per root only when the
+   // child declares (scope, reference) unique; otherwise the result is ambiguous.
+   if(path.ref&&!(child.uniqueTogether?.length===2&&child.uniqueTogether.includes(fk.name)&&child.uniqueTogether.includes(path.ref.name)))fail("sum through a non-unique reference");
+   if(path.field.type==="int32"){
+    const bound=BigInt(maximum)*BigInt(Math.max(Math.abs(path.field.min??2147483648),Math.abs(path.field.max??2147483647)));
+    if(bound>MAX_SAFE)fail("integer sum may exceed the exact JSON range");
+    sql="(SELECT COALESCE(SUM("+path.expression+"),0)::bigint"+from+")";wire="integer";
+   }else fail("sum of "+path.field.type);
+  }
+  return {name:a.name,sql,wire,reads};
+ });
 }
 // Envelope expression: root projection, plus the collection when declared.
 export function envelopeExpression(ir,op,bind){
- const withCollection=op.responseMapping?.collection!==undefined;
- const {root,envelope,expression}=rootProjection(ir,op,withCollection?["collection"]:[]);
+ const withCollection=op.responseMapping?.collection!==undefined,withAggregates=op.responseMapping?.aggregates!==undefined;
+ const {root,envelope,expression}=rootProjection(ir,op,[...(withCollection?["collection"]:[]),...(withAggregates?["aggregates"]:[])]);
  const part=withCollection?collectionPart(ir,op,root,bind):undefined;
- const body=part?expression+" || jsonb_build_object("+jsonKey(part.name)+","+part.nested+")":expression;
- return {root,part,sql:"jsonb_build_object("+jsonKey(envelope)+","+body+")"};
+ const aggregates=aggregateParts(ir,op,root,bind);
+ const extra=[...(part?[jsonKey(part.name),part.nested]:[]),...aggregates.flatMap(a=>[jsonKey(a.name),a.sql])];
+ const body=extra.length?expression+" || jsonb_build_object("+extra.join(",")+")":expression;
+ // Every grant the response depends on, checked before any SQL.
+ const reads=[...new Set([...(part?.reads??[]),...aggregates.flatMap(a=>a.reads)])].sort();
+ return {root,part,aggregates,reads,sql:"jsonb_build_object("+jsonKey(envelope)+","+body+")"};
 }
 function profile(ir,op,bind){
- const {root,part,sql:envelope}=envelopeExpression(ir,op,bind);
- if(!part)fail("shape or ordering");
+ const {root,part,aggregates,reads,sql:envelope}=envelopeExpression(ir,op,bind);
+ if(!part&&!aggregates.length)fail("shape or ordering");
  if(op.method!=="GET"||op.behavior?.kind!=="get"||!exact(op.behavior,"kind")||op.request!==undefined||!grant(op.capability)||
     ![200,400,401,403,404].every(n=>op.statuses?.includes(n))||!op.path?.endsWith("/{"+root.publicIdentity+"}"))fail("keyed protected operation");
  const sql="SELECT "+envelope+"::text AS result FROM "+ident(root.name)+" s WHERE s."+ident(root.publicIdentity)+" = ";
- return {requiredRead:part.requiredRead,nest:sql+"$1",spring:sql+":key",edge:part.edge,child:part.child};
+ return {requiredRead:part?.requiredRead,requiredReads:reads,nest:sql+"$1",spring:sql+":key",...(part?{edge:part.edge,child:part.child}:{})};
 }
 export function protectedCollectionPlans(ir){
  const plans=new Map();
  for(const op of ir.operations){
-  const c=op.responseMapping?.collection;
-  // A selected root (selectOne) is planned by selected-read.mjs.
-  if(c===undefined||op.behavior?.kind==="selectOne"||(op.capability==="public"&&!Object.hasOwn(c??{},"order")&&!Object.hasOwn(c??{},"requiredRead")))continue;
+  const m=op.responseMapping,c=m?.collection;
+  // A selected root (selectOne) is planned by selected-read.mjs; public
+  // collections without an order keep the S13 public profile.
+  if(op.behavior?.kind==="selectOne")continue;
+  if(c===undefined&&m?.aggregates===undefined)continue;
+  if(c!==undefined&&m.aggregates===undefined&&op.capability==="public"&&!Object.hasOwn(c??{},"order")&&!Object.hasOwn(c??{},"requiredRead"))continue;
   if(plans.has(op.name))fail("duplicate operation");
   plans.set(op.name,profile(ir,op,false));
  }
  return plans;
 }
-// The compiler derives the grant; contracts never supply an authority string.
+// The compiler derives every grant; contracts never supply an authority string.
 export function bindProtectedCollections(ir){
  for(const op of ir.operations){
-  const c=op.responseMapping?.collection;
-  if(c?.order===undefined)continue;
+  const m=op.responseMapping,c=m?.collection;
+  if(c?.order===undefined&&m?.aggregates===undefined)continue;
   const root=ir.entities.find(e=>e.name===op.entity);
   if(!root)fail("root projection");
-  c.requiredRead=collectionPart(ir,op,root,true).requiredRead;
+  if(c?.order!==undefined){
+   delete c.relatedReads;
+   const part=collectionPart(ir,op,root,true);
+   c.requiredRead=part.requiredRead;
+   if(part.related.length)c.relatedReads=part.related;
+  }
+  if(m.aggregates!==undefined){
+   const parts=aggregateParts(ir,op,root,true);
+   m.aggregates.forEach((a,i)=>{a.requiredReads=parts[i].reads;});
+  }
  }
  return protectedCollectionPlans(ir);
 }

@@ -415,7 +415,7 @@ public class DomainRuntime {
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
       if(!authorized.kind().equals("selectOne")||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-      if(selection.requiredRead()!=null&&user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(selection.requiredRead())))
+      if(selection.requiredReads().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -445,9 +445,9 @@ public class DomainRuntime {
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
     }
-    String childRead=Manifest.RELATED_READ_CAPABILITIES.get(authorized.name());
-    if(childRead!=null){
-      if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(childRead)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    List<String> relatedReads=Manifest.RELATED_READ_CAPABILITIES.get(authorized.name());
+    if(relatedReads!=null){
+      if(user==null||relatedReads.stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       String sql=Manifest.RELATED_READ_SQL.get(authorized.name());
       if(sql==null||!authorized.kind().equals("get")||entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
