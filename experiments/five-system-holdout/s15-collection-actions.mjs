@@ -22,7 +22,7 @@ const freePort=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',
  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
  const auth='Basic '+Buffer.from(env.PROTOCOLIA_MANAGER_USERNAME+':'+env.PROTOCOLIA_MANAGER_PASSWORD).toString('base64');
  const docker=(...args)=>{const r=spawnSync('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:root,encoding:'utf8',timeout:600000,maxBuffer:8*1024*1024});assert.equal(r.status,0,'Compose '+args[0]+' failed');};
- const request=async(method,path,body)=>{const r=await fetch(base+path,{method,headers:{authorization:auth,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});return {status:r.status,data:await r.json()};};
+ const request=async(method,path,body)=>{const r=await fetch(base+path,{method,headers:{authorization:auth,...(body?{'content-type':'application/json'}:{})},...(body?{body:JSON.stringify(body)}:{}),signal:AbortSignal.timeout(10000)});return {status:r.status,data:r.status===204?null:await r.json()};};
  let browser,started=false;
  try{
   started=true;docker('up','--detach','--build');
@@ -91,6 +91,25 @@ const freePort=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',
   await button(del,'Revisar');await button(del,'Cancelar');
   const total=async path=>(await request('GET','/api/'+path+'?limit=50&offset=0')).data.total;
   assert.equal(await total('recipes'),2);
+  // Another authenticated client deletes a record after the UI reviews both.
+  await start('ownedCollectionDelete');
+  for(const box of await del.getByRole('checkbox').all())await box.check();
+  await button(del,'Revisar');
+  assert.equal((await request('POST','/api/recipes/delete',{codes:['second']})).status,204);
+  await button(del,'Confirmar eliminación');
+  assert.match(await del.getByRole('alert').innerText(),/actualizar la lista/);
+  assert.equal(await del.getByRole('button',{name:'Confirmar eliminación'}).count(),0);
+  assert.equal(await total('recipes'),1);
+  assert.equal(await total('recipe-ingredients'),1);
+  assert.equal((await request('GET','/api/recipes/seed')).status,200);
+  await button(del,'Cerrar');
+  await page.getByTestId('open-detail-second').waitFor({state:'detached'});
+  await page.getByTestId('open-detail-seed').waitFor();
+  console.log('STALE_DELETE_REFRESH_OK');
+  // Restore a second fixture and retain the original successful multi-delete check.
+  assert.equal((await request('POST','/api/recipes',{code:'second',price:8,lines:[{lineCode:'second-milk',ingredient:'milk',units:1}]})).status,201);
+  await page.getByRole('button',{name:'Actualizar',exact:true}).click();
+  await page.getByTestId('open-detail-second').waitFor();
   await start('ownedCollectionDelete');
   for(const box of await del.getByRole('checkbox').all())await box.check();
   await button(del,'Revisar');await button(del,'Confirmar eliminación');
