@@ -65,6 +65,10 @@ export function select(paths,{full=false}={}){
   if(/^examples\/vnext\/(wolf-final-view|view-playlist)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'){
     mark('semantic');mark('security','full');continue;
   }
+  // S25 document reset: atomic set effects on both targets.
+  if(/^packages\/adapters\/document-reset\.(mjs|d\.mts)$/.test(p)||p==='tests/vnext/document-reset.test.mjs'){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
