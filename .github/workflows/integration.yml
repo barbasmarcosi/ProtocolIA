@@ -1236,6 +1236,9 @@ jobs:
           output="${RUNNER_TEMP}/${domain}"
           npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-view-http.mjs "$output" ${{ matrix.target }}
+          output="${RUNNER_TEMP}/view-expense-report"
+          npm run app:build -- examples/vnext/view-expense-report --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-view-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

@@ -47,7 +47,7 @@ S21 integrado; S22, S23 y S24 (servidor) verificados localmente con PostgreSQL r
 
 1. **Hecho en S24b:** la interfaz generada envía `If-Match`, sigue la revisión que devuelve cada escritura y recarga ante 412; verificado con dos sesiones de navegador en ambos destinos.
 2. **Hecho en S23b:** `finalSchedule` de WolfScheduler se vincula en `examples/vnext/wolf-final-view` con vistas, colecciones explícitamente sin máximo y `sumDistinct` (sin inventar un máximo ni una unicidad que la fuente no declara). Quedan 23 de las 24 operaciones originales sin vincular; la pantalla UC9 sigue abierta.
-3. **S22b — TPC-C 2.6 por apellido.** Selección anidada en una sentencia: cliente por mediana inferior, su último pedido y las líneas.
+3. **S22b — TPC-C 2.6 por apellido.** Primer incremento hecho: sumas decimales exactas y selecciones por cuerpo de un POST de solo lectura ([S22b](../../experiments/five-system-holdout/S22b.md)). Resto: Selección anidada en una sentencia: cliente por mediana inferior, su último pedido y las líneas.
 4. **S25 — efectos sobre conjuntos.** Primer incremento hecho: reinicio atómico de documento (UC8 de Wolf). Resto: Extender el plan de `atomicCommand` antes de crear otro lenguaje: reinicio de agenda de Wolf (compone con S24) y entrega por distrito de TPC-C.
 
 Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas.
