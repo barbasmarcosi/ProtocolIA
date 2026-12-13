@@ -52,7 +52,9 @@ export function assertNeutralScope(ir,entities){
 export function directReadGrant(ir,e,label){
  const all=ir.operations.filter(o=>o.entity===e.name&&ROW_READS.has(o.behavior?.kind));
  const direct=all.filter(o=>["get","listPage"].includes(o.behavior.kind));
- if(!direct.length||all.some(o=>o.method!=="GET"||!grant(o.capability)||o.capability!==direct[0].capability)||
+ // A read is a GET, or a selection whose criteria come from a POST body.
+ const readMethod=o=>o.method==="GET"||o.method==="POST"&&o.behavior?.kind==="selectOne"&&o.behavior.select?.source==="body";
+ if(!direct.length||all.some(o=>!readMethod(o)||!grant(o.capability)||o.capability!==direct[0].capability)||
     direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined)||
     all.some(o=>o.behavior.kind==="view"&&o.capability!==direct[0].capability))fail(label+" read authority");
  return direct[0].capability;
