@@ -272,7 +272,7 @@ export function relatedReadPlans(ir){
  // maximum is a database invariant, not a response truncation limit.
  for(const op of ir.operations){
   const m=op.responseMapping,c=m?.collection;
-  if(c===undefined||plans.has(op.name)&&c?.order!==undefined)continue;
+  if(c===undefined||c?.order!==undefined&&(plans.has(op.name)||op.behavior?.kind==="selectOne"))continue;
   const e=ir.entities.find(x=>x.name===op.entity),child=ir.entities.find(x=>x.name===c?.child),fk=child?.fields.find(f=>f.name===c?.reference),rule=child?.maxCardinality;
   if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).sort().join(",")!=="child,fields,name,reference"||
      !safe(c.name)||!safe(c.child)||!safe(c.reference)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
