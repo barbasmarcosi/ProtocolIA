@@ -11,9 +11,9 @@ import {protectedCollectionPlans,collectionIndexes} from "../../packages/adapter
 import {validateIr} from "../../scripts/research/project-passport.mjs";
 
 async function load(dir,source){
- let path=resolve(dir,"contracts/main.tsp");
  const temp=source===undefined?undefined:mkdtempSync(resolve("tests/vnext/.s23b-"));
- if(temp){path=join(temp,"main.tsp");writeFileSync(path,source);}
+ const path=temp?join(temp,"main.tsp"):resolve(dir,"contracts/main.tsp");
+ if(temp)writeFileSync(path,source);
  try{
   const program=await compile(NodeHost,path,{noEmit:true});
   const ir=compileDomain(program);
