@@ -13,7 +13,7 @@ import "reflect-metadata";
 import contract from "./manifest.json";
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -37,7 +37,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={precondition?:"ifMatch";selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -66,6 +66,9 @@ function sendProblem(res:any,error:unknown):void{
     return;
   }
   const pgError=error as {code?:string};
+  // S24 document revisions are decided by PostgreSQL triggers.
+  if(pgError?.code==="PZ412"){res.status(412).json({statusCode:412,message:"Stale document revision"});return;}
+  if(pgError?.code==="PZ428"){res.status(428).json({statusCode:428,message:"Document revision required"});return;}
   const status=["23505","23P01","PZ409"].includes(pgError?.code??"")?409:
     pgError?.code==="23503"?400:
     ["23502","23514","22P02","22008"].includes(pgError?.code??"")?400:500;
@@ -202,6 +205,8 @@ function equalSecrets(a:string,b:string):boolean{
 class RuntimeService{
   private readonly pool:Pool;
   private readonly tenantSqlContext=new AsyncLocalStorage<Pool>();
+  // S24: expected document revision of the current versioned write.
+  private readonly revisionContext=new AsyncLocalStorage<string>();
   private readonly tenantSqlEnabled:boolean;
   private readonly tenantSqlBeta:Pool|null;
   private readonly humanSqlEnabled:boolean;
@@ -682,10 +687,34 @@ class RuntimeService{
     return raw;
   }
   private sqlPool():Pool{
-    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return this.pool;
+    const expected=this.revisionContext.getStore();
+    if(!this.tenantSqlEnabled&&!this.humanSqlEnabled)return expected===undefined?this.pool:this.revisionPool(this.pool,expected);
     const pool=this.tenantSqlContext.getStore();
     if(!pool)throw Error("Tenant SQL query without authenticated routing context");
-    return pool;
+    return expected===undefined?pool:this.revisionPool(pool,expected);
+  }
+  // Every connection lent during a versioned write carries the expected
+  // revision for the database triggers and is cleared before it is returned.
+  private revisionPool(base:Pool,expected:string):Pool{
+    const lend=async()=>{
+      const client=await base.connect();
+      try{await client.query("SELECT set_config('protocolia.if_match',$1,false)",[expected]);}
+      catch(error){client.release(true);throw error;}
+      let released=false;
+      return {
+        query:(text:any,values?:any)=>client.query(text,values),
+        release:(error?:any)=>{
+          if(released)return;released=true;
+          if(error){client.release(error);return;}
+          client.query("SELECT set_config('protocolia.if_match','',false)").then(()=>client.release(),()=>client.release(true));
+        }
+      };
+    };
+    const pool={
+      connect:lend,
+      query:async(text:any,values?:any)=>{const client=await lend();try{return await client.query(text,values);}finally{client.release();}}
+    };
+    return pool as unknown as Pool;
   }
   private async withTenantSql<T>(tenant:string|undefined,run:()=>Promise<T>,
     subject?:string):Promise<T>{
@@ -911,7 +940,7 @@ class RuntimeService{
     return e.fields.map(f=>f.column+' AS "'+f.name+'"').join(",");
   }
   private select(e:Entity):string{
-    const versioned=spec.operations.some(op=>op.entity===e.name&&op.createDetails?.versioned);
+    const versioned=e.versioned===true||spec.operations.some(op=>op.entity===e.name&&op.createDetails?.versioned);
     return "SELECT "+this.columns(e)+
       (versioned?',document_version AS "documentVersion"':"")+" FROM "+e.table;
   }
@@ -2289,6 +2318,14 @@ class RuntimeService{
     return {[m.envelope]:data.items.map(project),[m.count]:data.total};
   }
   async dispatch(op:Operation,req:any,res:any):Promise<void>{
+    if(op.precondition!=="ifMatch")return this.dispatchOperation(op,req,res);
+    // Strong If-Match only; an absent header reaches PostgreSQL as '' (428).
+    const header=req.headers?.["if-match"];
+    const expected=header===undefined?"":typeof header==="string"&&/^"[1-9][0-9]{0,9}"$/.test(header)&&Number(header.slice(1,-1))<=2147483647?header.slice(1,-1):null;
+    if(expected===null){sendProblem(res,new Problem(400,"Expected a strong If-Match document revision"));return;}
+    return this.revisionContext.run(expected,()=>this.dispatchOperation(op,req,res));
+  }
+  private async dispatchOperation(op:Operation,req:any,res:any):Promise<void>{
     try{
       if(op.capability==="public"){
         if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
@@ -2442,7 +2479,7 @@ class RuntimeService{
       if(["create","adjustExact","get","patchFields","patchTogether"].includes(op.kind))data=redacted(data);
       else if(op.kind==="listPage"&&isRecord(data)&&Array.isArray(data.items))
         data={...data,items:data.items.map(redacted)};
-      if(["get","create"].includes(op.kind)&&isRecord(data)&&
+      if(["get","create",...(op.precondition?["patchFields","patchTogether","transition"]:[])].includes(op.kind)&&isRecord(data)&&
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");

@@ -14,6 +14,7 @@ import {ownedCollectionPlans} from "../../packages/adapters/owned-collection-mut
 import {validateCreateIntegerBounds} from "../../packages/adapters/create-integer-bounds.mjs";
 import {protectedCollectionPlans} from "../../packages/adapters/protected-collection.mjs";
 import {selectedReadPlans} from "../../packages/adapters/selected-read.mjs";
+import {versionedDocuments} from "../../packages/adapters/versioning.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const KINDS=new Set("selectOne atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
@@ -95,7 +96,7 @@ export function validateIr(ir){
   if(op.behavior.kind!=="selectOne")check(op.behavior.select===undefined,"unexpected selection metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");protectedCollectionPlans(ir);selectedReadPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.fields.some(f=>f.assignedReviewer!==undefined)))compileOwnerScopes(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");protectedCollectionPlans(ir);selectedReadPlans(ir);versionedDocuments(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.fields.some(f=>f.assignedReviewer!==undefined)))compileOwnerScopes(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];

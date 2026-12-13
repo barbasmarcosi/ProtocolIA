@@ -150,6 +150,14 @@ public class DomainRuntime {
       this.field=field;this.code=code;
     }
   }
+  // S24 document revisions are decided by PostgreSQL triggers.
+  @ExceptionHandler(DataAccessException.class)
+  ResponseEntity<Map<String,Object>> revision(DataAccessException ex){
+    if(constraintSqlState(ex,"PZ412"))return ResponseEntity.status(412).body(Map.of("statusCode",412,"message","Stale document revision"));
+    if(constraintSqlState(ex,"PZ428"))return ResponseEntity.status(428).body(Map.of("statusCode",428,"message","Document revision required"));
+    throw ex;
+  }
+
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error) {
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
@@ -412,6 +420,18 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     Manifest.Entity entity = Manifest.ENTITIES.stream().filter(e -> e.name().equals(authorized.entity())).findFirst()
         .orElseThrow(() -> new IllegalStateException("Unresolved entity in generated manifest"));
+    // S24: the expected document revision for the database triggers, local
+    // to this request's transaction; an absent header reaches them as '' (428).
+    if(Manifest.PRECONDITION_OPS.contains(authorized.name())){
+      String header=request.getHeader("If-Match");
+      String expected="";
+      if(header!=null){
+        if(!header.matches("\"[1-9][0-9]{0,9}\"")||Long.parseLong(header.substring(1,header.length()-1))>2147483647L)
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected a strong If-Match document revision");
+        expected=header.substring(1,header.length()-1);
+      }
+      jdbc.queryForList("SELECT set_config('protocolia.if_match',:expected,true)",Map.of("expected",expected));
+    }
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
       if(!authorized.kind().equals("selectOne")||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -661,7 +681,7 @@ public class DomainRuntime {
   private String selectSql(Manifest.Entity e) {
     String columns = e.fields().stream().map(f -> f.column() + " AS \"" + f.name() + "\"")
         .reduce((a,b) -> a + "," + b).orElseThrow();
-    if(Manifest.OPS.stream().anyMatch(op->op.entity().equals(e.name())&&
+    if(Manifest.VERSIONED_ENTITIES.contains(e.name())||Manifest.OPS.stream().anyMatch(op->op.entity().equals(e.name())&&
         op.createDetails()!=null&&op.createDetails().versioned()))
       columns+=",document_version AS \"documentVersion\"";
     return "SELECT " + columns + " FROM " + e.table();

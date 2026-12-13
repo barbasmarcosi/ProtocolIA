@@ -15,7 +15,7 @@ const NEUTRAL_FIELD_KEYS=new Set(["name","type","required","nullable","unique","
  "requiredWhen","forbidWhen","afterField","greaterThanField","reference","initial","fixedInitial","serverTimestamp","computedSum","computedProduct",
  "computedRoundedProduct","computedDiscountedTotal","uiLabel","uiHelp","uiControl","uiSection","uiPlaceholder"]);
 // Entity metadata limited to integrity invariants and presentation.
-const NEUTRAL_ENTITY_KEYS=new Set(["name","publicIdentity","fields","maxCardinality","uniqueTogether","uniqueWhen","nonOverlapping","referenceTogether","view"]);
+const NEUTRAL_ENTITY_KEYS=new Set(["name","publicIdentity","fields","maxCardinality","uniqueTogether","uniqueWhen","nonOverlapping","referenceTogether","view","versioned","versionedBy"]);
 const neutral=e=>e&&Object.keys(e).every(k=>NEUTRAL_ENTITY_KEYS.has(k))&&Array.isArray(e.fields)&&e.fields.every(f=>f&&Object.keys(f).every(k=>NEUTRAL_FIELD_KEYS.has(k)));
 const identity=e=>e.fields.find(f=>f.name===e.publicIdentity&&f.type==="string"&&f.required&&!f.nullable&&f.unique===true&&!f.reference);
 // Projected values are plain required scalars; references, decimals, dates and

@@ -12,6 +12,8 @@ export const $lib = createTypeSpecLibrary({
     patchTogether: {description:"Atomic 2–4-field business-key update on a declared uniqueTogether entity"},
     referenceTogether: {description:"Required identity-anchored tuple references one target row"},
     maxCardinality: {description:"Transactional maximum row count globally or per required scope reference"},
+    versioned: {description:"Database-kept document revision checked by If-Match on every update and delete"},
+    versionedBy: {description:"Child writes require and bump the If-Match revision of the referenced versioned document"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
     assignedReviewer: {description:"Designated subject for role-checked decisions"},
@@ -92,6 +94,14 @@ function unique(context: DecoratorContext, target: ModelProperty): void {
 function referenceTogether(context: DecoratorContext, target: Model,
   local: string, entity: string, remote: string, mode?: string): void {
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
+}
+
+function versioned(context: DecoratorContext, target: Model): void {
+  context.program.stateMap($lib.stateKeys.versioned).set(target,{});
+}
+
+function versionedBy(context: DecoratorContext, target: Model, reference: string): void {
+  context.program.stateMap($lib.stateKeys.versionedBy).set(target,{reference});
 }
 
 function maxCardinality(context: DecoratorContext, target: Model, maximum: number, scope?: string): void {
@@ -384,6 +394,8 @@ export const $decorators = {
     uniqueWhen,
     nonOverlapping,
     maxCardinality,
+    versioned,
+    versionedBy,
     referenceTogether,
     reference,
     view,

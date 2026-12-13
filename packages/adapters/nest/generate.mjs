@@ -1,4 +1,5 @@
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
+import {versioningSql,assertVersionedWire} from "../versioning.mjs";
 import {createIntegerBounds} from "../create-integer-bounds.mjs";
 import {compileExactTableOperations} from "../exact-table.mjs";
 import {atomicCommandComposition} from "../atomic-command.mjs";
@@ -73,6 +74,7 @@ export function generate(ir,spec,out){
     throw Error("Unsupported canonical contract IR for NestJS");
   const relatedReads=assertPublicReadProfile(ir,spec);
   const selectedReads=selectedReadPlans(ir);
+  assertVersionedWire(ir,spec);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,spec);
@@ -357,7 +359,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
@@ -573,7 +575,7 @@ export function generate(ir,spec,out){
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
   schema.push(...clockUpdateSql(ir));
-  schema.push(...intervals,...compoundReferences,...cardinalities,...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
+  schema.push(...intervals,...compoundReferences,...cardinalities,...versioningSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const parent=entities.get(f.reference.target);
@@ -605,6 +607,7 @@ export function generate(ir,spec,out){
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.review?{review:ownerScopes.get(e.name).review}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
+    ...(e.versioned?{versioned:true}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),
     operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
