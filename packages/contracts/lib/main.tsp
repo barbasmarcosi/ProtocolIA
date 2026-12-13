@@ -20,6 +20,12 @@ namespace ProtocolIA.Domain {
     stateField: valueof string, activeState: valueof string);
   // Maximum number of persisted rows globally or per required scope reference.
   extern dec maxCardinality(target: Model, maximum: valueof int32, scope?: valueof string);
+  // Optimistic concurrency: PostgreSQL keeps a document revision; every update
+  // or delete of the row requires a strong If-Match equal to it, then bumps it.
+  extern dec versioned(target: Model);
+  // Child rows belong to the versioned document named by this required
+  // reference; every child write requires the document's If-Match and bumps it.
+  extern dec versionedBy(target: Model, reference: valueof string);
   // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
   extern dec nonOverlapping(target: Model, partition: valueof string,
     start: valueof string, endExclusive: valueof string,

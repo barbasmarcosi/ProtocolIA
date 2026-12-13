@@ -35,8 +35,20 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 | Colección protegida | [S21](../../experiments/five-system-holdout/S21.md) lee raíz e hijos ordenados en una sentencia, deriva el permiso del hijo de sus lecturas reales y se compone con el resto del contrato | Un nivel, campos escalares obligatorios, sin políticas de dueño, tenant ni campo |
 | Selección | [S22](../../experiments/five-system-holdout/S22.md) elige una fila por igualdad de criterios, orden con desempate y posición, cuenta candidatos en la misma sentencia y responde 404/409 sin filtrar datos | Criterios de igualdad sobre la raíz; sin selección anidada (TPC-C 2.6 por apellido sigue abierto) |
 | Proyección y agregados | [S23](../../experiments/five-system-holdout/S23.md) lee campos a través de una referencia del hijo y agrega count, countDistinct y suma exacta por relación sin multiplicar filas, en la misma sentencia | Una colección por proyección, un salto por ruta, sin sumas decimales ni ventanas de "últimos N" |
+| Revisiones de documento | [S24](../../experiments/five-system-holdout/S24.md) guarda la revisión en PostgreSQL; toda escritura de la raíz o de sus hijos exige `If-Match` y la incrementa por trigger | La interfaz todavía no envía `If-Match` ni se recupera de 412 (S24b) |
 
 Última comprobación local de S20 — 510 pruebas aprobadas, control independiente de TypeSpec/IR/OpenAPI y 12 entradas sin cambios de resultado frente a S19. [Calidad](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139620), [integración](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139589) e [investigación](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139530) aprobadas. Integración emparejó eventos con Nest y líneas de pedido con Spring. Ambos casos se probaron localmente con Nest. La prueba móvil local usó Chromium con Nest.
+
+### Punto de continuación (13 de diciembre de 2026)
+
+S21 integrado; S22, S23 y S24 (servidor) verificados localmente con PostgreSQL real en ambos destinos, cada uno con su evidencia en `experiments/five-system-holdout/S2x.md`. Siguen 0 de 5 sistemas aprobados. Próximas tareas, en orden:
+
+1. **S24b — interfaz con revisiones.** Devolver la nueva revisión del documento en cada escritura de un hijo (Spring al final de la transacción de `dispatch`; Nest antes del `COMMIT` de la escritura), enviar `If-Match` desde la revisión que el usuario está viendo, recargar el documento ante 412 y probarlo con dos sesiones de navegador.
+2. **S23b — vincular `finalSchedule` de WolfScheduler.** Varias colecciones por proyección y un modo explícito sin máximo (como `readThrough` `scalarAll`), sin inventar un límite que la fuente no tiene. En la traducción, declarar la unicidad agenda–curso para sumar créditos sin ambigüedad.
+3. **S22b — TPC-C 2.6 por apellido.** Selección anidada en una sentencia: cliente por mediana inferior, su último pedido y las líneas.
+4. **S25 — efectos sobre conjuntos.** Extender el plan de `atomicCommand` antes de crear otro lenguaje: reinicio de agenda de Wolf (compone con S24) y entrega por distrito de TPC-C.
+
+Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas.
 
 ## 3. Tablero de los cinco sistemas
 

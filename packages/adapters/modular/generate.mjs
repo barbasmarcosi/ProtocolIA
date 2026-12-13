@@ -1,4 +1,5 @@
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
+import {versioningSql,assertVersionedWire} from "../versioning.mjs";
 import {createIntegerBounds} from "../create-integer-bounds.mjs";
 import {compileExactTableOperations} from "../exact-table.mjs";
 import {atomicCommandComposition} from "../atomic-command.mjs";
@@ -83,6 +84,7 @@ export function generate(ir, openapi, outDir) {
     throw Error("Modular A4 supports 1–8 entities");
   const relatedReads=assertPublicReadProfile(ir,openapi);
   const selectedReads=selectedReadPlans(ir);
+  assertVersionedWire(ir,openapi);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
   const batchIncrements=batchIncrementPlans(ir,openapi);
@@ -494,6 +496,8 @@ export function generate(ir, openapi, outDir) {
     "  public static final PricedDocument PRICED_DOCUMENT="+(priced?"new PricedDocument("+[priced.wire.functionName,priced.wire.scope,priced.wire.tender,priced.wire.rows,priced.wire.catalogRef,priced.wire.units,priced.wire.catalogWrite].map(j).join(",")+",List.of("+priced.wire.requiredRead.map(j).join(",")+"),"+j(priced.wire.expectedPrice)+")":"null")+";",
     "  public static final java.util.Map<String,String> PRINCIPAL_READ_ISSUERS=java.util.Map.ofEntries("+[...relatedReads].filter(([,p])=>p.principalIssuer).map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.principalIssuer)+")").join(",")+");",
     "  public static final java.util.Map<String,List<String>> RELATED_READ_CAPABILITIES=java.util.Map.ofEntries("+[...relatedReads].filter(([,p])=>p.requiredReads).map(([name,p])=>"java.util.Map.entry("+j(name)+",List.of("+p.requiredReads.map(j).join(",")+"))").join(",")+");",
+    "  public static final java.util.Set<String> VERSIONED_ENTITIES=java.util.Set.of("+ir.entities.filter(e=>e.versioned).map(e=>j(e.name)).join(",")+");",
+    "  public static final java.util.Set<String> PRECONDITION_OPS=java.util.Set.of("+ir.operations.filter(o=>o.precondition==="ifMatch").map(o=>j(o.name)).join(",")+");",
     "  public record SelectedParameter(String name,String type,int minLength,int maxLength,long min,long max) {}",
     "  public record SelectedRead(String sql,List<SelectedParameter> parameters,String position,List<String> requiredReads) {}",
     "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead("+j(p.spring)+",List.of("+p.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(p.position)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
@@ -755,7 +759,7 @@ export function generate(ir, openapi, outDir) {
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
   sql.push(...clockUpdateSql(ir));
-  sql.push(...intervals,...compoundReferences,...cardinalities,...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
+  sql.push(...intervals,...compoundReferences,...cardinalities,...versioningSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;

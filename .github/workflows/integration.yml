@@ -1210,6 +1210,14 @@ jobs:
           output="${RUNNER_TEMP}/aggregate-${domain}"
           npm run app:build -- "examples/vnext/aggregate-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-aggregate-read-http.mjs "$output" ${{ matrix.target }}
+      - name: Check database-enforced document revisions
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          domain=schedule
+          if [ "${{ matrix.target }}" = "nestjs" ]; then domain=purchase-draft; fi
+          output="${RUNNER_TEMP}/versioned-${domain}"
+          npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

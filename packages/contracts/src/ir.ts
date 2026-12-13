@@ -53,6 +53,10 @@ export interface IrEntity {
   uniqueTogether?: string[];
   /** PostgreSQL partial uniqueness for one declared terminal-intermediate state. */
   uniqueWhen?: {fields:string[];stateField:string;activeState:string};
+  /** Database-kept document revision; updates and deletes require a matching If-Match. */
+  versioned?: true;
+  /** Required reference to the versioned document whose revision every write of this row requires and bumps. */
+  versionedBy?: string;
   /** Maximum committed rows in the entity or in each referenced scope. */
   maxCardinality?: {maximum:number;scope?:string};
   /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
@@ -110,6 +114,8 @@ export interface IrOperation {
     sort?: {field:string;direction:"asc"|"desc"};
   };
   capability: string;
+  /** Strong If-Match revision required (versioned documents only). */
+  precondition?: "ifMatch";
   request?: string;
   /** Explicit same-row HTTP projection; distinct from stored entity and SQL query. */
   responseMapping?: {envelope:string;fields:string[];count?:string;sort?:{field:string;direction:"asc"|"desc"};filters?:{parameter:string;path:string;operator:"eq";minLength:number;maxLength:number}[];related?:{name:string;reference:string;fields:string[];principalField?:string};collection?:{name:string;child:string;reference:string;fields:string[];order?:{field:string;direction:"asc"|"desc"};requiredRead?:string;relatedReads?:string[]};aggregates?:{name:string;function:"count"|"countDistinct"|"sum";child:string;reference:string;field?:string;requiredReads?:string[]}[];through?:{name:string;link:string;sourceReference:string;targetReference:string;fields:string[];mode?:"scalar"|"scalarAll"};countRelation?:{name:string;link:string;sourceReference:string;targetReference:string};principalMembership?:{name:string;issuer:string}};

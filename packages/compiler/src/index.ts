@@ -12,6 +12,7 @@ import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
+import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
@@ -458,10 +459,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
     const interval=metadata(p,"nonOverlapping",m);
     const cardinality=metadata(p,"maxCardinality",m);
+    const versionedMeta=metadata(p,"versioned",m),versionedByMeta=metadata(p,"versionedBy",m);
     const compound=metadata(p,"referenceTogether",m);
     if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(versionedMeta?{versioned:true as const}:{}),
+      ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
       ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
       ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),
       ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive),...(interval.group===undefined?{}:{group:String(interval.group)}),...(interval.members===undefined?{}:{members:String(interval.members)})}}:{}),
@@ -2473,8 +2477,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(lower!==min||upper!==max)createIntegerBounds.push({field:target.name,min:lower,max:upper});
       }
     }
+    // Only operations of versioned documents record the If-Match precondition,
+    // so the IR of every other contract is unchanged.
+    const document=entity.versioned||entity.versionedBy!==undefined;
+    const ifMatch=document&&http.parameters.parameters.some(x=>x.type==="header"&&String(x.name).toLowerCase()==="if-match"&&!x.param.optional);
     operations.push({
       name:op.name,entity:entity.name,method:http.verb.toUpperCase(),path:http.path,
+      ...(ifMatch?{precondition:"ifMatch" as const}:{}),
       ...(responseMapping?{responseMapping}:{}),
       ...(createIntegerBounds.length?{createIntegerBounds:createIntegerBounds.sort((a,b)=>a.field.localeCompare(b.field,"en"))}:{}),
       behavior:{kind:kind as Kind,...(f?{field:f}:{}),...(patchNames?{input:patchNames.join(",")}:input?{input}:{}),...(auditFields?{audit:auditFields}:{}),
@@ -2942,6 +2951,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
   try{selectedReadPlans({entities,operations});}
   catch(e){reject("invalid-select-one",String(e),models[0]);}
+  try{versionedDocuments({entities,operations});}
+  catch(e){reject("invalid-versioned-document",String(e),models[0]);}
   try{cardinalitySql({entities,operations});}
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   try{batchIncrementPlans({entities,operations});}
