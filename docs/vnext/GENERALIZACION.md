@@ -45,7 +45,7 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 S21 integrado; S22, S23 y S24 (servidor) verificados localmente con PostgreSQL real en ambos destinos, cada uno con su evidencia en `experiments/five-system-holdout/S2x.md`. Siguen 0 de 5 sistemas aprobados. Próximas tareas, en orden:
 
 1. **S24b — interfaz con revisiones.** Devolver la nueva revisión del documento en cada escritura de un hijo (Spring al final de la transacción de `dispatch`; Nest antes del `COMMIT` de la escritura), enviar `If-Match` desde la revisión que el usuario está viendo, recargar el documento ante 412 y probarlo con dos sesiones de navegador.
-2. **Hecho en S23b:** `finalSchedule` de WolfScheduler se vincula en `examples/vnext/wolf-final-view` con vistas, colecciones explícitamente sin máximo y `sumDistinct` (sin inventar un máximo ni una unicidad que la fuente no declara). Quedan 23 de las 24 operaciones originales sin vincular; la pantalla UC10 sigue abierta.
+2. **Hecho en S23b:** `finalSchedule` de WolfScheduler se vincula en `examples/vnext/wolf-final-view` con vistas, colecciones explícitamente sin máximo y `sumDistinct` (sin inventar un máximo ni una unicidad que la fuente no declara). Quedan 23 de las 24 operaciones originales sin vincular; la pantalla UC9 sigue abierta.
 3. **S22b — TPC-C 2.6 por apellido.** Selección anidada en una sentencia: cliente por mediana inferior, su último pedido y las líneas.
 4. **S25 — efectos sobre conjuntos.** Extender el plan de `atomicCommand` antes de crear otro lenguaje: reinicio de agenda de Wolf (compone con S24) y entrega por distrito de TPC-C.
 

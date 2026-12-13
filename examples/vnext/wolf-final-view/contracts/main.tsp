@@ -44,7 +44,8 @@ namespace WolfFinalView {
  op rename(@path code:string,@body input:RenameInput):Schedule|Invalid|Missing|Unauthenticated|Forbidden;
  @route("/health") @get @behavior("health","Schedule") @capability("public") op health():Health;
 
- // UC10 final view: title, every scheduled course and event, total credits.
+ // UC9 final view: title, every scheduled course and event, total credits
+ // (the source lists the total; summing credit hours is our interpretation).
  // Wolf declares no maximum, so both collections publish every row ("all").
  // Credits count each distinct scheduled course once.
  model FinalCourse { courseCode:string; courseName:string; section:string; title:string; credits:int32; instructor:string; meetingDays:string; startMinute:int32; endExclusive:int32; }
