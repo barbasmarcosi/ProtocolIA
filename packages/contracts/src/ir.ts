@@ -109,7 +109,7 @@ export interface IrOperation {
   capability: string;
   request?: string;
   /** Explicit same-row HTTP projection; distinct from stored entity and SQL query. */
-  responseMapping?: {envelope:string;fields:string[];count?:string;sort?:{field:string;direction:"asc"|"desc"};filters?:{parameter:string;path:string;operator:"eq";minLength:number;maxLength:number}[];related?:{name:string;reference:string;fields:string[];principalField?:string};collection?:{name:string;child:string;reference:string;fields:string[]};through?:{name:string;link:string;sourceReference:string;targetReference:string;fields:string[];mode?:"scalar"};countRelation?:{name:string;link:string;sourceReference:string;targetReference:string};principalMembership?:{name:string;issuer:string}};
+  responseMapping?: {envelope:string;fields:string[];count?:string;sort?:{field:string;direction:"asc"|"desc"};filters?:{parameter:string;path:string;operator:"eq";minLength:number;maxLength:number}[];related?:{name:string;reference:string;fields:string[];principalField?:string};collection?:{name:string;child:string;reference:string;fields:string[]};through?:{name:string;link:string;sourceReference:string;targetReference:string;fields:string[];mode?:"scalar"|"scalarAll"};countRelation?:{name:string;link:string;sourceReference:string;targetReference:string};principalMembership?:{name:string;issuer:string}};
   /** Effective direct CREATE int32 refinements relative to persisted fields. */
   createIntegerBounds?: {field:string;min:number;max:number}[];
   statuses: number[];

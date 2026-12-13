@@ -1,10 +1,12 @@
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {readFileSync,mkdtempSync,rmSync,writeFileSync} from 'node:fs';
 import {join,resolve} from 'node:path';
 import {compile,NodeHost} from '@typespec/compiler';
+import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from '../../packages/compiler/dist/index.js';
-import {relatedReadPlans} from '../../packages/adapters/read-response.mjs';
+import {relatedReadPlans,assertReadResponseMappings} from '../../packages/adapters/read-response.mjs';
 import {cardinalitySql} from '../../packages/adapters/cardinality.mjs';
 
 const source=readFileSync('examples/vnext/read-ordered-s13/contracts/main.tsp','utf8');
@@ -60,4 +62,65 @@ test('public page ordering validates both TypeSpec and direct IR',async()=>{
   Object.assign(x.operations.find(o=>o.name==='updateTitle'),change);
   assert.throws(()=>cardinalitySql(x),/Unsupported/);
  }
+});
+
+test('full scalar junction is explicit on both endpoints and keeps source-first uniqueness',async()=>{
+ const {ir,errors}=await translate(source);
+ assert.deepEqual(errors,[]);
+ const link=x=>x.entities.find(e=>e.name==='EntryTag');
+ const mapping=x=>x.operations.find(o=>o.name==='getArticle').responseMapping.through;
+ assert.equal(mapping(ir).mode,'scalarAll');
+ assert.equal(link(ir).maxCardinality,undefined);
+ for(const change of [
+  x=>link(x).maxCardinality={scope:'entryCode',maximum:3},
+  x=>link(x).uniqueTogether.reverse(),
+  x=>mapping(x).mode='scalar',
+  x=>mapping(x).fields=['internalNote'],
+  x=>mapping(x).fields.push('code'),
+  x=>x.operations.find(o=>o.name==='getEntryTag').capability='public',
+ ]){
+  const v=structuredClone(ir);change(v);
+  assert.throws(()=>relatedReadPlans(v),/Unsupported/);
+ }
+ const mismatched=await translate(source.replaceAll('"scalarAll"','"scalar"'));
+ assert.ok(mismatched.errors.includes('protocolia-invalid-read-through'));
+ const bounded=await translate(source.replace('@uniqueTogether("entryCode,tagCode")','@maxCardinality(3,"entryCode") @uniqueTogether("entryCode,tagCode")'));
+ assert.ok(bounded.errors.includes('protocolia-invalid-read-through'));
+});
+
+async function openapi(project){
+ const program=await compile(NodeHost,resolve('examples/vnext',project,'contracts/main.tsp'),{noEmit:true});
+ assert.deepEqual(program.diagnostics.map(d=>d.message),[]);
+ const [result]=await getOpenAPI3(program,{'openapi-versions':['3.1.0']});
+ assert.deepEqual(result.diagnostics.filter(d=>d.severity==='error'),[]);
+ return result.document;
+}
+
+// Compare HTTP success bodies only. Keep all constraints, including maxItems.
+// Resolve local schema names and normalize unordered sets of required keys.
+function successSchema(doc,path){
+ function expand(value){
+  if(!value||typeof value!=='object')return value;
+  if(Array.isArray(value))return value.map(expand);
+  if(value.$ref){
+   assert.deepEqual(Object.keys(value),['$ref']);
+   assert.match(value.$ref,/^#\/components\/schemas\/[A-Za-z0-9_.-]+$/);
+   const schema=doc.components.schemas[value.$ref.split('/').at(-1)];
+   assert.ok(schema);return expand(schema);
+  }
+  return Object.fromEntries(Object.entries(value).map(([key,v])=>[key,key==='required'&&Array.isArray(v)?[...v].sort():expand(v)]));
+ }
+ return expand(doc.paths[path].get.responses['200'].content['application/json'].schema);
+}
+test('both article GET success schemas match the frozen partial translation',async()=>{
+ const digest=createHash('sha256').update(readFileSync('examples/vnext/realworld-bound-health/contracts/main.tsp')).digest('hex');
+ assert.equal(digest,'782a9e6215ad7312daf74bf745d591a6036ed958f9c9dc7aba0d62049038b7a5');
+ const frozen=await openapi('realworld-bound-health'),candidate=await openapi('read-ordered-s13');
+ for(const path of ['/api/articles','/api/articles/{slug}']){
+  assert.deepEqual(successSchema(candidate,path),successSchema(frozen,path));
+ }
+ const {ir}=await translate(source);
+ assert.doesNotThrow(()=>assertReadResponseMappings(ir,candidate));
+ candidate.components.schemas.EntrySummary.properties.tagList.maxItems=50;
+ assert.throws(()=>assertReadResponseMappings(ir,candidate),/junction cardinality/);
 });

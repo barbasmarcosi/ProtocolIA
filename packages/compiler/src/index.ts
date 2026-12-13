@@ -566,17 +566,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const target=entities.find(e=>e.name===dest?.reference?.target);
         if(collectionMeta||cap.name!=="public"||!safe(name)||!safe(link)||!safe(sourceReference)||!safe(targetReference)||
            (relatedMeta&&(!responseMapping.related||responseMapping.related.name===name||entity.fields.find(f=>f.name===responseMapping!.related!.reference)?.reference?.target===target?.name))||
-           (mode!==undefined&&(mode!=="scalar"||selected.length!==1))||
+           (mode!==undefined&&((mode!=="scalar"&&mode!=="scalarAll")||selected.length!==1))||
            sourceReference===targetReference||fields.includes(name)||!junction||!source||!dest||!target||target===entity||
            source.reference?.target!==entity.name||source.reference.onDelete!=="restrict"||dest.reference?.onDelete!=="restrict"||
            !source.required||source.nullable||!dest.required||dest.nullable||
-           junction.maxCardinality?.scope!==sourceReference||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>50||
+           (mode==="scalarAll"?
+             junction.maxCardinality!==undefined||junction.uniqueTogether?.[0]!==sourceReference:
+             junction.maxCardinality?.scope!==sourceReference||junction.maxCardinality.maximum<1||junction.maxCardinality.maximum>50)||
            junction.uniqueTogether?.length!==2||!junction.uniqueTogether.includes(sourceReference)||!junction.uniqueTogether.includes(targetReference)||
            selected.length<1||selected.length>16||new Set(selected).size!==selected.length||
            selected.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference&&["string","int32"].includes(f.type)))){
-          reject("invalid-read-through",op.name+" requires bounded unique explicit junction and published destination fields",op);continue;
+          reject("invalid-read-through",op.name+" requires a unique junction, matching cardinality mode and published destination fields",op);continue;
         }
-        responseMapping.through={name,link,sourceReference,targetReference,fields:selected,...(mode==="scalar"?{mode}: {})};
+        responseMapping.through={name,link,sourceReference,targetReference,fields:selected,...(mode==="scalar"||mode==="scalarAll"?{mode}: {})};
       }
       if(countMeta){
         const {name,link,sourceReference,targetReference}=countMeta;
@@ -1807,7 +1809,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const target=projection&&projection===rel&&rel?declared.get(entity.fields.find(f=>f.name===rel.reference)?.reference?.target??""):
           projection&&projection===col&&col?declared.get(col.child):projection&&projection===through&&through?declared.get(declared.get(through.link)?.fields.find(f=>f.name===through.targetReference)?.reference?.target??""):undefined;
         const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
-          projection&&projection===through&&through?.mode==="scalar"?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
+          projection&&projection===through&&(through?.mode==="scalar"||through?.mode==="scalarAll")?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
           segments.length===2&&projection&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
         if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||actual.nullable||!actual.required||actual.reference||actual.readCapability||actual.ownerManaged||

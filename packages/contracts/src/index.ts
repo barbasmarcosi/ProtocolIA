@@ -64,7 +64,7 @@ export const $lib = createTypeSpecLibrary({
     queryFilter: {description:"Explicit typed HTTP query filter on an entity or one FK hop"},
     readPrincipalMembership: {description:"Verified JWT principal membership of an explicitly counted relation"},
     readCount: {description:"Explicit public count of protected junction membership"},
-    readThrough: {description:"Explicit bounded public junction projection"},
+    readThrough: {description:"Explicit public junction projection with declared cardinality semantics"},
     readCollection: {description:"Explicit bounded reverse FK read collection"},
     readRelated: {description:"Explicit public one-hop read projection"},
     readResponse: {description:"Explicit bounded HTTP read projection"},
