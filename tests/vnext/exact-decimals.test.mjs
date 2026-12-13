@@ -82,7 +82,9 @@ test("comparison rejects absent, mixed-type, nullable, optional and self source"
     /protocolia-invalid-greater-than-field/);
   rejectMutation("nullable optional source",s=>s.replace('@greaterThanField("unitPrice")','@greaterThanField("cost")'),
     /protocolia-invalid-greater-than-field/);
-  rejectMutation("optional source",s=>s.replace('unitPrice: decimal;','unitPrice?: decimal;'),
+  // An optional source is refused while the greater field is required (S27
+  // admits an optional pair, compared only when both values are present).
+  rejectMutation("optional source",s=>s.replace('unitPrice: decimal;','unitPrice?: decimal;').replace('priceCeiling?: decimal;','priceCeiling: decimal;'),
     /protocolia-invalid-greater-than-field/);
   rejectMutation("self source",s=>s.replace('@greaterThanField("unitPrice")','@greaterThanField("priceCeiling")'),
     /protocolia-invalid-greater-than-field/);

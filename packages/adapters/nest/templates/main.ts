@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1717,6 +1717,82 @@ class RuntimeService{
     }
     return this.row(e,String(input[e.publicIdentity]),actor,tenant);
   }
+  // S27: delimited text import. Each line becomes an ordinary create with all
+  // of its checks; a malformed or refused line is skipped and counted.
+  private parseRecord(e:Entity,t:NonNullable<Operation["textRecords"]>,line:string):Record<string,unknown>|null{
+    const values=line.split(",");
+    let tailStart=t.fields.length;
+    while(tailStart>0&&!e.fields.find(f=>f.name===t.fields[tailStart-1].name)?.required)tailStart--;
+    const omitted=values.length===tailStart&&tailStart<t.fields.length;
+    if(!omitted&&values.length!==t.fields.length)return null;
+    const record:Record<string,unknown>={};
+    for(let i=0;i<values.length;i++){
+      const spec=t.fields[i],field=e.fields.find(f=>f.name===spec.name),raw=values[i];
+      if(!field)return null;
+      if(spec.codec==="hhmm"){
+        if(!/^[0-9]{4}$/.test(raw))return null;
+        const h=Number(raw.slice(0,2)),m=Number(raw.slice(2));
+        if(h>23||m>59)return null;
+        record[spec.name]=h*60+m;
+      }else if(field.type==="int32"){
+        if(!/^-?[0-9]{1,10}$/.test(raw))return null;
+        record[spec.name]=Number(raw);
+      }else record[spec.name]=raw;
+    }
+    // The optional tail is absent exactly when the declared field has the value.
+    if(t.tailWhen&&(record[t.tailWhen.field]===t.tailWhen.equals)!==omitted)return null;
+    if(t.identityFrom)record[e.publicIdentity]=t.identityFrom.map(n=>String(record[n])).join("-");
+    return record;
+  }
+  private async importRecords(e:Entity,op:Operation,body:unknown,subject:string,capabilities:string[]):Promise<unknown>{
+    const t=op.textRecords,create=spec.operations.find(x=>x.entity===e.name&&x.kind==="create");
+    if(!t||!create)throw new Problem(403,"Invalid text import");
+    if(!isRecord(body)||Object.keys(body).length!==1||typeof body[t.request]!=="string")throw new Problem(400,"Expected {\""+(t?.request??"text")+"\":string}");
+    const text=body[t.request] as string;
+    if(text.length>1000000)throw new Problem(400,"Text too large");
+    const lines=text.split(/\r?\n/).filter(line=>line.trim()!=="");
+    if(lines.length>5000)throw new Problem(400,"Too many lines");
+    const created:unknown[]=[];let skipped=0;
+    for(const line of lines){
+      const record=this.parseRecord(e,t,line);
+      if(!record){skipped++;continue;}
+      try{created.push(await this.create(e,create,record,subject,capabilities));}
+      catch(error){
+        // A refused line (validation, or a database constraint such as a
+        // duplicate) is skipped; anything else stops the import.
+        const code=(error as {code?:string}).code;
+        if(error instanceof Problem&&[400,409].includes(error.status)||typeof code==="string"&&/^(23|22)/.test(code)){skipped++;continue;}
+        throw error;
+      }
+    }
+    return {[t.list]:created,[t.skipped]:skipped};
+  }
+  // S27: delimited text export of one row's child sections, in identity order.
+  private async exportRecords(e:Entity,op:Operation,key:string,capabilities:string[]):Promise<string>{
+    if(!op.textExport)throw new Problem(403,"Invalid text export");
+    for(const section of op.textExport)if(section.requiredReads.some(c=>!capabilities.includes(c)))throw new Problem(403,"Insufficient related read capability");
+    const found=await this.sqlPool().query("SELECT 1 FROM "+e.table+" WHERE "+e.identityColumn+"=$1",[key]);
+    if(found.rowCount!==1)throw new Problem(404,"Not found");
+    const lines:string[]=[];
+    for(const section of op.textExport){
+      const joins=[...new Map(section.columns.filter(c=>c.join).map(c=>[c.join!.alias,c.join!])).values()]
+        .map(j=>" JOIN "+j.table+" "+j.alias+" ON "+j.alias+"."+j.key+"=t."+j.on).join("");
+      const rows=await this.sqlPool().query("SELECT "+section.columns.map((c,i)=>c.column+" AS c"+i).join(",")+" FROM "+section.table+" t"+joins+
+        " WHERE t."+section.referenceColumn+"=$1 ORDER BY t."+section.identityColumn+" COLLATE \"C\"",[key]);
+      for(const row of rows.rows){
+        const values=section.columns.map((c,i)=>{
+          const v=row["c"+i];
+          if(v===null||v===undefined)return null;
+          if(c.codec==="hhmm"){const n=Number(v);return String(Math.floor(n/60)).padStart(2,"0")+String(n%60).padStart(2,"0");}
+          return String(v);
+        });
+        // Absent trailing values are left out; an absent value inside the line stays empty.
+        while(values.length&&values[values.length-1]===null)values.pop();
+        lines.push(values.map(v=>v??"").join(","));
+      }
+    }
+    return lines.length?lines.join("\n")+"\n":"";
+  }
   // S25: idempotently relate or unrelate the signed-in subject to the row
   // named by the key, then answer with that row as the declared GET shows it.
   private async relation(e:Entity,op:Operation,key:string,subject:string):Promise<unknown>{
@@ -2629,6 +2705,11 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer);break;
+        case "importRecords":data=await this.importRecords(entity,op,req.body,session.username,session.capabilities);break;
+        case "exportRecords":{
+          const text=await this.exportRecords(entity,op,identity,session.capabilities);
+          res.setHeader("Cache-Control","no-store");res.setHeader("Content-Type","text/plain; charset=utf-8");res.status(200).send(text);return;
+        }
         case "relate":case "unrelate":{
           // The path's only key names the related row, not the junction.
           const out=await this.relation(entity,op,String(Object.values(req.params??{})[0]??""),session.username);

@@ -1251,6 +1251,12 @@ jobs:
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-task-menu-browser.mjs "$output" ${{ matrix.target }}
           done
+      - name: Check delimited text import and export
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          output="${RUNNER_TEMP}/wolf-files"
+          npm run app:build -- examples/vnext/wolf-files --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-text-records-http.mjs "$output" ${{ matrix.target }}
       - name: Check local accounts and owner-only writes
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

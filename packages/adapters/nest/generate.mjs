@@ -120,7 +120,7 @@ export function generate(ir,spec,out){
       assertComputedDiscountedTotal(f,e);
       if(f.greaterThanField!==undefined){
         const source=e.fields.find(x=>x.name===f.greaterThanField);
-        if(!source||source===f||!source.required||source.nullable||
+        if(!source||source===f||(!source.required&&f.required)||source.nullable||
            source.greaterThanField||source.computedSum||source.reference||
            !((source.type==="int32"&&f.type==="int32")||
              (source.type==="decimal"&&f.type==="decimal"&&source.decimal&&f.decimal))||
@@ -191,9 +191,9 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
@@ -253,7 +253,8 @@ export function generate(ir,spec,out){
       }
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
       // S25: relating and unrelating use the junction's write grant.
-      const cap=kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
+      // S27: importing creates rows (the write grant); exporting reads them.
+      const cap=kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
         ["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
@@ -283,7 +284,7 @@ export function generate(ir,spec,out){
         throw Error("Duplicate/invalid route "+op.name);
       routeKeys.add(op.method+" "+op.path);
       const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]);
-      const keyed=["reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
+      const keyed=["exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
       if(kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           ["relate","unrelate"].includes(kind)?(tokens.length!==1||tokens[0]!==ir.entities.find(x=>x.name===e.fields.find(f=>f.name===b.field)?.reference?.target)?.publicIdentity):
@@ -371,7 +372,15 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
-        ...(op.password?{password:op.password}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(op.issueToken?{issueToken:op.issueToken}:{}),
+        ...(op.password?{password:op.password}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
+          identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
+          columns:x.fields.map(f=>{const [a,b2]=f.path.split(".");const child=ir.entities.find(e=>e.name===x.child);
+            if(b2===undefined)return {path:f.path,codec:f.codec,column:"t."+snake(a)};
+            const target=ir.entities.find(e=>e.name===child.fields.find(z=>z.name===a).reference.target);
+            return {path:f.path,codec:f.codec,join:{table:snake(target.name),alias:"j_"+snake(a),on:snake(a),key:snake(target.publicIdentity)},column:"j_"+snake(a)+"."+snake(b2)};}),
+          requiredReads:[...new Set([ir.operations.find(o=>o.entity===x.child&&o.behavior.kind==="get")?.capability,...x.fields.filter(f=>f.path.includes(".")).map(f=>{
+            const child=ir.entities.find(e=>e.name===x.child),t=child.fields.find(z=>z.name===f.path.split(".")[0]).reference.target;
+            return ir.operations.find(o=>o.entity===t&&o.behavior.kind==="get")?.capability;})].filter(Boolean))]}))}:{}),...(op.issueToken?{issueToken:op.issueToken}:{}),
         ...(op.requestEnvelope?{requestEnvelope:op.requestEnvelope}:{}),...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;

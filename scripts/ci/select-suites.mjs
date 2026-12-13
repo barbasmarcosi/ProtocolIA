@@ -66,6 +66,8 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/protocol-selection.test.mjs'){
     mark('semantic');mark('security','full');continue;
   }
+  // S27b delimited text records on both targets.
+  if(p.startsWith('examples/vnext/wolf-files/')||p==='scripts/vnext/probe-text-records-http.mjs'){mark('semantic');mark('security','full');continue;}
   // S26 local accounts and owner-only writes on both targets.
   if(p.startsWith('examples/vnext/account-notes/')||p==='scripts/vnext/probe-account-http.mjs'||/^packages\/adapters\/modular\/templates\/AccountTokens\.java$/.test(p)){
     mark('semantic');mark('security','full');continue;

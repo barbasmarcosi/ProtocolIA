@@ -21,6 +21,15 @@ namespace ProtocolIA.Domain {
   // S25: after the operation, answer with the named GET of the same key
   // (for relate/unrelate: the related row as the signed-in subject sees it).
   extern dec respondWith(target: Operation, operation: valueof string);
+  // S27: delimited text records. `fields` lists entity fields in line order;
+  // "field:hhmm" reads/writes minutes as a 4-digit 24-hour time. With
+  // `tailWhen` ("field=value"), the trailing optional fields are absent
+  // exactly when that field has that value. For importRecords the identity is
+  // `identityFrom` fields joined by "-".
+  extern dec textRecords(target: Operation, fields: valueof string, tailWhen?: valueof string, identityFrom?: valueof string);
+  // S27: one section of a text export: rows of `child` whose `reference` is
+  // the exported row, written as `fields` (paths may read "ref.field").
+  extern dec textExport(target: Operation, child: valueof string, reference: valueof string, fields: valueof string);
   // S26/S27: request or response body wrapped in one named property ({"user":{...}}).
   extern dec requestEnvelope(target: Operation, name: valueof string);
   extern dec responseEnvelope(target: Operation, name: valueof string);

@@ -67,7 +67,9 @@ test("greaterThanField rejects unknown, self, optional and non-integer operands"
     /protocolia-invalid-greater-than-field/);
   rejectMutation("self operand",s=>s.replace('@greaterThanField("reading")','@greaterThanField("readingCeiling")'),
     /protocolia-invalid-greater-than-field/);
-  rejectMutation("optional source",s=>s.replace('reading: int32;','reading?: int32;'),
+  // An optional source is refused while the greater field is required; when
+  // both are optional (S27) they are compared only when both are present.
+  rejectMutation("optional source",s=>s.replace('reading: int32;','reading?: int32;').replace('readingCeiling?: int32;','readingCeiling: int32;'),
     /protocolia-invalid-greater-than-field/);
   rejectMutation("wrong target",s=>s.replace('readingCeiling?: int32;','readingCeiling?: string;'),
     /protocolia-invalid-greater-than-field/);

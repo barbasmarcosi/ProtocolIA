@@ -28,25 +28,34 @@ function bounds(pattern){
    group=true;const arms=[];
    do{
     if(++options>64)throw Error('Portable alternative bound');
-    let width=0;
+    // S27: arms may vary in width (optional and bounded atoms inside).
+    let lo=0,hi=0;
     while(i<end&&pattern[i]!==')'&&pattern[i]!=='|'){
-     const part=atom(true);if(part.lo!==part.hi)throw Error('Variable alternative');width+=part.lo;
+     const part=atom(true);lo+=part.lo;hi+=part.hi;
     }
-    if(!width)throw Error('Empty alternative');
-    arms.push(width);
+    if(!hi)throw Error('Empty alternative');
+    arms.push({lo,hi});
     if(pattern[i]!=='|')break;
     i++;
    }while(true);
-   if(pattern[i++]!==')'||arms.some(x=>x!==arms[0]))throw Error('Alternatives must have equal fixed width');
-   len=arms[0];
+   if(pattern[i++]!==')')throw Error('Portable group shape');
+   if(pattern[i]==='{'||pattern[i]==='+')throw Error('Repeated group');
+   const lo=Math.min(...arms.map(a=>a.lo)),hi=Math.max(...arms.map(a=>a.hi));
+   // An optional group, as before.
+   if(pattern[i]==='?'){if(++optional>16)throw Error('Unsupported optional atom');i++;return {lo:0,hi};}
+   return {lo,hi};
   }else if(!literal(ch)||ch==='.')throw Error('Unsupported portable pattern atom');
   if(pattern[i]==='{'){
    if(group)throw Error('Repeated group');
-   const match=/^\{([1-9][0-9]{0,2})\}/.exec(pattern.slice(i));
-   if(!match||Number(match[1])>255)throw Error('Portable repetition bound');
-   i+=match[0].length;len*=Number(match[1]);
+   // {n} or, since S27, a bounded {m,n}.
+   const match=/^\{([1-9][0-9]{0,2})(?:,([1-9][0-9]{0,2}))?\}/.exec(pattern.slice(i));
+   if(!match||Number(match[1])>255||(match[2]!==undefined&&(Number(match[2])>255||Number(match[2])<Number(match[1]))))throw Error('Portable repetition bound');
+   i+=match[0].length;
+   if(match[2]!==undefined)return {lo:len*Number(match[1]),hi:len*Number(match[2])};
+   len*=Number(match[1]);
   }else if(pattern[i]==='?'){
-   if(inGroup||!group||++optional>1)throw Error('Unsupported optional atom');
+   // A single atom may be optional (S27); the group form stays supported.
+   if(group||++optional>16)throw Error('Unsupported optional atom');
    i++;return {lo:0,hi:len};
   }else if(pattern[i]==='+'){
    if(!cls||inGroup||atoms!==1||i+1!==end)throw Error('Only standalone class repetition is admitted');
@@ -56,7 +65,8 @@ function bounds(pattern){
  }
  let lo=0,hi=0;
  while(i<end){const part=atom(false);lo+=part.lo;hi+=part.hi;}
- if(i!==end||!atoms||lo<1||lo>255)throw Error('Portable pattern length');
+ // A pattern may admit empty text when minLength (at least 1) excludes it.
+ if(i!==end||!atoms||hi<1||lo>255)throw Error('Portable pattern length');
  return {lo,hi};
 }
 export function supportsDomainPattern(field){
@@ -66,7 +76,8 @@ export function supportsDomainPattern(field){
  if(field.uiControl==='month'&&field.pattern!=='^[0-9]{4}-(0[1-9]|1[0-2])$')return false;
  try{
   const {lo,hi}=bounds(field.pattern);
-  return lo===field.minLength&&(hi===Infinity||hi===field.maxLength);
+  // The declared lengths may narrow a pattern that also admits shorter text.
+  return lo<=field.minLength&&(hi===Infinity||hi===field.maxLength);
  }catch{return false;}
 }
 export function domainPatternSql(column,field){

@@ -25,6 +25,8 @@ export const $lib = createTypeSpecLibrary({
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
     respondWith: {description:"Answer with a named GET of the same key (S25)"},
+    textRecords: {description:"Delimited text record format for import (S27)"},
+    textExport: {description:"Repeatable section of a delimited text export (S27)"},
     requestEnvelope: {description:"Request body wrapped in one named property"},
     responseEnvelope: {description:"Response body wrapped in one named property"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
@@ -232,6 +234,13 @@ function password(context: DecoratorContext, target: ModelProperty): void {
 }
 function issueToken(context: DecoratorContext, target: Operation, field: string): void {
   context.program.stateMap($lib.stateKeys.issueToken).set(target,{field});
+}
+function textRecords(context: DecoratorContext, target: Operation, fields: string, tailWhen?: string, identityFrom?: string): void {
+  context.program.stateMap($lib.stateKeys.textRecords).set(target,{fields,...(tailWhen!==undefined?{tailWhen}:{}),...(identityFrom!==undefined?{identityFrom}:{})});
+}
+function textExport(context: DecoratorContext, target: Operation, child: string, reference: string, fields: string): void {
+  const map=context.program.stateMap($lib.stateKeys.textExport);
+  map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{child,reference,fields}]);
 }
 function respondWith(context: DecoratorContext, target: Operation, operation: string): void {
   context.program.stateMap($lib.stateKeys.respondWith).set(target,{operation});
@@ -510,6 +519,8 @@ export const $decorators = {
     password,
     issueToken,
     respondWith,
+    textRecords,
+    textExport,
     requestEnvelope,
     responseEnvelope,
     selectOne,
