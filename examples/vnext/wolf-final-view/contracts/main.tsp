@@ -3,8 +3,8 @@ import "@protocolia/domain";
 using TypeSpec.Http;
 using ProtocolIA.Domain;
 // S23b candidate derived from the frozen wolf-holdout-full-interval contract (kept unchanged).
-// Only finalSchedule is newly bound; importCatalog, reset and exportSchedule stay open
-// and are omitted here because the engine still cannot bind them.
+// Newly bound: finalSchedule (S23b) and reset (S25). importCatalog and exportSchedule
+// stay open and are omitted here because the engine still cannot bind them.
 @service(#{title:"WolfScheduler — final view candidate"})
 namespace WolfFinalView {
  @error model Invalid {@statusCode _:400;message:string;}
@@ -58,4 +58,10 @@ namespace WolfFinalView {
  @readAggregate("totalCredits","sumDistinct","ScheduledCourse","scheduleCode","courseCode.credits")
  @capability("schedules.read")
  op finalSchedule(@path code:string):FinalSchedule|Missing|Invalid|Unauthenticated|Forbidden;
+ // UC8: "removes all events and courses from the schedule and changes the title
+ // of the schedule to the default “My Schedule”"; the catalog is untouched.
+ @route("/api/schedules/{code}/reset") @post @behavior("reset","Schedule")
+ @resetScope("ScheduledCourse","scheduleCode") @resetScope("Event","scheduleCode") @resetField("title","My Schedule")
+ @capability("schedules.write")
+ op reset(@path code:string):Schedule|Missing|Conflict|Unauthenticated|Forbidden;
 }

@@ -13,6 +13,8 @@ export const $lib = createTypeSpecLibrary({
     referenceTogether: {description:"Required identity-anchored tuple references one target row"},
     maxCardinality: {description:"Transactional maximum row count globally or per required scope reference"},
     versioned: {description:"Database-kept document revision checked by If-Match on every update and delete"},
+    resetScope: {description:"Repeatable child scope removed by a document reset"},
+    resetField: {description:"Repeatable constant assigned to the root by a document reset"},
     versionedBy: {description:"Child writes require and bump the If-Match revision of the referenced versioned document"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
@@ -94,6 +96,16 @@ function unique(context: DecoratorContext, target: ModelProperty): void {
 function referenceTogether(context: DecoratorContext, target: Model,
   local: string, entity: string, remote: string, mode?: string): void {
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
+}
+
+function resetScope(context: DecoratorContext, target: Operation, child: string, reference: string): void {
+  const map=context.program.stateMap($lib.stateKeys.resetScope);
+  map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{child,reference}]);
+}
+
+function resetField(context: DecoratorContext, target: Operation, field: string, value: string): void {
+  const map=context.program.stateMap($lib.stateKeys.resetField);
+  map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{field,value}]);
 }
 
 function versioned(context: DecoratorContext, target: Model): void {
@@ -397,6 +409,8 @@ export const $decorators = {
     nonOverlapping,
     maxCardinality,
     versioned,
+    resetScope,
+    resetField,
     versionedBy,
     referenceTogether,
     reference,

@@ -20,6 +20,10 @@ namespace ProtocolIA.Domain {
     stateField: valueof string, activeState: valueof string);
   // Maximum number of persisted rows globally or per required scope reference.
   extern dec maxCardinality(target: Model, maximum: valueof int32, scope?: valueof string);
+  // Document reset (behavior "reset"): remove every child row of a scope...
+  extern dec resetScope(target: Operation, child: valueof string, reference: valueof string);
+  // ...and assign a declared constant to a root field, in one transaction.
+  extern dec resetField(target: Operation, field: valueof string, value: valueof string);
   // Optimistic concurrency: PostgreSQL keeps a document revision; every update
   // or delete of the row requires a strong If-Match equal to it, then bumps it.
   extern dec versioned(target: Model);

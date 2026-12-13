@@ -72,6 +72,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   }
   for (const op of ir.operations) {
     const detail: Record<IrOperation["behavior"]["kind"], string> = {
+      reset: "Atomic document reset requires ProtocolIA transaction runtime",
       view: "Keyed protected projection requires ProtocolIA read runtime",
       selectOne: "Snapshot-consistent selected read requires ProtocolIA read runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
