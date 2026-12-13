@@ -1262,6 +1262,7 @@ export default function App(){
   const [referenceOptions,setReferenceOptions]=useState({});
   const [referenceStatus,setReferenceStatus]=useState({});
   const [startupError,setStartupError]=useState("");
+  const [subject,setSubject]=useState("");
   const [username,setUsername]=useState("");
   const [password,setPassword]=useState("");
   const [auth,setAuth]=useState("");
@@ -1358,7 +1359,7 @@ export default function App(){
       if(disposed||!session.authenticated)return;
       if(!Array.isArray(session.capabilities)||!/^[A-Za-z0-9_-]{43}$/.test(session.csrf??""))
         throw Error("El servidor devolvió una sesión inválida.");
-      setBffCsrf(session.csrf);setCapabilities(session.capabilities);setAuth("BFF");
+      setBffCsrf(session.csrf);setSubject(session.username??'');setCapabilities(session.capabilities);setAuth("BFF");
     }).catch(error=>{if(!disposed)setLoginError(error.message);});
     return ()=>{disposed=true;};
   },[authConfig]);
@@ -1378,7 +1379,7 @@ export default function App(){
       if(!response.ok)throw Error("El servidor no aceptó la identidad del proveedor.");
       const session=await response.json();
       if(!Array.isArray(session.capabilities))throw Error("Permisos de sesión inválidos.");
-      setCapabilities(session.capabilities);setAuth(authorization);
+      setSubject(session.username??'');setCapabilities(session.capabilities);setAuth(authorization);
     }).catch(error=>{
       setAuth("");setCapabilities([]);setLoginError(error.message);
     }).finally(()=>setLoginBusy(false));
@@ -1409,6 +1410,8 @@ export default function App(){
     return chosen?{...base,patchFields:chosen}:base;
   },[active,rootEditName,capabilities]);
   const transitions=active?.transitions??[];
+  const assignedField=active?.entity.fields.find(f=>f.assignedReviewer);
+  const ownerField=active?.entity.fields.find(f=>f.ownerManaged);
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
   const detailPlan=operations.create?.behavior?.createDetails;
@@ -1824,7 +1827,7 @@ export default function App(){
       if(!response.ok)throw Error("Authentication HTTP "+response.status);
       const session=await response.json();
       if(!Array.isArray(session.capabilities))throw Error("Invalid server capability response");
-      setCapabilities(session.capabilities);
+      setSubject(session.username??'');setCapabilities(session.capabilities);
       setAuth("Basic "+candidate);
       setPassword("");
     }catch{
@@ -2279,6 +2282,8 @@ export default function App(){
             <label className="field"><span>Incrementar {label({name:operations.atomicIncrement.behavior.field})}</span><input data-testid="increment" type="number" min={1} value={increment} onChange={e=>setIncrement(e.target.value)}/></label>
             <button type="submit" disabled={loading}>Incrementar</button></form>}
           {transitions.filter(op=>capabilities.includes(op.capability) &&
+            (!assignedField||(subject&&selected[assignedField.name]===subject&&
+              ownerField&&selected[ownerField.name]!==subject&&can("get")))&&
             selected[op.behavior.field]===op.behavior.from).map(op=>
             <button type="button" className="ghost generated-state-action" key={op.name} data-testid={"transition-"+op.name}
               disabled={loading} onClick={()=>act(op.name,{code:selected[active.entity.publicIdentity]})}>

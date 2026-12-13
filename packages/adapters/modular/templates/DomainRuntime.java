@@ -458,17 +458,22 @@ public class DomainRuntime {
         var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
         return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
       }
-      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null);
+      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null,false);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
     }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     Object result;
+    var review=Manifest.REVIEWS.get(entity.name());
+    boolean reviewer=review!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(review.decide()));
+    if(review!=null&&matched.kind().equals("transition")&&(!reviewer||
+        user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(review.read()))))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     switch (matched.kind()) {
       case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
-      case "get" -> result = row(entity, publicKey, user.getName());
+      case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
       case "atomicHistory" -> result = atomicHistory(matched,publicKey,query,user,request);
       case "atomicCommand" -> result = atomicCommand(matched,body,request,user);
       case "exactTablePreview" -> result = exactTablePreview(matched,body,request);
@@ -479,7 +484,7 @@ public class DomainRuntime {
       case "reconcileExact" -> result = reconcileExact(matched,publicKey);
       case "adjustExact" -> result = adjustExact(entity,publicKey,body,user);
       case "lookupExactAdjustment" -> result = lookupExactAdjustment(entity,publicKey,adjustmentKey,user.getName());
-      case "listPage" -> result = page(entity, query, matched, user.getName());
+      case "listPage" -> result = page(entity, query, matched, user.getName(),reviewer);
       case "queryPage" -> result = queryPage(entity, query, matched);
       case "inboxPage", "ackNotification" -> result = inbox(entity, matched, publicKey, query, body, user, request);
       case "auditPage" -> result = auditPage(entity, publicKey, query, matched);
@@ -883,12 +888,19 @@ public class DomainRuntime {
   private Map<String,Object> row(Manifest.Entity e, String id) {
     return row(e,id,null);
   }
+  private String visibility(Manifest.Entity e,boolean reviewer) {
+    var review=Manifest.REVIEWS.get(e.name());
+    return "("+e.ownerColumn()+"=:owner"+(reviewer&&review!=null?" OR "+review.column()+"=:owner":"")+")";
+  }
   private Map<String,Object> row(Manifest.Entity e, String id, String subject) {
+    return row(e,id,subject,false);
+  }
+  private Map<String,Object> row(Manifest.Entity e, String id, String subject,boolean reviewer) {
     if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     if(e.ownerField()!=null && subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     try {
       String tenant=currentTenant(e);
-      String condition=(e.ownerField()==null?"":" AND "+e.ownerColumn()+"=:owner")+
+      String condition=(e.ownerField()==null?"":" AND "+visibility(e,reviewer))+
         (tenant==null?"":" AND "+scopeColumn(e)+"=:tenant");
       var args=new MapSqlParameterSource().addValue("key",id);
       if(e.ownerField()!=null)args.addValue("owner",subject);
@@ -1465,7 +1477,7 @@ public class DomainRuntime {
     return row(e, (String) body.get(e.identity()),subject);
   }
 
-  private Map<String,Object> page(Manifest.Entity e, Map<String,String> query, Manifest.Op op, String subject) {
+  private Map<String,Object> page(Manifest.Entity e, Map<String,String> query, Manifest.Op op, String subject,boolean reviewer) {
     if (!query.keySet().stream().allMatch(k -> k.equals("limit") || k.equals("offset")))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     int limit, offset;
@@ -1482,7 +1494,7 @@ public class DomainRuntime {
     }
     String tenant=currentTenant(e);
     if(tenant!=null)args.addValue("tenant",tenant);
-    String predicate=(e.ownerField()==null?"":" WHERE "+e.ownerColumn()+"=:owner")+
+    String predicate=(e.ownerField()==null?"":" WHERE "+visibility(e,reviewer))+
       (tenant==null?"":(e.ownerField()==null?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
     String read=Manifest.CONTEXTUAL_READS.get(e.name());
     if(read!=null){
@@ -1890,6 +1902,18 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Transition does not accept input");
     String col = e.fields().stream().filter(f -> f.name().equals(op.field())).findFirst().orElseThrow().column();
     String prefix=e.name().toLowerCase(java.util.Locale.ROOT);
+    var review=Manifest.REVIEWS.get(e.name());
+    if(review!=null){
+      String guard=e.identityColumn()+"=:id AND "+review.column()+"=:actor AND "+e.ownerColumn()+"<>:actor";
+      var params=new MapSqlParameterSource().addValue("id",id).addValue("actor",actor)
+        .addValue("before",op.fromState()).addValue("after",op.toState());
+      if(jdbc.update("UPDATE "+e.table()+" SET "+col+"=:after WHERE "+guard+" AND "+col+"=:before",params)!=1){
+        boolean visible=!jdbc.queryForList("SELECT 1 FROM "+e.table()+" WHERE "+guard,params).isEmpty();
+        throw new ResponseStatusException(visible?HttpStatus.CONFLICT:HttpStatus.NOT_FOUND);
+      }
+      // Dispatch records the audit before the enclosing transaction commits.
+      return row(e,id,actor,true);
+    }
     boolean checked=Manifest.OPS.stream().anyMatch(x->x.entity().equals(e.name())&&
       x.kind().equals("transition")&&x.capability().equals(prefix+".decide.checked"));
     String tenant=currentTenant(e);

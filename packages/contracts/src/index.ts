@@ -14,6 +14,7 @@ export const $lib = createTypeSpecLibrary({
     maxCardinality: {description:"Transactional maximum row count globally or per required scope reference"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
+    assignedReviewer: {description:"Designated subject for role-checked decisions"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
     reference: {description:"ProtocolIA foreign-key reference to a public identity"},
@@ -182,6 +183,9 @@ function forbidWhen(context: DecoratorContext, target: ModelProperty, field: str
 
 function readCapability(context: DecoratorContext, target: ModelProperty, capability: string): void {
   context.program.stateMap($lib.stateKeys.readCapability).set(target,{capability});
+}
+function assignedReviewer(context: DecoratorContext, target: ModelProperty): void {
+  context.program.stateMap($lib.stateKeys.assignedReviewer).set(target,{enabled:true});
 }
 function ownerIdentity(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.ownerIdentity).set(target,{enabled:true});
@@ -359,6 +363,7 @@ export const $decorators = {
   "ProtocolIA.Domain": {
     entity,
     publicIdentity,
+    assignedReviewer,
     ownerIdentity,
     readCapability,
     unique,
