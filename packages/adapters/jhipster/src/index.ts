@@ -72,6 +72,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   }
   for (const op of ir.operations) {
     const detail: Record<IrOperation["behavior"]["kind"], string> = {
+      selectOne: "Snapshot-consistent selected read requires ProtocolIA read runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
       atomicCommand: "Guarded multi-resource command requires independently verified transaction runtime",
