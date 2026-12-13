@@ -37,7 +37,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";requiredRead?:string};principalIssuer?:string;relatedReadSql?:string;relatedReadCapability?:string;relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={selectedRead?:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2326,7 +2326,7 @@ class RuntimeService{
       if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
       if(op.selectedRead){
         const selection=op.selectedRead;
-        if(selection.requiredRead&&!session.capabilities.includes(selection.requiredRead))throw new Problem(403,"Insufficient child read capability");
+        if(selection.requiredReads.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related read capability");
         const e=this.entities.get(op.entity);
         if(!e||op.kind!=="selectOne"||e.ownerRelation||this.tenantEntity(e)||spec.atomicCommand||e.fields.some(f=>f.ownerManaged||f.readCapability))throw new Problem(403,"Invalid selected read");
         const query=req.query??{},names=selection.parameters.map(p=>p.name);
@@ -2350,8 +2350,8 @@ class RuntimeService{
         res.setHeader("Cache-Control","no-store");
         res.status(200).json(JSON.parse(result.rows[0].result));return;
       }
-      if(op.relatedReadCapability){
-        if(!session.capabilities.includes(op.relatedReadCapability))throw new Problem(403,"Insufficient child read capability");
+      if(op.relatedReadCapabilities){
+        if(op.relatedReadCapabilities.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient related read capability");
         const e=this.entities.get(op.entity);
         if(!e||!op.relatedReadSql||op.kind!=="get"||e.ownerRelation||this.tenantEntity(e)||spec.atomicCommand||e.fields.some(f=>f.ownerManaged||f.readCapability))throw new Problem(403,"Invalid protected collection");
         if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");

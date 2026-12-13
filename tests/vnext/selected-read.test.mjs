@@ -43,11 +43,11 @@ test("plans one snapshot statement: candidates, count and the positioned row",()
  assert.ok(pick.nest.endsWith("WHERE s.pia_selection_row = (s.pia_selection_count+1)/2"));
  assert.match(pick.spring,/s\."district" = :district AND s\."last" = :last/);
  assert.deepEqual(pick.parameters,[{name:"district",type:"string",minLength:1,maxLength:20},{name:"last",type:"string",minLength:1,maxLength:20}]);
- assert.equal(pick.requiredRead,undefined);
+ assert.deepEqual(pick.requiredReads,[]);
  assert.match(latest.nest,/ORDER BY s\."number" DESC,s\."code" COLLATE "C" ASC/);
  assert.ok(latest.nest.endsWith("WHERE s.pia_selection_row = 1"));
  assert.match(latest.nest,/jsonb_agg\(.*ORDER BY t\."position" ASC,t\."code" COLLATE "C" ASC\)/);
- assert.equal(latest.requiredRead,"line.read");
+ assert.deepEqual(latest.requiredReads,["line.read"]);
  assert.doesNotMatch(latest.nest,/;|LIMIT|OFFSET/);
  for(const [position,expr] of [["first","1"],["last","s.pia_selection_count"],["only","1"]]){
   const ir=example();op(ir,"pickCustomer").behavior.select.position=position;

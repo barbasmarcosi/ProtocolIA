@@ -68,6 +68,12 @@ test('selected reads run the two-target probe with security coverage',()=>{
   }
 });
 
+test('nested aggregates run the two-target probe with security coverage',()=>{
+  for(const path of ['examples/vnext/aggregate-course-plan/contracts/main.tsp','scripts/vnext/probe-aggregate-read-http.mjs','tests/vnext/aggregate-read.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){

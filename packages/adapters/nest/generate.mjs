@@ -357,7 +357,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredRead?{relatedReadCapability:relatedReads.get(op.name).requiredRead}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
@@ -460,7 +460,7 @@ export function generate(ir,spec,out){
       if(kind==="selectOne"){
         const plan=selectedReads.get(op.name);
         if(!plan)throw Error("Missing selected read plan "+op.name);
-        item.selectedRead={sql:plan.nest,parameters:plan.parameters,position:plan.position,...(plan.requiredRead?{requiredRead:plan.requiredRead}:{})};
+        item.selectedRead={sql:plan.nest,parameters:plan.parameters,position:plan.position,requiredReads:plan.requiredReads};
       }
       if(kind==="groupedStockPage")item.groupedStock=groupedStock.get(op.name);
       if(kind==="completedOrderDurationPage")item.durationReport=durationReports.get(op.name);

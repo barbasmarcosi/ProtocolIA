@@ -46,7 +46,7 @@ test("rejects stale grants and unsupported protected IR before generating",()=>{
  i=>mapping(i).reference="privateNote",
  i=>mapping(i).fields.push("headerCode"),
  i=>mapping(i).fields.push("missing"),
- i=>mapping(i).order.field="privateNote",
+ i=>mapping(i).order.field="missingField",
  i=>mapping(i).order.direction="sideways",
  i=>i.entities[1].maxCardinality.maximum=51,
  i=>i.entities[1].maxCardinality.scope="code",

@@ -132,6 +132,10 @@ namespace ProtocolIA.Domain {
   // on same-named fields), an order with identity tie-break and a position:
   // first, last, lowerMedian (ceil(n/2)-th) or only (exactly one, else 409).
   extern dec selectOne(target: Operation, criteria: valueof string, orderField: valueof string, direction: valueof string, position: valueof string);
+  // Repeatable aggregate of a bounded child scope of the projected row:
+  // count, countDistinct(field) or exact sum(field). A field may read through
+  // one forward reference of the child ("ref.field").
+  extern dec readAggregate(target: Operation, name: valueof string, function: valueof string, child: valueof string, reference: valueof string, field?: valueof string);
   extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string, orderField?: valueof string, direction?: valueof string);
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);

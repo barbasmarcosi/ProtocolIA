@@ -1202,6 +1202,14 @@ jobs:
           output="${RUNNER_TEMP}/selected-${domain}"
           npm run app:build -- "examples/vnext/selected-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-selected-read-http.mjs "$output" ${{ matrix.target }}
+      - name: Check nested paths and aggregates in one snapshot
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          domain=invoices
+          if [ "${{ matrix.target }}" = "nestjs" ]; then domain=course-plan; fi
+          output="${RUNNER_TEMP}/aggregate-${domain}"
+          npm run app:build -- "examples/vnext/aggregate-${domain}" --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-aggregate-read-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

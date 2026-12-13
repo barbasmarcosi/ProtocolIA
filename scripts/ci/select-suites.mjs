@@ -51,6 +51,11 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/selected-read.test.mjs'||/^packages\/adapters\/selected-read\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
   }
+  // S23 nested paths and aggregates: authority and snapshot agreement on both targets.
+  if(/^examples\/vnext\/aggregate-(course-plan|invoices)\//.test(p)||p==='scripts/vnext/probe-aggregate-read-http.mjs'||
+     p==='tests/vnext/aggregate-read.test.mjs'){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
