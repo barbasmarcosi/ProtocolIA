@@ -333,8 +333,8 @@ function readThrough(context: DecoratorContext, target: Operation, name: string,
   context.program.stateMap($lib.stateKeys.readThrough).set(target,{name,link,sourceReference,targetReference,fields,...(mode!==undefined?{mode}:{})});
 }
 
-function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string): void {
-  context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields});
+function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField?: string, direction?: string): void {
+  context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields,orderField,direction});
 }
 
 function readRelated(context: DecoratorContext, target: Operation, name: string, reference: string, fields: string, principalField?: string): void {

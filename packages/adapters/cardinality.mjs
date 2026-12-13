@@ -13,6 +13,10 @@ const plain=f=>f&&f.type==="string"&&f.required===true&&f.nullable===false&&
  f.maxLength<=120&&f.minLength<=f.maxLength&&!f.choices&&!f.pattern&&!f.ownerManaged&&!f.readCapability&&
  f.initial===undefined&&!f.fixedInitial&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&
  !f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+// A protected query only reads committed rows; it cannot change a counter,
+// a scope or an identity, so it composes with any database-enforced maximum.
+const protectedQuery=o=>o.method==="GET"&&o.request===undefined&&typeof o.capability==="string"&&
+ /^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(o.capability)&&o.capability!=="public"&&!/\.(tenant|checked)$/.test(o.capability);
 export function cardinalitySql(ir){
  const entities=ir.entities??[],rules=entities.filter(e=>e.maxCardinality!==undefined);
  if(!rules.length)return [];
@@ -41,7 +45,7 @@ export function cardinalitySql(ir){
  if(byName.size!==entities.length||tableNames.size!==entities.length||
     entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.nonOverlapping!==undefined||
       e.referenceTogether!==undefined||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ops.some(o=>o.behavior?.kind==="queryPage"?!ownedLookup(ir,o):!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
+    ops.some(o=>o.behavior?.kind==="queryPage"?!(ownedLookup(ir,o)||protectedQuery(o)):!["create","get","listPage","delete","health","patchFields","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
       Object.keys(o.behavior).some(k=>!(o.behavior.kind==="ownedCollectionDelete"?["kind","input"]:o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public"&&!publicCollection)||
       o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
@@ -84,6 +88,15 @@ export function cardinalitySql(ir){
    "ELSE UPDATE public."+table+" SET used=used-1 WHERE scope_key="+key("OLD")+" AND used>0; IF NOT FOUND THEN RAISE EXCEPTION 'Cardinality counter missing'; END IF; RETURN OLD; END IF; END; $pia$;");
   sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
   if(publicCollection&&rule.scope!==undefined)sql.push("CREATE INDEX "+table+"_scope_identity ON "+q(e.name)+" ("+q(rule.scope)+","+q(e.publicIdentity)+");");
+  // A protected keyed collection reads one scope in declared order; an index
+  // matching its ORDER BY avoids scanning the whole child table per request.
+  const ordered=[...new Set(ops.filter(o=>o.capability!=="public"&&o.responseMapping?.collection?.child===e.name&&
+    o.responseMapping.collection.reference===rule.scope&&o.responseMapping.collection.order!==undefined).map(o=>o.responseMapping.collection.order.field))].sort();
+  for(const [k,field] of ordered.entries()){
+   const f=e.fields.find(x=>x.name===field);
+   if(!f||!["string","int32"].includes(f.type))throw Error("Unsupported protected collection order index");
+   sql.push("CREATE INDEX "+table+"_order_"+k+" ON "+q(e.name)+" ("+q(rule.scope)+","+q(field)+(f.type==="string"?' COLLATE "C"':"")+","+q(e.publicIdentity)+' COLLATE "C");');
+  }
   const condition=[...new Set([e.publicIdentity,...(rule.scope===undefined?[]:[rule.scope]),...(publicCollection?e.uniqueTogether??[]:[])])].map(n=>"NEW."+q(n)+" IS DISTINCT FROM OLD."+q(n)).join(" OR ");
   sql.push("CREATE FUNCTION public."+guard+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN IF TG_OP='TRUNCATE' THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality source cannot be truncated'; END IF; IF "+condition+" THEN RAISE EXCEPTION USING ERRCODE='23514',MESSAGE='Cardinality identity and scope are immutable'; END IF; RETURN NEW; END; $pia$;");
   sql.push("CREATE TRIGGER "+guard+" BEFORE UPDATE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+guard+"();");

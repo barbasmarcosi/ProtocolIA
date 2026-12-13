@@ -412,6 +412,17 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     Manifest.Entity entity = Manifest.ENTITIES.stream().filter(e -> e.name().equals(authorized.entity())).findFirst()
         .orElseThrow(() -> new IllegalStateException("Unresolved entity in generated manifest"));
+    String childRead=Manifest.RELATED_READ_CAPABILITIES.get(authorized.name());
+    if(childRead!=null){
+      if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(childRead)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      String sql=Manifest.RELATED_READ_SQL.get(authorized.name());
+      if(sql==null||!authorized.kind().equals("get")||entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      var rows=jdbc.queryForList(sql,new MapSqlParameterSource().addValue("key",publicKey));
+      if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+    }
     if(authorized.capability().equals("public")){
       String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());
       if(!Set.of("get","listPage").contains(authorized.kind())||entity.ownerField()!=null||

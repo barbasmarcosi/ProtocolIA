@@ -128,7 +128,7 @@ namespace ProtocolIA.Domain {
   // Omitted mode and scalar require a bounded junction. scalarAll explicitly
   // publishes all linked scalar values with no cardinality limit or truncation.
   extern dec readThrough(target: Operation, name: valueof string, link: valueof string, sourceReference: valueof string, targetReference: valueof string, fields: valueof string, mode?: valueof string);
-  extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string);
+  extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string, orderField?: valueof string, direction?: valueof string);
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
   extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);

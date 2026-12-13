@@ -1186,6 +1186,14 @@ jobs:
           output="${RUNNER_TEMP}/query-${domain}"
           npm run app:build -- "examples/vnext/query-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-related-query-http.mjs "$output" ${{ matrix.target }}
+      - name: Check protected keyed collections under concurrent writes
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          domain=order-lines
+          if [ "${{ matrix.target }}" = "nestjs" ]; then domain=schedule-events; fi
+          output="${RUNNER_TEMP}/protected-collection-${domain}"
+          npm run app:build -- "examples/vnext/protected-collection-${domain}" --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-protected-collection-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

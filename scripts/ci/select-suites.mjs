@@ -40,6 +40,12 @@ export function select(paths,{full=false}={}){
   if(['experiments/five-system-holdout/s18-transfer.mjs','experiments/five-system-holdout/isolate-unbound.mjs','tests/vnext/isolate-unbound.test.mjs'].includes(p)){mark('semantic');continue;}
   if(/^examples\/vnext\/query-(event|orderline)\//.test(p)||p==='scripts/vnext/probe-related-query-http.mjs'||
      p==='packages/adapters/query-plan.mjs'){mark('semantic');mark('security','full');continue;}
+  // S21 protected keyed collections: authority and snapshot reads on both targets.
+  if(/^examples\/vnext\/protected-collection-(schedule-events|order-lines)\//.test(p)||p==='scripts/vnext/probe-protected-collection-http.mjs'||
+     /^tests\/vnext\/protected-collection(-source)?\.test\.mjs$/.test(p)||/^packages\/adapters\/protected-collection\.(mjs|d\.mts)$/.test(p)||
+     p==='experiments/five-system-holdout/s21-preflight.mjs'||p.startsWith('experiments/five-system-holdout/s21-candidates/')){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
