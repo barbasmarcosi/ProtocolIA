@@ -52,3 +52,17 @@ export function selectedReadPlans(ir){
  }
  return plans;
 }
+// Index each distinct (criteria, order, identity) list so the ranking reads
+// only the candidates, already ordered.
+export function selectedReadIndexes(ir){
+ const lists=new Map();
+ for(const [name] of [...selectedReadPlans(ir)].sort(([a],[b])=>a<b?-1:a>b?1:0)){
+  const op=ir.operations.find(o=>o.name===name),root=ir.entities.find(e=>e.name===op.entity),sel=op.behavior.select;
+  const order=root.fields.find(f=>f.name===sel.order.field);
+  const columns=[...new Set([...sel.criteria.map(c=>c.field),order.name])].map(n=>ident(n)+(root.fields.find(f=>f.name===n).type==="string"?' COLLATE "C"':""));
+  const list=ident(root.name)+" ("+[...columns,ident(root.publicIdentity)+' COLLATE "C"'].join(",")+")";
+  if(!lists.has(list))lists.set(list,"CREATE INDEX pia_selection_"+lists.size+" ON "+list+";");
+ }
+ if(ir.entities.some(e=>/^pia_selection_/.test(e.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("reserved table name");
+ return [...lists.values()];
+}

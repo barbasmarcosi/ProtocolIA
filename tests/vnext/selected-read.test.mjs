@@ -7,7 +7,7 @@ import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {generate as nest} from "../../packages/adapters/nest/generate.mjs";
 import {generate as spring} from "../../packages/adapters/modular/generate.mjs";
-import {selectedReadPlans} from "../../packages/adapters/selected-read.mjs";
+import {selectedReadPlans,selectedReadIndexes} from "../../packages/adapters/selected-read.mjs";
 import {bindProtectedCollections} from "../../packages/adapters/protected-collection.mjs";
 import {validateIr} from "../../scripts/research/project-passport.mjs";
 
@@ -137,4 +137,11 @@ test("S22 compiler rejects invalid selections before emitting IR",async()=>{
    assert.ok(program.diagnostics.some(d=>d.severity==="error"&&(d.code?.startsWith("protocolia-")||d.code?.startsWith("@typespec/http"))),program.diagnostics.map(d=>d.code).join(","));
   }
  }finally{rmSync(temp,{recursive:true,force:true});}
+});
+
+test("indexes criteria, order and identity once per distinct selection",()=>{
+ const ir=example();
+ assert.deepEqual(selectedReadIndexes(ir),[
+  'CREATE INDEX pia_selection_0 ON "purchase" ("customer_code" COLLATE "C","number","code" COLLATE "C");',
+  'CREATE INDEX pia_selection_1 ON "customer" ("district" COLLATE "C","last" COLLATE "C","first" COLLATE "C","code" COLLATE "C");']);
 });
