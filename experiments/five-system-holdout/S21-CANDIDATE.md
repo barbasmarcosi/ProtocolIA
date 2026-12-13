@@ -11,7 +11,7 @@ Scope is deliberately limited to ordinary CRUD, one required reverse FK, a decla
 ```sh
 npm ci
 npm run build:vnext
-node --test tests/vnext/protected-collection.test.mjs tests/vnext/read-collection.test.mjs
+node --test tests/vnext/protected-collection.test.mjs tests/vnext/protected-collection-source.test.mjs tests/vnext/read-collection.test.mjs
 work=$(mktemp -d)
 for target in nestjs modular-spring; do
   for domain in schedule-events order-lines; do
@@ -24,4 +24,8 @@ done
 
 The probe uses generated apps only, a random isolated Compose project and database, fresh demo credentials, and cleans up volumes. It checks exact JSON, empty collection, cross-parent exclusion, missing root, both partial grants, absent session, stable order, DB bound, sampled concurrent reads, and restart. The SQL statement itself supplies snapshot consistency; sampled races do not prove all possible interleavings.
 
-No compile, full test suite or real runtime evidence is claimed here. Preserve baseline results, complete the actual runs, and record exact SHAs and remaining failures before merging. S21 and both original systems remain open.
+## Observed limited verification
+
+On commit 26b264e921189771cb23c08f8e89155f71a9d38d, the connector-fetched protected collection, read-response and cardinality code was executed in an isolated JavaScript V8 environment (static imports linked in memory, no Node filesystem, no database). The three new focused tests and two existing public-collection tests passed, including 17 IR mutations and four OpenAPI mutations. The Passport assertion was omitted from that run; full Node tests are not claimed. On f815ee19a9a5d7d87c19b356dfad4a6ae0b45cbb, the two new portable dependency entries passed their exact import/edge allowlist checks; no complete Passport bundle was executed.
+
+This environment has Node 22, cannot resolve github.com for Git checkout, and lacks the installed TypeSpec dependencies and Docker/PostgreSQL. No compile, full test suite or real runtime evidence is claimed here. Preserve baseline results, complete the actual runs, and record exact SHAs and remaining failures before merging. S21 and both original systems remain open.
