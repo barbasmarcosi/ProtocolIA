@@ -1,5 +1,7 @@
 # Composable semantic core — development baseline
 
+> [Roadmap de generalización · S21–S32](../../docs/vnext/GENERALIZACION.md) · Estado de los cinco sistemas, próximas entregas y criterios de aceptación tras S20.
+
 ## Objective and constraints
 
 Evolve reviewed TypeSpec contracts into a composable, bounded semantic
