@@ -1,3 +1,4 @@
+import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
 import {collectionIndexes} from "../protected-collection.mjs";
@@ -549,7 +550,8 @@ export function generate(ir,spec,out){
           throw Error("Invalid fixed server-only initial "+e.name+"."+f.name);
         checks.push("CHECK ("+col+" = '"+f.initial+"')");
       }else if(f.initial!==undefined){
-        const states=new Set([f.initial,...ir.operations.filter(op=>
+        // S28: a job's state values are its declared choices (moved by the processor).
+        const states=new Set([f.initial,...(e.deferred?.state===f.name?(f.choices??[]).map(c=>c.value):[]),...ir.operations.filter(op=>
           op.entity===e.name&&op.behavior.kind==="transition"&&op.behavior.field===f.name)
           .flatMap(op=>[op.behavior.from,op.behavior.to])]);
         if(states.size<2||[...states].some(v=>typeof v!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(v)))
@@ -634,7 +636,10 @@ export function generate(ir,spec,out){
     loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme}:undefined;
   if(accountEntity)schema.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
-  const manifest={...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  // S28: job processors (one PostgreSQL function per deferred entity).
+  const deferred=deferredPlans(ir);
+  for(const plan of deferred)schema.push(...plan.schema);
+  const manifest={...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied})=>({entity,functionName,requiredWrites,clientDenied}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.review?{review:ownerScopes.get(e.name).review}:{}),
@@ -814,6 +819,8 @@ export function generate(ir,spec,out){
     '      PROTOCOLIA_SCOPED_PASSWORD: ${PROTOCOLIA_SCOPED_PASSWORD:-}',
     '      PROTOCOLIA_SCOPED_CAPABILITIES: ${PROTOCOLIA_SCOPED_CAPABILITIES:-}',
     '      PROTOCOLIA_ACCOUNT_SECRET: ${PROTOCOLIA_ACCOUNT_SECRET:-}',
+    '      PROTOCOLIA_JOB_WORKER: ${PROTOCOLIA_JOB_WORKER:-on}',
+    '      PROTOCOLIA_JOB_INTERVAL_MS: ${PROTOCOLIA_JOB_INTERVAL_MS:-1000}',
     '      PROTOCOLIA_TEST_TENANT_MANAGER: ${PROTOCOLIA_TEST_TENANT_MANAGER:-}',
     '      PROTOCOLIA_TEST_TENANT_READER: ${PROTOCOLIA_TEST_TENANT_READER:-}',
     '      PROTOCOLIA_TEST_TENANT_SCOPED: ${PROTOCOLIA_TEST_TENANT_SCOPED:-}',

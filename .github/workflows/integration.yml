@@ -1251,6 +1251,12 @@ jobs:
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-task-menu-browser.mjs "$output" ${{ matrix.target }}
           done
+      - name: Check deferred jobs
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          output="${RUNNER_TEMP}/deferred-reset"
+          npm run app:build -- examples/vnext/deferred-reset --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-deferred-jobs-http.mjs "$output" ${{ matrix.target }}
       - name: Check delimited text import and export
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

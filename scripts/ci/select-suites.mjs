@@ -66,6 +66,8 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/protocol-selection.test.mjs'){
     mark('semantic');mark('security','full');continue;
   }
+  // S28 deferred jobs on both targets.
+  if(p.startsWith('examples/vnext/deferred-reset/')||p==='scripts/vnext/probe-deferred-jobs-http.mjs'||/^packages\/adapters\/deferred-jobs\.(mjs|d\.mts)$/.test(p)){mark('semantic');mark('security','full');continue;}
   // S27b delimited text records on both targets.
   if(p.startsWith('examples/vnext/wolf-files/')||p==='scripts/vnext/probe-text-records-http.mjs'){mark('semantic');mark('security','full');continue;}
   // S26 local accounts and owner-only writes on both targets.
