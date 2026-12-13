@@ -1278,6 +1278,7 @@ export default function App(){
   const [appliedFilters,setAppliedFilters]=useState({});
   const [selected,setSelected]=useState(null);
   const [detailOpen,setDetailOpen]=useState(false);
+  const [replacement,setReplacement]=useState(null);
   const [creating,setCreating]=useState(false);
   const [confirmDiscard,setConfirmDiscard]=useState(false);
   const [pendingNavigation,setPendingNavigation]=useState(null);
@@ -1424,6 +1425,56 @@ export default function App(){
   const canReadDetails=Boolean(detailPlan&&detailResource&&detailQuery&&detailFilter&&
     capabilities.includes(detailQuery.capability)&&
     capabilities.includes(detailResource.operations.get?.capability));
+  const canReplace=canReadDetails&&can("get")&&can("ownedCollectionReplace")&&
+    operations.ownedCollectionReplace.requiredCapabilities?.every(c=>capabilities.includes(c));
+  const formFields=replacement?active.entity.fields.filter(f=>f.name!==active.entity.publicIdentity):active?.entity.fields;
+  async function loadCollection(code){
+    const query=new URLSearchParams({limit:detailPlan.maxRows,offset:0,[detailFilter.parameter]:code});
+    const [parent,response]=await Promise.all([request("get",{code}),
+      authenticatedFetch(detailQuery.path+"?"+query,{headers:{Authorization:auth}})]);
+    if(!response.ok)throw Error("No se pudieron leer los renglones.");
+    const page=await response.json(),rows=page?.items,key=detailResource.entity.publicIdentity;
+    if(parent?.[active.entity.publicIdentity]!==code||!Array.isArray(rows)||page.offset!==0||
+       rows.length!==page.total||!rows.length||rows.length>detailPlan.maxRows||
+       new Set(rows.map(row=>row?.[key])).size!==rows.length||
+       rows.some(row=>row?.[detailPlan.parentField]!==code))
+      throw Error("No se pudo verificar la colección completa. Volvé a abrir el registro.");
+    const project=(fields,row)=>Object.fromEntries(fields.map(f=>{
+      const value=row[f.name];
+      if(f.type==="int32"?!Number.isInteger(value):typeof value!=="string"||!value.trim())
+        throw Error("El registro está incompleto.");
+      return [f.name,value];
+    }));
+    return {code,parent:project(active.entity.fields,parent),rows:rows.map(row=>project(detailFields,row))};
+  }
+  async function editCollection(){
+    const epoch=listRequestEpoch.current;
+    setLoading(true);setError("");setNotice("");
+    try{
+      const snapshot=await loadCollection(selected[active.entity.publicIdentity]);
+      if(epoch!==listRequestEpoch.current)return;
+      setReplacement(snapshot);setForm(snapshot.parent);setDetailRows(snapshot.rows);
+      setDetailErrors({});setFieldErrors({});setConfirmDiscard(false);
+      createOpener.current=detailOpener.current;setDetailOpen(false);setCreating(true);
+    }catch(e){if(epoch===listRequestEpoch.current)setError(e.message);}
+    finally{if(epoch===listRequestEpoch.current)setLoading(false);}
+  }
+  async function saveCollection(body){
+    const epoch=listRequestEpoch.current;
+    setLoading(true);setError("");
+    try{
+      const current=await loadCollection(replacement.code);
+      if(epoch!==listRequestEpoch.current)return;
+      if(JSON.stringify(current)!==JSON.stringify(replacement))
+        throw Error("El registro cambió. Cerrá el borrador y volvé a abrirlo para revisar los cambios.");
+      await request("ownedCollectionReplace",{code:replacement.code,body});
+      if(epoch!==listRequestEpoch.current)return;
+      commitCreateClose();setItems([]);
+      setNotice("Cambios guardados correctamente.");
+      await refresh();
+    }catch(e){if(epoch===listRequestEpoch.current)setError(e.message);}
+    finally{if(epoch===listRequestEpoch.current)setLoading(false);}
+  }
   const tableColumns=useMemo(()=>{
     if(!active?.entity)return [];
     const fields=active.entity.fields.filter(f=>!f.readCapability||capabilities.includes(f.readCapability));
@@ -1559,10 +1610,11 @@ export default function App(){
     }
   },[config,active?.entity.name,offset,JSON.stringify(appliedFilters),pendingNavigation]);
   function commitCreateClose(){
-    setConfirmDiscard(false);setActivePicker("");setCreating(false);
+    setReplacement(null);setConfirmDiscard(false);setActivePicker("");setCreating(false);
   }
   function discardAndNavigate(){
     const pending=pendingNavigation;
+    if(replacement&&!pending){setItems([]);refresh();}
     commitCreateClose();setPendingNavigation(null);
     if(!pending)return;
     if(pending.kind==="push")pushWorkspaceRoute(pending.view);
@@ -1699,7 +1751,7 @@ export default function App(){
     if(!active)return;
     listRequestEpoch.current++;
     setForm(createEmpty(active.entity.fields));setFieldErrors({});
-    setDetailRows([{}]);setDetailErrors({});
+    setReplacement(null);setDetailRows([{}]);setDetailErrors({});
     setSelected(null);setDetailOpen(false);setCreating(false);setActivePicker("");setItems([]);setReferenceOptions({});setReferenceStatus({});
     setAuditItems([]);setAuditTotal(0);setAuditOffset(0);setAuditError("");
     // Page and filters are preserved per resource and restored from route state.
@@ -1928,7 +1980,7 @@ export default function App(){
                 if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();
               }}/>;
           })}
-          {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
+          {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setReplacement(null);setDetailRows([{}]);setDetailErrors({});setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
           <button className="ghost" onClick={refresh}>Actualizar</button></div></div>
         {loading&&<div className="list-loading"><LoadingIndicator message="Actualizando registros…"/></div>}
         <div className="scroll data-table-scroll" tabIndex={0} role="region" aria-label={"Registros de "+(active.view||active.entity.name)}><table className="data-table"><thead><tr>{tableColumns.map(f=><th key={f.name} scope="col">{fieldLabel(f)}</th>)}<th scope="col" className="table-action">Acción</th></tr></thead>
@@ -1957,10 +2009,10 @@ export default function App(){
               if(createDirty||confirmDiscard){event.preventDefault();closeCreate();}
             }}
             onCloseAutoFocus={event=>{if(createOpener.current?.isConnected){event.preventDefault();createOpener.current.focus();}}}>
-            <div className="modal-header"><div><Dialog.Title className="modal-title">{confirmDiscard?"¿Descartar los cambios?":"Nuevo registro"}</Dialog.Title>
+            <div className="modal-header"><div><Dialog.Title className="modal-title">{confirmDiscard?"¿Descartar los cambios?":replacement?"Editar registro · "+replacement.code:"Nuevo registro"}</Dialog.Title>
               <Dialog.Description className="modal-description">{confirmDiscard?
                 pendingNavigation?"Para cambiar de sección, primero tenés que descartar los cambios sin guardar.":"Si descartás el borrador, se perderán los datos que todavía no guardaste.":
-                "Completá los datos para agregarlo al listado."}</Dialog.Description></div>
+                replacement?"Al guardar se reemplazan todos los renglones. Revisá los cambios antes de continuar.":"Completá los datos para agregarlo al listado."}</Dialog.Description></div>
               <Dialog.Close asChild><button type="button" className="icon-button" aria-label="Cerrar creación" disabled={loading}
                 onClick={event=>{if(createDirty||confirmDiscard){event.preventDefault();closeCreate();}}}><span aria-hidden="true">×</span></button></Dialog.Close></div>
             <div className="modal-scroll">
@@ -1984,7 +2036,7 @@ export default function App(){
         </p>}
         <form noValidate data-testid={"create-form-"+active.entity.name} onSubmit={async event=>{event.preventDefault();
           if(!referencesReady){setError("Esperá a que estén disponibles las opciones relacionadas.");return;}
-          const errors=validateCreate(active.entity.fields,form,
+          const errors=validateCreate(formFields,form,
             operations.reconcileExact?.behavior?.reconcileExact,
             operations.create?.behavior?.moveUnits,
             operations.create?.behavior?.moveBatch);
@@ -2016,13 +2068,15 @@ export default function App(){
             }
             lines=detailRows.map(row=>normalizePayload(detailFields,row));
           }
-          const data=await act("create",{body:{
-            ...normalizePayload(active.entity.fields,form),
+          const body={
+            ...normalizePayload(formFields,form),
             ...(detailPlan?{[detailPlan.rowsField]:lines}:{})
-          }});
+          };
+          if(replacement)return saveCollection(body);
+          const data=await act("create",{body});
           if(data){setForm(createEmpty(active.entity.fields));setDetailRows([{}]);
             setDetailErrors({});setFieldErrors({});commitCreateClose();}
-        }}><div className="form-groups">{groupCreateFields(active.entity.fields).map((group,index)=>
+        }}><div className="form-groups">{groupCreateFields(formFields).map((group,index)=>
           <section className="form-section" key={group.title??"ungrouped"} data-testid={"create-section-"+index}
             aria-label={group.title??"Datos del registro"}>
             {group.title&&<h3 className="form-section-title">{group.title}</h3>}
@@ -2073,7 +2127,7 @@ export default function App(){
             <p className="field-help" role="status">{detailRows.length} de {detailPlan.maxRows} renglones</p>
           </section>}
           <div className="modal-actions"><button type="button" className="ghost" onClick={closeCreate} disabled={loading}>Cancelar</button>
-          <button type="submit" disabled={loading||!referencesReady}>{loading?"Guardando…":"Crear"}</button></div></form></>}
+          <button type="submit" disabled={loading||!referencesReady}>{loading?"Guardando…":replacement?"Guardar cambios":"Crear"}</button></div></form></>}
             </div>
           </Dialog.Content>
         </Dialog.Portal>
@@ -2119,6 +2173,8 @@ export default function App(){
           auth={auth}
           child={relatedSumChild}
           revision={summaryRevision}/>}
+        {canReplace&&<button type="button" data-testid="open-ownedCollectionReplace"
+          disabled={loading} onClick={editCollection}>Editar registro</button>}
         {canReadDetails&&<DetailLinesPanel
           key={active.entity.name+":"+selected[active.entity.publicIdentity]}
           child={detailResource}

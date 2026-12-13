@@ -44,6 +44,14 @@ try{
  const before=snap();
  for(const who of ['reader','scoped',null]){assert.equal((await edit('r1',9,[line('r1-b','milk',2)],who)).status,who===null?401:403);assert.equal((await del(['r1'],who)).status,who===null?401:403);assert.equal(snap(),before);}
  const edited=await edit('r1',9,[line('r1-b','milk',2)]);assert.equal(edited.status,200,JSON.stringify(edited));assert.deepEqual(edited.body,{code:'r1',price:9});
+ const lookup='/api/recipe-lines/search?recipeCode=r1&limit=20&offset=0';
+ assert.equal((await req('GET',lookup,undefined,null)).status,401);
+ for(const who of ['manager','reader','scoped']){
+  const page=await req('GET',lookup,undefined,who);
+  assert.equal(page.status,200,JSON.stringify(page));
+  assert.equal(page.body.offset,0);assert.equal(page.body.total,1);
+  assert.deepEqual(page.body.items,[{recipeCode:'r1',...line('r1-b','milk',2)}]);
+ }
  const valid=snap();assert.equal((await edit('r1',8,[line('x','missing',1)])).status,400);assert.equal(snap(),valid);
  assert.equal((await del(['r2','missing'])).status,404);assert.equal(snap(),valid);
  assert.equal((await del(['r2','r2'])).status,400);assert.equal(snap(),valid);

@@ -47,6 +47,12 @@ test("contract lifecycle retains bounded source shape and original authority",()
  bad(x=>x.operations.find(o=>o.name==="editRecipe").path="/api/recipes/{price}");
  bad(x=>x.operations.find(o=>o.name==="deleteRecipes").behavior.input="codes';");
  bad(x=>x.entities.find(e=>e.name==="RecipeIngredient").maxCardinality={maximum:3});
+ const lookup=x=>x.operations.find(o=>o.name==="searchRecipeLines");
+ bad(x=>lookup(x).capability="recipes.read");
+ bad(x=>lookup(x).behavior.filters[0].operator="contains");
+ bad(x=>lookup(x).behavior.filters[0].field="ingredient");
+ bad(x=>lookup(x).behavior.sort.field="ingredient");
+ bad(x=>lookup(x).method="POST");
  const wire=structuredClone(api);wire.components.schemas.RecipeEdit.properties.price.minimum=0;
  assert.throws(()=>ownedCollectionPlans(ir,wire),/OpenAPI mismatch/);
  assert.throws(()=>diffContracts(ir,ir),/UNSUPPORTED_BATCH_INCREMENT_EVOLUTION/);

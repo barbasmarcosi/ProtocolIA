@@ -43,6 +43,9 @@ const freePort=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',
   await reader.getByTestId('open-detail-seed').waitFor();
   for(const op of ['ownedCollectionDelete','atomicRelatedDecrement'])
     assert.equal(await reader.getByTestId('open-'+op).count(),0);
+  await reader.getByTestId('open-detail-seed').click();
+  await reader.getByTestId('detail-dialog').waitFor();
+  assert.equal(await reader.getByTestId('open-ownedCollectionReplace').count(),0);
   await reader.close();
   console.log('READER_OK');
 
@@ -86,6 +89,36 @@ const freePort=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',
   await button(pay,'Cerrar');
   assert.deepEqual(await stock(),{coffee:22,milk:27});
   console.log('CONSUME_OK');
+  const edit=page.getByTestId('create-dialog');
+  const openEdit=async()=>{
+    await page.getByTestId('open-detail-seed').click();
+    await page.getByTestId('open-ownedCollectionReplace').click();
+    await edit.waitFor();
+    assert.equal(await edit.getByTestId('create-code').count(),0);
+    assert.equal(await edit.getByTestId('detail-row-1').count(),0);
+    assert.equal(await edit.getByTestId('create-lineCode').inputValue(),'seed-coffee');
+    assert.match(await edit.getByTestId('create-ingredient').innerText(),/coffee/i);
+  };
+  await openEdit();
+  assert.equal(await edit.getByTestId('create-price').inputValue(),'5');
+  assert.equal(await edit.getByTestId('create-units').inputValue(),'2');
+  await edit.getByTestId('create-price').fill('7');
+  await edit.getByTestId('create-units').fill('3');
+  await button(edit,'Guardar cambios');
+  await edit.waitFor({state:'hidden'});
+  assert.equal((await request('GET','/api/recipes/seed')).data.price,7);
+  assert.equal((await request('GET','/api/recipe-ingredients/seed-coffee')).data.units,3);
+  assert.equal((await request('GET','/api/recipe-ingredients/second-milk')).data.units,1);
+  await openEdit();
+  await edit.getByTestId('create-price').fill('12');
+  const newer={price:9,lines:[{lineCode:'seed-coffee',ingredient:'coffee',units:6}]};
+  assert.equal((await request('PUT','/api/recipes/seed',newer)).status,200);
+  await button(edit,'Guardar cambios');
+  assert.match(await edit.getByRole('alert').innerText(),/registro cambió/);
+  assert.equal((await request('GET','/api/recipes/seed')).data.price,9);
+  await button(edit,'Cancelar');await button(edit,'Descartar cambios');
+  await edit.waitFor({state:'hidden'});
+  console.log('REPLACE_AND_STALE_OK');
   const del=await start('ownedCollectionDelete');
   await del.getByRole('checkbox').first().check();
   await button(del,'Revisar');await button(del,'Cancelar');

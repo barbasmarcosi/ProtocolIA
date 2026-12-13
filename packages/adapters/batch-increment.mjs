@@ -7,9 +7,26 @@ const q=x=>'"'+snake(x)+'"';
 const lit=x=>{if(!id(x))throw Error("Invalid batch field");return "'"+x+"'";};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const clean=f=>f&&f.required===true&&f.nullable===false&&!f.reference&&!f.ownerManaged&&!f.readCapability&&f.initial===undefined&&!f.fixedInitial&&!f.choices&&!f.pattern&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+// Admit only the deterministic parent-key lookup for an owned replacement.
+export function ownedLookup(ir,o){
+ const b=o.behavior,child=ir.entities.find(e=>e.name===o.entity);
+ const creators=ir.operations.filter(x=>x.behavior?.kind==="create"&&x.behavior.createDetails?.childEntity===o.entity);
+ const d=creators[0]?.behavior.createDetails;
+ const f=b.filters?.[0];
+ return typeof o.capability==="string"&&o.capability!=="public"&&!o.capability.endsWith(".tenant")&&!o.capability.endsWith(".decide.checked")&&
+   child&&creators.length===1&&o.method==="GET"&&!o.responseMapping&&
+   o.statuses?.join(",")==="200,400,401,403"&&
+   ir.operations.some(x=>x.entity===creators[0].entity&&x.behavior?.kind==="ownedCollectionReplace")&&
+   ir.operations.some(x=>x.entity===o.entity&&x.behavior?.kind==="get"&&x.capability===o.capability)&&
+   ir.operations.filter(x=>x.entity===o.entity&&x.behavior?.kind==="queryPage").length===1&&
+   shape(b,"filters,kind,sort")&&shape(b.sort,"direction,field")&&
+   b.sort.field===child.publicIdentity&&b.sort.direction==="asc"&&
+   Array.isArray(b.filters)&&b.filters.length===1&&shape(f,"field,operator,parameter,type")&&
+   f.field===d.parentField&&f.parameter===f.field&&f.type==="string"&&f.operator==="eq";
+}
 export function assertIntegerCollectionGraph(ir){
  if(ir.entities.some(e=>e.nonOverlapping||e.referenceTogether||e.uniqueWhen||e.recipientIdentity||e.overdueAlert||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ir.operations.some(o=>!["create","get","listPage","delete","health","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
+    ir.operations.some(o=>o.behavior?.kind==="queryPage"?!ownedLookup(ir,o):!["create","get","listPage","delete","health","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind)||
       Object.keys(o.behavior).some(k=>!(o.behavior.kind==="ownedCollectionDelete"?["kind","input"]:o.behavior.kind==="atomicRelatedDecrement"?["kind","relatedEffect"]:o.behavior.kind==="atomicBatchIncrement"?["kind","field","input","batchIncrement"]:o.behavior.kind==="create"?["kind","createDetails"]:["kind"]).includes(k))||
       typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||
       (o.behavior.createDetails!==undefined&&(!o.behavior.createDetails||Object.keys(o.behavior.createDetails).some(k=>!["childEntity","parentField","rowsField","maxRows"].includes(k))||o.behavior.createDetails.maxRows!==20))))

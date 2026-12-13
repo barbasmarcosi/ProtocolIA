@@ -74,6 +74,12 @@ namespace CoffeePartial {
   op listRecipeIngredients(@query @minValue(1) @maxValue(50) limit?:int32=25,
     @query @minValue(0) @maxValue(1000000) offset?:int32=0):
     RecipeIngredientPage | Invalid | Unauthorized | Forbidden;
+  @route("/api/recipe-lines/search")
+  @get @behavior("queryPage","RecipeIngredient") @queryOrder("lineCode","asc") @capability("lines.read")
+  op searchRecipeLines(@query @minValue(1) @maxValue(50) limit?:int32=25,
+    @query @minValue(0) @maxValue(1000000) offset?:int32=0,
+    @query @queryFilter("recipeCode","eq") recipeCode?:string):
+    RecipeIngredientPage | Invalid | Unauthorized | Forbidden;
   @route("/api/ingredients") @post @behavior("create","Ingredient") @capability("ingredients.write")
   op createIngredient(@body input:IngredientInput):{@statusCode _:201;@body result:Ingredient;} | Invalid | Conflict | Unauthorized | Forbidden;
   @route("/api/ingredients/{name}") @get @behavior("get","Ingredient") @capability("ingredients.read")
