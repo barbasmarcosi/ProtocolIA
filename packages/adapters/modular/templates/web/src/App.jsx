@@ -8,6 +8,7 @@ import ExactTablePreviewPanel from "./ExactTablePreviewPanel.jsx";
 import AtomicCommandPanel from "./AtomicCommandPanel.jsx";
 import AtomicHistoryPanel from "./AtomicHistoryPanel.jsx";
 import GroupedPlacementPanel from "./GroupedPlacementPanel.jsx";
+import TaskRunner from "./TaskRunner.jsx";
 import React,{useEffect,useMemo,useRef,useState} from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import * as Select from "@radix-ui/react-select";
@@ -1147,7 +1148,7 @@ function workspaceUrl(resource,view){
 const workspaceHref=()=>window.location.pathname+window.location.search+window.location.hash;
 // These operations use the identities of the visible page. The server
 // revalidates every selection and commits the whole request atomically.
-function CollectionAction({operation,items,identity,request,onCommit,disabled}){
+function CollectionAction({operation,items,identity,request,onCommit,disabled,autoOpen,onDismiss}){
   const b=operation.behavior, batch=b.batchIncrement, effect=b.relatedEffect;
   const diff=effect?.difference, deleting=b.kind==="ownedCollectionDelete";
   const title=deleting?"Eliminar registros":batch?"Incrementar cantidades":"Pagar consumo (simulación)";
@@ -1155,8 +1156,14 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
   const [values,setValues]=useState(()=>new Map()),[review,setReview]=useState(false);
   const [message,setMessage]=useState(""),[finished,setFinished]=useState(false);
   const [stale,setStale]=useState(false);
-  const pending=useRef(false);
+  const pending=useRef(false),autoOpened=useRef(false);
   const ids=items.map(row=>row[identity]);
+  useEffect(()=>{
+    // S29: a main-menu task opens this action once its page is available.
+    if(!autoOpen||autoOpened.current||!ids.length||disabled)return;
+    autoOpened.current=true;
+    setValues(new Map());setReview(false);setMessage("");setFinished(false);setStale(false);setOpen(true);
+  },[autoOpen,ids.length,disabled]);
   const selected=ids.filter(id=>values.has(id));
   const maximum=batch?.maxRows??(deleting?operation.maxRows:1);
   const amount=id=>values.get(id);
@@ -1208,7 +1215,8 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
     if(pending.current)return;
     setOpen(next);
     if(next){setValues(new Map());setReview(false);setMessage("");setFinished(false);setStale(false);}
-    else if(finished)onCommit({stale});
+    else if(finished)onCommit({stale,message});
+    else onDismiss?.();
   }}>
     <Dialog.Trigger asChild><button type="button" className="ghost" disabled={disabled||!ids.length}
       data-testid={"open-"+b.kind}>{title}</button></Dialog.Trigger>
@@ -1289,7 +1297,7 @@ export default function App(){
   const resourceViews=useRef({}),navigationSnapshot=useRef(null),listRequestEpoch=useRef(0);
   const [activePicker,setActivePicker]=useState("");
   const detailOpener=useRef(null);
-  const createOpener=useRef(null);
+  const createOpener=useRef(null),createSaving=useRef(false);
   const discardReturnFocus=useRef(null);
   const continueDraftButton=useRef(null);
   const listHeading=useRef(null);
@@ -1312,6 +1320,13 @@ export default function App(){
   const [error,setError]=useState("");
   const [fieldErrors,setFieldErrors]=useState({});
   const [notice,setNotice]=useState("");
+  // S29: task-oriented home. Tasks are declared in the contract (@uiTask);
+  // the server still authorizes every request they make.
+  const [taskHome,setTaskHome]=useState(true);
+  const [taskIntent,setTaskIntent]=useState(null);
+  const [taskRunner,setTaskRunner]=useState(null);
+  const [taskNotice,setTaskNotice]=useState("");
+  const homeHeading=useRef(null),returnedHome=useRef(false);
   // Generated session boundary: reject only the credential whose request failed.
   // Expiration decoded from JWT is an early UX hint, never proof of identity.
   useEffect(()=>{
@@ -1417,6 +1432,53 @@ export default function App(){
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability)&&
     (operations[kind].requiredCapabilities??[]).every(c=>capabilities.includes(c)));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
+  const allResources=config?.resources?.length?config.resources:(config?.entity?[config]:[]);
+  // A task uses the generated screen for its kind when its resource publishes
+  // exactly that operation; otherwise path-only operations use the runner.
+  function taskScreen(t){
+    const r=allResources.find(x=>x.entity.name===t.entity);
+    if(!r)return null;
+    if(t.kind==="transition")return r.transitions?.some(x=>x.name===t.name)?r:null;
+    if(t.kind==="patchFields")return r.patchFieldsOptions?.some(x=>x.name===t.name)?r:null;
+    const op=r.operations?.[t.kind];
+    return op&&op.path===t.path&&op.method===t.method&&!["get","view","reset","selectOne"].includes(t.kind)?r:null;
+  }
+  const RUNNER_KINDS=new Set(["get","view","reset","selectOne","delete","transition"]);
+  // A task is offered only when its screen would be usable too: the
+  // operation's grant and any extra read grants its screen needs.
+  const tasks=(config?.tasks??[]).filter(t=>{
+    if(!capabilities.includes(t.capability))return false;
+    const r=taskScreen(t);
+    if(!r)return RUNNER_KINDS.has(t.kind);
+    const op=r.operations?.[t.kind];
+    return (op?.requiredCapabilities??[]).every(c=>capabilities.includes(c));
+  });
+  const showHome=tasks.length>0&&taskHome;
+  function startTask(t){
+    setNotice("");setError("");setTaskNotice("");
+    const r=taskScreen(t);
+    if(!r){setTaskRunner(t);return;}
+    const index=(config.resources??[]).indexOf(r);
+    if(t.kind==="patchFields")setRootEditName(t.name);
+    replaceRequested.current=false;
+    setTaskHome(false);setTaskIntent({...t,opened:false});
+    // A task that picks records starts from current data: switching section
+    // reloads it; staying in the same section refreshes it. A create form
+    // needs no reload (and must stay closable while nothing is saving).
+    if(index>=0&&index!==resourceIndex)selectResource(index);else if(t.kind!=="create")refresh();
+  }
+  function finishTask(message){
+    const t=taskIntent;
+    if(!t)return;
+    setTaskIntent(null);setDetailOpen(false);setSelected(null);setTaskHome(true);returnedHome.current=true;
+    setTaskNotice(t.label+": listo."+(message?" "+message:""));
+  }
+  function leaveTask(){
+    setTaskIntent(null);setDetailOpen(false);setSelected(null);setCreating(false);setTaskHome(true);returnedHome.current=true;
+  }
+  function taskMatches(kind){
+    return Boolean(taskIntent&&(taskIntent.kind==="transition"?kind===taskIntent.name:kind===taskIntent.kind));
+  }
   const detailPlan=operations.create?.behavior?.createDetails;
   const detailResource=detailPlan?config?.resources?.find(r=>
     r.entity.name===detailPlan.childEntity):null;
@@ -1477,6 +1539,7 @@ export default function App(){
       if(epoch!==listRequestEpoch.current)return;
       commitCreateClose();setItems([]);
       setNotice("Cambios guardados correctamente.");
+      if(taskMatches("ownedCollectionReplace"))finishTask("Cambios guardados correctamente.");
       await refresh();
     }catch(e){if(epoch===listRequestEpoch.current)setError(e.message);}
     finally{if(epoch===listRequestEpoch.current)setLoading(false);}
@@ -1530,8 +1593,11 @@ export default function App(){
     capabilities.includes(relatedSumChild.operations?.get?.capability));
   // Generic draft baseline is built from the formal field manifest.
   const createDirty=Boolean(creating&&(detailPlan&&(detailRows.length!==1||
-    detailRows.some(row=>detailFields.some(field=>
-      String(row[field.name]??"")!==String(field.type==="int32"&&field.required?0:""))))||
+    // A new row starts as {}: an untouched row is not a change to discard.
+    detailRows.some(row=>detailFields.some(field=>{
+      const value=String(row[field.name]??"");
+      return value!==""&&value!==String(field.type==="int32"&&field.required?0:"");
+    })))||
     active?.entity?.fields.some(field=>{
     if(field.ownerManaged||field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal||field.initial!==undefined)return false;
     const initial=field.type==="int32"&&field.required?0:"";
@@ -1630,7 +1696,7 @@ export default function App(){
     }
   }
   function closeCreate(){
-    if(loading)return;
+    if(createSaving.current)return;
     if(confirmDiscard){returnToDraft();return;}
     if(createDirty){
       discardReturnFocus.current=document.activeElement;
@@ -1810,6 +1876,31 @@ export default function App(){
     setAuditItems([]);setAuditTotal(0);setAuditOffset(0);setAuditError("");
     // Page and filters are preserved per resource and restored from route state.
   },[active?.entity.name]);
+  // Task effects run after the section-change reset above, so a task that
+  // switches section opens its form after that reset, not before it.
+  const replaceRequested=useRef(false);
+  useEffect(()=>{
+    if(!taskIntent||!active?.entity||active.entity.name!==taskIntent.entity)return;
+    if(taskIntent.kind==="create"){
+      if(!taskIntent.opened){
+        createOpener.current=null;setReplacement(null);setDetailRows([{}]);setDetailErrors({});
+        setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);
+        setTaskIntent(t=>t&&({...t,opened:true}));
+      }else if(!creating)leaveTask();
+    }else if(taskIntent.kind==="ownedCollectionReplace"){
+      if(!taskIntent.opened){
+        if(creating&&replacement)setTaskIntent(t=>t&&({...t,opened:true}));
+        else if(detailOpen&&selected&&canReplace&&!loading&&!replaceRequested.current){
+          replaceRequested.current=true;editCollection();
+        }
+      }else if(!creating)leaveTask();
+    }else if(taskIntent.kind==="listPage"||taskIntent.kind==="queryPage")setTaskIntent(null);
+  },[taskIntent,active,creating,replacement,detailOpen,selected,canReplace,loading]);
+  useEffect(()=>{
+    if(showHome&&returnedHome.current){
+      returnedHome.current=false;requestAnimationFrame(()=>homeHeading.current?.focus());
+    }
+  },[showHome]);
   useEffect(()=>{if(active&&auth)refresh();},[active?.entity.name,auth,offset,JSON.stringify(appliedFilters)]);
   useEffect(()=>{
     if(!config||!active||!auth)return;
@@ -1909,6 +2000,7 @@ export default function App(){
   function clearSession(){
     setBffCsrf("");
     listRequestEpoch.current++;
+    setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");
     setAuth("");setCapabilities([]);setPassword("");setSelected(null);setDetailOpen(false);setCreating(false);setActivePicker("");setItems([]);setError("");setNotice("");setAuditItems([]);setAuditOffset(0);setLoginError("");
   }
   async function act(kind,params){
@@ -1926,6 +2018,7 @@ export default function App(){
       }
       const messages={create:"Registro creado correctamente.",delete:"Registro eliminado correctamente.",patchFields:"Cambios guardados correctamente.",patchTogether:operations.patchTogether?.behavior.input.split(",").length===2?"Ambos campos se actualizaron correctamente.":"La clave de negocio se actualizó correctamente.",reassignReference:"Asignación actualizada correctamente.",atomicIncrement:"Cantidad actualizada correctamente."};
       setNotice(messages[kind]??"Operación realizada correctamente.");
+      if(taskMatches(kind))finishTask(messages[kind]??"Operación realizada correctamente.");
       const args=listing();
       const pageResult=await request(args.kind,{query:args.query});
       if(!Array.isArray(pageResult.items)||!Number.isInteger(pageResult.total))
@@ -1960,7 +2053,7 @@ export default function App(){
     <header className="app-header">
       <div className="app-heading"><div className="app-eyebrow"><span className="brand-mark" aria-hidden="true">P</span>
         <span>ProtocolIA</span><span className="app-eyebrow-separator" aria-hidden="true">/</span><span>Espacio de trabajo</span></div>
-        <h1>{active.view||active.entity.name}</h1>
+        <h1>{showHome?"Inicio":active.view||active.entity.name}</h1>
         {auth&&<p className="app-heading-help">Consultá, organizá y gestioná tus registros.</p>}
       </div>
       {auth&&<button className="ghost logout-button" onClick={logOut}>Cerrar sesión</button>}
@@ -1978,12 +2071,37 @@ export default function App(){
       <>
       {(config.resources??[]).filter(r=>r.operations.inboxPage).map(r=><NotificationInbox
         key={auth+":"+r.entity.name} operations={r.operations} auth={auth} capabilities={capabilities}/>)}
-      {(config.resources?.length??0)>1&&<nav className="resource-nav" aria-label="Secciones de la aplicación">
-        {config.resources.map((r,i)=><button key={r.entity.name}
-          className={resourceIndex===i?"":"ghost"}
-          aria-current={resourceIndex===i?"page":undefined}
-          onClick={()=>selectResource(i)}>{r.view||r.entity.name}</button>)}
+      {((config.resources?.length??0)>1||tasks.length>0)&&<nav className="resource-nav" aria-label="Secciones de la aplicación">
+        {tasks.length>0&&<button type="button" data-testid="nav-home" className={showHome?"":"ghost"}
+          aria-current={showHome?"page":undefined} onClick={leaveTask}>Inicio</button>}
+        {(config.resources??[]).map((r,i)=><button key={r.entity.name}
+          className={!showHome&&resourceIndex===i?"":"ghost"}
+          aria-current={!showHome&&resourceIndex===i?"page":undefined}
+          onClick={()=>{setTaskIntent(null);setTaskHome(false);setTaskNotice("");selectResource(i);}}>{r.view||r.entity.name}</button>)}
       </nav>}
+      {showHome?<section className="panel task-home" aria-labelledby="task-home-title" data-testid="task-home">
+        <h2 id="task-home-title" ref={homeHeading} tabIndex={-1}>¿Qué querés hacer?</h2>
+        {taskNotice&&<p className="message" role="status" data-testid="task-notice">{taskNotice}</p>}
+        <ul className="task-grid">{tasks.map(t=>{
+          const r=allResources.find(x=>x.entity.name===t.entity);
+          return <li key={t.name}><button type="button" className="task-card" data-testid={"task-"+t.name} onClick={()=>startTask(t)}>
+            <span className="task-card-label">{t.label}</span>
+            {r&&<span className="task-card-area">{r.view||r.entity.name}</span>}
+          </button></li>;
+        })}</ul>
+        {taskRunner&&<TaskRunner key={taskRunner.name} task={taskRunner} resources={allResources} auth={auth}
+          label={name=>label({name})} format={cellText}
+          onClose={()=>{setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
+          onDone={message=>{const t=taskRunner;setTaskRunner(null);setTaskNotice(message?t.label+": listo. "+message:"");
+            requestAnimationFrame(()=>homeHeading.current?.focus());}}/>}
+      </section>:<>
+      {taskIntent&&<div className="task-banner" role="status" data-testid="task-banner">
+        <span>Tarea: <strong>{taskIntent.label}</strong>. {taskIntent.kind==="create"?"Completá el formulario.":
+          ["atomicBatchIncrement","ownedCollectionDelete","atomicRelatedDecrement"].includes(taskIntent.kind)?
+            (items.length?"Elegí los registros en la ventana.":"No hay registros disponibles para esta tarea."):
+            "Elegí un registro de la lista y usá la acción correspondiente."}</span>
+        <button type="button" className="ghost" data-testid="task-leave" onClick={leaveTask}>Volver al inicio</button>
+      </div>}
       {error&&!selected&&!creating&&<p className="message error" role="alert">{error}</p>}
       {notice&&!selected&&!creating&&<p className="message" role="status">{notice}</p>}
       {(active.atomicHistories??[]).map(op=><AtomicHistoryPanel key={"history:"+auth+":"+active.entity.name+":"+op.path} operation={op} identityField={active.entity.publicIdentity} auth={auth} capabilities={capabilities}/>)}
@@ -2028,7 +2146,9 @@ export default function App(){
             if(kind==="atomicRelatedDecrement"&&!op.behavior.relatedEffect?.difference)return null;
             return <CollectionAction key={active.entity.name+":"+kind+":"+offset} operation={op}
               identity={active.entity.publicIdentity} items={items} disabled={loading} request={request}
-              onCommit={({stale})=>{
+              autoOpen={taskMatches(kind)} onDismiss={()=>{if(taskMatches(kind))leaveTask();}}
+              onCommit={({stale,message})=>{
+                if(taskMatches(kind)){if(stale)setTaskIntent(null);else finishTask(message);}
                 // Invalidate the stale page even if the subsequent refresh fails.
                 if(stale)setItems([]);
                 if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();
@@ -2051,7 +2171,7 @@ export default function App(){
           <span>{total===0?0:offset+1}–{Math.min(offset+limit,total)} de {total}</span>
           <button className="ghost" disabled={offset+limit>=total} onClick={()=>setOffset(offset+limit)}>Siguiente</button></div>
       </section>
-      <Dialog.Root open={creating} onOpenChange={open=>{if(!loading){setCreating(open);if(!open)setActivePicker("");}}}>
+      <Dialog.Root open={creating} onOpenChange={open=>{if(!createSaving.current){setCreating(open);if(!open)setActivePicker("");}}}>
         <Dialog.Portal>
           <Dialog.Overlay className="modal-overlay"/>
           <Dialog.Content className={compactCreate?"modal-content modal-content-compact":"modal-content"} aria-modal={true} aria-describedby={undefined} data-testid="create-dialog"
@@ -2126,8 +2246,13 @@ export default function App(){
             ...normalizePayload(formFields,form),
             ...(detailPlan?{[detailPlan.rowsField]:lines}:{})
           };
-          if(replacement)return saveCollection(body);
-          const data=await act("create",{body});
+          // Only an in-flight save locks the dialog; a list reload does not.
+          createSaving.current=true;
+          let data;
+          try{
+            if(replacement)return await saveCollection(body);
+            data=await act("create",{body});
+          }finally{createSaving.current=false;}
           if(data){setForm(createEmpty(active.entity.fields));setDetailRows([{}]);
             setDetailErrors({});setFieldErrors({});commitCreateClose();}
         }}><div className="form-groups">{groupCreateFields(formFields).map((group,index)=>
@@ -2370,6 +2495,7 @@ export default function App(){
           </Dialog.Content>}
         </Dialog.Portal>
       </Dialog.Root>
+      </>}
       </>
     }
   </main>;
