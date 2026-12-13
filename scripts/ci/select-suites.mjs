@@ -46,6 +46,11 @@ export function select(paths,{full=false}={}){
      p==='experiments/five-system-holdout/s21-preflight.mjs'||p.startsWith('experiments/five-system-holdout/s21-candidates/')){
     mark('semantic');mark('security','full');continue;
   }
+  // S22 selected reads: authority, snapshot and index checks on both targets.
+  if(/^examples\/vnext\/selected-(customer-orders|machine-work)\//.test(p)||p==='scripts/vnext/probe-selected-read-http.mjs'||
+     p==='tests/vnext/selected-read.test.mjs'||/^packages\/adapters\/selected-read\.(mjs|d\.mts)$/.test(p)){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;

@@ -61,6 +61,13 @@ test('protected keyed collections run the two-target probe with security coverag
   }
 });
 
+test('selected reads run the two-target probe with security coverage',()=>{
+  for(const path of ['packages/adapters/selected-read.mjs','examples/vnext/selected-machine-work/contracts/main.tsp',
+    'scripts/vnext/probe-selected-read-http.mjs','tests/vnext/selected-read.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){
