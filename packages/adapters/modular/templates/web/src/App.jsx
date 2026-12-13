@@ -1503,8 +1503,20 @@ export default function App(){
   const compactCreate=Boolean(active?.entity?.fields&&
     active.entity.fields.filter(f=>!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&f.initial===undefined).length<=4&&
     !active.entity.fields.some(f=>!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&f.initial===undefined&&f.reference));
-  const referencesReady=active?.entity?.fields.filter(f=>f.reference)
-    .every(f=>["ready","paged"].includes(referenceStatus[f.name]?.state))??true;
+  // Options belong to the field, but each detail row owns its selection.
+  // Keep child names separate from identically named header fields.
+  const detailReferenceKey=name=>"detail."+name;
+  const referenceReady=key=>["ready","paged"].includes(referenceStatus[key]?.state);
+  const referencesReady=(active?.entity?.fields.filter(f=>f.reference)
+    .every(f=>referenceReady(f.name))??true)&&
+    detailFields.filter(f=>f.reference&&f.required).every(f=>referenceReady(detailReferenceKey(f.name)));
+  function rememberReference(key,choice){
+    setReferenceOptions(prev=>{
+      const entries=prev[key]??[];
+      if(entries.some(item=>String(item.key)===String(choice.key)&&item.displayName===choice.displayName))return prev;
+      return {...prev,[key]:[choice,...entries.filter(x=>String(x.key)!==String(choice.key))].slice(0,60)};
+    });
+  }
   function listing(){
     const kind=can("queryPage")?"queryPage":"listPage";
     const query={limit,offset};
@@ -1585,14 +1597,17 @@ export default function App(){
     if(!config||!active||!auth)return;
     let valid=true;
     async function loadReferences(){
-      const fields=active.entity.fields.filter(f=>f.reference);
+      const fields=active.entity.fields.filter(f=>f.reference).map(field=>[field.name,field]);
+      if(can("create"))for(const field of detailFields){
+        if(field.reference)fields.push([detailReferenceKey(field.name),field]);
+      }
       if(!fields.length)return;
-      setReferenceStatus(Object.fromEntries(fields.map(f=>[f.name,{state:"loading"}])));
+      setReferenceStatus(Object.fromEntries(fields.map(([key])=>[key,{state:"loading"}])));
       const found={},statuses={};
-      for(const field of fields){
+      for(const [key,field] of fields){
         const target=config.resources?.find(r=>r.entity.name===field.reference.target);
         if(!target||!capabilities.includes(target.operations.listPage?.capability)){
-          statuses[field.name]={state:"error",resourceLabel:target?.view??field.reference.target,message:"No tenés permiso de lectura sobre "+field.reference.target+"."};
+          statuses[key]={state:"error",resourceLabel:target?.view??field.reference.target,message:"No tenés permiso de lectura sobre "+field.reference.target+"."};
           continue;
         }
         try{
@@ -1606,13 +1621,13 @@ export default function App(){
             throw Error("La selección de "+field.reference.target+
               " requiere búsqueda paginada (fuera del perfil actual).");
           }
-          found[field.name]=result.items.map(item=>({
+          found[key]=result.items.map(item=>({
             key:item[target.entity.publicIdentity],
             displayName:item.name?String(item.name):String(item[target.entity.publicIdentity])
           }));
-          statuses[field.name]={state:result.total>result.items.length?"paged":found[field.name].length?"ready":"empty",resourceLabel:target.view??label({name:target.entity.name}),target};
+          statuses[key]={state:result.total>result.items.length?"paged":found[key].length?"ready":"empty",resourceLabel:target.view??label({name:target.entity.name}),target};
         }catch(e){
-          statuses[field.name]={state:"error",resourceLabel:target.view??label({name:target.entity.name}),message:e.message};
+          statuses[key]={state:"error",resourceLabel:target.view??label({name:target.entity.name}),message:e.message};
         }
       }
       if(valid){setReferenceOptions(found);setReferenceStatus(statuses);}
@@ -1890,11 +1905,7 @@ export default function App(){
           required={isRequiredInForm(field,form)}
           conditionallyRequired={Boolean(field.requiredWhen&&form[field.requiredWhen.field]===field.requiredWhen.equals)}
           referenceState={referenceStatus[field.name]} validationError={fieldErrors[field.name]}
-           auth={auth} onReferenceResolve={(name,choice)=>setReferenceOptions(prev=>{
-             const entries=prev[name]??[];
-             if(entries.some(item=>String(item.key)===String(choice.key)&&item.displayName===choice.displayName))return prev;
-             return {...prev,[name]:[choice,...entries.filter(x=>String(x.key)!==String(choice.key))].slice(0,60)};
-           })}
+           auth={auth} onReferenceResolve={rememberReference}
           pickerOpen={activePicker===field.name}
           onPickerOpenChange={open=>setActivePicker(open?field.name:"")}
           onChange={(name,value)=>{setForm(prev=>({...prev,[name]:value}));setFieldErrors(prev=>{const updated={...prev};delete updated[name];for(const f of active.entity.fields)if(f.requiredWhen?.field===name||f.forbidWhen?.field===name||f.greaterThanField===name||f.afterField===name)delete updated[f.name];
@@ -1918,6 +1929,11 @@ export default function App(){
               </div>
               <div className="fields">{detailFields.map(field=><FormField key={field.name}
                 field={field} value={row[field.name]??(field.type==="int32"&&field.required?0:"")}
+                choices={referenceOptions[detailReferenceKey(field.name)]}
+                referenceState={referenceStatus[detailReferenceKey(field.name)]}
+                pickerOpen={activePicker===detailReferenceKey(field.name)+"."+index}
+                onPickerOpenChange={open=>setActivePicker(open?detailReferenceKey(field.name)+"."+index:"")}
+                onReferenceResolve={(name,choice)=>rememberReference(detailReferenceKey(name),choice)}
                 validationError={detailErrors[index+"."+field.name]}
                 required={field.required} auth={auth}
                 onChange={(name,value)=>{
@@ -2066,11 +2082,7 @@ export default function App(){
                 value={reassigned}
                 choices={referenceOptions[operations.reassignReference.behavior.field]}
                 referenceState={referenceStatus[operations.reassignReference.behavior.field]}
-                 auth={auth} onReferenceResolve={(name,choice)=>setReferenceOptions(prev=>{
-                   const entries=prev[name]??[];
-                   if(entries.some(item=>String(item.key)===String(choice.key)&&item.displayName===choice.displayName))return prev;
-                   return {...prev,[name]:[choice,...entries.filter(x=>String(x.key)!==String(choice.key))].slice(0,60)};
-                 })}
+                auth={auth} onReferenceResolve={rememberReference}
                 pickerOpen={activePicker===operations.reassignReference.behavior.field}
                 onPickerOpenChange={open=>setActivePicker(open?operations.reassignReference.behavior.field:"")}
                 onChange={(name,value)=>setReassigned(value)}
