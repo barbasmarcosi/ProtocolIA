@@ -578,7 +578,18 @@ public class DomainRuntime {
       case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
-      case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
+      case "create" -> {
+        // S28: enqueueing a job needs the grants of its effect; the processor
+        // alone writes the job's attempts and outcome.
+        var job=Manifest.DEFERRED.stream().filter(d->d.entity().equals(entity.name())).findFirst().orElse(null);
+        if(job!=null){
+          if(job.requiredWrites().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+          if(body!=null&&job.clientDenied().stream().anyMatch(body::containsKey))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Job progress is written by the processor");
+        }
+        result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
+      }
       case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
       case "importRecords" -> result = importRecords(entity, matched, body, user);
       case "exportRecords" -> {
@@ -703,6 +714,21 @@ public class DomainRuntime {
     var copy=new LinkedHashMap<String,Object>(record);
     if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
     return copy;
+  }
+  /** S28: process queued jobs; each step is one PostgreSQL transaction (SKIP LOCKED). */
+  @jakarta.annotation.PostConstruct
+  void startJobWorker(){
+    if(Manifest.DEFERRED.isEmpty()||"off".equals(System.getenv("PROTOCOLIA_JOB_WORKER")))return;
+    long delay=Long.parseLong(System.getenv().getOrDefault("PROTOCOLIA_JOB_INTERVAL_MS","1000"));
+    if(delay<100||delay>3600000)throw new IllegalStateException("Invalid PROTOCOLIA_JOB_INTERVAL_MS (100..3600000)");
+    var executor=java.util.concurrent.Executors.newSingleThreadScheduledExecutor(r->{var t=new Thread(r,"protocolia-jobs");t.setDaemon(true);return t;});
+    executor.scheduleWithFixedDelay(()->{
+      for(var job:Manifest.DEFERRED){
+        if(!job.functionName().matches("pia_jobs_step_[0-9]+"))continue;
+        try{jdbc.getJdbcTemplate().queryForObject("SELECT public."+job.functionName()+"()",Integer.class);}
+        catch(RuntimeException error){System.err.println("PROTOCOLIA_JOB_STEP_FAILED");}
+      }
+    },delay,delay,java.util.concurrent.TimeUnit.MILLISECONDS);
   }
   /** S27: one delimited line as a record, or null when it is malformed. */
   private Map<String,Object> parseRecord(Manifest.Entity e, Manifest.TextImport t, String line){

@@ -12,6 +12,7 @@ import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
+import { deferredPlans } from "../../adapters/deferred-jobs.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { resetPlans } from "../../adapters/document-reset.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
@@ -475,6 +476,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
       ...(metadata(p,"view",m)?.label !== undefined ? {view:String(metadata(p,"view",m)?.label)} : {}),
+      ...(metadata(p,"deferred",m)?{deferred:{operation:String(metadata(p,"deferred",m)!.operation),key:String(metadata(p,"deferred",m)!.key),
+        state:String(metadata(p,"deferred",m)!.state),attempts:String(metadata(p,"deferred",m)!.attempts),outcome:String(metadata(p,"deferred",m)!.outcome),
+        maxAttempts:metadata(p,"deferred",m)!.maxAttempts===undefined?3:Number(metadata(p,"deferred",m)!.maxAttempts)}}:{}),
       ...(metadata(p,"account",m)?{account:{login:String(metadata(p,"account",m)!.login),
         capabilities:String(metadata(p,"account",m)!.capabilities).split(",").map(v=>v.trim()).filter(Boolean).sort(),
         scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token"}}:{}),
@@ -3142,6 +3146,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
             " requires an immutable server-only constant without transitions or patch/delete",models.find((m)=>m.name===entity.name)!);
         continue;
       }
+      // S28: a job's state is moved by the job processor, not by transitions.
+      if (!transitions.length && entity.deferred?.state===state.name) continue;
       if (!transitions.length) {
         reject("orphan-initial",entity.name+"."+state.name+" has @initial but no transitions",models.find((m)=>m.name===entity.name)!);
       }
@@ -3265,6 +3271,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{bindProtectedCollections({entities,operations});}
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
+  try{deferredPlans({entities,operations});}
+  catch(e){reject("invalid-deferred",String(e),models[0]);}
   try{selectedReadPlans({entities,operations});}
   catch(e){reject("invalid-select-one",String(e),models[0]);}
   try{versionedDocuments({entities,operations});}

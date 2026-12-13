@@ -1,3 +1,4 @@
+import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
 import {collectionIndexes} from "../protected-collection.mjs";
@@ -522,6 +523,8 @@ export function generate(ir, openapi, outDir) {
     "  public static final Account ACCOUNT="+(accountEntity?"new Account("+[j(accountEntity.name),j(accountEntity.account.login),j(snake(accountEntity.name)),j(snake(accountEntity.publicIdentity)),
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme)].join(",")+")":"null")+";",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
+    "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied) {}",
+    "  public static final List<DeferredJob> DEFERRED=List.of("+deferredPlans(ir).map(d=>"new DeferredJob("+[j(d.entity),j(d.functionName),"List.of("+d.requiredWrites.map(j).join(",")+")","List.of("+d.clientDenied.map(j).join(",")+")"].join(",")+")").join(",")+");",
     "  public record TextField(String name,String codec) {}",
     "  public record TextImport(String createOp,List<TextField> fields,String tailField,String tailEquals,List<String> identityFrom,String list,String skipped,String request) {}",
     "  public static final java.util.Map<String,TextImport> TEXT_IMPORTS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="importRecords").map(o=>{
@@ -760,7 +763,8 @@ export function generate(ir, openapi, outDir) {
           throw Error("Invalid fixed server-only initial "+e.name+"."+f.name);
         checks.push("CHECK ("+col+" = '"+f.initial+"')");
       }else if(f.initial!==undefined){
-        const values=new Set([f.initial,...ops.filter(op=>
+        // S28: a job's state values are its declared choices (moved by the processor).
+        const values=new Set([f.initial,...(e.deferred?.state===f.name?(f.choices??[]).map(c=>c.value):[]),...ops.filter(op=>
           op.entity===e.name&&op.behavior.kind==="transition"&&op.behavior.field===f.name)
           .flatMap(op=>[op.behavior.from,op.behavior.to])]);
         if(values.size<2||[...values].some(x=>typeof x!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(x)))
@@ -810,6 +814,8 @@ export function generate(ir, openapi, outDir) {
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
   sql.push(...clockUpdateSql(ir));
+  // S28: job processors (one PostgreSQL function per deferred entity).
+  for(const plan of deferredPlans(ir))sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
   sql.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));

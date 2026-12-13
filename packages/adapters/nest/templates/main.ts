@@ -87,7 +87,7 @@ type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:s
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -1717,6 +1717,12 @@ class RuntimeService{
     }
     return this.row(e,String(input[e.publicIdentity]),actor,tenant);
   }
+  // S28: one processing step of a job queue (claims, runs and settles due jobs).
+  async processJobs(functionName:string):Promise<number>{
+    if(!spec.deferred?.some(d=>d.functionName===functionName)||!/^pia_jobs_step_[0-9]+$/.test(functionName))throw Error("Unknown job processor");
+    const result=await this.sqlPool().query("SELECT public."+functionName+"() AS handled");
+    return Number(result.rows[0]?.handled??0);
+  }
   // S27: delimited text import. Each line becomes an ordinary create with all
   // of its checks; a malformed or refused line is skipped and counted.
   private parseRecord(e:Entity,t:NonNullable<Operation["textRecords"]>,line:string):Record<string,unknown>|null{
@@ -2703,7 +2709,16 @@ class RuntimeService{
         case "placeGroupedDocument":data=await this.placeGroupedDocument(op,req.body,session.capabilities,session.username);break;
         case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities,session.username);break;
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
-        case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
+        case "create":{
+          // S28: enqueueing a job needs the grants of its effect; the processor
+          // alone writes the job's attempts and outcome.
+          const job=spec.deferred?.find(d=>d.entity===entity.name);
+          if(job){
+            if(job.requiredWrites.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient job authority");
+            if(isRecord(req.body)&&job.clientDenied.some(k=>Object.hasOwn(req.body,k)))throw new Problem(400,"Job progress is written by the processor");
+          }
+          data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
+        }
         case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer);break;
         case "importRecords":data=await this.importRecords(entity,op,req.body,session.username,session.capabilities);break;
         case "exportRecords":{
@@ -2841,6 +2856,19 @@ async function bootstrap(){
   await engine.verifyProviderIngress();
   await installBff(app,engine.bffPool(),engine);
   await app.listen(Number(process.env.PORT??8080),"0.0.0.0");
+  // S28: process queued jobs. Each step is one transaction in PostgreSQL;
+  // several app instances share the queue through SKIP LOCKED.
+  if(spec.deferred?.length&&process.env.PROTOCOLIA_JOB_WORKER!=="off"){
+    const delay=Number(process.env.PROTOCOLIA_JOB_INTERVAL_MS??"1000");
+    if(!Number.isSafeInteger(delay)||delay<100||delay>3600000)throw Error("Invalid PROTOCOLIA_JOB_INTERVAL_MS (100..3600000)");
+    let busy=false;
+    setInterval(async()=>{
+      if(busy)return;busy=true;
+      try{for(const job of spec.deferred!)await engine.processJobs(job.functionName);}
+      catch(error){console.error("PROTOCOLIA_JOB_STEP_FAILED "+String((error as {code?:string}).code??"error"));}
+      finally{busy=false;}
+    },delay).unref();
+  }
   if(spec.hasOverdueRules && process.env.PROTOCOLIA_ALERT_WORKER_ENABLED==="true"){
     const delay=Number(process.env.PROTOCOLIA_ALERT_INTERVAL_MS??"60000");
     if(!Number.isSafeInteger(delay)||delay<1000||delay>3600000)

@@ -21,6 +21,11 @@ namespace ProtocolIA.Domain {
   // S25: after the operation, answer with the named GET of the same key
   // (for relate/unrelate: the related row as the signed-in subject sees it).
   extern dec respondWith(target: Operation, operation: valueof string);
+  // S28: rows of this entity are persisted requests to run `operation` (a
+  // reset) for the row named by `key`, processed asynchronously with up to
+  // `maxAttempts` attempts (default 3). `state` (queued/done/failed, initially
+  // queued), `attempts` and `outcome` are written by the processor only.
+  extern dec deferred(target: Model, operation: valueof string, key: valueof string, state: valueof string, attempts: valueof string, outcome: valueof string, maxAttempts?: valueof int32);
   // S27: delimited text records. `fields` lists entity fields in line order;
   // "field:hhmm" reads/writes minutes as a 4-digit 24-hour time. With
   // `tailWhen` ("field=value"), the trailing optional fields are absent
