@@ -1208,7 +1208,7 @@ function CollectionAction({operation,items,identity,request,onCommit,disabled}){
     if(pending.current)return;
     setOpen(next);
     if(next){setValues(new Map());setReview(false);setMessage("");setFinished(false);setStale(false);}
-    else if(finished)onCommit();
+    else if(finished)onCommit({stale});
   }}>
     <Dialog.Trigger asChild><button type="button" className="ghost" disabled={disabled||!ids.length}
       data-testid={"open-"+b.kind}>{title}</button></Dialog.Trigger>
@@ -1922,7 +1922,11 @@ export default function App(){
             if(kind==="atomicRelatedDecrement"&&!op.behavior.relatedEffect?.difference)return null;
             return <CollectionAction key={active.entity.name+":"+kind+":"+offset} operation={op}
               identity={active.entity.publicIdentity} items={items} disabled={loading} request={request}
-              onCommit={()=>{if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();}}/>;
+              onCommit={({stale})=>{
+                // Invalidate the stale page even if the subsequent refresh fails.
+                if(stale)setItems([]);
+                if(offset>0&&kind==="ownedCollectionDelete")setOffset(0);else refresh();
+              }}/>;
           })}
           {can("create")&&<button data-testid="open-create" onClick={event=>{createOpener.current=event.currentTarget;setForm(createEmpty(active.entity.fields));setFieldErrors({});setError("");setConfirmDiscard(false);setCreating(true);}}>Nuevo registro</button>}
           <button className="ghost" onClick={refresh}>Actualizar</button></div></div>
