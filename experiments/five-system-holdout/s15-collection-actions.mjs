@@ -55,6 +55,9 @@ const freePort=()=>new Promise((ok,bad)=>{const s=createServer();s.once('error',
   await page.getByRole('button',{name:'Entrar',exact:true}).click();
   const nav=name=>page.getByRole('navigation').getByRole('button',{name,exact:true}).click();
   const start=async kind=>{
+    await page.getByTestId('open-'+kind).waitFor();
+    const overflow=await page.locator('.records-heading .toolbar').evaluate(el=>el.scrollWidth-el.clientWidth);
+    assert.ok(overflow<=1,kind+' mobile toolbar overflow: '+overflow);
     await page.getByTestId('open-'+kind).click();
     return page.getByTestId('dialog-'+kind);
   };

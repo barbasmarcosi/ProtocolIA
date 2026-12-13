@@ -237,8 +237,8 @@ input:read-only{background:#f6f8fd;color:#607089;cursor:default}
   .resource-nav{gap:2px;padding-bottom:8px;margin-bottom:15px}
   .resource-nav button{padding:9px 11px;font-size:.81rem}
   .records-heading{align-items:flex-start}
-  .records-heading .toolbar{width:100%;flex-wrap:nowrap}
-  .records-heading .toolbar button{flex:1}
+  .records-heading .toolbar{width:100%;flex-wrap:wrap}
+  .records-heading .toolbar button{flex:1 1 auto;max-width:100%;white-space:normal}
   .modal-content{inset:0;width:100vw;max-width:none;height:100dvh;max-height:100dvh;
     border:none;border-radius:0;transform:none}
   .modal-header{padding:19px 17px 16px}
