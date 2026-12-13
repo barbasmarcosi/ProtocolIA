@@ -75,6 +75,8 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       reset: "Atomic document reset requires ProtocolIA transaction runtime",
       view: "Keyed protected projection requires ProtocolIA read runtime",
       selectOne: "Snapshot-consistent selected read requires ProtocolIA read runtime",
+      relate: "Subject relation requires the ProtocolIA relation runtime",
+      unrelate: "Subject relation requires the ProtocolIA relation runtime",
       login: "Local account sign-in requires the ProtocolIA account runtime",
       currentAccount: "Local account session requires the ProtocolIA account runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",

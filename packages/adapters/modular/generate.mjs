@@ -184,9 +184,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["login","currentAccount","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["relate","unrelate","login","currentAccount","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const accountEntity=ir.entities.find(e=>e.account);
   const inboxes=compileRecipientInboxes(ir);
@@ -219,11 +219,15 @@ export function generate(ir, openapi, outDir) {
     const key=bound.publicIdentity;
     const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]);
     const requiresKey=["reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(op.behavior.kind);
-    if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
+    // S25: relate/unrelate name the related row (the reference's target) in the path.
+    const relatedKey=["relate","unrelate"].includes(op.behavior.kind)?ir.entities.find(x=>x.name===bound.fields.find(f=>f.name===op.behavior.field)?.reference?.target)?.publicIdentity:undefined;
+    if(relatedKey!==undefined){
+      if(placeholders.length!==1||placeholders[0]!==relatedKey)throw Error("Related row key must be {"+relatedKey+"} in "+op.name);
+    }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):
-        !requiresKey && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
+        !requiresKey && relatedKey===undefined && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
       throw Error("Unexpected route placeholders in " + op.name);
     const routeKey=op.method+" "+op.path;
     if(routes.has(routeKey))throw Error("Duplicate HTTP route: "+routeKey);
@@ -329,7 +333,8 @@ export function generate(ir, openapi, outDir) {
   for(const e of entities){
     const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     for(const kind of ["create","get","listPage"])
-      if(byKind(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
+      // A relation junction (S25) is written by relate/unrelate, with or without a create.
+      if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
@@ -339,7 +344,7 @@ export function generate(ir, openapi, outDir) {
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
     const read=byKind("get",e.name)[0].capability;
-    const write=atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
+    const write=byKind("relate",e.name)[0]&&!byKind("create",e.name).length?byKind("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&byKind("create",e.name).some(op=>op.password);
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||(write==="public"&&!signUp))
@@ -373,7 +378,7 @@ export function generate(ir, openapi, outDir) {
       }
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
-      const expected=op.behavior.kind==="login"?"public":op.behavior.kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      const expected=["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -516,6 +521,10 @@ export function generate(ir, openapi, outDir) {
     "  public static final Account ACCOUNT="+(accountEntity?"new Account("+[j(accountEntity.name),j(accountEntity.account.login),j(snake(accountEntity.name)),j(snake(accountEntity.publicIdentity)),
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme)].join(",")+")":"null")+";",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
+    "  public record Relation(String table,String identityColumn,String ownerColumn,String fieldColumn,String respondWith) {}",
+    "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
+      const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);
+      return "java.util.Map.entry("+j(o.name)+",new Relation("+[j(snake(e.name)),j(snake(e.publicIdentity)),j(snake(owner.name)),j(snake(o.behavior.field)),j(o.respondWith)].join(",")+"))";}).join(",")+");",
     "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope) {}",
     "  public static final java.util.Map<String,AccountOp> ACCOUNT_OPS=java.util.Map.ofEntries("+ops.filter(o=>o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope)
       .map(o=>"java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+"))").join(",")+");",

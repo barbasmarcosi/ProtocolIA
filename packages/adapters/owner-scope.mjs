@@ -40,10 +40,14 @@ function assignedPlan(ir,entity){
 }
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
+  // S25: a relation junction's reference names the related row; it is not an
+  // ownership chain (the junction stays private to its own owner).
+  const relationField=(entity,f)=>ir.operations.some(o=>o.entity===entity.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
   // Check all FK edges, including edges starting from unprotected entities.
   for(const entity of ir.entities){
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
+      if(relationField(entity,f))continue;
       const parent=entities.get(f.reference.target);
       const owner=entity.fields.find(x=>x.ownerManaged);
       const parentOwner=parent?.fields.find(x=>x.ownerManaged);
@@ -77,7 +81,7 @@ export function compileOwnerScopes(ir){
         caps.has(f.readCapability)||operations.some(o=>o.behavior.field===f.name)))
       throw Error("Invalid S1c field read scope "+entity.name);
     const counts=kind=>operations.filter(o=>o.behavior.kind===kind).length;
-    const ownRefs=entity.fields.filter(f=>f.reference);
+    const ownRefs=entity.fields.filter(f=>f.reference&&!relationField(entity,f));
     const relation=ownRefs.length?(()=>{
       const f=ownRefs[0],parent=entities.get(f.reference.target);
       if(!parent)throw Error("Invalid S1d relation parent");
@@ -88,15 +92,17 @@ export function compileOwnerScopes(ir){
         parentOwnerColumn:snake(owner.name),parentReadCapability:read.capability};
     })():undefined;
     const shared=field?.ownerScope==="writes"&&!review;
+    const related=operations.some(o=>["relate","unrelate"].includes(o.behavior.kind));
     if(owners.length!==1||!ident(entity.name)||!ident(entity.publicIdentity)||
       !ident(field.name)||!field.required||field.nullable||field.unique||
       field.type!=="string"||field.reference||field.choices||field.initial!==undefined||
       field.computedSum||field.computedProduct||field.computedRoundedProduct||
       field.computedDiscountedTotal||field.requiredWhen||field.forbidWhen||
       (field.minLength??0)>1||(field.maxLength??255)<128||
-      (!review&&![3,4,...(shared?[5]:[])].includes(operations.length))||["create","get","listPage"].some(k=>counts(k)!==1)||
+      // A relation junction (S25) has get/list, relate/unrelate and maybe a create.
+      (!review&&!related&&![3,4,...(shared?[5]:[])].includes(operations.length))||["create","get","listPage"].some(k=>k==="create"&&related?counts(k)>1:counts(k)!==1)||
       counts("patchFields")>1||counts("delete")>1||
-      operations.some(o=>!(review&&o.behavior.kind==="transition")&&!["create","get","listPage","patchFields",...(shared?["delete"]:[])].includes(o.behavior.kind)||
+      operations.some(o=>!(review&&o.behavior.kind==="transition")&&!["create","get","listPage","patchFields","relate","unrelate",...(shared?["delete"]:[])].includes(o.behavior.kind)||
         // S26: with owner scope "writes" the reads may be public; writes never.
         (o.capability==="public"&&!(shared&&["get","listPage"].includes(o.behavior.kind)))||!o.capability||
         o.behavior.reserve||o.behavior.release||o.behavior.debitExact||o.behavior.reverseExact||
@@ -105,9 +111,9 @@ export function compileOwnerScopes(ir){
       throw Error("Invalid S1a owner scope "+entity.name);
     const create=operations.find(o=>o.behavior.kind==="create"),get=operations.find(o=>o.behavior.kind==="get");
     const listing=operations.find(o=>o.behavior.kind==="listPage");
-    if(create.method!=="POST"||get.method!=="GET"||listing.method!=="GET"||
-      create.capability===get.capability||get.capability!==listing.capability||
-      ![201,400,401,403,409].every(s=>create.statuses.includes(s))||
+    if((create&&(create.method!=="POST"||create.capability===get.capability||
+      ![201,400,401,403,409].every(s=>create.statuses.includes(s))))||get.method!=="GET"||listing.method!=="GET"||
+      get.capability!==listing.capability||
       // A public read has no 401/403 to declare (S26 shared reads).
       ![200,404,...(get.capability==="public"?[]:[401,403])].every(s=>get.statuses.includes(s))||
       ![200,400,...(listing.capability==="public"?[]:[401,403])].every(s=>listing.statuses.includes(s)))
@@ -116,7 +122,7 @@ export function compileOwnerScopes(ir){
     if(patch){
       const target=entity.fields.find(f=>f.name===patch.behavior.field);
       if(patch.method!=="PATCH"||patch.capability==="public"||
-        patch.capability===create.capability||patch.capability===get.capability||
+        patch.capability===create?.capability||patch.capability===get.capability||
         !target||target.name===field.name||target.name===entity.publicIdentity||
         target.type!=="string"||!target.required||target.nullable||target.reference||
         target.initial!==undefined||target.choices||target.pattern||

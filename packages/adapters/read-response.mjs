@@ -152,7 +152,10 @@ export function clockPatchAllowed(ir,o){
 }
 // S26: account sign-in/current account and owner-only edits of rows whose
 // owner is public ("writes") do not change what a public read exposes.
+// S25 relate/unrelate change only the subject's own junction rows and answer
+// with an existing GET.
 const accountOrOwnerEdit=(ir,o)=>["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+ ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
 

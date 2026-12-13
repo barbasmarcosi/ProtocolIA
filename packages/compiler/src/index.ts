@@ -27,7 +27,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["relate","unrelate","login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -743,6 +743,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
         capability:cap.name,statuses});continue;
     }
     // A keyed protected projection read, distinct from the entity's own GET.
+    // S25: relate/unrelate the signed-in subject to the row named in the path:
+    // an idempotent insert or delete of the subject's junction row.
+    if(kind==="relate"||kind==="unrelate"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const owner=entity.fields.filter(f=>f.ownerManaged),refs=entity.fields.filter(f=>f.reference&&!f.ownerManaged);
+      const id=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const fk=refs[0],target=fk?entities.find(e=>e.name===fk.reference!.target):undefined;
+      const bad=diagnostics.length>0||owner.length!==1||refs.length!==1||!fk.required||fk.nullable||!target||keys.length!==1||keys[0]!==target.publicIdentity||
+        !id||id.type!=="string"||(id.maxLength??255)<40||id.pattern!==undefined||id.choices!==undefined||
+        !entity.uniqueTogether?.length||!(entity.uniqueTogether.length===2&&entity.uniqueTogether.includes(owner[0].name)&&entity.uniqueTogether.includes(fk.name))||
+        entity.fields.some(f=>f!==id&&f!==owner[0]&&f!==fk&&(f.required||f.serverTimestamp!==undefined))||
+        cap.name==="public"||http.parameters.body!==undefined||op.parameters.properties.size!==1||
+        (kind==="relate"?http.verb!=="post":http.verb!=="delete")||![200,401,403,404].every(x=>statuses.includes(x));
+      if(bad){reject("invalid-relation",op.name+" requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404",op);continue;}
+      operations.push({name:op.name,entity:entity.name,method:kind==="relate"?"POST":"DELETE",path:http.path,behavior:{kind,field:fk.name},capability:cap.name,statuses});continue;
+    }
     // S26: sign in with the account's login field and password, and read the
     // signed-in account. Both answer with the account row (and a new token).
     if(kind==="login"||kind==="currentAccount"){
@@ -2825,9 +2843,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
     // S26: with owner scope "writes" the owner may also delete the row.
-    if(entityOps.some(o=>!["create","get","listPage","patchFields",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
+    const related=entityOps.some(o=>["relate","unrelate"].includes(o.behavior.kind));
+    if(entityOps.some(o=>!["create","get","listPage","patchFields","relate","unrelate",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
       !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||
-      ["create","get","listPage"].some(k=>entityOps.filter(o=>o.behavior.kind===k).length!==1)||
+      // A relation junction (S25) may have no create of its own.
+      ["create","get","listPage"].some(k=>{const n=entityOps.filter(o=>o.behavior.kind===k).length;return k==="create"&&related?n>1:n!==1;})||
       patches.length>1||invalidPatch)
       reject("owner-unsupported-behavior",entity.name+" requires create/get/listPage and at most one independently authorized owner-guarded string PATCH",models.find(m=>m.name===entity.name)!);
     for(const patch of ops.filter(o=>entityOps.some(x=>x.name===o.name)&&metadata(p,"behavior",o)?.kind==="patchFields")){
@@ -3152,6 +3172,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
         tokenOps&&tok===undefined&&o.behavior.kind!=="currentAccount"
       ];
       if(problems.some(Boolean)){reject("invalid-account-operation",o.name+" requires one required string @password on account sign-up or login bodies, @issueToken on a string response field and one-property envelopes",source);continue;}
+      const respond=metadata(p,"respondWith",source);
+      if(respond){
+        const target=operations.find(x=>x.name===String(respond.operation));
+        const fk=entities.find(e=>e.name===o.entity)?.fields.find(f=>f.name===o.behavior.field);
+        if(!["relate","unrelate"].includes(o.behavior.kind)||!target||target.behavior.kind!=="get"||target.entity!==fk?.reference?.target){
+          reject("invalid-respond-with",o.name+" @respondWith requires a relate/unrelate operation and the GET of its related row",source);continue;
+        }
+        o.respondWith=target.name;
+      }else if(["relate","unrelate"].includes(o.behavior.kind)){
+        reject("invalid-respond-with",o.name+" requires @respondWith naming the GET of its related row",source);continue;
+      }
       if(passwords.length)o.password=passwords[0].name;
       if(tok)o.issueToken=String(tok.field);
       if(req)o.requestEnvelope=String(req.name);

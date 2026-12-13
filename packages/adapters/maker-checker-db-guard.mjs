@@ -13,6 +13,9 @@ function description(ir,e){
  const ops=ir.operations.filter(x=>x.entity===e.name);
  const create=ops.find(x=>x.behavior?.kind==="create");
  const get=ops.find(x=>x.behavior?.kind==="get");
+ // Maker-checker reviews state transitions; an entity without any (such as an
+ // S25 relation junction with no create of its own) has nothing to guard.
+ if(!ops.some(x=>x.behavior?.kind==="transition"))return null;
  ensure(create&&get,"missing CRUD operations");
  const policy=auditedTransitionAuthority(ir,e,get.capability,create.capability);
  if(!policy?.makerChecker)return null;
