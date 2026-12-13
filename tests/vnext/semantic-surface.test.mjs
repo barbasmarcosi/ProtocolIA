@@ -10,6 +10,7 @@ const families = {
   projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails"],
   lifecycle: ["reset", "transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
+  identity: ["login", "currentAccount"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",
     "receiveFrozenOrder", "commitPricedDocument", "lookupExactAdjustment", "adjustExact", "reconcileExact"],

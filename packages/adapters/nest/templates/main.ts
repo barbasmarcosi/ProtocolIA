@@ -1,7 +1,8 @@
 import {Controller,Get,Post,Inject,Injectable,Module,NestModule,RequestMapping,RequestMethod,Req,Res} from "@nestjs/common";
 import {NestFactory} from "@nestjs/core";
 import {NestExpressApplication} from "@nestjs/platform-express";
-import {createHash,timingSafeEqual} from "node:crypto";
+import {createHash,createHmac,pbkdf2,randomBytes,timingSafeEqual} from "node:crypto";
+import {promisify} from "node:util";
 import {AsyncLocalStorage} from "node:async_hooks";
 import {createRemoteJWKSet,jwtVerify} from "jose";
 import {existsSync,readFileSync,readdirSync} from "node:fs";
@@ -12,7 +13,54 @@ import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhook
 import "reflect-metadata";
 import contract from "./manifest.json";
 
-type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+// S26 local accounts. Passwords are kept only as salted PBKDF2-SHA256 hashes
+// (the same format in both generated runtimes); sessions use a short HS256
+// token signed with PROTOCOLIA_ACCOUNT_SECRET and are revoked with the account.
+const PBKDF2_ITERATIONS=600000;
+const derive=promisify(pbkdf2);
+const b64url=(b:Buffer)=>b.toString("base64").replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"");
+async function hashPassword(password:string):Promise<string>{
+  const salt=randomBytes(16),key=await derive(password,salt,PBKDF2_ITERATIONS,32,"sha256");
+  return "pbkdf2-sha256$"+PBKDF2_ITERATIONS+"$"+salt.toString("base64")+"$"+key.toString("base64");
+}
+async function verifyPassword(password:string,stored:string|undefined):Promise<boolean>{
+  // Unknown accounts still pay for one derivation, so timing does not reveal them.
+  const parts=(stored??"pbkdf2-sha256$"+PBKDF2_ITERATIONS+"$AAAAAAAAAAAAAAAAAAAAAA==$").split("$");
+  const iterations=Number(parts[1]);
+  if(parts.length!==4||parts[0]!=="pbkdf2-sha256"||!Number.isSafeInteger(iterations)||iterations<100000||iterations>10000000)return false;
+  const expected=Buffer.from(parts[3],"base64"),key=await derive(password,Buffer.from(parts[2],"base64"),iterations,32,"sha256");
+  return stored!==undefined&&expected.length===key.length&&timingSafeEqual(expected,key);
+}
+function accountSecret():Buffer{
+  const secret=process.env.PROTOCOLIA_ACCOUNT_SECRET??"";
+  if([...secret].length<32)throw Error("PROTOCOLIA_ACCOUNT_SECRET must have at least 32 characters");
+  return Buffer.from(secret,"utf8");
+}
+function signAccountToken(subject:string):string{
+  const now=Math.floor(Date.now()/1000);
+  const head=b64url(Buffer.from(JSON.stringify({alg:"HS256",typ:"JWT"})));
+  const body=b64url(Buffer.from(JSON.stringify({sub:subject,iat:now,exp:now+86400,typ:"protocolia-account"})));
+  return head+"."+body+"."+b64url(createHmac("sha256",accountSecret()).update(head+"."+body).digest());
+}
+function verifyAccountToken(token:string):string{
+  const parts=token.split(".");
+  if(parts.length!==3||parts.some(x=>!/^[A-Za-z0-9_-]+$/.test(x)))throw Error("token shape");
+  const expected=createHmac("sha256",accountSecret()).update(parts[0]+"."+parts[1]).digest();
+  const given=Buffer.from(parts[2].replace(/-/g,"+").replace(/_/g,"/"),"base64");
+  if(given.length!==expected.length||!timingSafeEqual(given,expected))throw Error("signature");
+  const head=JSON.parse(Buffer.from(parts[0],"base64").toString("utf8")),body=JSON.parse(Buffer.from(parts[1],"base64").toString("utf8"));
+  const now=Math.floor(Date.now()/1000);
+  if(head?.alg!=="HS256"||body?.typ!=="protocolia-account"||typeof body.sub!=="string"||!body.sub||body.sub.length>255||
+     !Number.isSafeInteger(body.exp)||body.exp<=now||!Number.isSafeInteger(body.iat)||body.iat>now+30)throw Error("claims");
+  return body.sub;
+}
+function accountPassword(value:unknown):string{
+  const length=typeof value==="string"?[...value].length:0;
+  if(typeof value!=="string"||length<8||length>256||value.includes("\u0000"))throw new Problem(400,"Password must have 8 to 256 characters");
+  return value;
+}
+
+type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
@@ -37,9 +85,9 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -363,6 +411,7 @@ class RuntimeService{
         if(!process.env[key])throw Error("Missing demo credential: "+key);
     if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH==="true"&&process.env.PROTOCOLIA_READER_USERNAME?.toLowerCase()===process.env.PROTOCOLIA_MANAGER_USERNAME?.toLowerCase())
       throw Error("Demo subjects must be distinct");
+    if(spec.account)accountSecret();
     const scopedKeys=["PROTOCOLIA_SCOPED_USERNAME","PROTOCOLIA_SCOPED_PASSWORD","PROTOCOLIA_SCOPED_CAPABILITIES"] as const;
     if(scopedKeys.some(key=>(process.env[key]??"").trim().length>0)){
       if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH!=="true"||
@@ -847,6 +896,22 @@ class RuntimeService{
       op.capability===e.name.toLowerCase()+".write.tenant");
   }
   async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string}>{
+    const authorization=req.headers.authorization;
+    if(spec.account&&typeof authorization==="string"&&authorization.startsWith(spec.account.scheme+" ")){
+      const token=authorization.slice(spec.account.scheme.length+1);
+      // An HS256 token is an account session; RS256 Bearer tokens stay with OIDC.
+      let header:unknown;
+      try{header=JSON.parse(Buffer.from(token.split(".")[0]??"","base64").toString("utf8"));}catch{header=null;}
+      if(spec.account.scheme==="Token"||(isRecord(header)&&header.alg==="HS256")){
+        let subject:string;
+        try{subject=verifyAccountToken(token);}catch{throw new Problem(401,"Invalid account token");}
+        const a=spec.account;
+        // A deleted account's tokens stop working at once.
+        const found=await this.sqlPool().query("SELECT 1 FROM "+a.table+" WHERE "+a.identityColumn+"=$1",[subject]);
+        if(found.rowCount!==1)throw new Problem(401,"Invalid account token");
+        return {username:subject,capabilities:[...a.capabilities]};
+      }
+    }
     if(this.jwtConfig){
       const auth=req.headers.authorization;
       const segments=typeof auth==="string"&&auth.startsWith("Bearer ")?auth.slice(7).split("."):[];
@@ -998,7 +1063,7 @@ class RuntimeService{
     if(changed.rowCount!==1)throw new Problem(409,"Document version exhausted");
   }
   private async row(e:Entity,id:string,subject?:string,tenant?:string,reviewer=false):Promise<Record<string,unknown>>{
-    const owner=e.fields.find(f=>f.ownerManaged);
+    const owner=e.fields.find(f=>f.ownerManaged&&f.ownerScope!=="writes");
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
     const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
     const scoped=!!scopeColumn||this.tenantEntity(e);
@@ -1128,7 +1193,7 @@ class RuntimeService{
     const limit=integer(query.limit,op.limitDefault??25),offset=integer(query.offset,op.offsetDefault??0);
     if(limit<(op.limitMin??1)||limit>(op.limitMax??50)||offset<0||offset>(op.offsetMax??1000000))
       throw new Problem(400,"Invalid page bounds");
-    const owner=e.fields.find(f=>f.ownerManaged);
+    const owner=e.fields.find(f=>f.ownerManaged&&f.ownerScope!=="writes");
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
     const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
     const scoped=!!scopeColumn||this.tenantEntity(e);
@@ -1364,7 +1429,7 @@ class RuntimeService{
         [actor,e.name,key,op.name,field,old==null?null:String(old),next==null?null:String(next)]);
     }
   }
-  private async create(e:Entity,op:Operation,body:unknown,actor:string,capabilities:string[],ifMatch?:unknown,tenant?:string):Promise<Record<string,unknown>>{
+  private async create(e:Entity,op:Operation,body:unknown,actor:string,capabilities:string[],ifMatch?:unknown,tenant?:string,credential?:string):Promise<Record<string,unknown>>{
     // Financial detail rows may only be inserted atomically by their header.
     // A separate child POST would alter the amount after payment initialization.
     if(spec.operations.some(x=>x.createDetails?.childEntity===e.name&&
@@ -1626,6 +1691,7 @@ class RuntimeService{
           }
         }
         if(op.audit?.length)await this.recordAudit(client,e,op,String(input[e.publicIdentity]),actor,null,input);
+        if(credential)await client.query("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES ($1,$2)",[String(input[e.publicIdentity]),credential]);
         if(boundedCreator?.createDetails?.versioned){
           const parent=spec.entities.find(x=>x.name===boundedCreator.entity)!;
           await this.bumpDocumentVersion(client,parent,input[boundedCreator.createDetails.parentField] as string);
@@ -1635,6 +1701,16 @@ class RuntimeService{
         await client.query("ROLLBACK");
         throw error;
       }finally{client.release();}
+    }else if(credential){
+      // The account row and its credential commit together.
+      const client=await this.sqlPool().connect();
+      try{
+        await client.query("BEGIN");
+        const created=await client.query(insert,insertParams);
+        if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
+        await client.query("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES ($1,$2)",[String(input[e.publicIdentity]),credential]);
+        await client.query("COMMIT");
+      }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     }else {
       const created=await this.sqlPool().query(insert,insertParams);
       if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
@@ -2159,8 +2235,11 @@ class RuntimeService{
     if(!creator){
       if(op.audit?.length)throw new Error("Nonversioned audited delete is unsupported");
       try{
+        // An owned row is deleted only by its owner (S26); others see 404.
+        const owner=e.fields.find(f=>f.ownerManaged);
+        if(owner&&!actor)throw new Problem(403,"Owner identity is required");
         const deleted=await this.sqlPool().query("DELETE FROM "+e.table+
-          " WHERE "+e.identityColumn+"=$1 RETURNING "+e.identityColumn,[key]);
+          " WHERE "+e.identityColumn+"=$1"+(owner?" AND "+owner.column+"=$2":"")+" RETURNING "+e.identityColumn,owner?[key,actor]:[key]);
         if(!deleted.rowCount)throw new Problem(404,"Not found");
       }catch(error){
         if((error as {code?:string}).code==="23503")
@@ -2359,11 +2438,48 @@ class RuntimeService{
   }
   private async dispatchOperation(op:Operation,req:any,res:any):Promise<void>{
     try{
+      // One-property request envelope ({"user":{...}}): the operation sees its content.
+      if(op.requestEnvelope){
+        const b=req.body;
+        if(!isRecord(b)||Object.keys(b).length!==1||!isRecord(b[op.requestEnvelope]))
+          throw new Problem(400,"Expected a JSON object {\""+op.requestEnvelope+"\":{...}}");
+        req.body=b[op.requestEnvelope];
+      }
+      const respond=(status:number,data:unknown)=>{
+        res.setHeader("Cache-Control","no-store");
+        res.status(status).json(op.responseEnvelope?{[op.responseEnvelope]:data}:data);
+      };
+      const a=spec.account,accountEntity=a?this.entities.get(a.entity):undefined;
+      // S26: sign in with the login field and the password.
+      if(op.kind==="login"){
+        if(!a||!accountEntity||op.entity!==a.entity||op.capability!=="public"||!op.password)throw new Problem(403,"Invalid account operation");
+        const body=req.body;
+        if(Object.keys(req.query??{}).length||!isRecord(body)||Object.keys(body).sort().join(",")!==[a.login,op.password].sort().join(","))
+          throw new Problem(400,"Expected "+a.login+" and "+op.password);
+        const login=body[a.login],password=body[op.password];
+        if(typeof login!=="string"||typeof password!=="string"||!login||[...login].length>255||[...password].length>256)throw new Problem(400,"Invalid credentials format");
+        const found=await this.sqlPool().query("SELECT a."+a.identityColumn+"::text AS id,c.password_hash AS hash FROM "+a.table+
+          " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn+" WHERE a."+a.loginColumn+"=$1",[login]);
+        const row=found.rows[0];
+        if(!(await verifyPassword(password,row?.hash))||!row)throw new Problem(401,"Invalid credentials");
+        const record=await this.row(accountEntity,row.id);
+        respond(200,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(row.id)}:{})});return;
+      }
+      // S26: public sign-up creates the account and its credential together.
+      if(op.kind==="create"&&op.password){
+        if(!a||!accountEntity||op.entity!==a.entity||op.capability!=="public")throw new Problem(403,"Invalid sign-up");
+        if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Expected a JSON object");
+        const password=accountPassword(req.body[op.password]);
+        const fields={...req.body};delete fields[op.password];
+        const record=await this.create(accountEntity,op,fields,"",[...a.capabilities],undefined,undefined,await hashPassword(password));
+        const id=String(record[accountEntity.publicIdentity]);
+        respond(201,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(id)}:{})});return;
+      }
       if(op.capability==="public"){
         if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
         const publicSession=req.headers.authorization!==undefined?await this.login(req):null;
         const e=this.entities.get(op.entity);
-        if(!e||e.fields.some(f=>f.ownerManaged||f.readCapability||(f.reference&&!op.relatedReadSql))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
+        if(!e||e.fields.some(f=>(f.ownerManaged&&f.ownerScope!=="writes")||f.readCapability||(f.reference&&!op.relatedReadSql))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
           throw new Problem(403,"Invalid public entity");
         if(op.kind==="get"&&Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
         if(op.relatedReadSql){
@@ -2494,6 +2610,9 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer);break;
+        case "currentAccount":
+          if(!spec.account||entity.name!==spec.account.entity)throw new Problem(403,"Invalid account operation");
+          data=await this.row(entity,session.username);break;
         case "atomicHistory":data=await this.atomicHistory(op,identity,req.query??{},session);break;
         case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
         case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
@@ -2542,7 +2661,9 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
-      res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(this.readResponse(op,data));
+      let payload=this.readResponse(op,data);
+      if(op.kind==="currentAccount"&&op.issueToken&&isRecord(payload))payload={...payload,[op.issueToken]:signAccountToken(session.username)};
+      res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(op.responseEnvelope?{[op.responseEnvelope]:payload}:payload);
       },session.username);
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){

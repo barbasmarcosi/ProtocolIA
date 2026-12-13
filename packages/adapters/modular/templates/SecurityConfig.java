@@ -342,8 +342,10 @@ public class SecurityConfig {
       ObjectProvider<BffSession> sessions,
       ObjectProvider<HumanSqlRouting> humanSql,
       ObjectProvider<ClientRegistrationRepository> registrations,
-      ObjectProvider<OAuth2AuthorizedClientRepository> clients) throws Exception {
+      ObjectProvider<OAuth2AuthorizedClientRepository> clients,
+      ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbc) throws Exception {
     String selected=mode();
+    if(Manifest.ACCOUNT!=null)AccountTokens.secret();
     if(!Manifest.PRINCIPAL_READ_ISSUERS.isEmpty()&&(!selected.equals("jwt")||bffEnabled()||Manifest.PRINCIPAL_READ_ISSUERS.values().stream().anyMatch(v->!v.equals(System.getenv("PROTOCOLIA_JWT_ISSUER")))))
       throw new IllegalStateException("Contextual read requires its declared JWT issuer and no BFF");
     if(!System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()&&Manifest.OPS.stream().anyMatch(op->op.capability().equals("public")&&!op.kind().equals("health")))
@@ -371,6 +373,12 @@ public class SecurityConfig {
                 op.method().equals("GET")&&op.capability().equals("public")&&
                 Set.of("get","listPage").contains(op.kind())&&
                 request.getRequestURI().matches("^"+op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)")+"$"))).permitAll()
+            // S26: account sign-up and sign-in are public.
+            .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
+              request.getMethod().equals("POST")&&Manifest.OPS.stream().anyMatch(op->
+                op.capability().equals("public")&&(op.kind().equals("login")||op.kind().equals("create")&&
+                  Manifest.ACCOUNT_OPS.containsKey(op.name())&&Manifest.ACCOUNT_OPS.get(op.name()).password()!=null)&&
+                request.getRequestURI().equals(op.path()))).permitAll()
             .requestMatchers("/api/**").authenticated()
             .anyRequest().denyAll())
         ;
@@ -412,6 +420,31 @@ public class SecurityConfig {
         },BearerTokenAuthenticationFilter.class);
       }
     }else http.httpBasic(Customizer.withDefaults());
+    if(Manifest.ACCOUNT!=null){
+      // S26: an account token ("<scheme> <token>", HS256) authenticates as the
+      // account with its declared grants; a removed account is refused at once.
+      http.addFilterBefore(new OncePerRequestFilter(){
+        @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
+            throws ServletException,IOException{
+          String header=request.getHeader("Authorization"),prefix=Manifest.ACCOUNT.scheme()+" ";
+          if(header!=null&&header.startsWith(prefix)){
+            String token=header.substring(prefix.length());
+            if(Manifest.ACCOUNT.scheme().equals("Token")||AccountTokens.isAccountToken(token)){
+              String subject=AccountTokens.subject(token);
+              Integer found=subject==null?null:jdbc.getObject().queryForObject(
+                "SELECT count(*) FROM "+Manifest.ACCOUNT.table()+" WHERE "+Manifest.ACCOUNT.identityColumn()+"=?",Integer.class,subject);
+              if(found==null||found!=1){response.sendError(401,"Invalid account token");return;}
+              var authorities=Manifest.ACCOUNT.capabilities().stream()
+                .map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority(c)).toList();
+              var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+              context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(subject,null,authorities));
+              org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+            }
+          }
+          chain.doFilter(request,response);
+        }
+      },org.springframework.security.web.authentication.www.BasicAuthenticationFilter.class);
+    }
     if(bff){
       BffSession store=sessions.getObject();
       var resolver=new DefaultOAuth2AuthorizationRequestResolver(

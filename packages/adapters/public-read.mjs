@@ -33,7 +33,8 @@ function overlap(a,b){
 }
 export function assertPublicReadProfile(ir,api){
  const graph=assertReadResponseMappings(ir,api);
- const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health');
+ // Account sign-up and sign-in (S26) are public by nature but are not reads.
+ const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.password===undefined);
  if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.

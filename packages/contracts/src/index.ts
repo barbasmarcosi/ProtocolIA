@@ -21,6 +21,11 @@ export const $lib = createTypeSpecLibrary({
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
     assignedReviewer: {description:"Designated subject for role-checked decisions"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
+    account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
+    password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
+    issueToken: {description:"Response field carrying a newly issued account token (S26)"},
+    requestEnvelope: {description:"Request body wrapped in one named property"},
+    responseEnvelope: {description:"Response body wrapped in one named property"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
     reference: {description:"ProtocolIA foreign-key reference to a public identity"},
     view: {description:"ProtocolIA view contract metadata"},
@@ -218,8 +223,23 @@ function readCapability(context: DecoratorContext, target: ModelProperty, capabi
 function assignedReviewer(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.assignedReviewer).set(target,{enabled:true});
 }
-function ownerIdentity(context: DecoratorContext, target: ModelProperty): void {
-  context.program.stateMap($lib.stateKeys.ownerIdentity).set(target,{enabled:true});
+function account(context: DecoratorContext, target: Model, login: string, capabilities: string, scheme?: string): void {
+  context.program.stateMap($lib.stateKeys.account).set(target,{login,capabilities,...(scheme!==undefined?{scheme}:{})});
+}
+function password(context: DecoratorContext, target: ModelProperty): void {
+  context.program.stateMap($lib.stateKeys.password).set(target,{enabled:true});
+}
+function issueToken(context: DecoratorContext, target: Operation, field: string): void {
+  context.program.stateMap($lib.stateKeys.issueToken).set(target,{field});
+}
+function requestEnvelope(context: DecoratorContext, target: Operation, name: string): void {
+  context.program.stateMap($lib.stateKeys.requestEnvelope).set(target,{name});
+}
+function responseEnvelope(context: DecoratorContext, target: Operation, name: string): void {
+  context.program.stateMap($lib.stateKeys.responseEnvelope).set(target,{name});
+}
+function ownerIdentity(context: DecoratorContext, target: ModelProperty, scope?: string): void {
+  context.program.stateMap($lib.stateKeys.ownerIdentity).set(target,{enabled:true,...(scope!==undefined?{scope}:{})});
 }
 function transition(context: DecoratorContext, target: Operation, from: string, to: string): void {
   context.program.stateMap($lib.stateKeys.transition).set(target, {from, to});
@@ -482,6 +502,11 @@ export const $decorators = {
     readCount,
     readThrough,
     readCollection,
+    account,
+    password,
+    issueToken,
+    requestEnvelope,
+    responseEnvelope,
     selectOne,
     readRoot,
     readAggregate,

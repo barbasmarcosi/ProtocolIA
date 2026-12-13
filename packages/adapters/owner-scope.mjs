@@ -87,16 +87,18 @@ export function compileOwnerScopes(ir){
       return {field:f.name,parentTable:snake(parent.name),parentKey:snake(parent.publicIdentity),
         parentOwnerColumn:snake(owner.name),parentReadCapability:read.capability};
     })():undefined;
+    const shared=field?.ownerScope==="writes"&&!review;
     if(owners.length!==1||!ident(entity.name)||!ident(entity.publicIdentity)||
       !ident(field.name)||!field.required||field.nullable||field.unique||
       field.type!=="string"||field.reference||field.choices||field.initial!==undefined||
       field.computedSum||field.computedProduct||field.computedRoundedProduct||
       field.computedDiscountedTotal||field.requiredWhen||field.forbidWhen||
       (field.minLength??0)>1||(field.maxLength??255)<128||
-      (!review&&![3,4].includes(operations.length))||["create","get","listPage"].some(k=>counts(k)!==1)||
-      counts("patchFields")>1||
-      operations.some(o=>!(review&&o.behavior.kind==="transition")&&!["create","get","listPage","patchFields"].includes(o.behavior.kind)||
-        o.capability==="public"||!o.capability||
+      (!review&&![3,4,...(shared?[5]:[])].includes(operations.length))||["create","get","listPage"].some(k=>counts(k)!==1)||
+      counts("patchFields")>1||counts("delete")>1||
+      operations.some(o=>!(review&&o.behavior.kind==="transition")&&!["create","get","listPage","patchFields",...(shared?["delete"]:[])].includes(o.behavior.kind)||
+        // S26: with owner scope "writes" the reads may be public; writes never.
+        (o.capability==="public"&&!(shared&&["get","listPage"].includes(o.behavior.kind)))||!o.capability||
         o.behavior.reserve||o.behavior.release||o.behavior.debitExact||o.behavior.reverseExact||
         o.behavior.reconcileExact||o.behavior.relatedSum||(!review&&o.behavior.audit))||
       ownRefs.length>1)
@@ -106,8 +108,9 @@ export function compileOwnerScopes(ir){
     if(create.method!=="POST"||get.method!=="GET"||listing.method!=="GET"||
       create.capability===get.capability||get.capability!==listing.capability||
       ![201,400,401,403,409].every(s=>create.statuses.includes(s))||
-      ![200,401,403,404].every(s=>get.statuses.includes(s))||
-      ![200,400,401,403].every(s=>listing.statuses.includes(s)))
+      // A public read has no 401/403 to declare (S26 shared reads).
+      ![200,404,...(get.capability==="public"?[]:[401,403])].every(s=>get.statuses.includes(s))||
+      ![200,400,...(listing.capability==="public"?[]:[401,403])].every(s=>listing.statuses.includes(s)))
       throw Error("Invalid S1a owner capability/status "+entity.name);
     const patch=operations.find(o=>o.behavior.kind==="patchFields");
     if(patch){

@@ -2,6 +2,8 @@
 export interface IrField {
   name: string;
   ownerManaged?: boolean;
+  /** S26: "writes": the owner controls changes only; reads follow the read grant. */
+  ownerScope?: "writes";
   assignedReviewer?: true;
   readCapability?: string;
   type: "string" | "int32" | "utcDateTime" | "decimal";
@@ -48,6 +50,8 @@ export interface IrField {
   uiPlaceholder?: string;
 }
 export interface IrEntity {
+  /** S26: local account: login field, capabilities granted to its sessions, token scheme. */
+  account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token"};
   name: string;
   /** Compound business identity invariant enforced atomically by PostgreSQL. */
   uniqueTogether?: string[];
@@ -76,8 +80,15 @@ export interface IrOperation {
   entity: string;
   method: string;
   path: string;
+  /** S26: body property holding the account password (never stored in the entity). */
+  password?: string;
+  /** S26: response field carrying a newly issued account token. */
+  issueToken?: string;
+  /** Request/response body wrapped in one named property. */
+  requestEnvelope?: string;
+  responseEnvelope?: string;
   behavior: {
-    kind: "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "login" | "currentAccount" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};

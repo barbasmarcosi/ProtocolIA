@@ -93,6 +93,12 @@ test('protocol-shaped selections run the two-target probe with security coverage
   }
 });
 
+test('local accounts run the two-target probe with security coverage',()=>{
+  for(const path of ['examples/vnext/account-notes/contracts/main.tsp','scripts/vnext/probe-account-http.mjs','packages/adapters/modular/templates/AccountTokens.java']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('document resets run the two-target probes with security coverage',()=>{
   for(const path of ['packages/adapters/document-reset.mjs','tests/vnext/document-reset.test.mjs']){
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
