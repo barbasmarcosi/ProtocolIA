@@ -37,7 +37,7 @@ export function select(paths,{full=false}={}){
   if(p==='experiments/five-system-holdout/s10-domain-formats.mjs'||/^packages\/adapters\/domain-pattern\.(mjs|d\.mts)$/.test(p)||(p==='tests/vnext/domain-pattern.test.mjs'||p==='tests/vnext/a14-query.test.mjs')){mark('semantic');continue;}
   if(p==='experiments/five-system-holdout/s10-empty-text.mjs'||p==='packages/adapters/empty-text.mjs'||p==='tests/vnext/empty-text.test.mjs'){mark('semantic');continue;}
   if(p==='scripts/vnext/probe-atomic-command-composition.mjs'){mark('atomic');continue;}
-  if(p==='experiments/five-system-holdout/s18-transfer.mjs'){mark('semantic');continue;}
+  if(['experiments/five-system-holdout/s18-transfer.mjs','experiments/five-system-holdout/isolate-unbound.mjs','tests/vnext/isolate-unbound.test.mjs'].includes(p)){mark('semantic');continue;}
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;
