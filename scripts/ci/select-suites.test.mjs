@@ -99,6 +99,13 @@ test('document resets run the two-target probes with security coverage',()=>{
   }
 });
 
+test('task menus run the two-target browser probe with security coverage',()=>{
+  for(const path of ['examples/vnext/coffee-task-menu/contracts/main.tsp','examples/vnext/wolf-task-menu/contracts/main.tsp',
+    'scripts/vnext/probe-task-menu-browser.mjs','tests/vnext/ui-task.test.mjs','packages/adapters/modular/templates/web/src/TaskRunner.jsx']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){

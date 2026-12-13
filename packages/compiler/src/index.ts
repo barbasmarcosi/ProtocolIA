@@ -512,7 +512,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
   const operations: IrOperation[] = [];
   const relevant = ops.filter((x)=> namespaces.has(x.namespace));
   const declared = new Map(entities.map((x)=>[x.name,x]));
+  const sourceOperations=new Map<string,Operation>();
   for (const op of relevant) {
+    sourceOperations.set(op.name,op);
     const behavior = metadata(p,"behavior",op);
     const cap = metadata(p,"capability",op);
     if (!behavior || typeof behavior.kind !== "string") {
@@ -3092,6 +3094,22 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   try{compoundReferenceSql({entities,operations});}
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
+  // Task menu entries (presentation only) for operations that have a UI form.
+  const TASK_KINDS=new Set(["create","listPage","patchFields","patchTogether","transition","delete","reset","view","selectOne",
+    "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement"]);
+  const taskLabels=new Set<string>();
+  for(const o of operations){
+    const source=sourceOperations.get(o.name);
+    const meta=source?metadata(p,"uiTask",source):undefined;
+    if(!meta)continue;
+    const label=typeof meta.label==="string"?meta.label.trim():"",order=meta.order===undefined?100:Number(meta.order);
+    if(!TASK_KINDS.has(o.behavior.kind)||o.capability==="public"||label.length<1||label.length>80||/[\u0000-\u001f<>]/.test(label)||
+       !Number.isInteger(order)||order<0||order>999||taskLabels.has(label.toLowerCase())){
+      reject("invalid-ui-task",o.name+" requires a protected operation with a UI form, a unique 1–80 character label and an order 0–999",source!);continue;
+    }
+    taskLabels.add(label.toLowerCase());
+    o.uiTask={label,order};
+  }
   try{bindProtectedCollections({entities,operations});}
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
   try{selectedReadPlans({entities,operations});}

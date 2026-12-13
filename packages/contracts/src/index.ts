@@ -14,6 +14,7 @@ export const $lib = createTypeSpecLibrary({
     maxCardinality: {description:"Transactional maximum row count globally or per required scope reference"},
     versioned: {description:"Database-kept document revision checked by If-Match on every update and delete"},
     resetScope: {description:"Repeatable child scope removed by a document reset"},
+    uiTask: {description:"Main task menu entry of the generated UI (presentation only)"},
     resetField: {description:"Repeatable constant assigned to the root by a document reset"},
     versionedBy: {description:"Child writes require and bump the If-Match revision of the referenced versioned document"},
     nonOverlapping: {description:"Partitioned non-overlap invariant over half-open integer intervals"},
@@ -98,6 +99,10 @@ function unique(context: DecoratorContext, target: ModelProperty): void {
 function referenceTogether(context: DecoratorContext, target: Model,
   local: string, entity: string, remote: string, mode?: string): void {
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
+}
+
+function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number): void {
+  context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order})});
 }
 
 function resetScope(context: DecoratorContext, target: Operation, child: string, reference: string): void {
@@ -423,6 +428,7 @@ export const $decorators = {
     maxCardinality,
     versioned,
     resetScope,
+    uiTask,
     resetField,
     versionedBy,
     referenceTogether,

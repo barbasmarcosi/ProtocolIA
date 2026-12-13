@@ -24,6 +24,9 @@ namespace ProtocolIA.Domain {
   extern dec resetScope(target: Operation, child: valueof string, reference: valueof string);
   // ...and assign a declared constant to a root field, in one transaction.
   extern dec resetField(target: Operation, field: valueof string, value: valueof string);
+  // Task-oriented UI: list the operation in the application's main task menu
+  // under a label, sorted by order. Presentation only; never changes authority.
+  extern dec uiTask(target: Operation, label: valueof string, order?: valueof int32);
   // Optimistic concurrency: PostgreSQL keeps a document revision; every update
   // or delete of the row requires a strong If-Match equal to it, then bumps it.
   extern dec versioned(target: Model);

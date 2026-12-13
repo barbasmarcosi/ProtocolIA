@@ -75,7 +75,7 @@ namespace SelectedTicketStatus {
  @readAggregate("ticket.noteCount","count","TicketNote","ticket")
  @readRoot("ticket")
  @capability("accounts.read")
- op ticketStatus(@query @minLength(1) @maxLength(12) region:string,@query @minValue(1) @maxValue(999999) accountNumber?:int32,
+ @uiTask("Estado de un ticket", 10) op ticketStatus(@query @minLength(1) @maxLength(12) region:string,@query @minValue(1) @maxValue(999999) accountNumber?:int32,
   @query @minLength(3) @maxLength(80) email?:string,@query @minLength(1) @maxLength(30) surname?:string):TicketStatus|Missing|Invalid|Conflict|Unauthorized|Forbidden;
 
  @route("/health") @get @behavior("health","Region") @capability("public") op health():Health;

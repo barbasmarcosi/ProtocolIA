@@ -1150,7 +1150,7 @@ jobs:
     needs: [scope]
     if: ${{ needs.scope.outputs.semantic != 'none' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
@@ -1235,6 +1235,21 @@ jobs:
             output="${RUNNER_TEMP}/${domain}"
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-protocol-selection-http.mjs "$output" ${{ matrix.target }}
+          done
+      - name: Check contract-declared task menus in a real browser
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        timeout-minutes: 25
+        run: |
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
+          npx playwright install --with-deps chromium
+          # Failure screenshots go to the job's uploaded report folder.
+          export TASK_MENU_SHOTS="${RUNNER_TEMP}/coffee-report/task-menu"
+          mkdir -p "$TASK_MENU_SHOTS"
+          for domain in coffee-task-menu wolf-task-menu; do
+            output="${RUNNER_TEMP}/${domain}"
+            npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
+            node scripts/vnext/probe-task-menu-browser.mjs "$output" ${{ matrix.target }}
           done
       - name: Check protected views with unbounded collections
         if: ${{ needs.scope.outputs.security == 'full' }}
