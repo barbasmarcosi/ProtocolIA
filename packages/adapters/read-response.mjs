@@ -26,6 +26,17 @@ function scalar(api,s,type){
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
 }
+// An exact decimal travels as a string (TypeSpec may tag it format "decimal").
+function decimalScalar(api,s){
+ const v=resolve(api,s);
+ if(v?.type!=="string"||Object.keys(v).some(k=>!["type","format","description","title","examples","example"].includes(k))||(v.format!==undefined&&v.format!=="decimal"))fail("decimal wire shape");
+}
+// Leaf field of an aggregate or collection path ("field" or "ref.field").
+function pathField(ir,child,path){
+ const [a,b]=String(path).split(".");
+ if(b===undefined)return child?.fields.find(f=>f.name===a);
+ return ir.entities.find(e=>e.name===child?.fields.find(f=>f.name===a)?.reference?.target)?.fields.find(f=>f.name===b);
+}
 // An optional nested leaf is exactly a T/null union (type array or anyOf).
 function nullableScalar(api,s,type){
  const v=resolve(api,s),meta=["description","title","examples","example"];
@@ -513,10 +524,15 @@ export function assertReadResponseMappings(ir,api){
    const item=shape(api,arr.items,leaves.map(([k])=>k));
    for(const [k,f] of leaves){
     if(!f)fail("collection path");
-    if(f.required&&!f.nullable)scalar(api,item[k],f.type==="int32"?"integer":"string");else nullableScalar(api,item[k],f.type==="int32"?"integer":"string");
+    if(f.type==="decimal"&&f.required&&!f.nullable)decimalScalar(api,item[k]);
+    else if(f.required&&!f.nullable)scalar(api,item[k],f.type==="int32"?"integer":"string");else nullableScalar(api,item[k],f.type==="int32"?"integer":"string");
    }
   }
-  for(const a of m.aggregates??[])scalar(api,fields[a.name],"integer");
+  for(const a of m.aggregates??[]){
+   const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
+   if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,fields[a.name]);
+   else scalar(api,fields[a.name],"integer");
+  }
   if(m.through){
    const c=m.through,link=ir.entities.find(x=>x.name===c.link),target=ir.entities.find(x=>x.name===link.fields.find(f=>f.name===c.targetReference).reference.target),arr=resolve(api,fields[c.name]);
    const full=c.mode==="scalarAll";

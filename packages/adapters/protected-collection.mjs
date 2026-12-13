@@ -23,7 +23,8 @@ const identity=e=>e.fields.find(f=>f.name===e.publicIdentity&&f.type==="string"&
 const plain=f=>f&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 // Nested leaves may be optional (JSON null) but never computed. A child's own
 // reference value is a column its direct GET already returns under the same grant.
-const leaf=f=>f&&["string","int32"].includes(f.type)&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+// Decimals are exact strings with the column's scale (never JSON numbers).
+const leaf=f=>f&&(["string","int32"].includes(f.type)||f.type==="decimal"&&Number.isInteger(f.decimal?.scale))&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
 const ROW_READS=new Set(["get","listPage","queryPage","selectOne","view"]);
@@ -68,12 +69,14 @@ export function rootProjection(ir,op,extraKeys){
 function childPath(ir,child,root,path,via){
  const parts=typeof path==="string"?path.split("."):[];
  if(parts.length<1||parts.length>2||!parts.every(safe))fail("field path "+path);
- if(parts.length===1){const f=child.fields.find(x=>x.name===parts[0]);if(!leaf(f))fail("field "+path);return {key:parts[0],field:f,expression:"t."+ident(f.name)};}
+ const text=(f,e)=>f.type==="decimal"?"("+e+")::text":e;
+ if(parts.length===1){const f=child.fields.find(x=>x.name===parts[0]);if(!leaf(f))fail("field "+path);return {key:parts[0],field:f,expression:text(f,"t."+ident(f.name)),column:"t."+ident(f.name)};}
  const ref=child.fields.find(x=>x.name===parts[0]&&x.reference),target=ir.entities.find(e=>e.name===ref?.reference?.target);
  if(!ref||ref.name===via||!target||target===root||!ref.required||ref.nullable||ref.reference.onDelete!=="restrict"||!identity(target))fail("reference path "+path);
  const f=target.fields.find(x=>x.name===parts[1]);
  if(!leaf(f))fail("field "+path);
- return {key:parts[1],field:f,ref,target,expression:ident("g_"+ref.name)+"."+ident(f.name)};
+ const column=ident("g_"+ref.name)+"."+ident(f.name);
+ return {key:parts[1],field:f,ref,target,expression:text(f,column),column};
 }
 // FROM clause for one child scope with a LEFT JOIN per referenced target.
 function childFrom(child,fk,root,paths){
@@ -155,7 +158,7 @@ export function aggregateParts(ir,op,root,bind){
   const from=childFrom(child,fk,root,path?[path]:[]);
   let sql,wire;
   if(a.function==="count"){sql="(SELECT count(*)::integer"+from+")";wire="integer";}
-  else if(a.function==="countDistinct"){sql="(SELECT count(DISTINCT "+path.expression+")::integer"+from+")";wire="integer";}
+  else if(a.function==="countDistinct"){sql="(SELECT count(DISTINCT "+path.column+")::integer"+from+")";wire="integer";}
   else{
    // sum adds every child row; through a reference it counts each target once
    // per root only when the child declares (scope, reference) unique, else the
@@ -163,6 +166,16 @@ export function aggregateParts(ir,op,root,bind){
    // (by its identity, never by value), whatever the child rows.
    if(a.function==="sum"&&path.ref&&!(child.uniqueTogether?.length===2&&child.uniqueTogether.includes(fk.name)&&child.uniqueTogether.includes(path.ref.name)))fail("sum through a non-unique reference");
    if(a.function==="sumDistinct"&&!path.ref)fail("sumDistinct needs a reference path");
+   if(path.field.type==="decimal"){
+    // Exact decimal: numeric has no overflow at these sizes; the result keeps
+    // the field's scale and travels as a string ("0.00" for an empty scope).
+    const scale=path.field.decimal.scale;
+    if(!Number.isInteger(scale)||scale<0||scale>18)fail("decimal scale");
+    const total=v=>"round(COALESCE(SUM("+v+"),0),"+scale+")::text";
+    if(a.function==="sum")sql="(SELECT "+total(path.column)+from+")";
+    else sql="(SELECT "+total("d.v")+" FROM (SELECT DISTINCT "+ident("g_"+path.ref.name)+"."+ident(path.target.publicIdentity)+" AS k,"+path.column+" AS v"+from+") d)";
+    wire="string";
+   }else{
    if(path.field.type!=="int32")fail("sum of "+path.field.type);
    // Exact JSON integers: the declared maximum, or for a scope without one the
    // documented assumption of fewer than 2^31 rows per scope.
@@ -175,6 +188,7 @@ export function aggregateParts(ir,op,root,bind){
     sql="(SELECT COALESCE(SUM(d.v),0)::bigint FROM (SELECT DISTINCT "+target+" AS k,"+path.expression+" AS v"+from+") d)";
    }
    wire="integer";
+   }
   }
   return {name:a.name,sql,wire,reads,index:{entity:child.name,columns:[fk.name],text:[false]}};
  });
