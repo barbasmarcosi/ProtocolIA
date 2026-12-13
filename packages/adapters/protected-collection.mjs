@@ -47,7 +47,7 @@ export function protectedCollectionPlans(ir){
  const plans=new Map();
  for(const op of ir.operations){
   const c=op.responseMapping?.collection;
-  if(c===undefined||(!Object.hasOwn(c??{},"order")&&!Object.hasOwn(c??{},"requiredRead")))continue;
+  if(c===undefined||(op.capability==="public"&&!Object.hasOwn(c??{},"order")&&!Object.hasOwn(c??{},"requiredRead")))continue;
   if(plans.has(op.name))fail("duplicate operation");
   plans.set(op.name,profile(ir,op,false));
  }
