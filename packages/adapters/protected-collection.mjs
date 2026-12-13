@@ -104,7 +104,8 @@ export function collectionPart(ir,op,root,bind){
  if(paths.some(x=>!x.ref&&x.field.name===fk.name))fail("redundant scope field");
  // The order field is a required own field of the child; it need not be projected.
  const order=child.fields.find(f=>f.name===c.order.field);
- if(!order||!leaf(order)||!order.required||order.nullable)fail("shape or ordering");
+ // Ordering by the scope reference is constant within a root: a misdeclaration.
+ if(!order||!leaf(order)||!order.required||order.nullable||order.name===fk.name)fail("shape or ordering");
  assertNeutralScope(ir,[root,child,...paths.filter(x=>x.target).map(x=>x.target)]);
  if(ir.operations.some(o=>o.entity===child.name&&o.responseMapping?.collection!==undefined))fail("child read authority");
  // The child grant (and each referenced target's) is derived from real reads.
