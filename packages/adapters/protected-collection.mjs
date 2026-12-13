@@ -21,8 +21,9 @@ const identity=e=>e.fields.find(f=>f.name===e.publicIdentity&&f.type==="string"&
 // Projected values are plain required scalars; references, decimals, dates and
 // optional values belong to later projection profiles.
 const plain=f=>f&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
-// Nested leaves may be optional (JSON null) but never computed or references.
-const leaf=f=>f&&["string","int32"].includes(f.type)&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+// Nested leaves may be optional (JSON null) but never computed. A child's own
+// reference value is a column its direct GET already returns under the same grant.
+const leaf=f=>f&&["string","int32"].includes(f.type)&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
 const ROW_READS=new Set(["get","listPage","queryPage","selectOne"]);
@@ -94,13 +95,14 @@ export function collectionPart(ir,op,root,bind){
  if(!exact(c,keys)||!exact(c.order,"direction,field")||!["asc","desc"].includes(c.order.direction)||!safe(c.name)||
     !safe(c.child)||!safe(c.reference)||!safe(c.order.field)||!child||root===child||!identity(child)||
     !Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||new Set(c.fields).size!==c.fields.length||m.fields.includes(c.name)||
-    !c.fields.includes(c.order.field)||c.order.field===child.publicIdentity)fail("shape or ordering");
+    c.order.field===child.publicIdentity)fail("shape or ordering");
  const {fk,maximum}=boundedScope(child,root,c.reference);
  if(maximum>50)fail("relation or cardinality");
  const paths=c.fields.map(n=>childPath(ir,child,root,n,fk.name));
  if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("duplicate wire key");
+ // The order field is a required own field of the child; it need not be projected.
  const order=child.fields.find(f=>f.name===c.order.field);
- if(!order.required||order.nullable)fail("shape or ordering");
+ if(!order||!leaf(order)||!order.required||order.nullable)fail("shape or ordering");
  assertNeutralScope(ir,[root,child,...paths.filter(x=>x.target).map(x=>x.target)]);
  if(ir.operations.some(o=>o.entity===child.name&&o.responseMapping?.collection!==undefined))fail("child read authority");
  // The child grant (and each referenced target's) is derived from real reads.
