@@ -36,15 +36,15 @@ namespace VersionedSchedule {
  @versionedBy("scheduleCode") @entity model Meeting { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Schedule","restrict") @minLength(1) @maxLength(30) scheduleCode:string; @minLength(1) @maxLength(7) day:string; @minValue(0) @maxValue(1439) startMinute:int32; }
  model MeetingInput { @minLength(1) @maxLength(30) code:string; @minLength(1) @maxLength(30) scheduleCode:string; @minLength(1) @maxLength(7) day:string; @minValue(0) @maxValue(1439) startMinute:int32; }
  model MeetingPage {items:Meeting[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
- model StartChange { @minValue(0) @maxValue(1439) startMinute:int32; }
+ model DayChange { @minLength(1) @maxLength(7) day:string; }
  @route("/api/meetings") @post @behavior("create","Meeting") @capability("schedules.write")
  op createMeeting(@header("If-Match") ifMatch:string,@body input:MeetingInput):{@statusCode _:201;@body result:Meeting;}|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/meetings/{code}") @get @behavior("get","Meeting") @capability("schedules.read")
  op getMeeting(@path code:string):Meeting|Missing|Unauthorized|Forbidden;
  @route("/api/meetings") @get @behavior("listPage","Meeting") @capability("schedules.read")
  op listMeeting(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):MeetingPage|Invalid|Unauthorized|Forbidden;
- @route("/api/meetings/{code}/start") @patch @behavior("patchFields","Meeting","startMinute","startMinute") @capability("schedules.write")
- op moveMeeting(@path code:string,@header("If-Match") ifMatch:string,@body input:StartChange):Meeting|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
+ @route("/api/meetings/{code}/day") @patch @behavior("patchFields","Meeting","day","day") @capability("schedules.write")
+ op moveMeeting(@path code:string,@header("If-Match") ifMatch:string,@body input:DayChange):Meeting|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/meetings/{code}") @delete @behavior("delete","Meeting") @capability("schedules.write")
  op deleteMeeting(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 

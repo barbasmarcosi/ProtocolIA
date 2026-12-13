@@ -36,15 +36,15 @@ namespace VersionedPurchaseDraft {
  @versionedBy("draftCode") @entity model DraftLine { @publicIdentity @unique @minLength(1) @maxLength(30) code:string; @reference("Draft","restrict") @minLength(1) @maxLength(30) draftCode:string; @minLength(1) @maxLength(30) item:string; @minValue(1) @maxValue(1000) units:int32; }
  model DraftLineInput { @minLength(1) @maxLength(30) code:string; @minLength(1) @maxLength(30) draftCode:string; @minLength(1) @maxLength(30) item:string; @minValue(1) @maxValue(1000) units:int32; }
  model DraftLinePage {items:DraftLine[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
- model UnitsChange { @minValue(1) @maxValue(1000) units:int32; }
+ model ItemChange { @minLength(1) @maxLength(30) item:string; }
  @route("/api/draft-lines") @post @behavior("create","DraftLine") @capability("drafts.write")
  op createDraftLine(@header("If-Match") ifMatch:string,@body input:DraftLineInput):{@statusCode _:201;@body result:DraftLine;}|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/draft-lines/{code}") @get @behavior("get","DraftLine") @capability("drafts.read")
  op getDraftLine(@path code:string):DraftLine|Missing|Unauthorized|Forbidden;
  @route("/api/draft-lines") @get @behavior("listPage","DraftLine") @capability("drafts.read")
  op listDraftLine(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):DraftLinePage|Invalid|Unauthorized|Forbidden;
- @route("/api/draft-lines/{code}/units") @patch @behavior("patchFields","DraftLine","units","units") @capability("drafts.write")
- op changeUnits(@path code:string,@header("If-Match") ifMatch:string,@body input:UnitsChange):DraftLine|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
+ @route("/api/draft-lines/{code}/item") @patch @behavior("patchFields","DraftLine","item","item") @capability("drafts.write")
+ op changeItem(@path code:string,@header("If-Match") ifMatch:string,@body input:ItemChange):DraftLine|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
  @route("/api/draft-lines/{code}") @delete @behavior("delete","DraftLine") @capability("drafts.write")
  op deleteDraftLine(@path code:string,@header("If-Match") ifMatch:string):{@statusCode _:204;}|Missing|Invalid|Conflict|Unauthorized|Forbidden|Stale|RevisionRequired;
 
