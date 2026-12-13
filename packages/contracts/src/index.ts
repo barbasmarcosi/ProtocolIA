@@ -24,6 +24,7 @@ export const $lib = createTypeSpecLibrary({
     account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
+    respondWith: {description:"Answer with a named GET of the same key (S25)"},
     requestEnvelope: {description:"Request body wrapped in one named property"},
     responseEnvelope: {description:"Response body wrapped in one named property"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
@@ -231,6 +232,9 @@ function password(context: DecoratorContext, target: ModelProperty): void {
 }
 function issueToken(context: DecoratorContext, target: Operation, field: string): void {
   context.program.stateMap($lib.stateKeys.issueToken).set(target,{field});
+}
+function respondWith(context: DecoratorContext, target: Operation, operation: string): void {
+  context.program.stateMap($lib.stateKeys.respondWith).set(target,{operation});
 }
 function requestEnvelope(context: DecoratorContext, target: Operation, name: string): void {
   context.program.stateMap($lib.stateKeys.requestEnvelope).set(target,{name});
@@ -505,6 +509,7 @@ export const $decorators = {
     account,
     password,
     issueToken,
+    respondWith,
     requestEnvelope,
     responseEnvelope,
     selectOne,

@@ -84,11 +84,13 @@ export interface IrOperation {
   password?: string;
   /** S26: response field carrying a newly issued account token. */
   issueToken?: string;
+  /** S25: answer with this GET operation of the same key. */
+  respondWith?: string;
   /** Request/response body wrapped in one named property. */
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "login" | "currentAccount" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "relate" | "unrelate" | "login" | "currentAccount" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};

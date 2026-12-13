@@ -18,6 +18,9 @@ namespace ProtocolIA.Domain {
   extern dec password(target: ModelProperty);
   // S26: the operation's response carries a newly issued account token in `field`.
   extern dec issueToken(target: Operation, field: valueof string);
+  // S25: after the operation, answer with the named GET of the same key
+  // (for relate/unrelate: the related row as the signed-in subject sees it).
+  extern dec respondWith(target: Operation, operation: valueof string);
   // S26/S27: request or response body wrapped in one named property ({"user":{...}}).
   extern dec requestEnvelope(target: Operation, name: valueof string);
   extern dec responseEnvelope(target: Operation, name: valueof string);

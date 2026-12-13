@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1717,6 +1717,25 @@ class RuntimeService{
     }
     return this.row(e,String(input[e.publicIdentity]),actor,tenant);
   }
+  // S25: idempotently relate or unrelate the signed-in subject to the row
+  // named by the key, then answer with that row as the declared GET shows it.
+  private async relation(e:Entity,op:Operation,key:string,subject:string):Promise<unknown>{
+    const owner=e.fields.find(f=>f.ownerManaged),field=e.fields.find(f=>f.name===op.field);
+    const respond=spec.operations.find(x=>x.name===op.respondWith&&x.kind==="get");
+    const target=respond?this.entities.get(respond.entity):undefined;
+    if(!owner||!field||!subject||!respond||!target)throw new Problem(403,"Invalid relation");
+    if(typeof key!=="string"||!key||[...key].length>255||key.includes("\u0000"))throw new Problem(404,"Not found");
+    if(op.kind==="relate"){
+      // One junction row per (subject, row): its identity derives from the pair.
+      const id=createHash("sha256").update(subject+"\u0000"+key).digest("hex").slice(0,40);
+      try{
+        await this.sqlPool().query("INSERT INTO "+e.table+" ("+e.identityColumn+","+owner.column+","+field.column+
+          ") VALUES ($1,$2,$3) ON CONFLICT DO NOTHING",[id,subject,key]);
+      }catch(error){if((error as {code?:string}).code==="23503")throw new Problem(404,"Not found");throw error;}
+    }else await this.sqlPool().query("DELETE FROM "+e.table+" WHERE "+owner.column+"=$1 AND "+field.column+"=$2",[subject,key]);
+    const payload=this.readResponse(respond,await this.row(target,key,subject));
+    return respond.responseEnvelope?{[respond.responseEnvelope]:payload}:payload;
+  }
   private async patchTogether(e:Entity,op:Operation,key:string,body:unknown,
     subject?:string):Promise<Record<string,unknown>>{
     const keys=op.input?.split(",")??[];
@@ -2610,6 +2629,11 @@ class RuntimeService{
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer);break;
+        case "relate":case "unrelate":{
+          // The path's only key names the related row, not the junction.
+          const out=await this.relation(entity,op,String(Object.values(req.params??{})[0]??""),session.username);
+          res.setHeader("Cache-Control","no-store");res.status(200).json(out);return;
+        }
         case "currentAccount":
           if(!spec.account||entity.name!==spec.account.entity)throw new Problem(403,"Invalid account operation");
           data=await this.row(entity,session.username);break;

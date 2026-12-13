@@ -92,6 +92,17 @@ try{
   await call('PATCH','/api/articles/a1/title',404,{title:'Hijacked'},bob.token);
   assert.equal((await call('GET','/api/articles/a1',200)).title,'Hello');
   assert.equal((await call('PATCH','/api/articles/a1/title',200,{title:'Hello again'},signed.token)).title,'Hello again');
+  // Favorites: idempotent relate/unrelate answering with the article.
+  assert.equal((await call('POST','/api/articles/a1/favorite',200,undefined,signed.token)).slug,'a1');
+  assert.equal((await call('POST','/api/articles/a1/favorite',200,undefined,signed.token)).slug,'a1');
+  assert.equal((await call('GET','/api/favorites',200,undefined,signed.token)).total,1);
+  assert.equal((await call('GET','/api/favorites',200,undefined,bob.token)).total,0);
+  await call('POST','/api/articles/missing/favorite',404,undefined,signed.token);
+  await call('POST','/api/articles/a1/favorite',401);
+  await call('DELETE','/api/articles/a1',409,undefined,signed.token);          // still favorited: restrict
+  assert.equal((await call('DELETE','/api/articles/a1/favorite',200,undefined,signed.token)).slug,'a1');
+  await call('DELETE','/api/articles/a1/favorite',200,undefined,signed.token);
+  assert.equal((await call('GET','/api/favorites',200,undefined,signed.token)).total,0);
   await call('DELETE','/api/articles/a1',404,undefined,bob.token);
   await call('DELETE','/api/articles/a1',204,undefined,signed.token);
   await call('GET','/api/articles/a1',404);

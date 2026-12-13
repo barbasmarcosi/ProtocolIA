@@ -580,6 +580,9 @@ public class DomainRuntime {
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
       case "create" -> result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
       case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
+      case "relate", "unrelate" -> {
+        return ResponseEntity.ok().header("Cache-Control","no-store").body(relation(matched,publicKey,user.getName()));
+      }
       case "currentAccount" -> {
         if (Manifest.ACCOUNT == null || !entity.name().equals(Manifest.ACCOUNT.entity())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         result = row(entity, user.getName());
@@ -696,6 +699,32 @@ public class DomainRuntime {
     var copy=new LinkedHashMap<String,Object>(record);
     if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
     return copy;
+  }
+  /** S25: idempotently relate or unrelate the signed-in subject to the row named by the key. */
+  private Object relation(Manifest.Op op, String key, String subject){
+    var r=Manifest.RELATIONS.get(op.name());
+    var respond=r==null?null:Manifest.OPS.stream().filter(x->x.name().equals(r.respondWith())&&x.kind().equals("get")).findFirst().orElse(null);
+    var target=respond==null?null:Manifest.ENTITIES.stream().filter(e->e.name().equals(respond.entity())).findFirst().orElse(null);
+    if(r==null||respond==null||target==null||subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(key==null||key.isEmpty()||key.codePointCount(0,key.length())>255||key.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    var args=new MapSqlParameterSource("owner",subject).addValue("key",key);
+    if(op.kind().equals("relate")){
+      // One junction row per (subject, row): its identity derives from the pair.
+      String id;
+      try{
+        byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest((subject+"\u0000"+key).getBytes(StandardCharsets.UTF_8));
+        id=java.util.HexFormat.of().formatHex(digest).substring(0,40);
+      }catch(java.security.NoSuchAlgorithmException e){throw new IllegalStateException(e);}
+      try{
+        jdbc.update("INSERT INTO "+r.table()+" ("+r.identityColumn()+","+r.ownerColumn()+","+r.fieldColumn()+") VALUES (:id,:owner,:key) ON CONFLICT DO NOTHING",args.addValue("id",id));
+      }catch(DataIntegrityViolationException ex){
+        if(constraintSqlState(ex,"23503"))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        throw ex;
+      }
+    }else jdbc.update("DELETE FROM "+r.table()+" WHERE "+r.ownerColumn()+"=:owner AND "+r.fieldColumn()+"=:key",args);
+    Object payload=readResponse(respond,row(target,key,subject));
+    var envelope=Manifest.ACCOUNT_OPS.get(respond.name());
+    return wrapEnvelope(envelope,payload);
   }
   /** S26: sign in with the login field and the password. */
   private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){

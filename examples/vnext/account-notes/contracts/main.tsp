@@ -14,7 +14,7 @@ namespace AccountNotes {
  @error model Unauthorized {@statusCode _:401;message:string;}
  @error model Forbidden {@statusCode _:403;message:string;}
 
- @entity @account("email","members.read,notes.read,notes.write,articles.write,articles.title.write","Token")
+ @entity @account("email","members.read,notes.read,notes.write,articles.write,articles.title.write,favorites.read,favorites.write","Token")
  model Member { @publicIdentity @unique @minLength(1) @maxLength(40) username:string; @unique @minLength(3) @maxLength(120) email:string; @maxLength(500) bio?:string; }
  model Registration { @minLength(1) @maxLength(40) username:string; @minLength(3) @maxLength(120) email:string; @password password:string; @maxLength(500) bio?:string; }
  model Credentials { @minLength(3) @maxLength(120) email:string; @password password:string; }
@@ -55,5 +55,16 @@ namespace AccountNotes {
  op retitle(@path slug:string,@body input:TitleInput):Article|Invalid|Missing|Unauthorized|Forbidden;
  @route("/api/articles/{slug}") @delete @behavior("delete","Article") @capability("articles.write")
  op deleteArticle(@path slug:string):{@statusCode _:204;}|Missing|Conflict|Unauthorized|Forbidden;
+ // Favorites (S25): a member relates to an article; one junction row per pair.
+ @entity @uniqueTogether("member,article") model Favorite { @publicIdentity @unique @minLength(1) @maxLength(64) code:string; @ownerIdentity @minLength(1) @maxLength(128) member:string; @reference("Article","restrict") @minLength(1) @maxLength(60) article:string; }
+ model FavoritePage {items:Favorite[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
+ @route("/api/favorites/{code}") @get @behavior("get","Favorite") @capability("favorites.read")
+ op getFavorite(@path code:string):Favorite|Missing|Unauthorized|Forbidden;
+ @route("/api/favorites") @get @behavior("listPage","Favorite") @capability("favorites.read")
+ op listFavorites(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):FavoritePage|Invalid|Unauthorized|Forbidden;
+ @route("/api/articles/{slug}/favorite") @post @behavior("relate","Favorite") @respondWith("getArticle") @capability("favorites.write")
+ op favorite(@path slug:string):Article|Missing|Unauthorized|Forbidden;
+ @route("/api/articles/{slug}/favorite") @delete @behavior("unrelate","Favorite") @respondWith("getArticle") @capability("favorites.write")
+ op unfavorite(@path slug:string):Article|Missing|Unauthorized|Forbidden;
  @route("/health") @get @behavior("health","Note") @capability("public") op health():Health;
 }

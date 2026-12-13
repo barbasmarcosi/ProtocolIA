@@ -45,7 +45,10 @@ export function assertPublicReadProfile(ir,api){
   const e=ir.entities.find(e=>e.name===op.entity);
   if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
-  if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))fail('referenced public entity');
+  // A relation junction (S25) may point at a public row: it only records the
+  // subject's own relation and is read under its own private grant.
+  const relationField=(x,f)=>ir.operations.some(o=>o.entity===x.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
+  if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name)&&!relationField(x,f))))fail('referenced public entity');
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||
      related.filter(x=>x.behavior.kind==='listPage'&&x.capability==='public').length!==1||
