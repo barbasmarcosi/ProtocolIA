@@ -8,7 +8,11 @@ const fail=reason=>{throw Error("Unsupported protected collection: "+reason);};
 const exact=(v,keys)=>v&&Object.getPrototypeOf(v)===Object.prototype&&Object.keys(v).sort().join(",")===keys;
 const ident=v=>{if(!safe(v))fail("identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
 const jsonKey=v=>{if(!safe(v))fail("wire key");return "'"+v+"'";};
-const object=(fields,alias)=>"jsonb_build_object("+fields.flatMap(n=>[jsonKey(n),alias+"."+ident(n)]).join(",")+")";
+// Wire form of a scalar column: decimals as exact text, timestamps in the
+// engine's canonical UTC form, everything else as stored.
+const wire=(f,column)=>f?.type==="decimal"?"("+column+")::text":
+ f?.type==="utcDateTime"?"to_char("+column+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":column;
+const object=(fields,alias,entity)=>"jsonb_build_object("+fields.flatMap(n=>[jsonKey(n),wire(entity?.fields.find(f=>f.name===n),alias+"."+ident(n))]).join(",")+")";
 // Field metadata that never changes who may see a row. Unknown keys fail
 // closed so a future visibility policy cannot be bypassed by a collection.
 const NEUTRAL_FIELD_KEYS=new Set(["name","type","required","nullable","unique","min","max","decimal","minLength","maxLength","pattern","choices",
@@ -20,11 +24,11 @@ const neutral=e=>e&&Object.keys(e).every(k=>NEUTRAL_ENTITY_KEYS.has(k))&&Array.i
 const identity=e=>e.fields.find(f=>f.name===e.publicIdentity&&f.type==="string"&&f.required&&!f.nullable&&f.unique===true&&!f.reference);
 // Projected values are plain required scalars; references, decimals, dates and
 // optional values belong to later projection profiles.
-const plain=f=>f&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+const plain=f=>f&&(["string","int32","utcDateTime"].includes(f.type)||f.type==="decimal"&&Number.isInteger(f.decimal?.scale))&&f.required&&!f.nullable&&!f.reference&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 // Nested leaves may be optional (JSON null) but never computed. A child's own
 // reference value is a column its direct GET already returns under the same grant.
 // Decimals are exact strings with the column's scale (never JSON numbers).
-const leaf=f=>f&&(["string","int32"].includes(f.type)||f.type==="decimal"&&Number.isInteger(f.decimal?.scale))&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
+const leaf=f=>f&&(["string","int32","utcDateTime"].includes(f.type)||f.type==="decimal"&&Number.isInteger(f.decimal?.scale))&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
 const ROW_READS=new Set(["get","listPage","queryPage","selectOne","view"]);
@@ -63,7 +67,7 @@ export function directReadGrant(ir,e,label){
 export function rootProjection(ir,op,extraKeys){
  const m=op.responseMapping,root=ir.entities.find(e=>e.name===op.entity);
  if(!m||!exact(m,["envelope","fields",...extraKeys].sort().join(","))||!safe(m.envelope)||!root||!identity(root)||!projected(root,m.fields,32))fail("root projection");
- return {root,envelope:m.envelope,expression:object(m.fields,"s")};
+ return {root,envelope:m.envelope,expression:object(m.fields,"s",root)};
 }
 // A child field path: "field" on the child, or "ref.field" through one
 // required forward reference of the child (never back to the root). The wire
@@ -71,7 +75,7 @@ export function rootProjection(ir,op,extraKeys){
 function childPath(ir,child,root,path,via,alias="t"){
  const parts=typeof path==="string"?path.split("."):[];
  if(parts.length<1||parts.length>2||!parts.every(safe))fail("field path "+path);
- const text=(f,e)=>f.type==="decimal"?"("+e+")::text":e;
+ const text=(f,e)=>wire(f,e);
  if(parts.length===1){const f=child.fields.find(x=>x.name===parts[0]);if(!leaf(f))fail("field "+path);return {key:parts[0],field:f,expression:text(f,alias+"."+ident(f.name)),column:alias+"."+ident(f.name)};}
  const ref=child.fields.find(x=>x.name===parts[0]&&x.reference),target=ir.entities.find(e=>e.name===ref?.reference?.target);
  if(!ref||ref.name===via||!target||target===root||!ref.required||ref.nullable||ref.reference.onDelete!=="restrict"||!identity(target))fail("reference path "+path);

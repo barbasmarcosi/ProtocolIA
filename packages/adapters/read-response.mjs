@@ -31,6 +31,20 @@ function decimalScalar(api,s){
  const v=resolve(api,s);
  if(v?.type!=="string"||Object.keys(v).some(k=>!["type","format","description","title","examples","example"].includes(k))||(v.format!==undefined&&v.format!=="decimal"))fail("decimal wire shape");
 }
+// Wire form of one projected leaf, by field type and optionality.
+function leafWire(api,s,f){
+ if(!f)fail("projected leaf");
+ const optional=!f.required||f.nullable;
+ if(f.type==="utcDateTime"){
+  const v=resolve(api,s),meta=["description","title","examples","example"];
+  const ok=x=>x?.type==="string"&&x.format==="date-time"&&Object.keys(x).every(k=>["type","format",...meta].includes(k));
+  if(ok(v)&&!optional)return;
+  if(optional&&Array.isArray(v?.anyOf)&&v.anyOf.length===2&&v.anyOf.some(x=>resolve(api,x)?.type==="null")&&v.anyOf.some(x=>ok(resolve(api,x))))return;
+  fail("timestamp wire shape");
+ }
+ if(f.type==="decimal"){if(optional)nullableScalar(api,s,"string");else decimalScalar(api,s);return;}
+ if(optional)nullableScalar(api,s,f.type==="int32"?"integer":"string");else scalar(api,s,f.type==="int32"?"integer":"string");
+}
 // Leaf field of an aggregate or collection path ("field" or "ref.field").
 function pathField(ir,child,path){
  const [a,b]=String(path).split(".");
@@ -508,7 +522,11 @@ export function assertReadResponseMappings(ir,api){
   const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
-  for(const n of m.fields)assertProjectedScalar(api,fields[n],e.fields.find(f=>f.name===n));
+  for(const n of m.fields){
+   const f=e.fields.find(x=>x.name===n);
+   // Protected projections use the typed leaf rules; public ones keep theirs.
+   if(guarded)leafWire(api,fields[n],f);else assertProjectedScalar(api,fields[n],f);
+  }
   if(m.related){
    const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
    const nested=shape(api,fields[m.related.name],[...m.related.fields,...(m.related.principalField?[m.related.principalField]:[])]);
@@ -531,15 +549,14 @@ export function assertReadResponseMappings(ir,api){
    const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name)]);
    for(const [k,f] of leaves){
     if(!f)fail("nested path");
-    if(f.type==="decimal"&&f.required&&!f.nullable)decimalScalar(api,object[k]);
-    else if(f.required&&!f.nullable)scalar(api,object[k],f.type==="int32"?"integer":"string");else nullableScalar(api,object[k],f.type==="int32"?"integer":"string");
+    leafWire(api,object[k],f);
    }
    for(const c of n.collections??[]){
     const arr=resolve(api,object[c.name]),inner=ir.entities.find(x=>x.name===c.child);
     if(arr?.type!=="array"||(c.mode!=="all"?arr.maxItems!==inner.maxCardinality?.maximum:own(arr,"maxItems")))fail("nested collection wire shape");
     const items=c.fields.map(path=>[path.split(".").at(-1),pathField(ir,inner,path)]);
     const item=shape(api,arr.items,items.map(([k])=>k));
-    for(const [k,f] of items){if(!f)fail("nested collection path");if(f.type==="decimal")decimalScalar(api,item[k]);else scalar(api,item[k],f.type==="int32"?"integer":"string");}
+    for(const [k,f] of items)leafWire(api,item[k],f);
    }
   }
   // Protected collections: bounded by the child's maximum, or explicitly unbounded.
@@ -552,8 +569,7 @@ export function assertReadResponseMappings(ir,api){
    const item=shape(api,arr.items,leaves.map(([k])=>k));
    for(const [k,f] of leaves){
     if(!f)fail("collection path");
-    if(f.type==="decimal"&&f.required&&!f.nullable)decimalScalar(api,item[k]);
-    else if(f.required&&!f.nullable)scalar(api,item[k],f.type==="int32"?"integer":"string");else nullableScalar(api,item[k],f.type==="int32"?"integer":"string");
+    leafWire(api,item[k],f);
    }
   }
   for(const a of m.aggregates??[]){

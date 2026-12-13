@@ -535,12 +535,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta||nestedMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
     const nestedCollectionMetas:Record<string,unknown>[]=[];
+    const protectedProjection=cap.name!=="public"&&(kind==="selectOne"||kind==="view"||!!aggregateMeta||!!nestedMeta||
+      (Array.isArray(collectionMeta)?collectionMeta:collectionMeta?[collectionMeta]:[]).some((c:Record<string,unknown>)=>c.orderField!==undefined));
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
       if(!["get","listPage","selectOne","view"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
-         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))||
+         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public"||
+           // Protected projections planned by the S21–S23 profile also publish exact timestamps and decimals.
+           protectedProjection&&!f.nullable&&(f.type==="utcDateTime"||f.type==="decimal"))))||
          (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
       }
