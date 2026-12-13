@@ -625,16 +625,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
         return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
           !metadata(p,"queryFilter",prop);
       });
-      if(diagnostics.length||!meta||!responseMapping||responseMapping.count!==undefined||cap.name==="public"||
-         Object.keys(behavior).some(k=>!["kind","entity"].includes(k))||metadata(p,"transition",op)||metadata(p,"queryOrder",op)||
-         http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{")||
-         criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n))||bound.some(ok=>!ok)||
-         op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query")||
-         !comparable(order)||!["string","int32","utcDateTime"].includes(order!.type)||order!.name===entity.publicIdentity||
-         !["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position))||
-         ![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x))){
-        reject("invalid-select-one",op.name+" requires a protected GET with 1–4 required query criteria on root fields, a declared order, a position and @readResponse",op);continue;
-      }
+      const problems:[boolean,string][]=[
+        [diagnostics.length>0||http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{"),"a GET without body or path parameters"],
+        [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
+        [cap.name==="public","a protected capability"],
+        [Object.keys(behavior).some(k=>!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
+        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
+        [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
+        [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
+        [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type)||order!.name===entity.publicIdentity,"a required string/int32/utcDateTime order field other than the identity"],
+        [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
+        [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
+      const problem=problems.find(([bad])=>bad);
+      if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,
         behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only"}},
         capability:cap.name,responseMapping,statuses});continue;
