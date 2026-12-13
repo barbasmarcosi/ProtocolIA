@@ -39,6 +39,17 @@ namespace SelectedCustomerOrders {
  @route("/api/customer-selection") @get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
  @readResponse("customer","code,first,last") @capability("customers.read")
  op selectCustomer(@query @minLength(1) @maxLength(20) districtCode:string,@query @minLength(1) @maxLength(16) last:string):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
+ // The same selection as a read-only POST whose JSON body holds the criteria,
+ // as source protocols such as TPC-C order-status define it (S22b).
+ model CustomerCriteria { @minLength(1) @maxLength(20) districtCode:string; @minLength(1) @maxLength(16) last:string; }
+ @route("/api/customer-lookup") @post @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last") @capability("customers.read")
+ op lookupCustomer(@body input:CustomerCriteria):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
+ // A criterion through the customer's district reference, with its own name.
+ model DistrictNameCriteria { @minLength(1) @maxLength(40) districtName:string; @minLength(1) @maxLength(16) last:string; }
+ @route("/api/customer-by-district-name") @post @behavior("selectOne","Customer") @selectOne("districtName=districtCode.name,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last") @capability("customers.read")
+ op lookupByDistrictName(@body input:DistrictNameCriteria):CustomerSelectionResponse|Missing|Invalid|Unauthorized|Forbidden;
  // Exactly one customer by full name, otherwise 409 without disclosing any.
  @route("/api/customer-by-name") @get @behavior("selectOne","Customer") @selectOne("districtCode,last,first","code","asc","only")
  @readResponse("customer","code,first,last") @capability("customers.read")
@@ -71,6 +82,20 @@ namespace SelectedCustomerOrders {
  @route("/api/latest-order") @get @behavior("selectOne","OrderRecord") @selectOne("customerCode","number","desc","first")
  @readResponse("order","code,number") @readCollection("lines","OrderLine","orderCode","code,lineNumber,item","lineNumber","asc") @capability("orders.read")
  op latestOrder(@query @minLength(1) @maxLength(20) customerCode:string):LatestOrderResponse|Missing|Invalid|Unauthorized|Forbidden;
+
+ // S22b order status (TPC-C 2.6 shape, synthetic data): the lower-median
+ // customer, that customer's latest order (or null) and its lines, in one snapshot.
+ model StatusLine { lineNumber:int32; item:string; }
+ model StatusOrder { code:string; number:int32; @maxItems(15) lines:StatusLine[]; lineCount:int32; }
+ model StatusCustomer { code:string; first:string; last:string; order:StatusOrder|null; }
+ model OrderStatusResponse { customer:StatusCustomer; }
+ @route("/api/order-status") @post @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")
+ @readResponse("customer","code,first,last")
+ @readNested("order","OrderRecord","customerCode","code,number","number","desc","first")
+ @readCollection("order.lines","OrderLine","orderCode","lineNumber,item","lineNumber","asc")
+ @readAggregate("order.lineCount","count","OrderLine","orderCode")
+ @capability("customers.read")
+ op orderStatus(@body input:CustomerCriteria):OrderStatusResponse|Missing|Invalid|Unauthorized|Forbidden;
 
  @route("/health") @get @behavior("health","District") @capability("public") op health():Health;
 }

@@ -236,7 +236,9 @@ export function generate(ir,spec,out){
     }
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const b=op.behavior,kind=b?.kind;
-      if(!methods[kind]||op.method!==methods[kind]||!op.statuses?.includes(ok[kind]))
+      // A selection may read its criteria from the body of a read-only POST.
+      const method=kind==="selectOne"&&b.select?.source==="body"?"POST":methods[kind];
+      if(!methods[kind]||op.method!==method||!op.statuses?.includes(ok[kind]))
         throw Error("Verb/status mismatch "+op.name);
       if(kind==="patchTogether")assertPatchTogether(e,op);
       if(kind==="patchFields"&&e.uniqueTogether?.includes(b.field)){
@@ -469,7 +471,7 @@ export function generate(ir,spec,out){
       if(kind==="selectOne"){
         const plan=selectedReads.get(op.name);
         if(!plan)throw Error("Missing selected read plan "+op.name);
-        item.selectedRead={sql:plan.nest,parameters:plan.parameters,position:plan.position,requiredReads:plan.requiredReads};
+        item.selectedRead={sql:plan.nest,parameters:plan.parameters,position:plan.position,source:plan.source,requiredReads:plan.requiredReads};
       }
       if(kind==="groupedStockPage")item.groupedStock=groupedStock.get(op.name);
       if(kind==="completedOrderDurationPage")item.durationReport=durationReports.get(op.name);

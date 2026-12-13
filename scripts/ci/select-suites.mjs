@@ -62,7 +62,7 @@ export function select(paths,{full=false}={}){
     mark('semantic');mark('security','full');continue;
   }
   // S23b protected views: several and unbounded collections on both targets.
-  if(/^examples\/vnext\/(wolf-final-view|view-playlist)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'){
+  if(/^examples\/vnext\/(wolf-final-view|view-playlist|view-expense-report)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'||p==='tests/vnext/decimal-body-selection.test.mjs'){
     mark('semantic');mark('security','full');continue;
   }
   // S25 document reset: atomic set effects on both targets.

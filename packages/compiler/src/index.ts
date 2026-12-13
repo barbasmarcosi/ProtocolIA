@@ -531,14 +531,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
     const aggregateMeta=metadata(p,"readAggregate",op) as unknown as {name:string;function:string;child:string;reference:string;field?:string}[]|undefined;
-    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
+    const nestedMeta=metadata(p,"readNested",op) as unknown as Record<string,string>[]|undefined;
+    if((relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta||nestedMeta)&&!readMeta){reject("orphan-read-related",op.name+" @readRelated requires @readResponse",op);continue;}
     let responseMapping:IrOperation["responseMapping"];
+    const nestedCollectionMetas:Record<string,unknown>[]=[];
+    const protectedProjection=cap.name!=="public"&&(kind==="selectOne"||kind==="view"||!!aggregateMeta||!!nestedMeta||
+      (Array.isArray(collectionMeta)?collectionMeta:collectionMeta?[collectionMeta]:[]).some((c:Record<string,unknown>)=>c.orderField!==undefined));
     if(readMeta){
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
       if(!["get","listPage","selectOne","view"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
-         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))||
+         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public"||
+           // Protected projections planned by the S21–S23 profile also publish exact timestamps and decimals.
+           protectedProjection&&!f.nullable&&(f.type==="utcDateTime"||f.type==="decimal"))))||
          (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
       }
@@ -559,7 +565,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(collectionMeta){
         // Public projections keep one unordered S13 collection; protected
         // projections may declare several ordered ones (S21/S23b).
-        const metas=(Array.isArray(collectionMeta)?collectionMeta:[collectionMeta]) as Record<string,unknown>[];
+        // "<nested>.<collection>" names belong to a nested selected row (see below).
+        const allMetas=(Array.isArray(collectionMeta)?collectionMeta:[collectionMeta]) as Record<string,unknown>[];
+        const metas=allMetas.filter(x=>!String(x.name).includes("."));
+        nestedCollectionMetas.push(...allMetas.filter(x=>String(x.name).includes(".")));
         const protectedList:NonNullable<NonNullable<IrOperation["responseMapping"]>["collections"]>=[];
         let invalid=false;
         for(const meta of metas){
@@ -581,13 +590,43 @@ export function compileDomain(p: Program): IrDocument | undefined {
           if(protectedRead)protectedList.push({name:name as string,child:child as string,reference:reference as string,fields:selected,order:{field:orderField as string,direction:direction as "asc"|"desc"},...(unbounded?{mode:"all" as const}:{})});
           else responseMapping.collection={name:name as string,child:child as string,reference:reference as string,fields:selected};
         }
-        if(invalid||new Set(protectedList.map(c=>c.name)).size!==protectedList.length||protectedList.length>4){
+        if(invalid||(metas.length===0&&!nestedMeta)||new Set(protectedList.map(c=>c.name)).size!==protectedList.length||protectedList.length>4){
           reject("invalid-read-collection",op.name+" needs bounded (or explicitly unbounded protected) reverse FK collections with declared child fields",op);continue;
         }
         if(protectedList.length)responseMapping.collections=protectedList.sort((a,b)=>a.name<b.name?-1:a.name>b.name?1:0);
       }
-      if(aggregateMeta){
-        const list=Array.isArray(aggregateMeta)?aggregateMeta:[];
+      // "<nested>.<aggregate>" names belong to a nested selected row.
+      const nestedAggregateMetas=(Array.isArray(aggregateMeta)?aggregateMeta:[]).filter(x=>String(x?.name).includes("."));
+      if(nestedMeta||nestedCollectionMetas.length||nestedAggregateMetas.length){
+        // Shape only; relations, visibility and grants are checked by the adapter.
+        const list=Array.isArray(nestedMeta)?nestedMeta:[];
+        const okName=(v:unknown)=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
+        const nested=list.map(x=>({name:x.name,child:x.child,reference:x.reference,fields:String(x.fields).split(","),
+          order:{field:x.orderField,direction:x.direction as "asc"|"desc"},position:x.position as "first"|"last",
+          collections:[] as NonNullable<NonNullable<IrOperation["responseMapping"]>["collections"]>}));
+        let bad=cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>4||new Set(list.map(x=>x.name)).size!==list.length||
+          list.some(x=>![x.name,x.child,x.reference,x.orderField].every(okName)||!["asc","desc"].includes(x.direction)||!["first","last"].includes(x.position)||
+            String(x.fields).split(",").some(f=>{const parts=f.split(".");return parts.length>2||!parts.every(okName);}));
+        for(const c of nestedCollectionMetas){
+          const [owner,name]=String(c.name).split(".");
+          const host=nested.find(x=>x.name===owner);
+          if(!host||!okName(name)||![c.child,c.reference,c.orderField].every(okName)||!["asc","desc"].includes(String(c.direction))||(c.mode!==undefined&&c.mode!=="all")){bad=true;break;}
+          host.collections.push({name,child:String(c.child),reference:String(c.reference),fields:String(c.fields).split(","),order:{field:String(c.orderField),direction:c.direction as "asc"|"desc"},...(c.mode==="all"?{mode:"all" as const}:{})});
+        }
+        const nestedAggregates=new Map<string,{name:string;function:"count"|"countDistinct"|"sum"|"sumDistinct";child:string;reference:string;field?:string}[]>();
+        for(const a of nestedAggregateMetas){
+          const [owner,name]=String(a.name).split(".");
+          if(!nested.some(x=>x.name===owner)||!okName(name)||!["count","countDistinct","sum","sumDistinct"].includes(String(a.function))||![a.child,a.reference].every(okName)||
+             (a.field!==undefined&&(typeof a.field!=="string"||a.field.split(".").length>2||!a.field.split(".").every(okName)))){bad=true;break;}
+          nestedAggregates.set(owner,[...(nestedAggregates.get(owner)??[]),{name,function:a.function as "count"|"countDistinct"|"sum"|"sumDistinct",child:a.child,reference:a.reference,...(a.field!==undefined?{field:a.field}:{})}]);
+        }
+        if(bad){reject("invalid-read-nested",op.name+" requires protected nested rows with an order, a position first/last and named nested collections",op);continue;}
+        responseMapping.nested=nested.sort((a,b)=>a.name<b.name?-1:1).map(x=>({...x,collections:x.collections.sort((a,b)=>a.name<b.name?-1:1)}))
+          .map(({collections,...x})=>collections.length?{...x,collections}:x)
+          .map(x=>nestedAggregates.has(x.name)?{...x,aggregates:nestedAggregates.get(x.name)!.sort((a,b)=>a.name<b.name?-1:1)}:x);
+      }
+      if(aggregateMeta&&(Array.isArray(aggregateMeta)?aggregateMeta:[]).some(x=>!String(x?.name).includes("."))){
+        const list=(Array.isArray(aggregateMeta)?aggregateMeta:[]).filter(x=>!String(x?.name).includes("."));
         if(cap.name==="public"||!["get","selectOne","view"].includes(kind)||list.length<1||list.length>8||
            list.some(x=>!safe(x?.name)||!["count","countDistinct","sum","sumDistinct"].includes(String(x?.function))||!safe(x?.child)||!safe(x?.reference)||
              (x.field!==undefined&&(typeof x.field!=="string"||x.field.split(".").length>2||!x.field.split(".").every(safe))))||
@@ -669,7 +708,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
       if(diagnostics.length||http.verb!=="get"||http.parameters.body!==undefined||cap.name==="public"||!responseMapping||responseMapping.count!==undefined||
-         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined)||
+         (responseMapping.collections===undefined&&responseMapping.aggregates===undefined&&responseMapping.nested===undefined)||
          Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
          keys.length!==1||keys[0]!==entity.publicIdentity||op.parameters.properties.size!==1||
          ![200,400,401,403,404].every(x=>statuses.includes(x))){
@@ -681,31 +720,45 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const meta=metadata(p,"selectOne",op);
-      const criteria=typeof meta?.criteria==="string"?meta.criteria.split(","):[];
+      // "param=path" binds a parameter to a root field or to "ref.field"; a bare name is both.
+      const specs=(typeof meta?.criteria==="string"?meta.criteria.split(","):[]).map(item=>{const [param,path=param]=item.split("=");return {param,path};});
+      const criteria=specs.map(s=>s.param);
+      const columnFor=(path:string)=>{
+        const parts=path.split(".");
+        if(parts.length===1)return entity.fields.find(x=>x.name===parts[0]);
+        const ref=entity.fields.find(x=>x.name===parts[0]&&x.reference);
+        return parts.length===2&&ref?declared.get(ref.reference!.target)?.fields.find(x=>x.name===parts[1]):undefined;
+      };
       const order=entity.fields.find(x=>x.name===meta?.orderField);
       const direction=meta?.direction,position=meta?.position;
       const comparable=(x?:IrField)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&!x.assignedReviewer;
-      const bound=criteria.map(name=>{
-        const prop=op.parameters.properties.get(name),column=entity.fields.find(x=>x.name===name),t=prop?typeOfField(prop):null;
+      // Criteria come from required query parameters (GET) or from the
+      // properties of a single JSON body (read-only POST, as some source
+      // protocols define reads).
+      const post=http.verb==="post";
+      const bodyModel=post&&http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
+      const bound=specs.map(({param:name,path})=>{
+        const prop=post?bodyModel?.properties.get(name):op.parameters.properties.get(name),column=columnFor(path),t=prop?typeOfField(prop):null;
         return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
           !metadata(p,"queryFilter",prop);
       });
       const problems:[boolean,string][]=[
-        [diagnostics.length>0||http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{"),"a GET without body or path parameters"],
+        [diagnostics.length>0||http.path.includes("{")||(post?!bodyModel||bodyModel.properties.size!==criteria.length||http.parameters.parameters.length>0:http.verb!=="get"||http.parameters.body!==undefined),
+          "a GET with query criteria or a POST with a body of exactly the criteria, and no path parameters"],
         [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
         [cap.name==="public","a protected capability"],
         [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
-        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
-        [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
-        [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
+        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||specs.some(s=>![s.param,...s.path.split(".")].every(n=>/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n))),"1–4 distinct criteria"],
+        [bound.some(ok=>!ok),"each criterion a required parameter or body property typed like a required string/int32 root field"],
+        [post?op.parameters.properties.size!==1:op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
         [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
         [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
         [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
       const problem=problems.find(([bad])=>bad);
       if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
-      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,
-        behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only"}},
-        capability:cap.name,responseMapping,statuses});continue;
+      operations.push({name:op.name,entity:entity.name,method:post?"POST":"GET",path:http.path,
+        behavior:{kind:"selectOne",select:{criteria:specs.map(s=>({parameter:s.param,field:s.path})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only",...(post?{source:"body" as const}:{})}},
+        capability:cap.name,responseMapping,statuses,...(post&&bodyModel?{request:bodyModel.name}:{})});continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.

@@ -26,6 +26,31 @@ function scalar(api,s,type){
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
 }
+// An exact decimal travels as a string (TypeSpec may tag it format "decimal").
+function decimalScalar(api,s){
+ const v=resolve(api,s);
+ if(v?.type!=="string"||Object.keys(v).some(k=>!["type","format","description","title","examples","example"].includes(k))||(v.format!==undefined&&v.format!=="decimal"))fail("decimal wire shape");
+}
+// Wire form of one projected leaf, by field type and optionality.
+function leafWire(api,s,f){
+ if(!f)fail("projected leaf");
+ const optional=!f.required||f.nullable;
+ if(f.type==="utcDateTime"){
+  const v=resolve(api,s),meta=["description","title","examples","example"];
+  const ok=x=>x?.type==="string"&&x.format==="date-time"&&Object.keys(x).every(k=>["type","format",...meta].includes(k));
+  if(ok(v)&&!optional)return;
+  if(optional&&Array.isArray(v?.anyOf)&&v.anyOf.length===2&&v.anyOf.some(x=>resolve(api,x)?.type==="null")&&v.anyOf.some(x=>ok(resolve(api,x))))return;
+  fail("timestamp wire shape");
+ }
+ if(f.type==="decimal"){if(optional)nullableScalar(api,s,"string");else decimalScalar(api,s);return;}
+ if(optional)nullableScalar(api,s,f.type==="int32"?"integer":"string");else scalar(api,s,f.type==="int32"?"integer":"string");
+}
+// Leaf field of an aggregate or collection path ("field" or "ref.field").
+function pathField(ir,child,path){
+ const [a,b]=String(path).split(".");
+ if(b===undefined)return child?.fields.find(f=>f.name===a);
+ return ir.entities.find(e=>e.name===child?.fields.find(f=>f.name===a)?.reference?.target)?.fields.find(f=>f.name===b);
+}
 // An optional nested leaf is exactly a T/null union (type array or anyOf).
 function nullableScalar(api,s,type){
  const v=resolve(api,s),meta=["description","title","examples","example"];
@@ -454,9 +479,9 @@ export function assertReadResponseMappings(ir,api){
   // (protected-collection.mjs) when the graph was built; only the public
   // projection profile requires an entirely ordinary contract.
   const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
-  const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
-  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections"]:[])].includes(k))||
-     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
+  const guarded=op.capability!=="public"&&(selected!==undefined||(m?.collections!==undefined||m?.aggregates!==undefined||m?.nested!==undefined)&&graph.plans.get(op.name)?.requiredReads!==undefined);
+  if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership",...(guarded?["aggregates","collections","nested"]:[])].includes(k))||
+     op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
@@ -464,17 +489,25 @@ export function assertReadResponseMappings(ir,api){
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
   for(const n of m.fields)if(!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))fail("unbound field");
-  const ep=api?.paths?.[op.path]?.get, result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
-  if(!result||ep.requestBody)fail("missing GET response");
+  const bodySelection=selected?.source==="body";
+  const ep=api?.paths?.[op.path]?.[bodySelection?"post":"get"], result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
+  if(!result||(bodySelection?!ep.requestBody:ep.requestBody))fail("missing GET response");
   const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
   if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
-  if(selected){
+  if(bodySelection){
+   // Criteria are exactly the required properties of the JSON body.
+   const names=selected.parameters.map(x=>x.name);
+   const body=resolve(api,ep.requestBody?.content?.["application/json"]?.schema);
+   if(params.length||ep.requestBody.required!==true||body?.type!=="object"||Object.keys(body.properties??{}).sort().join()!==[...names].sort().join()||
+      [...(body.required??[])].sort().join()!==[...names].sort().join())fail("selection body");
+   for(const c of op.behavior.select.criteria)assertSelectionParameter(api,body.properties[c.parameter],pathField(ir,e,c.field));
+  }else if(selected){
    // Criteria are required query parameters typed like their root fields.
    const names=selected.parameters.map(x=>x.name);
    if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||
       params.some(p=>p.in!=="query"||p.required!==true||!names.includes(p.name)))fail("selection parameters");
-   for(const p of params)assertSelectionParameter(api,p.schema,e.fields.find(f=>f.name===p.name));
+   for(const p of params)assertSelectionParameter(api,p.schema,pathField(ir,e,op.behavior.select.criteria.find(c=>c.parameter===p.name)?.field));
   }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
@@ -486,10 +519,14 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
-  for(const n of m.fields)assertProjectedScalar(api,fields[n],e.fields.find(f=>f.name===n));
+  for(const n of m.fields){
+   const f=e.fields.find(x=>x.name===n);
+   // Protected projections use the typed leaf rules; public ones keep theirs.
+   if(guarded)leafWire(api,fields[n],f);else assertProjectedScalar(api,fields[n],f);
+  }
   if(m.related){
    const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
    const nested=shape(api,fields[m.related.name],[...m.related.fields,...(m.related.principalField?[m.related.principalField]:[])]);
@@ -503,6 +540,29 @@ export function assertReadResponseMappings(ir,api){
    const item=shape(api,arr.items,c.fields);
    for(const n of c.fields)scalar(api,item[n],child.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
   }
+  // A nested selected row is an object or null with its leaves and collections.
+  for(const n of m.nested??[]){
+   const child=ir.entities.find(x=>x.name===n.child),v=resolve(api,fields[n.name]);
+   const branch=Array.isArray(v?.anyOf)&&v.anyOf.length===2&&v.anyOf.some(x=>resolve(api,x)?.type==="null")?v.anyOf.find(x=>resolve(api,x)?.type!=="null"):undefined;
+   if(!branch)fail("nested object or null");
+   const leaves=n.fields.map(path=>[path.split(".").at(-1),pathField(ir,child,path)]);
+   const object=shape(api,branch,[...leaves.map(([k])=>k),...(n.collections??[]).map(c=>c.name),...(n.aggregates??[]).map(a=>a.name)]);
+   for(const a of n.aggregates??[]){
+    const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
+    if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,object[a.name]);else scalar(api,object[a.name],"integer");
+   }
+   for(const [k,f] of leaves){
+    if(!f)fail("nested path");
+    leafWire(api,object[k],f);
+   }
+   for(const c of n.collections??[]){
+    const arr=resolve(api,object[c.name]),inner=ir.entities.find(x=>x.name===c.child);
+    if(arr?.type!=="array"||(c.mode!=="all"?arr.maxItems!==inner.maxCardinality?.maximum:own(arr,"maxItems")))fail("nested collection wire shape");
+    const items=c.fields.map(path=>[path.split(".").at(-1),pathField(ir,inner,path)]);
+    const item=shape(api,arr.items,items.map(([k])=>k));
+    for(const [k,f] of items)leafWire(api,item[k],f);
+   }
+  }
   // Protected collections: bounded by the child's maximum, or explicitly unbounded.
   for(const c of m.collections??[]){
    const child=ir.entities.find(x=>x.name===c.child),arr=resolve(api,fields[c.name]);
@@ -513,10 +573,14 @@ export function assertReadResponseMappings(ir,api){
    const item=shape(api,arr.items,leaves.map(([k])=>k));
    for(const [k,f] of leaves){
     if(!f)fail("collection path");
-    if(f.required&&!f.nullable)scalar(api,item[k],f.type==="int32"?"integer":"string");else nullableScalar(api,item[k],f.type==="int32"?"integer":"string");
+    leafWire(api,item[k],f);
    }
   }
-  for(const a of m.aggregates??[])scalar(api,fields[a.name],"integer");
+  for(const a of m.aggregates??[]){
+   const leaf=a.field===undefined?undefined:pathField(ir,ir.entities.find(x=>x.name===a.child),a.field);
+   if(["sum","sumDistinct"].includes(a.function)&&leaf?.type==="decimal")decimalScalar(api,fields[a.name]);
+   else scalar(api,fields[a.name],"integer");
+  }
   if(m.through){
    const c=m.through,link=ir.entities.find(x=>x.name===c.link),target=ir.entities.find(x=>x.name===link.fields.find(f=>f.name===c.targetReference).reference.target),arr=resolve(api,fields[c.name]);
    const full=c.mode==="scalarAll";

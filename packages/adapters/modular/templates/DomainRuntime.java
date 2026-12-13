@@ -457,12 +457,28 @@ public class DomainRuntime {
       if(entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       var names=selection.parameters().stream().map(Manifest.SelectedParameter::name).toList();
-      if(query.keySet().stream().anyMatch(k->!names.contains(k)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      // Criteria: query parameters (GET) or the JSON body of a read-only POST.
+      boolean fromBody=selection.source().equals("body");
+      if(fromBody&&(!query.isEmpty()||body==null))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if((fromBody?body.keySet():query.keySet()).stream().anyMatch(k->!names.contains(k)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       var arguments=new MapSqlParameterSource();
       for(var parameter:selection.parameters()){
-        String[] values=request.getParameterValues(parameter.name());
-        if(values==null||values.length!=1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-        String value=values[0];
+        String value;
+        if(fromBody){
+          Object raw=body.get(parameter.name());
+          if(parameter.type().equals("int32")){
+            if(!(raw instanceof Integer||raw instanceof Long))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            long n=((Number)raw).longValue();
+            if(n<parameter.min()||n>parameter.max())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+            arguments.addValue(parameter.name(),(int)n);continue;
+          }
+          if(!(raw instanceof String text))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          value=text;
+        }else{
+          String[] values=request.getParameterValues(parameter.name());
+          if(values==null||values.length!=1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          value=values[0];
+        }
         if(parameter.type().equals("int32")){
           if(!value.matches("-?[0-9]{1,10}"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
           long n=Long.parseLong(value);

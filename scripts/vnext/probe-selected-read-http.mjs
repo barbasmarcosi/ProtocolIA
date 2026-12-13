@@ -83,6 +83,19 @@ try{
     assert.equal((await select('D1','JONES')).customer.code,'c6');
     await select('D1','NOBODY','READER',404);
     await select('D3','SMITH','READER',404);
+    // S22b: the same choice from the JSON body of a read-only POST.
+    const lookup=(body,status=200)=>request('READER','customer-lookup',status,body);
+    assert.deepEqual(await lookup({districtCode:'D1',last:'SMITH'}),await select('D1','SMITH'));
+    assert.deepEqual(await lookup({districtCode:'D1',last:'JONES'}),await select('D1','JONES'));
+    await lookup({districtCode:'D1',last:'NOBODY'},404);
+    await lookup({districtCode:'D1'},400);
+    await lookup({districtCode:'D1',last:'SMITH',extra:'x'},400);
+    await lookup({districtCode:'D1',last:7},400);
+    await request('READER','customer-lookup?districtCode=D1',400,{districtCode:'D1',last:'SMITH'});
+    await request(null,'customer-lookup',401,{districtCode:'D1',last:'SMITH'});
+    // A criterion through the district reference (its name), same choice.
+    assert.deepEqual(await request('READER','customer-by-district-name',200,{districtName:'District D1',last:'SMITH'}),await select('D1','SMITH'));
+    await request('READER','customer-by-district-name',404,{districtName:'District D9',last:'SMITH'});
     // Exactly one, otherwise 409 without data.
     assert.deepEqual(await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'ann'}),200),{customer:{code:'c1',first:'ann',last:'SMITH'}});
     const ambiguous=await request('READER','customer-by-name?'+q({districtCode:'D1',last:'SMITH',first:'bob'}),409);
@@ -106,6 +119,15 @@ try{
     await latest('c2','READER',404);
     await latest('c1',null,401);
     await latest('c1','SCOPED',403); // orders.read without lines.read
+    // S22b order status: lower-median customer, its latest order and lines.
+    for(const [code,customerCode,number] of [['o41','c2',41],['o42','c2',42]])await create('orders',{code,customerCode,number});
+    for(const [code,lineNumber,item] of [['q2',2,'Q'],['q1',1,'P']])await create('lines',{code,orderCode:'o42',lineNumber,item});
+    const status=(body,role='READER',code=200)=>request(role,'order-status',code,body);
+    assert.deepEqual(await status({districtCode:'D1',last:'SMITH'}),{customer:{code:'c2',first:'bob',last:'SMITH',
+      order:{code:'o42',number:42,lines:[{lineNumber:1,item:'P'},{lineNumber:2,item:'Q'}],lineCount:2}}});
+    assert.deepEqual(await status({districtCode:'D1',last:'JONES'}),{customer:{code:'c6',first:'Zed',last:'JONES',order:null}});
+    await status({districtCode:'D1',last:'NOBODY'},'READER',404);
+    await status({districtCode:'D1',last:'SMITH'},'SCOPED',403);   // needs customers, orders and lines grants
     // Snapshot: a writer makes o3 the latest and replaces its only line in the
     // same transaction, then reverts; o3 must never appear with the old line.
     await create('lines',{code:'l3old',orderCode:'o3',lineNumber:1,item:'old'});

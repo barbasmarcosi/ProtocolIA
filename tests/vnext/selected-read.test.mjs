@@ -69,7 +69,8 @@ test("rejects selections that widen authority, visibility or shape",()=>{
   i=>op(i,"pickCustomer").behavior.select.order.field="missing",
   i=>op(i,"pickCustomer").behavior.select.criteria.push({parameter:"missing",field:"missing"}),
   i=>op(i,"pickCustomer").behavior.select.criteria.push({parameter:"last",field:"last"}),
-  i=>op(i,"pickCustomer").behavior.select.criteria[0].parameter="alias",
+  i=>op(i,"pickCustomer").behavior.select.criteria[0].field="missing.district",
+  i=>op(i,"pickCustomer").behavior.select.criteria[0].parameter="1bad",
   i=>op(i,"pickCustomer").behavior.select.criteria=[],
   i=>{op(i,"pickCustomer").behavior.select.criteria=["code","district","last","first","code"].map(n=>({parameter:n,field:n}));},
   i=>op(i,"pickCustomer").behavior.extra=true,
@@ -122,9 +123,9 @@ test("S22 compiler rejects invalid selections before emitting IR",async()=>{
  const temp=mkdtempSync(resolve("tests/vnext/.s22-negative-"));
  try{
   for(const [from,to] of [
-   ['@selectOne("districtCode,last","first","asc","lowerMedian")','@selectOne("districtCode,last","first","asc","median")'],
-   ['@selectOne("districtCode,last","first","asc","lowerMedian")','@selectOne("districtCode,missing","first","asc","lowerMedian")'],
-   ['@selectOne("districtCode,last","first","asc","lowerMedian")','@selectOne("districtCode,last","nickname","asc","lowerMedian")'],
+   ['@get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")','@get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","median")'],
+   ['@get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")','@get @behavior("selectOne","Customer") @selectOne("districtCode,missing","first","asc","lowerMedian")'],
+   ['@get @behavior("selectOne","Customer") @selectOne("districtCode,last","first","asc","lowerMedian")','@get @behavior("selectOne","Customer") @selectOne("districtCode,last","nickname","asc","lowerMedian")'],
    ['@query @minLength(1) @maxLength(16) last:string):CustomerSelectionResponse','@query @minLength(1) @maxLength(16) last?:string):CustomerSelectionResponse'],
    ['@readResponse("customer","code,first,last") @capability("customers.read")\n op selectCustomer','@readResponse("customer","code,first,last") @capability("public")\n op selectCustomer'],
    ['@route("/api/customer-selection")','@route("/api/customer-selection/{districtCode}")'],
