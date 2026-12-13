@@ -34,17 +34,17 @@ for(const [domain,order] of [['schedule-events','startMinute'],['order-lines','l
     if(name==='nest'){
      const manifest=JSON.parse(readFileSync(join(out,'src/manifest.json'),'utf8'));
      const m=manifest.operations.find(o=>o.name===op.name);
-     assert.equal(m.relatedReadCapability,'lines.read');
+     assert.deepEqual(m.relatedReadCapabilities,['lines.read']);
      assert.match(m.relatedReadSql,/jsonb_agg/);
      assert.ok(m.relatedReadSql.endsWith(' = $1'));
      const source=readFileSync(join(out,'src/main.ts'),'utf8');
-     assert.match(source,/session.capabilities.includes\(op.relatedReadCapability\)/);
+     assert.match(source,/op.relatedReadCapabilities.some\(c=>!session.capabilities.includes\(c\)\)/);
     }else{
      const manifest=readFileSync(join(out,'src/main/java/dev/protocolia/modular/Manifest.java'),'utf8');
      assert.match(manifest,/RELATED_READ_CAPABILITIES/);
-     assert.ok(manifest.includes('java.util.Map.entry("'+op.name+'","lines.read")'));
+     assert.ok(manifest.includes('java.util.Map.entry("'+op.name+'",List.of("lines.read"))'));
      const source=readFileSync(join(out,'src/main/java/dev/protocolia/modular/DomainRuntime.java'),'utf8');
-     assert.match(source,/getAuthority\(\).equals\(childRead\)/);
+     assert.match(source,/relatedReads.stream\(\).anyMatch/);
     }
     for(const mutate of [
      x=>x.responseMapping.collection.requiredRead='public',

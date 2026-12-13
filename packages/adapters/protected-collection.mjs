@@ -100,6 +100,8 @@ export function collectionPart(ir,op,root,bind){
  if(maximum>50)fail("relation or cardinality");
  const paths=c.fields.map(n=>childPath(ir,child,root,n,fk.name));
  if(new Set(paths.map(x=>x.key)).size!==paths.length)fail("duplicate wire key");
+ // The scope reference only repeats the root key.
+ if(paths.some(x=>!x.ref&&x.field.name===fk.name))fail("redundant scope field");
  // The order field is a required own field of the child; it need not be projected.
  const order=child.fields.find(f=>f.name===c.order.field);
  if(!order||!leaf(order)||!order.required||order.nullable)fail("shape or ordering");
