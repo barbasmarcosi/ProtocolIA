@@ -47,6 +47,9 @@ test("binds every grant and plans independent subqueries without joining relatio
  // No statement joins the seat and event scopes together.
  assert.doesNotMatch(plan.nest,/"seat" t[^)]*"event"/);
  assert.doesNotThrow(()=>validateIr(ir));
+ // A count needs no bound: the event scope may lose its declared maximum.
+ const unbounded=example();delete unbounded.entities[3].maxCardinality;
+ assert.match(protectedCollectionPlans(unbounded).get("Planget").nest,/'events',\(SELECT count\(\*\)::integer FROM "event" t/);
 });
 
 test("rejects ambiguous sums, unsafe paths, drift and hidden visibility",()=>{
@@ -67,7 +70,7 @@ test("rejects ambiguous sums, unsafe paths, drift and hidden visibility",()=>{
   i=>i.entities[1].fields.push(text("secret",{readCapability:"course.secret"})),
   i=>i.entities[1].fields.push(text("owner",{ownerManaged:true})),
   i=>{i.entities[1].fields[1].max=2147483647;i.entities[2].maxCardinality.maximum=1000000;i.entities[2].maxCardinality.maximum=5000000;},
-  i=>{delete i.entities[3].maxCardinality;},
+  i=>{delete i.entities[2].maxCardinality;},
   i=>i.operations.find(o=>o.name==="Courseget").capability="other.read"
  ]){
   const ir=example();mutate(ir);
