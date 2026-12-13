@@ -72,3 +72,32 @@ test("a selection reads its criteria from the body of a read-only POST",async()=
   assert.ok(program.diagnostics.some(d=>d.code==="protocolia-invalid-select-one"),program.diagnostics.map(d=>d.code).join(","));
  }
 });
+
+test("a nested selected row and its collection share the selection's statement",async()=>{
+ const {ir,api}=await load("examples/vnext/selected-customer-orders");
+ const plan=selectedReadPlans(ir).get("orderStatus");
+ assert.deepEqual(plan.requiredReads,["lines.read","orders.read"]);
+ assert.match(plan.nest,/'order',\(SELECT jsonb_build_object\('code',n\."code",'number',n\."number",'lines',\(SELECT COALESCE\(jsonb_agg\(/);
+ assert.match(plan.nest,/FROM "order_line" t WHERE t\."order_code" = n\."code"\)\) FROM "order_record" n WHERE n\."customer_code" = s\."code" ORDER BY n\."number" DESC,n\."code" COLLATE "C" ASC LIMIT 1\)/);
+ const temp=mkdtempSync(resolve("tests/vnext/.s22b-gen-"));
+ try{
+  for(const [name,generate] of [["nest",nest],["spring",spring]]){
+   generate(structuredClone(ir),structuredClone(api),join(temp,name));
+   // The nested row must be declared nullable on the wire.
+   const bad=structuredClone(api);
+   bad.components.schemas.StatusCustomer.properties.order={$ref:"#/components/schemas/StatusOrder"};
+   assert.throws(()=>generate(structuredClone(ir),bad,join(temp,"bad-"+name)),/nested object or null/);
+  }
+ }finally{rmSync(temp,{recursive:true,force:true});}
+ const source=readFileSync("examples/vnext/selected-customer-orders/contracts/main.tsp","utf8");
+ for(const [from,to] of [
+  ['@readCollection("order.lines",','@readCollection("missing.lines",'],
+  ['@readNested("order","OrderRecord","customerCode","code,number","number","desc","first")','@readNested("order","OrderRecord","customerCode","code,number","number","desc","median")'],
+  ['@readNested("order","OrderRecord","customerCode","code,number","number","desc","first")','@readNested("order","OrderLine","orderCode","code","lineNumber","desc","first")']
+ ]){
+  assert.equal(source.split(from).length,2,from.slice(0,50));
+  const {ir:bad,program}=await load(undefined,source.replace(from,to));
+  assert.equal(bad,undefined,to.slice(0,60));
+  assert.ok(program.diagnostics.some(d=>d.severity==="error"&&d.code?.startsWith("protocolia-")),program.diagnostics.map(d=>d.code).join(","));
+ }
+});
