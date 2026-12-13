@@ -1756,6 +1756,12 @@ export default function App(){
           "Falta la revisión del documento. Recargá los datos y volvé a intentar.");
         failure.status=response.status;
         refresh();
+        // The open record is reloaded too, so what is shown is what the next write will be checked against.
+        const get=operations.get;
+        if(get&&selected&&selected[active.entity.publicIdentity]!==undefined){
+          const fresh=await authenticatedFetch(route(get,selected[active.entity.publicIdentity]),{headers:{"Authorization":auth},cache:"no-store"}).catch(()=>null);
+          if(fresh?.ok){const record=await fresh.json().catch(()=>null);if(record)setSelected(record);}
+        }
         throw failure;
       }
     }
