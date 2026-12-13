@@ -629,7 +629,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         [diagnostics.length>0||http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{"),"a GET without body or path parameters"],
         [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
         [cap.name==="public","a protected capability"],
-        [Object.keys(behavior).some(k=>!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
+        [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
         [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
         [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
         [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
