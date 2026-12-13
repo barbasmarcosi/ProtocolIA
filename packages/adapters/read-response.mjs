@@ -1,4 +1,5 @@
 import {protectedCollectionPlans} from "./protected-collection.mjs";
+import {selectedReadPlans} from "./selected-read.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -24,6 +25,15 @@ function scalar(api,s,type){
  const allowed=new Set(["type","format","description","title","examples","example"]);
  if(v?.type!==type||Object.keys(v).some(k=>!allowed.has(k))||
     (v.format!==undefined&&(type!=="integer"||v.format!=="int32")))fail("scalar shape");
+}
+// A selection criterion advertises exactly the bounds the server enforces,
+// which are those of the compared root field.
+function assertSelectionParameter(api,s,field){
+ const v=resolve(api,s),integer=field?.type==="int32";
+ const allowed=new Set(["type","format","description","title","examples","example",...(integer?["minimum","maximum"]:["minLength","maxLength"])]);
+ if(!field||!["string","int32"].includes(field.type)||field.nullable||v?.type!==(integer?"integer":"string")||Object.keys(v).some(k=>!allowed.has(k))||
+    (integer?v.format!=="int32"||v.minimum!==field.min||v.maximum!==field.max:v.format!==undefined||v.minLength!==field.minLength||v.maxLength!==field.maxLength))
+  fail("selection parameter bounds");
 }
 // Required nullable text must be exactly a string/null union, not an optional
 // property, arbitrary union, or unconstrained schema. TypeSpec OpenAPI 3.1
@@ -265,11 +275,13 @@ export function relatedReadPlans(ir){
  for(const [name,plan] of protectedCollectionPlans(ir)){
   plans.set(name,plan);edges.push(plan.edge);boundedChildren.add(plan.child);
  }
+ // Selected roots (selectOne) keep their own plans; only their edges join the graph.
+ for(const [,plan] of selectedReadPlans(ir))if(plan.edge){edges.push(plan.edge);boundedChildren.add(plan.child);}
  // Reverse collections reuse a previously validated forward edge. The
  // maximum is a database invariant, not a response truncation limit.
  for(const op of ir.operations){
   const m=op.responseMapping,c=m?.collection;
-  if(c===undefined||plans.has(op.name)&&c?.order!==undefined)continue;
+  if(c===undefined||c?.order!==undefined&&(plans.has(op.name)||op.behavior?.kind==="selectOne"))continue;
   const e=ir.entities.find(x=>x.name===op.entity),child=ir.entities.find(x=>x.name===c?.child),fk=child?.fields.find(f=>f.name===c?.reference),rule=child?.maxCardinality;
   if(!c||typeof c!=="object"||Array.isArray(c)||Object.keys(c).sort().join(",")!=="child,fields,name,reference"||
      !safe(c.name)||!safe(c.child)||!safe(c.reference)||!Array.isArray(c.fields)||c.fields.length<1||c.fields.length>16||
@@ -432,9 +444,10 @@ export function assertReadResponseMappings(ir,api){
   // A protected keyed collection was validated by its own visibility profile
   // (protected-collection.mjs) when the graph was built; only the public
   // projection profile requires an entirely ordinary contract.
-  const guarded=m?.collection?.order!==undefined&&graph.plans.get(op.name)?.requiredRead!==undefined&&op.capability!=="public";
+  const selected=op.behavior?.kind==="selectOne"&&op.capability!=="public"?selectedReadPlans(ir).get(op.name):undefined;
+  const guarded=op.capability!=="public"&&(selected!==undefined||m?.collection?.order!==undefined&&graph.plans.get(op.name)?.requiredRead!==undefined);
   if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count","related","collection","through","filters","sort","countRelation","principalMembership"].includes(k))||
-     op.method!=="GET"||!["get","listPage"].includes(op.behavior?.kind)||op.request!==undefined||
+     op.method!=="GET"||!["get","listPage",...(selected?["selectOne"]:[])].includes(op.behavior?.kind)||op.request!==undefined||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
      !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
@@ -447,7 +460,13 @@ export function assertReadResponseMappings(ir,api){
   const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
   if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
-  if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
+  if(selected){
+   // Criteria are required query parameters typed like their root fields.
+   const names=selected.parameters.map(x=>x.name);
+   if(params.length!==names.length||new Set(params.map(p=>p.name)).size!==names.length||
+      params.some(p=>p.in!=="query"||p.required!==true||!names.includes(p.name)))fail("selection parameters");
+   for(const p of params)assertSelectionParameter(api,p.schema,e.fields.find(f=>f.name===p.name));
+  }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
       (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
   const envelope=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);

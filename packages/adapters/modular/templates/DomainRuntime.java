@@ -412,6 +412,39 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     Manifest.Entity entity = Manifest.ENTITIES.stream().filter(e -> e.name().equals(authorized.entity())).findFirst()
         .orElseThrow(() -> new IllegalStateException("Unresolved entity in generated manifest"));
+    Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
+    if(selection!=null){
+      if(!authorized.kind().equals("selectOne")||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(selection.requiredRead()!=null&&user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(selection.requiredRead())))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      var names=selection.parameters().stream().map(Manifest.SelectedParameter::name).toList();
+      if(query.keySet().stream().anyMatch(k->!names.contains(k)))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      var arguments=new MapSqlParameterSource();
+      for(var parameter:selection.parameters()){
+        String[] values=request.getParameterValues(parameter.name());
+        if(values==null||values.length!=1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        String value=values[0];
+        if(parameter.type().equals("int32")){
+          if(!value.matches("-?[0-9]{1,10}"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          long n=Long.parseLong(value);
+          if(n<parameter.min()||n>parameter.max())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          arguments.addValue(parameter.name(),(int)n);
+        }else{
+          int length=value.codePointCount(0,value.length());
+          if(length<parameter.minLength()||length>parameter.maxLength()||value.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+          arguments.addValue(parameter.name(),value);
+        }
+      }
+      var rows=jdbc.queryForList(selection.sql(),arguments);
+      if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      // "only" never discloses one of several matches.
+      if(selection.position().equals("only")&&((Number)rows.get(0).get("matched")).intValue()!=1)
+        throw new ResponseStatusException(HttpStatus.CONFLICT);
+      var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+    }
     String childRead=Manifest.RELATED_READ_CAPABILITIES.get(authorized.name());
     if(childRead!=null){
       if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(childRead)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);

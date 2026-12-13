@@ -11,6 +11,7 @@ import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
+import { selectedReadPlans } from "../../adapters/selected-read.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
 import { relatedDecrementPlans } from "../../adapters/related-collection-candidate.mjs";
 import { ownedCollectionPlans } from "../../adapters/owned-collection-mutation-candidate.mjs";
@@ -24,7 +25,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -530,9 +531,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
-      if(!["get","listPage"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
+      if(!["get","listPage","selectOne"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
          new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))||
-         (kind==="get"?count!==undefined:!safe(count)||count===envelope)){
+         (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
         reject("invalid-read-response",op.name+" requires a closed scalar GET projection and distinct page count binding",op);continue;
       }
       responseMapping={envelope,fields,...(typeof count==="string"?{count}:{})};
@@ -552,7 +553,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(collectionMeta){
         const name=collectionMeta.name,child=collectionMeta.child,reference=collectionMeta.reference;
         const orderField=collectionMeta.orderField,direction=collectionMeta.direction;
-        const protectedRead=cap.name!=="public"&&kind==="get"&&safe(orderField)&&(direction==="asc"||direction==="desc");
+        const protectedRead=cap.name!=="public"&&(kind==="get"||kind==="selectOne")&&safe(orderField)&&(direction==="asc"||direction==="desc");
         const selected=typeof collectionMeta.fields==="string"?collectionMeta.fields.split(","):[];
         const target=entities.find(e=>e.name===child),fk=target?.fields.find(f=>f.name===reference);
         if(relatedMeta||(!protectedRead&&(cap.name!=="public"||orderField!==undefined||direction!==undefined))||!safe(name)||!safe(child)||!safe(reference)||fields.includes(name)||
@@ -610,6 +611,36 @@ export function compileDomain(p: Program): IrDocument | undefined {
         }
         responseMapping.principalMembership={name,issuer};
       }
+    }
+    if(kind==="selectOne"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const meta=metadata(p,"selectOne",op);
+      const criteria=typeof meta?.criteria==="string"?meta.criteria.split(","):[];
+      const order=entity.fields.find(x=>x.name===meta?.orderField);
+      const direction=meta?.direction,position=meta?.position;
+      const comparable=(x?:IrField)=>!!x&&x.required&&!x.nullable&&!x.ownerManaged&&!x.readCapability&&!x.assignedReviewer;
+      const bound=criteria.map(name=>{
+        const prop=op.parameters.properties.get(name),column=entity.fields.find(x=>x.name===name),t=prop?typeOfField(prop):null;
+        return !!prop&&!prop.optional&&!!t&&!t.nullable&&!!column&&comparable(column)&&t.type===column.type&&["string","int32"].includes(column.type)&&
+          !metadata(p,"queryFilter",prop);
+      });
+      const problems:[boolean,string][]=[
+        [diagnostics.length>0||http.verb!=="get"||http.parameters.body!==undefined||http.path.includes("{"),"a GET without body or path parameters"],
+        [!meta||!responseMapping||responseMapping.count!==undefined,"@selectOne with a single-row @readResponse"],
+        [cap.name==="public","a protected capability"],
+        [Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||!!metadata(p,"transition",op)||!!metadata(p,"queryOrder",op),"no other behavior metadata"],
+        [criteria.length<1||criteria.length>4||new Set(criteria).size!==criteria.length||criteria.some(n=>!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(n)),"1–4 distinct criteria"],
+        [bound.some(ok=>!ok),"each criterion a required query parameter typed like a required string/int32 root field"],
+        [op.parameters.properties.size!==criteria.length||!http.parameters.parameters.every(x=>x.type==="query"),"only criteria parameters"],
+        [!comparable(order)||!["string","int32","utcDateTime"].includes(order!.type),"a required string/int32/utcDateTime order field"],
+        [!["asc","desc"].includes(String(direction))||!["first","last","lowerMedian","only"].includes(String(position)),"asc/desc and first/last/lowerMedian/only"],
+        [![200,400,401,403,404,...(position==="only"?[409]:[])].every(x=>statuses.includes(x)),"200/400/401/403/404 responses (and 409 for only)"]];
+      const problem=problems.find(([bad])=>bad);
+      if(problem){reject("invalid-select-one",op.name+" requires "+problem[1],op);continue;}
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,
+        behavior:{kind:"selectOne",select:{criteria:criteria.map(n=>({parameter:n,field:n})),order:{field:order!.name,direction:direction as "asc"|"desc"},position:position as "first"|"last"|"lowerMedian"|"only"}},
+        capability:cap.name,responseMapping,statuses});continue;
     }
     // Candidate profile: bounded integer minor units; no application generation until both adapters support it.
     // The pure preview is not a CRUD mutation and cannot bind persisted values.
@@ -2895,6 +2926,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
   try{bindProtectedCollections({entities,operations});}
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
+  try{selectedReadPlans({entities,operations});}
+  catch(e){reject("invalid-select-one",String(e),models[0]);}
   try{cardinalitySql({entities,operations});}
   catch(e){reject("invalid-max-cardinality",String(e),models[0]);}
   try{batchIncrementPlans({entities,operations});}

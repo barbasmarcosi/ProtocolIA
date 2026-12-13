@@ -67,6 +67,7 @@ export const $lib = createTypeSpecLibrary({
     readCount: {description:"Explicit public count of protected junction membership"},
     readThrough: {description:"Explicit public junction projection with declared cardinality semantics"},
     readCollection: {description:"Explicit bounded reverse FK read collection"},
+    selectOne: {description:"Single-row selection by query criteria, order and position"},
     readRelated: {description:"Explicit public one-hop read projection"},
     readResponse: {description:"Explicit bounded HTTP read projection"},
     queryOrder: {description:"Deterministic declared query ordering"},
@@ -333,6 +334,10 @@ function readThrough(context: DecoratorContext, target: Operation, name: string,
   context.program.stateMap($lib.stateKeys.readThrough).set(target,{name,link,sourceReference,targetReference,fields,...(mode!==undefined?{mode}:{})});
 }
 
+function selectOne(context: DecoratorContext, target: Operation, criteria: string, orderField: string, direction: string, position: string): void {
+  context.program.stateMap($lib.stateKeys.selectOne).set(target,{criteria,orderField,direction,position});
+}
+
 function readCollection(context: DecoratorContext, target: Operation, name: string, child: string, reference: string, fields: string, orderField?: string, direction?: string): void {
   context.program.stateMap($lib.stateKeys.readCollection).set(target,{name,child,reference,fields,orderField,direction});
 }
@@ -423,6 +428,7 @@ export const $decorators = {
     readCount,
     readThrough,
     readCollection,
+    selectOne,
     readRelated,
     readResponse,
     queryOrder,

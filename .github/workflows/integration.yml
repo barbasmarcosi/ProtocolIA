@@ -1194,6 +1194,14 @@ jobs:
           output="${RUNNER_TEMP}/protected-collection-${domain}"
           npm run app:build -- "examples/vnext/protected-collection-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-protected-collection-http.mjs "$output" ${{ matrix.target }}
+      - name: Check snapshot-consistent selected reads
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          domain=machine-work
+          if [ "${{ matrix.target }}" = "nestjs" ]; then domain=customer-orders; fi
+          output="${RUNNER_TEMP}/selected-${domain}"
+          npm run app:build -- "examples/vnext/selected-${domain}" --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-selected-read-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |
