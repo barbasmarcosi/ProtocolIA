@@ -2,6 +2,42 @@
 // No arbitrary predicates, interpolation of credentials, bypass capabilities or joins.
 const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]*$/.test(x);
 const snake=x=>x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+// One immutable assignment, owner creation and mutually exclusive terminal decisions.
+// Capability alone never authorizes reading a different user's rows.
+function assignedPlan(ir,entity){
+  const assigned=entity.fields.filter(f=>f.assignedReviewer!==undefined);
+  if(!assigned.length)return null;
+  const reviewer=assigned[0],ops=ir.operations.filter(o=>o.behavior.kind!=="health");
+  const find=kind=>ops.find(o=>o.behavior.kind===kind);
+  const create=find("create"),read=find("get"),steps=ops.filter(o=>o.behavior.kind==="transition");
+  const state=entity.fields.find(f=>f.name===steps[0]?.behavior.field),decide=steps[0]?.capability;
+  const grants=[read?.capability,create?.capability,decide];
+  const keys=(obj,allowed)=>Object.keys(obj).sort().join(",")===allowed;
+  const validState=x=>typeof x==="string"&&/^[a-z][a-z0-9_]{0,39}$/.test(x)&&
+    x.length>=(state?.minLength??1)&&x.length<=(state?.maxLength??255);
+  if(ir.entities.length!==1||assigned.length!==1||reviewer.assignedReviewer!==true||
+    !entity.fields.some(f=>f.ownerManaged===true)||entity.fields.some(f=>f.readCapability||f.reference)||
+    new Set(entity.fields.map(f=>snake(f.name))).size!==entity.fields.length||
+    !ident(reviewer.name)||reviewer.name===entity.publicIdentity||reviewer.ownerManaged||
+    reviewer.type!=="string"||!reviewer.required||reviewer.nullable||reviewer.unique||
+    reviewer.initial!==undefined||reviewer.choices||reviewer.pattern||reviewer.minLength!==1||reviewer.maxLength!==128||
+    !state||state===reviewer||state.ownerManaged||state.fixedInitial||state.name===entity.publicIdentity||
+    state.type!=="string"||!state.required||state.nullable||state.unique||!validState(state.initial)||
+    steps.length<1||steps.length>8||ops.length!==steps.length+3||
+    ops.some(o=>o.entity!==entity.name||o.responseMapping)||
+    grants.some(c=>typeof c!=="string"||!/^([a-z][a-z0-9]*[.])+[a-z][a-z0-9]*$/.test(c)||c.endsWith(".tenant")||c.endsWith(".decide.checked"))||
+    new Set(grants).size!==3||!keys(create.behavior,"audit,kind")||
+    !Array.isArray(create.behavior.audit)||create.behavior.audit.length!==2||
+    ![reviewer.name,state.name].every(n=>create.behavior.audit.includes(n))||
+    ops.some(o=>["get","listPage"].includes(o.behavior.kind)&&!keys(o.behavior,"kind"))||
+    new Set(steps.map(o=>o.behavior.to)).size!==steps.length||
+    steps.some(o=>o.method!=="POST"||o.capability!==decide||!keys(o.behavior,"audit,field,from,kind,to")||
+      o.behavior.field!==state.name||o.behavior.from!==state.initial||!validState(o.behavior.to)||
+      o.behavior.to===state.initial||!Array.isArray(o.behavior.audit)||o.behavior.audit.length!==1||
+      o.behavior.audit[0]!==state.name||o.statuses.join(",")!=="200,400,401,403,404,409"))
+    throw Error("Invalid assigned review scope "+entity.name);
+  return {column:snake(reviewer.name),decide,read:read.capability};
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
   // Check all FK edges, including edges starting from unprotected entities.
@@ -23,6 +59,7 @@ export function compileOwnerScopes(ir){
     }
   }
   for(const entity of ir.entities){
+    const review=assignedPlan(ir,entity);
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
@@ -56,12 +93,12 @@ export function compileOwnerScopes(ir){
       field.computedSum||field.computedProduct||field.computedRoundedProduct||
       field.computedDiscountedTotal||field.requiredWhen||field.forbidWhen||
       (field.minLength??0)>1||(field.maxLength??255)<128||
-      !([3,4].includes(operations.length))||["create","get","listPage"].some(k=>counts(k)!==1)||
+      (!review&&![3,4].includes(operations.length))||["create","get","listPage"].some(k=>counts(k)!==1)||
       counts("patchFields")>1||
-      operations.some(o=>!["create","get","listPage","patchFields"].includes(o.behavior.kind)||
+      operations.some(o=>!(review&&o.behavior.kind==="transition")&&!["create","get","listPage","patchFields"].includes(o.behavior.kind)||
         o.capability==="public"||!o.capability||
         o.behavior.reserve||o.behavior.release||o.behavior.debitExact||o.behavior.reverseExact||
-        o.behavior.reconcileExact||o.behavior.relatedSum||o.behavior.audit)||
+        o.behavior.reconcileExact||o.behavior.relatedSum||(!review&&o.behavior.audit))||
       ownRefs.length>1)
       throw Error("Invalid S1a owner scope "+entity.name);
     const create=operations.find(o=>o.behavior.kind==="create"),get=operations.find(o=>o.behavior.kind==="get");
@@ -86,7 +123,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }

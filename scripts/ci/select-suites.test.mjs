@@ -52,3 +52,10 @@ test('reviewed TPC-C experiment stays in explicit research; unknown contracts an
  assert.deepEqual(plan([...p,'packages/adapters/atomic-command.mjs']),[['atomic','smoke']]);
  assert.deepEqual(plan([...p,'examples/vnext/unknown/contracts/main.tsp']),groups.map(g=>[g,'full']));
 });
+
+test('assigned review runs the cross-domain probe with security coverage',()=>{
+  for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',
+    'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});

@@ -15,6 +15,7 @@ import contract from "./manifest.json";
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
+ review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
 type Reserve={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceField:string;quantityField:string;stockWriteCapability:string};
 type MoveUnits={stockTable:string;stockKeyColumn:string;availableColumn:string;sourceField:string;targetField:string;quantityField:string;maxBalance:number;parentWriteCapability:string};
@@ -941,14 +942,14 @@ class RuntimeService{
       "=$1 AND document_version<2147483647",[id]);
     if(changed.rowCount!==1)throw new Problem(409,"Document version exhausted");
   }
-  private async row(e:Entity,id:string,subject?:string,tenant?:string):Promise<Record<string,unknown>>{
+  private async row(e:Entity,id:string,subject?:string,tenant?:string,reviewer=false):Promise<Record<string,unknown>>{
     const owner=e.fields.find(f=>f.ownerManaged);
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
     const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
     const scoped=!!scopeColumn||this.tenantEntity(e);
     if(scoped)tenant=this.trustedTenant(tenant);
     const args:unknown[]=owner?[id,subject]:[id];
-    let clause=(owner?" AND "+owner.column+"=$2":"")+
+    let clause=(owner?" AND ("+owner.column+"=$2"+(reviewer&&e.review?" OR "+e.review.column+"=$2":"")+")":"")+
       (scoped?" AND "+safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+(args.length+1):"");
     if(scoped)args.push(tenant);
     const read=spec.contextualReads?.[e.name];
@@ -1060,7 +1061,7 @@ class RuntimeService{
     if(!result.rows.length)throw new Problem(404,"Parent not found");
     return {totalUnits:String(result.rows[0].totalUnits)};
   }
-  private async page(e:Entity,op:Operation,query:Record<string,unknown>,subject?:string,tenant?:string):Promise<unknown>{
+  private async page(e:Entity,op:Operation,query:Record<string,unknown>,subject?:string,tenant?:string,reviewer=false):Promise<unknown>{
     if(Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Unknown query");
     function integer(value:unknown,def:number):number{
       if(value===undefined)return def;
@@ -1079,7 +1080,11 @@ class RuntimeService{
     if(scoped)tenant=this.trustedTenant(tenant);
     const predicates:string[]=[];
     const args:unknown[]=[];
-    if(owner){args.push(subject);predicates.push(owner.column+"=$"+args.length);}
+    if(owner){
+      args.push(subject);
+      const param="=$"+args.length;
+      predicates.push("("+owner.column+param+(reviewer&&e.review?" OR "+e.review.column+param:"")+")");
+    }
     if(scoped){args.push(tenant);predicates.push(safeIdentifier(scopeColumn??"protocolia_tenant_id")+"=$"+args.length);}
     const read=spec.contextualReads?.[e.name];
     if(read){
@@ -1710,6 +1715,25 @@ class RuntimeService{
       throw new Problem(400,"Transition does not accept input");
     const field=e.fields.find(f=>f.name===op.field)!;
     const prefix=e.name.toLowerCase();
+    if(e.review){
+      const owner=e.fields.find(f=>f.ownerManaged)!;
+      const where=e.identityColumn+"=$1 AND "+e.review.column+"=$2 AND "+owner.column+"<>$2";
+      const client=await this.sqlPool().connect();
+      try{
+        await client.query("BEGIN");
+        const changed=await client.query("UPDATE "+e.table+" SET "+field.column+
+          "=$3 WHERE "+where+" AND "+field.column+"=$4 RETURNING "+this.columns(e),
+          [key,actor,op.to,op.from]);
+        if(!changed.rowCount){
+          const visible=await client.query("SELECT 1 FROM "+e.table+" WHERE "+where,[key,actor]);
+          throw new Problem(visible.rowCount?409:404,"Decision unavailable");
+        }
+        await this.recordAudit(client,e,op,key,actor,{[field.name]:op.from},changed.rows[0]);
+        await client.query("COMMIT");
+        return changed.rows[0];
+      }catch(error){await client.query("ROLLBACK");throw error;}
+      finally{client.release();}
+    }
     const hasCheckedDecision=spec.operations.some(x=>x.entity===e.name&&
       x.kind==="transition"&&x.capability===prefix+".decide.checked");
     if(this.tenantEntity(e)&&!hasCheckedDecision){
@@ -2320,6 +2344,9 @@ class RuntimeService{
         throw new Problem(403,"Insufficient stock write capability");
       const entity=this.entities.get(op.entity);
       if(!entity)throw new Error("Unknown generated entity");
+      const reviewer=!!entity.review&&session.capabilities.includes(entity.review.decide);
+      if(entity.review&&op.kind==="transition"&&(!reviewer||!session.capabilities.includes(entity.review.read)))
+        throw new Problem(403,"Decision requires read and review authority");
       const identity=req.params?.[entity.publicIdentity];
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
@@ -2328,7 +2355,7 @@ class RuntimeService{
         case "receiveFrozenOrder":data=await this.receiveFrozenOrder(entity,op,req.body,session.capabilities,session.username);break;
         case "commitPricedDocument":data=await this.commitPricedDocument(entity,op,req.body,session.capabilities);break;
         case "create": data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
-        case "get":data=await this.row(entity,identity,session.username,session.tenant);break;
+        case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer);break;
         case "atomicHistory":data=await this.atomicHistory(op,identity,req.query??{},session);break;
         case "atomicCommand":data=await this.atomicCommand(op,req.body,req.query??{},session);break;
         case "exactTablePreview":data=await this.exactTablePreview(op,req.body,req.query??{});break;
@@ -2340,7 +2367,7 @@ class RuntimeService{
         case "adjustExact":data=await this.adjustExact(entity,identity,req.body,session.username);break;
         case "lookupExactAdjustment":data=await this.lookupExactAdjustment(
           entity,identity,req.params?.adjustmentId,session.username);break;
-        case "listPage":data=await this.page(entity,op,req.query??{},session.username,session.tenant);break;
+        case "listPage":data=await this.page(entity,op,req.query??{},session.username,session.tenant,reviewer);break;
         case "queryPage":data=await this.queryPage(entity,op,req.query??{});break;
         case "inboxPage":case "ackNotification":data=await this.inbox(entity,op,req,session.username);break;
         case "auditPage":data=await this.auditPage(entity,identity,op,req.query??{});break;

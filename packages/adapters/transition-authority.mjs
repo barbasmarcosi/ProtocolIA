@@ -5,9 +5,15 @@
 // It is NOT record-level separation of duties or authenticated owner approval.
 const reject=why=>{throw Error("UNSAFE_TRANSITION_AUTHORITY: "+why);};
 const insist=(condition,why)=>{if(!condition)reject(why);};
+import {compileOwnerScopes} from "./owner-scope.mjs";
 export function auditedTransitionAuthority(ir,entity,read,write){
  const operations=ir.operations.filter(op=>op.entity===entity.name);
  const transitions=operations.filter(op=>op.behavior?.kind==="transition");
+ if(entity.fields.some(f=>f.assignedReviewer)){
+   const plan=compileOwnerScopes(ir).get(entity.name)?.review;
+   insist(plan&&plan.read===read,"missing assigned review");
+   return {decide:plan.decide,submit:write,allowed:new Map(transitions.map(o=>[o.name,plan.decide]))};
+ }
  if(transitions.length===0||transitions.every(op=>op.capability===write))return null;
  insist(ir.entities.length===1,"special authority requires exactly one entity");
  insist(operations.length===7&&transitions.length===3,"only seven-operation review graph supported");

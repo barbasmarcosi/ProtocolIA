@@ -1178,6 +1178,14 @@ jobs:
         run: |
           npm run app:build -- examples/vnext/measurement-effect-flow --target ${{ matrix.target }} --out "${RUNNER_TEMP}/measurement-effect-flow" --passport
           node scripts/vnext/probe-measurement-effect-flow-http.mjs "${RUNNER_TEMP}/measurement-effect-flow" ${{ matrix.target }}
+      - name: Check assigned decisions and audit rollback across domains
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        run: |
+          for domain in appointment procurement; do
+            output="${RUNNER_TEMP}/assigned-${domain}"
+            npm run app:build -- "examples/vnext/assigned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
+            node scripts/vnext/probe-assigned-review-http.mjs "$output" ${{ matrix.target }}
+          done
       - uses: actions/upload-artifact@v4
         if: always()
         with:

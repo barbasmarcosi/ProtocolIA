@@ -5,6 +5,7 @@ import {createHash} from "node:crypto";
 import {readFileSync,writeFileSync,mkdirSync,readdirSync,existsSync,lstatSync} from "node:fs";
 import {join,dirname,resolve,relative,sep} from "node:path";
 import {fileURLToPath} from "node:url";
+import {compileOwnerScopes} from "../../packages/adapters/owner-scope.mjs";
 import {compileExactTable} from "../../packages/adapters/exact-table.mjs";
 import {validateAtomicCommandBindings} from "../../packages/adapters/atomic-command.mjs";
 import {batchIncrementPlans} from "../../packages/adapters/batch-increment.mjs";
@@ -91,7 +92,7 @@ export function validateIr(ir){
   }else check(op.behavior.pricedDocument===undefined,"unexpected priced document metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.fields.some(f=>f.assignedReviewer!==undefined)))compileOwnerScopes(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];
@@ -161,7 +162,7 @@ function filesFor(ir,h,rs,rh,ds,dh){
    if(f.initial!==undefined)c.push("initial "+f.initial);
    for(const n of ["min","max","minLength","maxLength"])if(f[n]!==undefined)c.push(n+" "+f[n]);
    if(f.decimal)c.push("exact decimal "+f.decimal.precision+","+f.decimal.scale);
-   if(f.computedSum)c.push("computed sum");if(f.ownerManaged)c.push("owner-managed");
+   if(f.computedSum)c.push("computed sum");if(f.ownerManaged)c.push("owner-managed");if(f.assignedReviewer)c.push("assigned reviewer with independent decision grant");
    entityDoc.push("| "+f.name+" | "+f.type+" | "+(f.required?"yes":"no")+" | "+(f.nullable?"yes":"no")+" | "+c.join("; ")+" |");
   }entityDoc.push("");
  }

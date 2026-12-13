@@ -417,6 +417,8 @@ export function generate(ir, openapi, outDir) {
       const bounds=createIntegerBounds(openapi,o,entityMap.get(o.entity));
       return bounds.length?["java.util.Map.entry("+j(o.name)+",List.of("+bounds.map(b=>"new CreateIntegerBound("+j(b.field)+","+b.min+","+b.max+")").join(",")+"))"]:[];
     }).join(",")+");",
+    "  public record Review(String column,String read,String decide) {}",
+    "  public static final java.util.Map<String,Review> REVIEWS=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.review).map(([name,{review:r}])=>"java.util.Map.entry("+j(name)+",new Review("+[r.column,r.read,r.decide].map(j).join(",")+"))").join(",")+");",
     "  public record OwnerRelation(String field,String parentTable,String parentKey,String parentOwnerColumn,String parentReadCapability) {}",
     "  public record DerivedReference(String key,String table,String identity,String readCapability,List<String> fields,List<String> columns) {}",
     "  public record Entity(String name,String table,String identity,String identityColumn,String ownerField,String ownerColumn,OwnerRelation ownerRelation,List<Field> fields) {}",

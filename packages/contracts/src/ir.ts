@@ -2,6 +2,7 @@
 export interface IrField {
   name: string;
   ownerManaged?: boolean;
+  assignedReviewer?: true;
   readCapability?: string;
   type: "string" | "int32" | "utcDateTime" | "decimal";
   required: boolean;

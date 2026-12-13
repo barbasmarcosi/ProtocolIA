@@ -7,6 +7,7 @@ import {
 import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
+import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { batchIncrementPlans } from "../../adapters/batch-increment.mjs";
@@ -66,6 +67,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
   const spec=metadata(p,"exactDecimal",prop);
   return {
     name: prop.name, type: parsed.type, required: !prop.optional,
+    ...(metadata(p,"assignedReviewer",prop)?{assignedReviewer:true as const}:{}),
     ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
@@ -2602,7 +2604,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         ![200,400,401,403,404].every(status=>o.statuses.includes(status))||
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
-    if(entityOps.some(o=>!["create","get","listPage","patchFields"].includes(o.behavior.kind))||
+    if(entityOps.some(o=>!["create","get","listPage","patchFields"].includes(o.behavior.kind)&&
+      !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||
       ["create","get","listPage"].some(k=>entityOps.filter(o=>o.behavior.kind===k).length!==1)||
       patches.length>1||invalidPatch)
       reject("owner-unsupported-behavior",entity.name+" requires create/get/listPage and at most one independently authorized owner-guarded string PATCH",models.find(m=>m.name===entity.name)!);
@@ -2876,6 +2879,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("overdue-terminal",e.name+" overdue terminal state must be declared by a transition",
         models.find(m=>m.name===e.name)!);
     }
+  }
+  if(entities.some(e=>e.fields.some(f=>f.assignedReviewer))){
+    try{compileOwnerScopes({entities,operations});}
+    catch(e){reject("invalid-assigned-review",String(e),models[0]);}
   }
   try{validateAtomicCommandBindings({entities,operations});}
   catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
