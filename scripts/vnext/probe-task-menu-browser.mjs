@@ -299,11 +299,33 @@ try{
     await page.getByTestId('open-detail-latte').click();
     dialog=page.getByTestId('create-dialog');await dialog.waitFor();
     assert.equal(await dialog.getByTestId('create-price').inputValue(),'9');
+    // The original UC4 includes editing ingredient selection and quantities, not only price.
+    const editRows=dialog.locator('[data-testid^="detail-row-"]');
+    assert.equal(await editRows.count(),2);
+    const byCode=new Map();
+    for(let i=0;i<2;i++){
+      const row=editRows.nth(i);
+      byCode.set(await row.getByTestId('create-lineCode').inputValue(),row);
+      assert.equal(await row.getByTestId('create-units').inputValue(),'3');
+    }
+    const coffeeRow=byCode.get('latte-coffee'), milkRow=byCode.get('latte-milk');
+    assert.ok(coffeeRow&&milkRow,'Existing ingredients must be prefilled');
     await dialog.getByTestId('create-price').fill('8');
+    await coffeeRow.getByTestId('create-units').fill('0');
+    await dialog.getByRole('button',{name:'Guardar cambios'}).click();
+    await dialog.getByRole('alert').first().waitFor();
+    assert.ok(await dialog.isVisible(),'Invalid edit must stay open');
+    assert.equal((await api('GET','/api/recipes/latte')).data?.price,9);
+    await coffeeRow.getByTestId('create-units').fill('4');
+    await milkRow.getByTestId('create-ingredient').click();
+    await page.getByRole('option',{name:/cocoa/i}).click();
+    await milkRow.getByTestId('create-units').fill('2');
     await dialog.getByRole('button',{name:'Guardar cambios'}).click();
     await backHome(page,'Editar receta');
     assert.equal((await api('GET','/api/recipes/latte')).data?.price,8);
-    ok('UC4 prefilled values, stale edit refused, successful edit returns');
+    const edited=(await api('GET','/api/recipe-ingredients?limit=50&offset=0')).data.items.filter(l=>l.recipeCode==='latte');
+    assert.deepEqual(edited.map(l=>[l.ingredient,l.units]).sort(),[['cocoa',2],['coffee',4]]);
+    ok('UC4 prefilled composition, invalid edit stayed, stale edit refused, ingredient and amounts updated and returned');
     // UC3: multiple selection with confirmation; a stale selection is reported.
     assert.equal((await api('POST','/api/recipes',{code:'flat',price:3,lines:[{lineCode:'flat-c',ingredient:'coffee',units:1}]})).status,201);
     await start(page,'Eliminar recetas');
