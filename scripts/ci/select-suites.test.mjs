@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {select,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
+import {select,selectExecution,selectLegacyQuality,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
 const plan=(p,o)=>Object.entries(select(p,o)).filter(([,v])=>v!=='none');
 test('docs-only no runtimes',()=>assert.deepEqual(plan(['docs/example.md','README.md']),[]));
 test('atomic implementation selects native composition only',()=>assert.deepEqual(plan(['packages/adapters/atomic-command.mjs']),[['atomic','smoke']]));
@@ -132,4 +132,36 @@ test('assigned review runs the cross-domain probe with security coverage',()=>{
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
   }
+});
+// Exercise the real execution plan rather than weakening the existing broad selector.
+test('UI-only execution is focused; mixed, unknown and explicit full stay conservative',()=>{
+ const ui=['packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','scripts/vnext/probe-account-ui-browser.mjs','docs/CI.md'];
+ const p=selectExecution(ui);
+ assert.equal(p.focus,'ui');
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/compiler/src/index.ts','examples/vnext/account-notes/contracts/main.tsp','packages/adapters/auth-runtime.mjs','package-lock.json','unknown.mjs']){
+  const paths=[...ui,extra];
+  assert.deepEqual(selectExecution(paths),{result:select(paths),focus:'default',checks:[]});
+ }
+ assert.deepEqual(selectExecution(ui,{full:true}),{result:select(ui,{full:true}),focus:'default',checks:[]});
+ assert.equal(selectExecution(['docs/CI.md']).focus,'default');
+});
+
+test('isolated acceptance fixtures and probes select only their real witnesses',()=>{
+ const plan=selectExecution(['examples/vnext/external-error-format/contracts/main.tsp','scripts/vnext/probe-account-http.mjs','docs/CI.md']);
+ assert.equal(plan.focus,'witness');
+ assert.deepEqual(plan.checks,['account','error-format']);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const p of ['packages/adapters/modular/templates/DomainRuntime.java','package-lock.json','unknown.mjs']){
+  assert.equal(selectExecution(['scripts/vnext/probe-error-format-http.mjs',p]).focus,'default');
+ }
+ assert.equal(selectExecution(['scripts/vnext/probe-error-format-http.mjs'],{full:true}).focus,'default');
+ assert.equal(selectExecution(['examples/vnext/external-error-format/unrecognized.js']).focus,'default');
+});
+test('legacy quality is skipped only for known vNext paths',()=>{
+ for(const paths of [['packages/compiler/src/index.ts'],['packages/adapters/modular/templates/DomainRuntime.java','examples/vnext/account-notes/contracts/main.tsp'],['tests/vnext/error-format.test.mjs','docs/CI.md']]){
+  assert.equal(selectLegacyQuality(paths),false);
+  assert.equal(selectLegacyQuality(paths,{full:true}),true);
+ }
+ for(const paths of [[],['src/protocolia/compiler.py'],['tests/test_v02.py'],['pyproject.toml'],['package-lock.json'],['.github/workflows/ci.yml'],['packages/compiler/src/index.ts','unknown.py']])assert.equal(selectLegacyQuality(paths),true);
 });
