@@ -62,7 +62,7 @@ namespace LocalAccountRelatedRead {
  op createCatalogEntry(@body input:{entry:CatalogEntryInput}):{@statusCode _:201;@body result:EntryResponse;}|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write")
  op deleteCatalogEntry(@path slug:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
- @route("/api/catalog/{slug}/title") @patch @behavior("patchFields","CatalogEntry","title","title") @editFields("title,description") @requestEnvelope("entry") @respondWith("getCatalogEntry") @capability("catalog.title.write")
+ @route("/api/catalog/{slug}") @put @behavior("patchFields","CatalogEntry","title","title") @editFields("title,description") @requestEnvelope("entry") @respondWith("getCatalogEntry") @capability("catalog.title.write")
  op updateCatalogTitle(@path slug:string,@body input:{entry:TitleInput}):EntryResponse|Missing|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @get @behavior("get","CatalogEntry") @readResponse("entry","slug,title,description") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op getCatalogEntry(@path slug:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;

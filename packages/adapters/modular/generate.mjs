@@ -210,7 +210,7 @@ export function generate(ir, openapi, outDir) {
     const bound=entityMap.get(op.entity);
     if(!bound || !/^[A-Z]+$/.test(op.method) ||
       !/^\/[A-Za-z0-9_\/{}-]+$/.test(op.path)) throw Error("Unsupported routing/entity binding");
-    if(op.method !== (op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
+    if(op.method !== (op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
        !Array.isArray(op.statuses) || !op.statuses.includes(success[op.behavior.kind]))
       throw Error("Contract HTTP verb/status mismatch in " + op.name);
     if(op.behavior.kind==="patchTogether")assertPatchTogether(bound,op);

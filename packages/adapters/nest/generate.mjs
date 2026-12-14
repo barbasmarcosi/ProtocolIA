@@ -247,7 +247,7 @@ export function generate(ir,spec,out){
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const b=op.behavior,kind=b?.kind;
       // A selection may read its criteria from the body of a read-only POST.
-      const method=kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
+      const method=kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
       if(!methods[kind]||op.method!==method||!op.statuses?.includes(ok[kind]))
         throw Error("Verb/status mismatch "+op.name);
       if(kind==="patchTogether")assertPatchTogether(e,op);

@@ -2078,7 +2078,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     if (kind === "atomicIncrement" || kind === "patchFields") {
       const outer = op.parameters.properties.get("input")?.type;
-      const envelope=kind==="patchFields"&&entity.resourceAlias&&metadata(p,"editFields",op)?metadata(p,"requestEnvelope",op)?.name:undefined;
+      const envelope=kind==="patchFields"&&entity.resourceAlias&&metadata(p,"respondWith",op)?metadata(p,"requestEnvelope",op)?.name:undefined;
       const payload=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
       if (payload?.kind !== "Model" || !payload.properties.has(input!)) {
         reject("behavior-input",op.name+" input field "+ input +" not found in request model",op);
@@ -2967,7 +2967,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const target=entity.fields.find(x=>x.name===meta?.field);
       const outer=patch.parameters.properties.get("input")?.type;
       const edit=entityOps.find(o=>o.name===patch.name)?.editFields;
-      const envelope=entity.resourceAlias&&edit?metadata(p,"requestEnvelope",patch)?.name:undefined;
+      const envelope=entity.resourceAlias&&metadata(p,"respondWith",patch)?metadata(p,"requestEnvelope",patch)?.name:undefined;
       const request=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
       if(edit){
         const valid=!!entity.resourceAlias&&request?.kind==="Model"&&request.properties.size===edit.length&&edit.every(n=>{
@@ -3335,8 +3335,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||(create?.requestEnvelope&&!create.respondWith))
       reject("invalid-resource-alias-dto",e.name+" create must omit the generated identity and alias and include its source",source??models[0]);
   }
-  for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
-    reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH",sourceOperations.get(o.name)??models[0]);
+  for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
+    reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH or PUT",sourceOperations.get(o.name)??models[0]);
   if(entities.some(e=>e.resourceAlias||e.fields.some(f=>f.ownerManaged&&f.reference))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}

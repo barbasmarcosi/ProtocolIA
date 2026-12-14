@@ -186,7 +186,7 @@ export function compileOwnerScopes(ir){
     const patch=operations.find(o=>o.behavior.kind==="patchFields");
     if(patch){
       const target=entity.fields.find(f=>f.name===patch.behavior.field);
-      if(patch.method!=="PATCH"||patch.capability==="public"||
+      if((patch.method!=="PATCH"&&!(resourceAlias&&patch.editFields&&patch.respondWith&&patch.method==="PUT"))||patch.capability==="public"||
         patch.capability===create?.capability||patch.capability===get.capability||
         !target||target.name===field.name||target.name===entity.publicIdentity||
         target.type!=="string"||!target.required||target.nullable||target.reference||

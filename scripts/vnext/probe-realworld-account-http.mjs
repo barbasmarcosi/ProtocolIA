@@ -105,7 +105,7 @@ try{
     assert.match(authorKey,/^[0-9a-f-]{36}$/);
     const description='Initial description';
     const create=(title,token=manager.token,extra={},status=201,desc=description)=>call('POST','/api/catalog',status,{entry:{title,description:desc,...extra}},token);
-    const edit=(slug,entry,token=manager.token,status=200)=>call('PATCH','/api/catalog/'+slug+'/title',status,{entry},token);
+    const edit=(slug,entry,token=manager.token,status=200)=>call('PUT','/api/catalog/'+slug,status,{entry},token);
     const author=following=>({username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following});
     const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,author:author(following)}});
     await call('POST','/api/catalog',401,{entry:{title:'A public entry',description}},basic,'Basic');
