@@ -3312,7 +3312,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const create=operations.find(o=>o.entity===e.name&&o.behavior.kind==="create"),source=create&&sourceOperations.get(create.name);
     const dto=source&&getHttpOperation(p,source)[0].parameters.body?.type;
     const keys=dto?.kind==="Model"?dto.properties:undefined;
-    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!keys.has(e.resourceAlias!.source)||create?.requestEnvelope)
+    const sourceProp=keys?.get(e.resourceAlias!.source),sourceField=e.fields.find(f=>f.name===e.resourceAlias!.source),input=sourceProp?field(p,sourceProp):undefined;
+    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||create?.requestEnvelope)
       reject("invalid-resource-alias-dto",e.name+" create must omit the generated identity and alias and include its source",source??models[0]);
   }
   if(entities.some(e=>e.resourceAlias||e.fields.some(f=>f.ownerManaged&&f.reference))){

@@ -108,9 +108,10 @@ try{
     await call('POST','/api/catalog',400,{title:'A public entry',code:authorKey},signed.token);
     await call('POST','/api/catalog',400,{title:'A public entry',slug:'spoof'},signed.token);
     await call('POST','/api/catalog',400,{title:'!!!'},manager.token);
-    const entry=await call('POST','/api/catalog',201,{title:'A public entry'},manager.token);
+    await call('POST','/api/catalog',201,{title:'A public entry'},manager.token);
     const code=sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'");assert.match(code,/^[0-9a-f-]{36}$/);
     assert.equal(sql("SELECT author_key FROM catalog_entry WHERE slug='a-public-entry'"),authorKey);
+    assert.throws(()=>sql("UPDATE catalog_entry SET slug='mismatch' WHERE slug='a-public-entry'"),/check constraint/i);
     await call('GET','/api/catalog/'+code,404);
     await call('POST','/api/catalog',409,{title:'A PUBLIC entry'},signed.token);
     await call('PATCH','/api/catalog/a-public-entry/title',404,{title:'Not yours'},signed.token);

@@ -2,6 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
+import {compileOwnerScopes} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -245,6 +246,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
+ if(ir.entities.some(e=>e.resourceAlias!==undefined))compileOwnerScopes(ir);
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  const accountPlans=accountRelationshipPlans(ir).plans;
  for(const op of ir.operations){

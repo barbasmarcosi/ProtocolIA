@@ -34,7 +34,7 @@ import {compileRelatedSums} from "../related-sum.mjs";
 import {compileDetailSums} from "../detail-sum.mjs";
 import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
-import {compileOwnerScopes} from "../owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
 import {portableTimestampFields,serverTimestampDefault,clockUpdateSql,clockPatchAllowed} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
@@ -826,7 +826,7 @@ export function generate(ir, openapi, outDir) {
       (byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability,byKind("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     sql.push("CREATE TABLE "+table+" (\n"+[...columns,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
-    ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");
+    ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e),...resourceAliasConstraints(ownerScopes.get(e.name)?.resourceAlias)].join(",\n")+"\n);");
     // Only the independently preflighted, transition-free priced document resources lack create routes.
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))sql.push(...checkedMakerGuardDdl(ir,e));
     sql.push(...tenantStateSchemaDdl(ir,e));
