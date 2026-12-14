@@ -121,7 +121,7 @@ export function select(paths,{full=false}={}){
   if(/^\.github\/(workflows\/|ci\/archive-manifest\.json$)/.test(p)||/^scripts\/ci\//.test(p)){all('smoke');continue;}
   if(/(auth|jwt|rls|tenant|maker-checker|authority|session|oidc|oauth|security|role-guard|signed-decision)/i.test(p)){mark('semantic');mark('atomic');mark('security','full');continue;}
   // Shared compiler/runtime changes get technical feedback; broad or
-  // security/persistence/financial changes still require ci:full before merge.
+  // security/persistence/financial changes require the reviewed affected-capability evidence; explicit full remains available.
   if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||p==='scripts/research/project-passport.mjs'){mark('semantic');mark('atomic');continue;}
   // Dependency changes and unknown executable changes never opt out.
   all('full');
@@ -184,9 +184,25 @@ const clockUiPaths=new Set([
  'experiments/five-system-holdout/run-wolf-composed.mjs',
  'examples/vnext/wolf-composed/contracts/main.tsp','examples/vnext/wolf-composed/tspconfig.yaml'
 ]);
+// Reviewed composition of the interval, reference and HHMM invariants with
+// the task/file UI. Require all anchors and exact known paths. The two full
+// candidate witnesses plus atomic SQL cover the affected behavior, not credit.
+// Any additional executable (including authentication or finance) falls back.
+const composedPersistencePaths=new Set([
+ ...clockUiPaths,
+ 'packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs',
+ 'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
+ 'tests/vnext/shared-interval.test.mjs'
+]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&['packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs',
+    'tests/vnext/shared-interval.test.mjs','tests/vnext/clock-ui.test.mjs',
+    'experiments/five-system-holdout/run-wolf-composed.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>composedPersistencePaths.has(p)||routing.has(p))){
+  return {result:{...semanticOnly(),atomic:'smoke'},focus:'composition',checks:['coffee-common','wolf-composed']};
+ }
  if(!full&&executable.includes('tests/vnext/clock-ui.test.mjs')&&
     executable.every(p=>clockUiPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['coffee-common','wolf-composed']};

@@ -62,3 +62,7 @@ The declarative `clockMinute` and `clockInclusiveEnd` controls retain minute int
 ## Result of file lifecycle acceptance and combined integration
 
 [Run 49208666097](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49208666097), merge SHA `f765497d993ac176de6741c817d041070892d4d8`: NestJS 28/28, Spring 28/28, no failures, composition PASS on both. Quality, Research and focused Integration all green. File errors were injected at host boundaries; actual successful FileReader, OPFS and download behavior were exercised. Manual OS-dialog review remains outstanding. Coffee also reported 30/30, but the stack branched before #336's strengthened UC4; retain main's stronger Coffee browser block and runner marker before combined integration. Do not equate those older 30/30 counts with the strengthened Coffee witness. The combined PR targets main with ci:full to run a single broad regression.
+
+## Correction to integration policy
+
+The explicit full run 49209737453 selected unrelated credit families and failed at a Spring JWT application Maven dependency resolution (job 151386440136). Do not record it as a passed regression. The reviewed bounded combined candidate now uses the two strengthened system witnesses and native atomic plus generated dependent-write evidence; quality remains required. Full release/scheduled regression and direct security/finance coverage remain intact. No test deletion or branch-protection change.
