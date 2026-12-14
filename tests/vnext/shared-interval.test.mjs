@@ -52,3 +52,24 @@ test("TypeSpec rejects incompatible grouped invariants",()=>{
   assert.ok(source.includes(a));compile(source.replace(a,b),/protocolia-invalid-non-overlapping/);
  }
 });
+
+test("optional referenced intervals compose with source import, protected view and document reset",()=>{
+ const candidate=readFileSync("examples/vnext/wolf-composed/contracts/main.tsp","utf8");
+ const ir=compile(candidate);
+ const entity=ir.entities.find(e=>e.name==="ScheduledCourse");
+ assert.equal(entity.nonOverlapping.absentMember,"A");
+ assert.equal(entity.referenceTogether.mode,"derive");
+ assert.ok(["importRecords","exportRecords","reset","view"].every(kind=>ir.operations.some(o=>o.behavior.kind===kind)));
+ const sql=intervalExclusionSql(ir).join("\n");
+ assert.match(sql,/"meeting_days"='A' AND "start_minute" IS NULL AND "end_exclusive" IS NULL/);
+ assert.match(sql,/"start_minute" IS NOT NULL AND "end_exclusive" IS NOT NULL/);
+ assert.match(sql,/IF v_members='A' THEN RETURN NEW/);
+ assert.match(sql,/Unexpected absent interval projection/);
+ const invalid=structuredClone(ir);
+ invalid.entities.find(e=>e.name==="ScheduledCourse").nonOverlapping.absentMember="M";
+ assert.throws(()=>intervalExclusionSql(invalid),/Invalid absent interval member/);
+ const unsafe=structuredClone(ir);
+ unsafe.operations.find(o=>o.behavior.kind==="reset").entity="Course";
+ unsafe.operations.find(o=>o.behavior.kind==="reset").behavior.reset.assignments=[{field:"meetingDays",value:"A"}];
+ assert.throws(()=>intervalExclusionSql(unsafe),/Reset cannot modify shared interval source fields/);
+});
