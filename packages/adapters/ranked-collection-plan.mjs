@@ -304,7 +304,7 @@ export function assertRankedSequenceCollectionRequest(plan,request,resolve=x=>x)
  * This is still an internal planner, not an operation/runtime binding.
  */
 export function rankedAuthoredCollectionPlan(ir,spec){
- if(!shape(spec,"create,transaction")||!Array.isArray(spec.create)||spec.create.length<2||spec.create.length>8)fail("authored graph shape");
+ if(!shape(spec,Object.hasOwn(spec??{},"result")?"create,result,transaction":"create,transaction")||!Array.isArray(spec.create)||spec.create.length<2||spec.create.length>8)fail("authored graph shape");
  const transaction=rankedSequenceCollectionPlan(ir,spec.transaction);
  const {sequence,collection}=transaction;
  const entity=n=>ir.entities.find(e=>e.name===n),created=new Map(),tables=new Set([sequence.entity,...transaction.rootRoles.map(r=>r.entity),...collection.roles.map(r=>r.entity)]);
@@ -419,10 +419,95 @@ export function rankedAuthoredCollectionPlan(ir,spec){
  if(!headers.length||!details.length||[...reads].some(g=>writes.has(g)))fail("incomplete graph or overlapping grants");
  const schedule=planEffectOrder(steps);
  const order=parts=>schedule.steps.flatMap(s=>parts.filter(p=>p.alias===s.id)).map(p=>p.sql).join("\n");
+ const result=spec.result===undefined?null:authoredCollectionResult(ir,spec,transaction,created);
  return {profile:"ranked-authored-collection-candidate/v1",transaction,requiredReads:[...reads].sort(),requiredWrites:[...writes].sort(),
   serverOwnedEntities:[...created.values()].map(r=>r.entity),created:[...created.values()],schedule,
-  declarations:[...transaction.declarations,...[...created.values()].map(r=>r.variable+" text")],
+  declarations:[...transaction.declarations,...[...created.values()].map(r=>r.variable+" text"),...(result?.declarations??[])],
   structureSql:transaction.structureSql,rootSql:transaction.rootSql,headerSql:order(headers),loopStart:transaction.loopStart,
   perRowSql:[transaction.perRowSql,order(details)].join("\n"),loopEnd:transaction.loopEnd,
-  pending:["operation-authority","exact-aggregate-and-adjusted-total","response-binding","generated-runtime","native-acceptance"]};
+  ...(result?{result,resultSql:result.sql}:{}),
+  pending:["operation-authority",...(!result?["exact-aggregate-and-adjusted-total"]:[]),"response-schema-binding","generated-runtime","native-acceptance"]};
+}
+
+/** Result over only the freshly authored header and its dependent rows.
+ * Calculate a bounded exact sum from committed-to-be data, not the request.
+ * Optional rates are fractional values (0..1) from checked root roles;
+ * nonnegative totals use explicit half-up rounding to the result scale.
+ */
+function authoredCollectionResult(ir,spec,transaction,created){
+ const r=spec.result;
+ if(!shape(r,"detail,header,total")||
+    !shape(r.header,"alias,fields,key")||!shape(r.detail,"alias,fields,key,order,parent")||
+    !shape(r.total,Object.hasOwn(r.total??{},"adjustment")?"adjustment,field,key,max,min,precision,scale":"field,key,max,min,precision,scale")||
+    ![r.header.key,r.detail.key,r.total.key,r.detail.order,r.detail.parent,r.total.field].every(id)||
+    new Set([r.header.key,r.detail.key,r.total.key]).size!==3)fail("result shape");
+ const h=created.get(r.header.alias),d=created.get(r.detail.alias),he=ir.entities.find(e=>e.name===h?.entity),de=ir.entities.find(e=>e.name===d?.entity);
+ if(h?.phase!=="header"||d?.phase!=="detail"||!he||!de)fail("result phases");
+ const child=spec.create.find(x=>x.alias===d.alias),parent=field(de,r.detail.parent),ordinal=field(de,r.detail.order);
+ const bound=n=>child.fields.find(x=>x.field===n)?.value;
+ if(!parent||parent.reference?.target!==he.name||parent.reference.onDelete!=="restrict"||
+    !shape(bound(parent.name),"alias,kind")||bound(parent.name).kind!=="created"||bound(parent.name).alias!==h.alias||
+    !ordinal||ordinal.type!=="int32"||!shape(bound(ordinal.name),"kind")||bound(ordinal.name).kind!=="ordinal"||
+    !unique(de,[parent.name,ordinal.name]))fail("result child relation");
+ const decimal=(f,label)=>{
+  if(!clean(f)||f.type!=="decimal"||f.decimal?.min===undefined||f.decimal?.max===undefined)fail("result decimal field");
+  try{assertDecimalField(f,label);}catch{fail("result decimal metadata");}
+  const x=f.decimal;
+  if(x.precision>24)fail("result decimal precision");
+  return {...x,lo:exactMinorUnits(x.min,x.precision,x.scale),hi:exactMinorUnits(x.max,x.precision,x.scale)};
+ };
+ const line=field(de,r.total.field),a=decimal(line,de.name+"."+r.total.field),out=decimal({type:"decimal",required:true,decimal:{precision:r.total.precision,scale:r.total.scale,min:r.total.min,max:r.total.max}},"total");
+ if(a.lo<0n||out.lo<0n||a.scale!==out.scale||!child.fields.some(x=>x.field===line.name))fail("sum scale or source");
+ let lo=a.lo*BigInt(transaction.collection.minRows),hi=a.hi*BigInt(transaction.collection.maxRows),expr="v_result_sum";
+ if(hi>INTEGER_EXPRESSION_LIMIT)fail("sum intermediate bound");
+ if(r.total.adjustment!==undefined){
+  const ad=r.total.adjustment;
+  if(!shape(ad,"discount,taxes")||!Array.isArray(ad.taxes)||ad.taxes.length<1||ad.taxes.length>4)fail("adjusted total shape");
+  const rates=[ad.discount,...ad.taxes];
+  if(rates.some(x=>!shape(x,"field,role")||!id(x.field)||!id(x.role))||new Set(rates.map(x=>x.role+"."+x.field)).size!==rates.length)fail("adjustment rates");
+  const get=x=>{
+   const root=x.role==="sequence"?{entity:transaction.sequence.entity,key:transaction.sequence.key,variable:transaction.sequence.rootVariable}:transaction.rootRoles.find(y=>y.alias===x.role);
+   const e=ir.entities.find(y=>y.name===root?.entity);
+   const f=field(e,x.field);if(!root||!f)fail("adjustment root");
+   const b=decimal(f,e.name+"."+f.name),factor=10n**BigInt(b.scale);
+   if(b.lo<0n||b.hi>factor||b.scale>8||root.entity===transaction.sequence.entity&&f.name===transaction.sequence.field)fail("fractional rate bounds");
+   return {...b,factor,sql:"(SELECT "+q(f.name)+" FROM "+q(e.name)+" WHERE "+q(root.key)+" = "+root.variable+")"};
+  };
+  const [discount,...taxes]=rates.map(get),scale=Math.max(...[discount,...taxes].map(x=>x.scale)),factor=10n**BigInt(scale);
+  const normalized=x=>({lo:x.lo*(factor/x.factor),hi:x.hi*(factor/x.factor)});
+  const disc=normalized(discount),tax=taxes.map(normalized);
+  const lower=lo*(factor-disc.hi)*(factor+tax.reduce((n,x)=>n+x.lo,0n)),upper=hi*(factor-disc.lo)*(factor+tax.reduce((n,x)=>n+x.hi,0n)),div=factor*factor;
+  if(upper>INTEGER_EXPRESSION_LIMIT)fail("adjusted total intermediate bound");
+  // All operands are nonnegative. PostgreSQL round(numeric, scale) is
+  // therefore equivalent to half-up at the requested scale.
+  lo=(lower+div/2n)/div;hi=(upper+div/2n)/div;
+  expr="round(v_result_sum * (1 - "+discount.sql+") * (1 + "+taxes.map(x=>x.sql).join(" + ")+"),"+out.scale+")";
+ }
+ if(lo<out.lo||hi>out.hi)fail("result total range");
+ const projection=(e,names,alias)=>{
+  if(!Array.isArray(names)||!names.length||names.length>32||new Set(names).size!==names.length||!names.every(id))fail("result fields");
+  const required=[],optional=[];
+  for(const n of names){
+   const f=field(e,n);
+   if(!f||!["string","int32","decimal","utcDateTime"].includes(f.type)||f.ownerManaged||f.readCapability)fail("result field policy");
+   if(f.type==="decimal"){try{assertDecimalField(f,e.name+"."+f.name);}catch{fail("projection decimal");}}
+   const col=alias+"."+q(n),v=f.type==="decimal"?col+"::text":f.type==="utcDateTime"?"to_char("+col+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":col;
+   (f.required&&!f.nullable?required:optional).push(lit(n),v);
+  }
+  const build=xs=>"jsonb_build_object("+xs.join(",")+")";
+  return {sql:build(required)+(optional.length?" || jsonb_strip_nulls("+build(optional)+")":""),fields:names.map(n=>field(e,n))};
+ };
+ const hp=projection(he,r.header.fields,"h"),dp=projection(de,r.detail.fields,"d");
+ const sql=[
+  "SELECT "+hp.sql+" INTO v_result_header FROM "+q(he.name)+" h WHERE h."+q(he.publicIdentity)+" = "+h.variable+";",
+  requireSql("FOUND AND v_result_header IS NOT NULL","P0409","Result header missing"),
+  "SELECT jsonb_agg("+dp.sql+" ORDER BY d."+q(ordinal.name)+"),sum(d."+q(line.name)+"),count(*) INTO v_result_lines,v_result_sum,v_result_count FROM "+q(de.name)+" d WHERE d."+q(parent.name)+" = "+h.variable+";",
+  requireSql("v_result_count = jsonb_array_length(p_input->"+lit(transaction.collection.rowsField)+") AND v_result_sum IS NOT NULL","P0409","Result detail count"),
+  "v_result_total := "+expr+";",
+  requireSql("v_result_total BETWEEN "+out.min+" AND "+out.max,"P0409","Result total bounds"),
+  "v_result := jsonb_build_object("+lit(r.header.key)+",v_result_header,"+lit(r.detail.key)+",v_result_lines,"+lit(r.total.key)+",v_result_total::numeric("+out.precision+","+out.scale+")::text);"
+ ].join("\n");
+ return {declarations:["v_result_header jsonb","v_result_lines jsonb","v_result_sum numeric","v_result_count bigint","v_result_total numeric","v_result jsonb"],sql,
+  response:{[r.header.key]:{type:"object",fields:hp.fields},[r.detail.key]:{type:"array",minItems:transaction.collection.minRows,maxItems:transaction.collection.maxRows,fields:dp.fields},[r.total.key]:{type:"decimal",precision:out.precision,scale:out.scale,min:out.min,max:out.max}},
+  totalRange:{minMinorUnits:lo.toString(),maxMinorUnits:hi.toString()}};
 }

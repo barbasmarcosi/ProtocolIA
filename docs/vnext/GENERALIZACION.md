@@ -352,3 +352,5 @@ Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del p
 **New-Order, raíces y valores derivados:** selección única adicional por identidad de raíz/FK comprobada o criterio de entrada, permisos y bloqueo compartido; alta con referencias a esas raíces y producto exacto precio persistido × cantidad. Pendientes contadores, composición de total con tasas/descuento, resto de campos fuente y enlace de operación. Sin aprobación nativa.
 
 **New-Order, contadores:** composición de ajustes distintos por rol, incremento constante o por cantidad, contador condicionado por desigualdad raíz/fila y localidad derivada de todas las filas. No hay todavía endpoint ni prueba PostgreSQL; quedan total exacto y formato, datos fuente restantes y enlace de ejecución.
+
+**New-Order, resultado:** proyección de cabecera y detalles por FK/ordinal únicos, conteo de filas efectivas, suma exacta y total ajustado por tasas/descuento de raíces con redondeo half-up explícito. Candidato interno, sin endpoint ni ejecución PostgreSQL. Próximo: vincular operación, esquema y generadores; completar distribución/marca y verificar el rollback original.

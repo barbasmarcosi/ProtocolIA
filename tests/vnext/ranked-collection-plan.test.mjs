@@ -228,3 +228,43 @@ test("reject duplicate physical counter fields, invalid condition and caller-con
   const {ir,spec}=counterFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
  }
 });
+
+function totalFixture(){
+ const {ir,spec}=counterFixture();
+ const decimal=(name,precision,scale,min,max)=>({name,type:"decimal",required:true,nullable:false,decimal:{precision,scale,min,max}});
+ ir.entities.find(e=>e.name==="Counter").fields.push(decimal("tax",4,4,"0.0000","0.2000"));
+ ir.entities.find(e=>e.name==="Depot").fields.push(decimal("tax",4,4,"0.0000","0.2000"));
+ ir.entities.find(e=>e.name==="Buyer").fields.push(decimal("discount",4,4,"0.0000","0.5000"));
+ spec.result={header:{alias:"doc",key:"order",fields:["code","number","count","at","buyer"]},
+  detail:{alias:"detail",key:"lines",parent:"document",order:"ordinal",fields:["code","product","ordinal","units","amount"]},
+  total:{key:"total",field:"amount",precision:8,scale:2,min:"0.00",max:"21000.00",
+   adjustment:{discount:{role:"buyer",field:"discount"},taxes:[{role:"sequence",field:"tax"},{role:"homeDepot",field:"tax"}]}}};
+ return {ir,spec};
+}
+test("derive ordered result and adjusted exact total from persisted lines and checked roots",()=>{
+ const {ir,spec}=totalFixture(),p=rankedAuthoredCollectionPlan(ir,spec);
+ assert.deepEqual(p.result.totalRange,{minMinorUnits:"0",maxMinorUnits:"2100000"});
+ assert.match(p.resultSql,/jsonb_agg\(.*ORDER BY d\."ordinal"\),sum\(d\."amount"\),count\(\*\)/);
+ assert.match(p.resultSql,/WHERE d\."document" = v_authored_0/);
+ assert.match(p.resultSql,/v_result_count = jsonb_array_length/);
+ assert.match(p.resultSql,/round\(v_result_sum \* \(1 - \(SELECT "discount" FROM "buyer"/);
+ assert.match(p.resultSql,/SELECT "tax" FROM "counter"/);
+ assert.match(p.resultSql,/SELECT "tax" FROM "depot"/);
+ assert.match(p.resultSql,/v_result_total::numeric\(8,2\)::text/);
+ assert.equal(p.result.response.lines.maxItems,15);
+ assert.ok(p.declarations.includes("v_result jsonb"));
+});
+test("result refuses unrelated collection, unsafe rates, insufficient bounds or forged projection",()=>{
+ for(const mutate of [
+  (i,s)=>s.result.detail.parent="product",(i,s)=>s.result.detail.order="units",
+  (i,s)=>s.result.header.fields.push("secret"),(i,s)=>s.result.total.max="20999.99",
+  (i,s)=>s.result.total.scale=3,(i,s)=>s.result.total.adjustment.discount.role="stock",
+  (i,s)=>s.result.total.adjustment.taxes.push({...s.result.total.adjustment.taxes[0]}),
+  (i,s)=>i.entities.find(e=>e.name==="Buyer").fields.at(-1).decimal.max="1.5000"
+ ]){
+  const {ir,spec}=totalFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
+ }
+ const {ir,spec}=totalFixture();delete spec.result.total.adjustment;spec.result.total.max="15000.00";
+ const p=rankedAuthoredCollectionPlan(ir,spec);assert.deepEqual(p.result.totalRange,{minMinorUnits:"0",maxMinorUnits:"1500000"});
+ assert.match(p.resultSql,/v_result_total := v_result_sum;/);
+});
