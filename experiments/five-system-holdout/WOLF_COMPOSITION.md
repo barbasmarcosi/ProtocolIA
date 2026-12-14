@@ -42,3 +42,7 @@ NOT_RUN. The existing dual-target semantic integration job runs the candidate
 only when relevant or in full regression. Shared kernel changes retain existing
 technical baseline; no new workflow or credit family dispatch. Do not claim
 approval until the original browser groups are verified as well.
+
+## Actual first run (2026-12-14)
+
+[Integration 49204967884](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49204967884), merge SHA `f26c566c79e2e3ab69982d618667f367014697d4`: both targets generated successfully, 17 API criteria passed, one failed, ten browser criteria not run. Supplemental PostgreSQL composition passed in both targets. The Nest report in artifact 16713389122 identifies UC1.import: two skipped rows rather than one. The original valid input contains `910`, which the previous four-digit-only codec rejects. Numeric HHMM input now accepts one to four digits (bounds for hours and minutes unchanged); export remains canonical four digits. The frozen scenario is untouched. Revalidation is required.
