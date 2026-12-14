@@ -60,6 +60,8 @@ test("optional referenced intervals compose with source import, protected view a
  assert.equal(entity.nonOverlapping.absentMember,"A");
  assert.equal(entity.referenceTogether.mode,"derive");
  assert.ok(["importRecords","exportRecords","reset","view"].every(kind=>ir.operations.some(o=>o.behavior.kind===kind)));
+ assert.equal(ir.operations.find(o=>o.name==="importCatalog").textRecords.fields.find(f=>f.name==="endExclusive").codec,"hhmmInclusiveEnd");
+ assert.ok(ir.operations.find(o=>o.name==="exportSchedule").textExport.every(section=>section.fields.some(f=>f.codec==="hhmmInclusiveEnd")));
  const sql=intervalExclusionSql(ir).join("\n");
  assert.match(sql,/"meeting_days"='A' AND "start_minute" IS NULL AND "end_exclusive" IS NULL/);
  assert.match(sql,/"start_minute" IS NOT NULL AND "end_exclusive" IS NOT NULL/);
