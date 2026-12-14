@@ -9,7 +9,7 @@ This is a separate source candidate, composing the integrated account edge and t
 - Resource error contracts still use the engine's current 400/409 and some additional error statuses rather than the pinned 422 error map; translate and validate exact declared statuses and bodies without reducing authorization. Existing account edge also has an additional update conflict response.
 - UpdateArticle's optional tagList is required by the source schema but unsupported by the current immutable-tag edit profile. Add transactional replacement with source-declared semantics before acceptance. Do not omit this field from the original external tests.
 - Existing length limits (title/slug 80, description 400, body 10000, comment 500, tag list 10, tag length 40, page bounds and account limits) and ASCII slug/collision policy are candidate constraints, not source guarantees; assess and resolve the differences. Comment ID is generated int32. Exact source error bodies, optional-auth policy, slug behavior, UI, and all frozen tests remain unverified.
-- No source compilation, app build, HTTP, PostgreSQL or browser test has been run on this candidate. PR #349 itself still requires dual-target evidence; the branch is stacked deliberately without opening another PR or requesting CI.
+- No source compilation, app build, HTTP, PostgreSQL or browser test has been run on this candidate. PR #349 is integrated in dce2f43 after dual-target HTTP evidence (49301842370), Quality (49301842316), and Research (49301842301). The existing semantic integration matrix now builds this candidate on both targets; a successful build is not external acceptance.
 
 ## Next execution
 

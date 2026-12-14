@@ -1296,6 +1296,12 @@ jobs:
           output="${RUNNER_TEMP}/local-account-related-read"
           npm run app:build -- examples/vnext/local-account-related-read --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-realworld-account-http.mjs "$output" ${{ matrix.target }}
+      - name: Build the composed RealWorld contract on the selected target
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-composed,') }}
+        timeout-minutes: 8
+        run: |
+          output="${RUNNER_TEMP}/realworld-composed"
+          npm run app:build -- examples/vnext/realworld-composed --target ${{ matrix.target }} --out "$output" --passport
       - name: Check the declared external error body on refusals
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',error-format,') }}
         run: |

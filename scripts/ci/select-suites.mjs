@@ -158,6 +158,7 @@ const witnessGroups = {
  'text-records': ['wolf-files'],
  'account': ['account-notes'],
  'local-account-related': ['local-account-related-read'],
+ 'realworld-composed': ['realworld-composed'],
  'error-format': ['external-error-format'],
  'view': ['wolf-final-view','view-playlist','view-expense-report'],
  'assigned-review': ['assigned-appointment','assigned-procurement']
@@ -230,6 +231,13 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // Reviewed active tag catalog + composed candidate: the exact paths below
+ // exercise both backends; unknown/shared unrelated changes retain fallback.
+ const composedPaths=new Set(['examples/vnext/realworld-composed/contracts/main.tsp','examples/vnext/realworld-composed/tspconfig.yaml']);
+ if(!full&&['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/realworld-composed/contracts/main.tsp'].every(p=>executable.includes(p))&&
+    executable.every(p=>resourceAliasPaths.has(p)||composedPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related','realworld-composed']};
+ }
  const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
  if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
