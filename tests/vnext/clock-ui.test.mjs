@@ -15,3 +15,12 @@ test('clock presentation follows projected paths and never guesses from names',(
  });
  assert.equal(ir.operations[0].responseMapping.fields[0],'startMinute');
 });
+
+test('file task modes are published only when declared',()=>{
+ const ir={entities:[],operations:[
+  {name:'import',entity:'Course',uiTask:{label:'Import',order:1,mode:'startupWhenEmpty'},behavior:{kind:'importRecords'}},
+  {name:'export',entity:'Schedule',uiTask:{label:'Export',order:2,mode:'saveFile'},behavior:{kind:'exportRecords'}},
+  {name:'view',entity:'Schedule',uiTask:{label:'View',order:3},behavior:{kind:'view'}}
+ ]};
+ assert.deepEqual(uiTaskManifest(ir).map(t=>t.mode),['startupWhenEmpty','saveFile',undefined]);
+});

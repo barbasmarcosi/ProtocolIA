@@ -3273,6 +3273,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // with a form too (path-only, text area or download).
     "relate","unrelate","importRecords","exportRecords"]);
   const taskLabels=new Set<string>();
+  let startupTask=false;
   for(const o of operations){
     const source=sourceOperations.get(o.name);
     const meta=source?metadata(p,"uiTask",source):undefined;
@@ -3282,8 +3283,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
        !Number.isInteger(order)||order<0||order>999||taskLabels.has(label.toLowerCase())){
       reject("invalid-ui-task",o.name+" requires a protected operation with a UI form, a unique 1–80 character label and an order 0–999",source!);continue;
     }
+    const mode=meta.mode;
+    if(mode!==undefined&&!(
+      mode==="saveFile"&&o.behavior.kind==="exportRecords"||
+      mode==="startupWhenEmpty"&&!startupTask&&o.behavior.kind==="importRecords"&&
+      operations.filter(x=>x.entity===o.entity&&x.behavior.kind==="listPage"&&x.capability!=="public").length===1
+    )){
+      reject("invalid-ui-task",o.name+" file task mode requires a text export or one startup import with a protected list operation",source!);continue;
+    }
+    if(mode==="startupWhenEmpty")startupTask=true;
     taskLabels.add(label.toLowerCase());
-    o.uiTask={label,order};
+    o.uiTask={label,order,...(mode===undefined?{}:{mode:mode as "startupWhenEmpty"|"saveFile"})};
   }
   try{bindProtectedCollections({entities,operations});}
   catch(e){reject("invalid-read-collection",String(e),models[0]);}

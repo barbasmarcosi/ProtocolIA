@@ -110,8 +110,8 @@ function referenceTogether(context: DecoratorContext, target: Model,
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
 }
 
-function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number): void {
-  context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order})});
+function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number, mode?: string): void {
+  context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order}),...(mode===undefined?{}:{mode})});
 }
 
 function resetScope(context: DecoratorContext, target: Operation, child: string, reference: string): void {

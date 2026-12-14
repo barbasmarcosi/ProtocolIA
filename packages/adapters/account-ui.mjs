@@ -87,6 +87,7 @@ function taskResultFormats(ir,op){
 export function uiTaskManifest(ir){
   return ir.operations.filter(op=>op.uiTask).map(op=>({
     name:op.name,label:op.uiTask.label,order:op.uiTask.order,entity:op.entity,
+    ...(op.uiTask.mode?{mode:op.uiTask.mode}:{}),
     kind:op.behavior.kind,capability:op.capability,method:op.method,path:op.path,
     behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
     ...(op.textRecords?{textRecords:op.textRecords}:{}),

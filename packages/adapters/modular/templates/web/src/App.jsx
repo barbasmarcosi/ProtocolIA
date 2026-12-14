@@ -1354,6 +1354,7 @@ export default function App(){
   const [taskIntent,setTaskIntent]=useState(null);
   const [taskRunner,setTaskRunner]=useState(null);
   const [taskNotice,setTaskNotice]=useState("");
+  const [startupChecked,setStartupChecked]=useState(null);
   const homeHeading=useRef(null),returnedHome=useRef(false);
   // Generated session boundary: reject only the credential whose request failed.
   // Expiration decoded from JWT is an early UX hint, never proof of identity.
@@ -1485,6 +1486,30 @@ export default function App(){
     const op=r.operations?.[t.kind];
     return (op?.requiredCapabilities??[]).every(c=>capabilities.includes(c));
   });
+  // A startup import is an explicitly declared presentation task, never
+  // an authorization check. Only users holding both grants see it. Failed
+  // list requests do not get interpreted as an empty catalog.
+  const startupTask=tasks.find(t=>t.mode==="startupWhenEmpty");
+  const startupList=allResources.find(r=>r.entity.name===startupTask?.entity)?.operations?.listPage;
+  const startupEligible=Boolean(startupTask&&startupList&&capabilities.includes(startupList.capability));
+  const startupPending=Boolean(auth&&startupEligible&&startupChecked!==auth);
+  useEffect(()=>{
+    if(!startupPending)return;
+    let active=true;
+    const abort=new AbortController();
+    async function check(){
+      try{
+        const response=await authenticatedFetch(startupList.path+"?limit=1&offset=0",{headers:{Authorization:auth},cache:"no-store",signal:abort.signal});
+        const data=await response.json();
+        if(!response.ok||!Array.isArray(data.items)||!Number.isSafeInteger(data.total))throw Error("No se pudo consultar el catálogo.");
+        if(active&&data.total===0)setTaskRunner({...startupTask,startupRequired:true});
+      }catch(error){
+        if(active)setTaskNotice("No se pudo verificar si hay registros iniciales. Podés abrir la importación manualmente.");
+      }finally{if(active)setStartupChecked(auth);}
+    }
+    check();
+    return ()=>{active=false;abort.abort();};
+  },[startupPending,auth,startupTask?.name,startupList?.path]);
   const showHome=tasks.length>0&&taskHome;
   function startTask(t){
     setNotice("");setError("");setTaskNotice("");
@@ -2113,7 +2138,7 @@ export default function App(){
   function clearSession(){
     setBffCsrf("");
     listRequestEpoch.current++;
-    setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");
+    setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");setStartupChecked(null);
     setAuth("");setCapabilities([]);setPassword("");setSelected(null);setDetailOpen(false);setCreating(false);setActivePicker("");setItems([]);setError("");setNotice("");setAuditItems([]);setAuditOffset(0);setLoginError("");
     setAccountMode("login");setAccountValues({});setAccountErrors({});
   }
@@ -2243,25 +2268,26 @@ export default function App(){
         key={auth+":"+r.entity.name} operations={r.operations} auth={auth} capabilities={capabilities}/>)}
       {((config.resources?.length??0)>1||tasks.length>0)&&<nav className="resource-nav" aria-label="Secciones de la aplicación">
         {tasks.length>0&&<button type="button" data-testid="nav-home" className={showHome?"":"ghost"}
-          aria-current={showHome?"page":undefined} onClick={leaveTask}>Inicio</button>}
+          aria-current={showHome?"page":undefined} disabled={startupPending} onClick={leaveTask}>Inicio</button>}
         {(config.resources??[]).map((r,i)=><button key={r.entity.name}
           className={!showHome&&resourceIndex===i?"":"ghost"}
-          aria-current={!showHome&&resourceIndex===i?"page":undefined}
+          aria-current={!showHome&&resourceIndex===i?"page":undefined} disabled={startupPending}
           onClick={()=>{setTaskIntent(null);setTaskHome(false);setTaskNotice("");selectResource(i);}}>{r.view||r.entity.name}</button>)}
       </nav>}
       {showHome?<section className="panel task-home" aria-labelledby="task-home-title" data-testid="task-home">
         <h2 id="task-home-title" ref={homeHeading} tabIndex={-1}>¿Qué querés hacer?</h2>
         {taskNotice&&<p className="message" role="status" data-testid="task-notice">{taskNotice}</p>}
+        {startupPending&&<p role="status">Verificando registros iniciales…</p>}
         <ul className="task-grid">{tasks.map(t=>{
           const r=allResources.find(x=>x.entity.name===t.entity);
-          return <li key={t.name}><button type="button" className="task-card" data-testid={"task-"+t.name} onClick={()=>startTask(t)}>
+          return <li key={t.name}><button type="button" className="task-card" data-testid={"task-"+t.name} disabled={startupPending} onClick={()=>startTask(t)}>
             <span className="task-card-label">{t.label}</span>
             {r&&<span className="task-card-area">{r.view||r.entity.name}</span>}
           </button></li>;
         })}</ul>
         {taskRunner&&<TaskRunner key={taskRunner.name} task={taskRunner} resources={allResources} auth={auth}
           label={name=>label({name})} format={(value,path)=>clockDisplay(taskRunner.resultFormats?.[path],value)??cellText(value)}
-          onClose={()=>{setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
+          onClose={()=>{if(taskRunner.startupRequired){logOut();return;}setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
           onDone={message=>{const t=taskRunner;setTaskRunner(null);setTaskNotice(message?t.label+": listo. "+message:"");
             requestAnimationFrame(()=>homeHeading.current?.focus());}}/>}
       </section>:<>

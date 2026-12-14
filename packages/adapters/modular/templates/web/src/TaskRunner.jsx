@@ -134,6 +134,8 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
   const [message,setMessage]=useState({text:"",ok:false}),[result,setResult]=useState(undefined);
   const [done,setDone]=useState(false),[suggestions,setSuggestions]=useState([]);
   const [text,setText]=useState(""),[imported,setImported]=useState(null),[downloaded,setDownloaded]=useState("");
+  const [prepared,setPrepared]=useState(null);
+  const [savedDirectly,setSavedDirectly]=useState(false);
   // A path key lists the rows of the operation's own entity, or of the related
   // entity for a relation task.
   const suggestion=useMemo(()=>{
@@ -170,7 +172,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
     return data.documentVersion;
   }
   // S29b: delimited text export is a text/plain file, not a rendered result.
-  async function download(url,headers){
+  async function prepareFile(url,headers){
     const response=await authenticatedFetch(url,{headers,cache:"no-store"});
     if(!response.ok){
       const failure=Error(STATUS[response.status]??"Error HTTP "+response.status+".");
@@ -180,14 +182,38 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
     const key=inputs.find(i=>i.place==="path");
     const suffix=key&&String(values[key.name]??"").trim()?"-"+encodeURIComponent(String(values[key.name]).trim()):"";
     const name=encodeURIComponent(task.name)+suffix+"-"+new Date().toISOString().slice(0,10)+".txt";
-    if(typeof URL!=="undefined"&&typeof document!=="undefined"){
-      const href=URL.createObjectURL(blob);
-      const link=document.createElement("a");
-      link.href=href;link.download=name;link.rel="noopener";
-      document.body.appendChild(link);link.click();link.remove();
-      setTimeout(()=>URL.revokeObjectURL(href),0);
-    }
-    return {name,type:blob.type||""};
+    return {name,blob};
+  }
+  function browserDownload(file){
+    const href=URL.createObjectURL(file.blob);
+    const link=document.createElement("a");
+    link.href=href;link.download=file.name;link.rel="noopener";
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(href),0);
+  }
+  // Invoke the native picker directly from a user's click, after fetching the
+  // immutable export bytes. No file is opened for a failed server response.
+  async function savePrepared(){
+    if(!prepared||pending.current||done)return;
+    pending.current=true;setBusy(true);setMessage({text:"",ok:false});
+    let stream;
+    try{
+      if(typeof window.showSaveFilePicker==="function"){
+        const handle=await window.showSaveFilePicker({suggestedName:prepared.name,types:[{description:"Archivo de texto",accept:{"text/plain":[".txt",".csv"]}}]});
+        stream=await handle.createWritable();
+        await stream.write(prepared.blob);
+        await stream.close();stream=undefined;
+        setDownloaded(handle.name);setSavedDirectly(true);
+        setMessage({text:"Archivo guardado.",ok:true});setDone(true);
+      }else{
+        browserDownload(prepared);
+        setDownloaded(prepared.name);
+        setMessage({text:"Descarga iniciada. El navegador gestiona el guardado.",ok:true});setDone(true);
+      }
+    }catch(error){
+      if(stream)try{await stream.abort();}catch{}
+      setMessage({text:error?.name==="AbortError"?"Guardado cancelado. Podés elegir otro destino o cerrar.":"No se pudo guardar el archivo. Volvé a elegir el destino o cancelá.",ok:false});
+    }finally{pending.current=false;setBusy(false);}
   }
   function readImportFile(event){
     const file=event.target.files?.[0];
@@ -200,7 +226,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
     const reader=new FileReader();
     const failed=()=>{
       if(fileEpoch.current!==epoch)return;
-      setFileReading(false);setMessage({text:"No se pudo leer el archivo. Elegí otro archivo o cancelá.",ok:false});
+      setFileReading(false);setMessage({text:reader.error?.name==="NotFoundError"?"No se encuentra el archivo. Elegí otro archivo o cancelá.":"No se pudo leer el archivo. Elegí otro archivo o cancelá.",ok:false});
     };
     reader.onload=()=>{if(fileEpoch.current===epoch){setText(String(reader.result??""));setFileReading(false);setMessage({text:"",ok:false});}};
     reader.onerror=failed;reader.onabort=failed;
@@ -248,9 +274,9 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
         headers["If-Match"]='"'+await documentRevision(wireValue(key,values[key.name]))+'"';
       }
       if(exporting){
-        const file=await download(url,headers);
-        setDownloaded(file.name);
-        setMessage({text:"Archivo descargado.",ok:true});setDone(true);
+        const file=await prepareFile(url,headers);
+        if(task.mode==="saveFile"){setPrepared(file);setMessage({text:"Archivo preparado. Elegí dónde guardarlo.",ok:true});}
+        else{browserDownload(file);setDownloaded(file.name);setMessage({text:"Descarga iniciada.",ok:true});setDone(true);}
         return;
       }
       const response=await authenticatedFetch(url,{method:task.method,headers,cache:"no-store",
@@ -265,6 +291,9 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
         const list=data?.[task.textRecords?.list];
         const skipped=data?.[task.textRecords?.skipped];
         setImported({created:Array.isArray(list)?list.length:null,skipped:Number.isInteger(skipped)?skipped:null});
+        if(task.startupRequired&&Array.isArray(list)&&list.length===0){
+          setReview(false);setMessage({text:"No se encontraron registros válidos. Elegí otro archivo o salí.",ok:false});return;
+        }
       }
       setResult(data);setDone(true);
       setMessage({text:read?"Consulta realizada.":"Operación realizada correctamente.",ok:true});
@@ -277,11 +306,12 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
   }
   function close(){
     if(pending.current)return;
-    if(done&&(result!==undefined||downloaded))onDone(read?(downloaded?"Archivo descargado.":""):"Operación realizada correctamente.");
+    if(done&&(result!==undefined||downloaded))onDone(read?(downloaded?(savedDirectly?"Archivo guardado.":"Descarga iniciada."):""):"Operación realizada correctamente.");
     else onClose();
   }
   const description=done?"Resultado de la solicitud.":
     review?"Revisá los datos. Al confirmar se aplica el cambio en el servidor.":
+    prepared?"Elegí la ubicación y el nombre del archivo, o cancelá.":
     exporting?(inputs.length?"Indicá el registro y descargá el archivo de texto.":"Se descargará un archivo de texto con los registros."):
     importing?(inputs.length?"Indicá el registro y pegá o elegí el archivo de texto.":"Pegá los registros o elegí un archivo de texto."):
     inputs.length?"Completá los datos para continuar.":read?"Consultá la información.":"Confirmá para continuar.";
@@ -298,7 +328,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
         <div className="modal-scroll"><form onSubmit={submit} noValidate>
           {message.text&&<p role={message.ok?"status":"alert"}
             className={message.ok?"message":"message error"} data-testid="task-message">{message.text}</p>}
-          {!done&&<div className="fields">{inputs.map((input,index)=>{
+          {!done&&!prepared&&<div className="fields">{inputs.map((input,index)=>{
             const id="task-"+task.name+"-"+input.name,error=errors[input.name];
             const listId=input.records&&suggestions.length?id+"-records":undefined;
             const identityKey=suggestion?.source.entity.publicIdentity??input.field.name;
@@ -334,12 +364,14 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
             <ResultView value={result} label={name=>label(name)} format={format}/>
           </div>}
           <div className="modal-actions">
-            <button type="button" className="ghost" disabled={busy} onClick={close}>{done?"Cerrar":"Cancelar"}</button>
+            <button type="button" className="ghost" disabled={busy} onClick={close}>{done?"Cerrar":task.startupRequired?"Salir":"Cancelar"}</button>
             {review&&!done&&<button type="button" className="ghost" disabled={busy} onClick={()=>setReview(false)}>Volver</button>}
             {!done&&!exporting&&<button type="submit" data-testid="task-submit" disabled={busy||fileReading}>
               {busy?"Procesando…":review?"Confirmar":read?"Consultar":"Revisar"}</button>}
-            {!done&&exporting&&<button type="submit" data-testid="task-submit" disabled={busy}>
-              {busy?"Procesando…":"Descargar"}</button>}
+            {!done&&exporting&&!prepared&&<button type="submit" data-testid="task-submit" disabled={busy}>
+              {busy?"Procesando…":task.mode==="saveFile"?"Preparar archivo":"Descargar"}</button>}
+            {!done&&exporting&&prepared&&<button type="button" data-testid="task-save-file" disabled={busy} onClick={savePrepared}>
+              {busy?"Guardando…":typeof window.showSaveFilePicker==="function"?"Guardar archivo":"Descargar archivo"}</button>}
           </div>
         </form></div>
       </Dialog.Content>
