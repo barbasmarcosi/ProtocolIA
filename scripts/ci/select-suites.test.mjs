@@ -365,3 +365,18 @@ test('managed identity composition selects both targets without unrelated credit
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-managed-identity-http.mjs')).focus,'default');
 });
+
+
+test('mixed TPC-C probe only selects the existing dual-target witness',()=>{
+ const paths=['scripts/vnext/probe-partitioned-pending-http.mjs','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml'];
+ for(const selected of [[paths[0]],paths,[...paths,'experiments/five-system-holdout/TPC-C-MIXED-WITNESS.md']]){
+  const p=selectExecution(selected);
+  assert.equal(p.focus,'witness');
+  assert.deepEqual(p.checks,['partitioned-pending']);
+  assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ }
+ for(const other of ['package-lock.json','packages/adapters/ranked-collection-plan.mjs','packages/adapters/modular/templates/DomainRuntime.java','scripts/ci/other.mjs'])
+  assert.equal(selectExecution([...paths,other]).focus,'default');
+ assert.notEqual(selectExecution(paths.slice(1)).focus,'witness');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});
