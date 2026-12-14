@@ -211,7 +211,7 @@ export function generate(ir, openapi, outDir) {
     if(!bound || !/^[A-Z]+$/.test(op.method) ||
       !/^\/[A-Za-z0-9_\/{}-]+$/.test(op.path)) throw Error("Unsupported routing/entity binding");
     if(op.method !== (op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
-       !Array.isArray(op.statuses) || !op.statuses.includes(op.behavior.kind==="resourceChildCreate"?relatedReads.get(op.name)?.children?.createStatus:success[op.behavior.kind]))
+       !Array.isArray(op.statuses) || !op.statuses.includes(op.behavior.kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:success[op.behavior.kind]))
       throw Error("Contract HTTP verb/status mismatch in " + op.name);
     if(op.behavior.kind==="patchTogether")assertPatchTogether(bound,op);
     if(op.behavior.kind==="patchFields"&&bound.uniqueTogether?.includes(op.behavior.field)){
@@ -230,7 +230,7 @@ export function generate(ir, openapi, outDir) {
       if(placeholders.length!==1||placeholders[0]!==relatedKey)throw Error("Related row key must be {"+relatedKey+"} in "+op.name);
     }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
-    if(op.behavior.kind==="resourceChildDelete"?(placeholders.length!==2||placeholders[0]!==bound.resourceAlias?.field||placeholders[1]!==relatedReads.get(op.name)?.children?.identity):op.behavior.kind==="lookupExactAdjustment"?
+    if(op.behavior.kind==="resourceChildDelete"?(placeholders.length!==2||placeholders[0]!==bound.resourceAlias?.field||placeholders[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):
         accountRelationships.plans.has(op.name)?(placeholders.length!==1||placeholders[0]!==op.accountProjection.lookup):!requiresKey && relatedKey===undefined && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
       throw Error("Unexpected route placeholders in " + op.name);
@@ -386,8 +386,8 @@ export function generate(ir, openapi, outDir) {
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
       // S27: importing creates rows (the write grant); exporting reads them.
-      const expected=relatedReads.get(op.name)?.children?(op.behavior.kind==="resourceChildList"?"public":relatedReads.get(op.name).children.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(op.behavior.kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
-      if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.children&&op.behavior.kind!=="resourceChildList")&&!writeCaps.includes(op.capability))writeCaps.push(op.capability);
+      const expected=relatedReads.get(op.name)?.authoredChildren?(op.behavior.kind==="resourceChildList"?"public":relatedReads.get(op.name).authoredChildren.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(op.behavior.kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.authoredChildren&&op.behavior.kind!=="resourceChildList")&&!writeCaps.includes(op.capability))writeCaps.push(op.capability);
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){

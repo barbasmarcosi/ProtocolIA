@@ -278,7 +278,7 @@ export function relatedReadPlans(ir){
   const list=(key,subject)=>"SELECT jsonb_build_object("+literal(c.many)+",COALESCE((SELECT jsonb_agg("+item(subject)+" ORDER BY c.child_id)"+join+" WHERE c.parent_id=s."+ident(e.publicIdentity)+"),'[]'::jsonb))::text AS result FROM "+ident(e.name)+" s WHERE s."+ident(e.resourceAlias.field)+"="+key;
   const detail=(key,id,subject)=>"SELECT jsonb_build_object("+literal(c.single)+","+item(subject)+")::text AS result"+join+" WHERE c.parent_id="+key+" AND c.child_id="+id;
   const listing=op.behavior.kind==="resourceChildList";
-  plans.set(op.name,{nest:listing?list("$1","$2"):detail("$1","$2","$3"),spring:listing?list(":key",":principal"):detail(":key",":child",":principal"),principalIssuer:"local-account",children:c});
+  plans.set(op.name,{nest:listing?list("$1","$2"):detail("$1","$2","$3"),spring:listing?list(":key",":principal"):detail(":key",":child",":principal"),principalIssuer:"local-account",authoredChildren:c});
  }
  for(const op of ir.operations){
   const m=op.responseMapping;
@@ -540,8 +540,8 @@ function assertResourceTagWire(api,s,t){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
- for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.children)){
-  const c=graph.plans.get(op.name).children,e=ir.entities.find(x=>x.name===op.entity),r=c.related,listing=op.behavior.kind==="resourceChildList",creating=op.behavior.kind==="resourceChildCreate";
+ for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.authoredChildren)){
+  const c=graph.plans.get(op.name).authoredChildren,e=ir.entities.find(x=>x.name===op.entity),r=c.related,listing=op.behavior.kind==="resourceChildList",creating=op.behavior.kind==="resourceChildCreate";
   const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()],params=endpoint?.parameters??[];
   const keys=creating||listing?[e.resourceAlias.field]:[e.resourceAlias.field,c.identity];
   if(params.length!==keys.length||params.some(p=>p.in!=="path"||p.required!==true||!keys.includes(p.name))||new Set(params.map(p=>p.name)).size!==keys.length)fail("resource children path");

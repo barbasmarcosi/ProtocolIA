@@ -551,7 +551,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
     const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile"].includes(kind) && !signUp) {
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile","resourceChildList"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);

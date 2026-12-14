@@ -248,7 +248,7 @@ export function generate(ir,spec,out){
       const b=op.behavior,kind=b?.kind;
       // A selection may read its criteria from the body of a read-only POST.
       const method=kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
-      if(!methods[kind]||op.method!==method||!op.statuses?.includes(kind==="resourceChildCreate"?relatedReads.get(op.name)?.children?.createStatus:ok[kind]))
+      if(!methods[kind]||op.method!==method||!op.statuses?.includes(kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:ok[kind]))
         throw Error("Verb/status mismatch "+op.name);
       if(kind==="patchTogether")assertPatchTogether(e,op);
       if(kind==="patchFields"&&e.uniqueTogether?.includes(b.field)){
@@ -261,9 +261,9 @@ export function generate(ir,spec,out){
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
       // S25: relating and unrelating use the junction's write grant.
       // S27: importing creates rows (the write grant); exporting reads them.
-      const cap=relatedReads.get(op.name)?.children?(kind==="resourceChildList"?"public":relatedReads.get(op.name).children.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
+      const cap=relatedReads.get(op.name)?.authoredChildren?(kind==="resourceChildList"?"public":relatedReads.get(op.name).authoredChildren.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
         ["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete"].includes(kind)?write:read;
-      if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.children&&kind!=="resourceChildList")&&!writes.includes(op.capability))writes.push(op.capability);
+      if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.authoredChildren&&kind!=="resourceChildList")&&!writes.includes(op.capability))writes.push(op.capability);
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
       if(reviewedAdjustment){
@@ -293,7 +293,7 @@ export function generate(ir,spec,out){
       routeKeys.add(op.method+" "+op.path);
       const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]);
       const keyed=["resourceChildCreate","resourceChildList","resourceRelate","resourceUnrelate","exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
-      if(kind==="resourceChildDelete"?(tokens.length!==2||tokens[0]!==e.resourceAlias?.field||tokens[1]!==relatedReads.get(op.name)?.children?.identity):kind==="lookupExactAdjustment"?
+      if(kind==="resourceChildDelete"?(tokens.length!==2||tokens[0]!==e.resourceAlias?.field||tokens[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           ["relate","unrelate"].includes(kind)?(tokens.length!==1||tokens[0]!==ir.entities.find(x=>x.name===e.fields.find(f=>f.name===b.field)?.reference?.target)?.publicIdentity):
           keyed?(tokens.length!==1||tokens[0]!==(e.resourceAlias?.field??e.publicIdentity)):accountRelationships.plans.has(op.name)?(tokens.length!==1||tokens[0]!==op.accountProjection.lookup):tokens.length>0&&kind!=="ackNotification")
@@ -380,7 +380,7 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
-        ...(op.password?{password:op.password}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.children?{resourceChildren:relatedReads.get(op.name).children}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
+        ...(op.password?{password:op.password}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
           columns:x.fields.map(f=>{const [a,b2]=f.path.split(".");const child=ir.entities.find(e=>e.name===x.child);
             if(b2===undefined)return {path:f.path,codec:f.codec,column:"t."+snake(a)};
