@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {select,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
+import {select,selectExecution,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
 const plan=(p,o)=>Object.entries(select(p,o)).filter(([,v])=>v!=='none');
 test('docs-only no runtimes',()=>assert.deepEqual(plan(['docs/example.md','README.md']),[]));
 test('atomic implementation selects native composition only',()=>assert.deepEqual(plan(['packages/adapters/atomic-command.mjs']),[['atomic','smoke']]));
@@ -126,4 +126,18 @@ test('assigned review runs the cross-domain probe with security coverage',()=>{
     'scripts/vnext/probe-assigned-review-http.mjs','tests/vnext/assigned-review.test.mjs']){
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
   }
+});
+
+// Exercise the real execution plan rather than weakening the existing broad selector.
+test('UI-only execution is focused; mixed, unknown and explicit full stay conservative',()=>{
+ const ui=['packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','scripts/vnext/probe-account-ui-browser.mjs','docs/CI.md'];
+ const p=selectExecution(ui);
+ assert.equal(p.focus,'ui');
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/compiler/src/index.ts','examples/vnext/account-notes/contracts/main.tsp','packages/adapters/auth-runtime.mjs','package-lock.json','unknown.mjs']){
+  const paths=[...ui,extra];
+  assert.deepEqual(selectExecution(paths),{result:select(paths),focus:'default'});
+ }
+ assert.deepEqual(selectExecution(ui,{full:true}),{result:select(ui,{full:true}),focus:'default'});
+ assert.equal(selectExecution(['docs/CI.md']).focus,'default');
 });
