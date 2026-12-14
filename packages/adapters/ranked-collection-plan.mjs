@@ -6,7 +6,9 @@
 import {rankedIdentitySelection} from "./selected-read.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
 import {compileIntegerBinary} from "./integer-expression.mjs";
-import {conditionalAdjustment} from "./ranked-transaction-plan.mjs";
+import {conditionalAdjustment,exactMinorUnits} from "./ranked-transaction-plan.mjs";
+import {assertDecimalField} from "./exact-decimal.mjs";
+import {INTEGER_EXPRESSION_LIMIT} from "./integer-expression.mjs";
 import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
 import {bindRowCreate} from "./row-effect.mjs";
 import {planEffectOrder} from "./effect-composition.mjs";
@@ -171,21 +173,82 @@ export function rankedSequencePlan(ir,spec){
  * The returned fragments cannot run autonomously: header/detail creation
  * must be bound before exposing any operation.
  */
+// Additional roots are resolved using the allocated root identity (not a
+// second client-supplied district) or a restrictive FK from an earlier root.
+// Only unique direct criteria and closed input fields are admitted.
+function rootRolePlans(ir,sequence,spec,collection){
+ if(!Array.isArray(spec)||spec.length>6)fail("root role bound");
+ const roles=new Map(),parameters=new Map(sequence.parameters.map(p=>[p.name,p])),reads=new Set(),sql=[],declarations=[];
+ const entity=n=>ir.entities.find(e=>e.name===n);
+ const source=alias=>alias==="sequence"?{entity:sequence.entity,key:sequence.key,variable:sequence.rootVariable}:roles.get(alias);
+ const identity=e=>{const f=field(e,e?.publicIdentity);if(!f||f.type!=="string"||!f.required||f.nullable||!f.unique||f.reference||!id(f.name)||!Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength))fail("root identity");return f;};
+ for(const r of spec){
+  const derived=Object.hasOwn(r??{},"from");
+  if(!shape(r,derived?"alias,entity,from":"alias,criteria,entity")||!id(r.alias)||r.alias==="sequence"||roles.has(r.alias)||!id(r.entity))fail("root role");
+  const e=entity(r.entity);
+  if(!cleanEntity(e)||r.entity===sequence.entity||[...roles.values()].some(x=>x.entity===r.entity)||collection.updates.some(u=>u.effect.destination.resource===r.entity))fail("root role overlap or policy");
+  assertNeutralScope(ir,[e]);reads.add(directReadGrant(ir,e,"additional root"));
+  const key=identity(e),variable="v_extra_root_"+roles.size;
+  declarations.push(variable+" text");
+  if(derived){
+   if(!shape(r.from,"field,role")||!id(r.from.field)||!source(r.from.role))fail("root reference");
+   const s=source(r.from.role),f=field(entity(s.entity),r.from.field);
+   if(!f||f.type!=="string"||!f.required||f.nullable||f.reference?.target!==e.name||f.reference.onDelete!=="restrict")fail("root reference");
+   sql.push("SELECT t."+q(key.name)+" INTO "+variable+" FROM "+q(e.name)+" t JOIN "+q(s.entity)+" src ON src."+q(f.name)+" = t."+q(key.name)+" WHERE src."+q(s.key)+" = "+s.variable+" FOR SHARE OF t;",
+    requireSql("FOUND AND "+variable+" IS NOT NULL","P0409","Root reference unavailable"));
+  }else{
+   if(!Array.isArray(r.criteria)||r.criteria.length<1||r.criteria.length>4||r.criteria.some(x=>!shape(x,"field,source")||!id(x.field))||new Set(r.criteria.map(x=>x.field)).size!==r.criteria.length||!unique(e,r.criteria.map(x=>x.field)))fail("root criteria");
+   const aliases=r.criteria.map((x,i)=>({field:x.field,parameter:"criterion"+i}));
+   const p=rankedIdentitySelection(ir,e.name,{source:"body",criteria:aliases,order:{field:key.name,direction:"asc"},position:"only"});
+   p.requiredReads.forEach(g=>reads.add(g));
+   const args=r.criteria.map((x,i)=>{
+    const b=p.parameters[i],v=x.source;
+    if(shape(v,"kind,name")&&v.kind==="input"&&id(v.name)&&v.name!==collection.rowsField){
+     const param=bounded({...b,name:v.name});
+     if(parameters.has(v.name)&&!sameParam(parameters.get(v.name),param))fail("root input drift");
+     parameters.set(v.name,param);
+     return "(p_input->>"+lit(v.name)+")"+(b.type==="int32"?"::numeric::integer":"");
+    }
+    if(shape(v,"kind,role")&&v.kind==="identity"&&source(v.role)){
+     const s=source(v.role),f=field(e,x.field),k=identity(entity(s.entity));
+     if(b.type!=="string"||f.reference?.target!==s.entity||f.reference.onDelete!=="restrict"||b.minLength>k.minLength||b.maxLength<k.maxLength)fail("root identity criterion");
+     return s.variable;
+    }
+    fail("root criterion source");
+   });
+   // Lock the exact selected row; SERIALIZABLE protects the preceding lookup.
+   const query=p.nest.replace(/\$([1-9][0-9]*)\b/g,(_,n)=>args[Number(n)-1]);
+   sql.push("SELECT t."+q(key.name)+" INTO "+variable+" FROM "+q(e.name)+" t JOIN ("+query+") chosen ON chosen.identity = t."+q(key.name)+" WHERE chosen.matched = 1 FOR SHARE OF t;",
+    requireSql("FOUND AND "+variable+" IS NOT NULL","P0409","Root selection unavailable"));
+  }
+  roles.set(r.alias,{alias:r.alias,entity:e.name,key:key.name,variable});
+ }
+ if(parameters.size>12)fail("root parameter bound");
+ const structure=[];
+ for(const p of parameters.values()){
+  if(sequence.parameters.some(x=>x.name===p.name))continue;
+  const j="p_input->"+lit(p.name),v="(p_input->>"+lit(p.name)+")";
+  if(p.type==="string")structure.push(requireSql("jsonb_typeof("+j+") = 'string' AND char_length("+v+") BETWEEN "+p.minLength+" AND "+p.maxLength,"P0400","Invalid root criterion"));
+  else structure.push(requireSql("jsonb_typeof("+j+") = 'number'","P0400","Invalid root criterion"),requireSql(v+"::numeric = trunc("+v+"::numeric) AND "+v+"::numeric BETWEEN "+p.min+" AND "+p.max,"P0400","Invalid root bounds"));
+ }
+ return {roles:[...roles.values()],parameters:[...parameters.values()],requiredReads:[...reads],sql:sql.join("\n"),declarations,structureSql:structure.join("\n")};
+}
 export function rankedSequenceCollectionPlan(ir,spec){
- if(!shape(spec,"collection,sequence"))fail("sequence collection shape");
+ if(!shape(spec,Object.hasOwn(spec??{},"roots")?"collection,roots,sequence":"collection,sequence"))fail("sequence collection shape");
  const sequence=rankedSequencePlan(ir,spec.sequence),collection=rankedCollectionPlan(ir,spec.collection);
  if(sequence.parameters.some(p=>p.name===collection.rowsField)||
     collection.roles.some(r=>r.entity===sequence.entity)||
     collection.updates.some(u=>u.effect.destination.resource===sequence.entity))fail("root/collection overlap");
- const reads=[...new Set([...sequence.requiredReads,...collection.requiredReads])].sort();
+ const extra=rootRolePlans(ir,sequence,spec.roots??[],collection);
+ const reads=[...new Set([...sequence.requiredReads,...collection.requiredReads,...extra.requiredReads])].sort();
  const writes=[...new Set([...sequence.requiredWrites,...collection.requiredWrites])].sort();
  if(writes.some(g=>reads.includes(g)))fail("overlapping composition grants");
  const structure=[requireSql("jsonb_typeof(p_input) = 'object'","P0400","Invalid command object"),
-  requireSql("(SELECT count(*) FROM jsonb_object_keys(p_input)) = "+(sequence.parameters.length+1),"P0400","Invalid command fields"),
-  sequence.structureSql,collection.structureSql].join("\n");
- return {profile:"ranked-sequence-collection-candidate/v1",sequence,collection,requiredReads:reads,requiredWrites:writes,
-  declarations:[...sequence.declarations,...collection.declarations],structureSql:structure,
-  rootSql:sequence.sql,loopStart:collection.loopStart,perRowSql:[collection.resolutionSql,...collection.updates.map(u=>u.sql)].join("\n"),loopEnd:collection.loopEnd,
+  requireSql("(SELECT count(*) FROM jsonb_object_keys(p_input)) = "+(extra.parameters.length+1),"P0400","Invalid command fields"),
+  sequence.structureSql,extra.structureSql,collection.structureSql].join("\n");
+ return {profile:"ranked-sequence-collection-candidate/v1",sequence,collection,rootRoles:extra.roles,rootParameters:extra.parameters,requiredReads:reads,requiredWrites:writes,
+  declarations:[...sequence.declarations,...extra.declarations,...collection.declarations],structureSql:structure,
+  rootSql:[sequence.sql,extra.sql].filter(Boolean).join("\n"),loopStart:collection.loopStart,perRowSql:[collection.resolutionSql,...collection.updates.map(u=>u.sql)].join("\n"),loopEnd:collection.loopEnd,
   transaction:{isolation:"serializable",retry:"entire-transaction",onFailure:"rollback-all",ordering:"root-then-input-ordinality"},
   pending:["operation-authority","server-owned-header-and-detail","exact-derived-values","result-binding","generated-runtime","native-acceptance"]};
 }
@@ -212,8 +275,8 @@ export function assertRankedSequenceCollectionRequest(plan,request,resolve=x=>x)
   }else if(s.type!=="integer"||s.format!=="int32"||s.minimum!==p.min||s.maximum!==p.max||
     Object.keys(s).some(k=>!["type","format","minimum","maximum",...metadata].includes(k)))fail("wire integer bounds");
  };
- const root=object(request,[...plan.sequence.parameters.map(p=>p.name),plan.collection.rowsField]);
- for(const p of plan.sequence.parameters)scalar(root[p.name],p);
+ const root=object(request,[...plan.rootParameters.map(p=>p.name),plan.collection.rowsField]);
+ for(const p of plan.rootParameters)scalar(root[p.name],p);
  const a=resolve(root[plan.collection.rowsField]);
  if(!plain(a)||a.type!=="array"||a.minItems!==plan.collection.minRows||a.maxItems!==plan.collection.maxRows||
    Object.keys(a).some(k=>!["type","items","minItems","maxItems",...metadata].includes(k)))fail("wire collection bounds");
@@ -231,7 +294,7 @@ export function rankedAuthoredCollectionPlan(ir,spec){
  if(!shape(spec,"create,transaction")||!Array.isArray(spec.create)||spec.create.length<2||spec.create.length>8)fail("authored graph shape");
  const transaction=rankedSequenceCollectionPlan(ir,spec.transaction);
  const {sequence,collection}=transaction;
- const entity=n=>ir.entities.find(e=>e.name===n),created=new Map(),tables=new Set([sequence.entity,...collection.roles.map(r=>r.entity)]);
+ const entity=n=>ir.entities.find(e=>e.name===n),created=new Map(),tables=new Set([sequence.entity,...transaction.rootRoles.map(r=>r.entity),...collection.roles.map(r=>r.entity)]);
  const reads=new Set(transaction.requiredReads),writes=new Set(transaction.requiredWrites),steps=[],headers=[],details=[];
  // Reuse the bounded neutral operation vocabulary of the existing ranked
  // command. A future public binder must additionally check the actual
@@ -245,6 +308,9 @@ export function rankedAuthoredCollectionPlan(ir,spec){
  };
  const resolveRef=(v,phase,deps)=>{
   if(shape(v,"kind")&&v.kind==="root")return sourceIdentity(entity(sequence.entity),sequence.rootVariable);
+  if(shape(v,"alias,kind")&&v.kind==="rootRole"){
+   const r=transaction.rootRoles.find(r=>r.alias===v.alias);if(r)return sourceIdentity(entity(r.entity),r.variable);
+  }
   if(shape(v,"alias,kind")&&v.kind==="created"&&created.has(v.alias)){
    const r=created.get(v.alias);
    if(phase==="header"&&r.phase!=="header")fail("header depends on per-row value");
@@ -284,7 +350,7 @@ export function rankedAuthoredCollectionPlan(ir,spec){
   if(e.fields.some(f=>f.required&&!supplied.has(f.name))||!supplied.has(e.publicIdentity))fail("incomplete authored row");
   // Optional columns are omitted, not implicitly fabricated; the eventual
   // response binder must preserve the declared optional-field convention.
-  const columns=[],values=[],deps=new Set();let uuid=0;
+  const columns=[],values=[],guards=[],deps=new Set();let uuid=0;
   for(const binding of item.fields){
    const f=field(e,binding.field),v=binding.value;
    if(!f||!f.required||f.nullable||!plain(v))fail("creation field");
@@ -302,6 +368,20 @@ export function rankedAuthoredCollectionPlan(ir,spec){
     const n=integerSource(v,item.phase);
     if(!int(f.min)||!int(f.max)||n.min<f.min||n.max>f.max)fail("authored integer range");
     values.push(n.sql);
+   }else if(f.type==="decimal"&&!f.unique&&item.phase==="detail"&&shape(v,"kind,parameter,role,field".split(",").sort().join(","))&&v.kind==="rowProduct"){
+    const r=collection.roles.find(r=>r.alias===v.role),src=r&&field(entity(r.entity),v.field),p=collection.parameters.find(p=>p.name===v.parameter&&p.type==="int32");
+    // Exact catalog price times integral row quantity, without implicit
+    // rounding or client-supplied price. Read in the same snapshot.
+    if(!r||!id(v.field)||!clean(src)||src.type!=="decimal"||!p||p.min<0||collection.updates.some(u=>u.effect.destination.resource===r.entity&&u.effect.destination.field===src.name))fail("derived decimal source");
+    try{assertDecimalField(src,r.entity+"."+src.name);assertDecimalField(f,e.name+"."+f.name);}catch{fail("derived decimal metadata");}
+    const a=src.decimal,b=f.decimal;
+    if(a.min===undefined||a.max===undefined||b.min===undefined||b.max===undefined||a.scale!==b.scale)fail("derived decimal scale or bounds");
+    const lo=exactMinorUnits(a.min,a.precision,a.scale),hi=exactMinorUnits(a.max,a.precision,a.scale),
+     dstLo=exactMinorUnits(b.min,b.precision,b.scale),dstHi=exactMinorUnits(b.max,b.precision,b.scale);
+    if(lo<0n||hi*BigInt(p.max)>INTEGER_EXPRESSION_LIMIT||lo*BigInt(p.min)<dstLo||hi*BigInt(p.max)>dstHi)fail("derived decimal range");
+    const expr="((SELECT "+q(src.name)+" FROM "+q(r.entity)+" WHERE "+q(r.key)+" = "+r.variable+") * ("+value(p.name)+")::numeric)";
+    guards.push(requireSql(expr+" BETWEEN "+b.min+" AND "+b.max,"P0409","Derived decimal invariant"));
+    values.push(expr);
    }else if(f.type==="utcDateTime"&&!f.unique&&shape(v,"kind")&&v.kind==="transactionTime"){
     values.push("transaction_timestamp()");
    }else fail("unsupported authored value");
@@ -313,7 +393,7 @@ export function rankedAuthoredCollectionPlan(ir,spec){
   // Detail rows must be related to a header or prior detail in the same
   // iteration. Independent arbitrary server inserts are not admitted.
   if(item.phase==="detail"&&!deps.size)fail("unrelated authored detail");
-  const sql="INSERT INTO "+q(e.name)+" ("+columns.join(",")+") VALUES ("+values.join(",")+") RETURNING "+q(e.publicIdentity)+" INTO "+variable+";";
+  const sql=[...guards,"INSERT INTO "+q(e.name)+" ("+columns.join(",")+") VALUES ("+values.join(",")+") RETURNING "+q(e.publicIdentity)+" INTO "+variable+";"].join("\n");
   const out={alias:item.alias,entity:e.name,phase:item.phase,variable,effect,after:[...deps],sql:sql+" "+requireSql("FOUND AND "+variable+" IS NOT NULL","P0409","Authored row missing")};
   created.set(item.alias,out);tables.add(e.name);steps.push({id:item.alias,effect,after:[...deps]});
   (item.phase==="header"?headers:details).push(out);
@@ -326,5 +406,5 @@ export function rankedAuthoredCollectionPlan(ir,spec){
   declarations:[...transaction.declarations,...[...created.values()].map(r=>r.variable+" text")],
   structureSql:transaction.structureSql,rootSql:transaction.rootSql,headerSql:order(headers),loopStart:transaction.loopStart,
   perRowSql:[transaction.perRowSql,order(details)].join("\n"),loopEnd:transaction.loopEnd,
-  pending:["operation-authority","exact-derived-values","additional-root-roles","response-binding","generated-runtime","native-acceptance"]};
+  pending:["operation-authority","exact-aggregate-and-adjusted-total","response-binding","generated-runtime","native-acceptance"]};
 }

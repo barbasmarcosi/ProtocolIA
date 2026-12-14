@@ -142,3 +142,52 @@ test("authored rows reject bypass routes, forward refs and unsafe field derivati
   const {ir,spec}=authoredFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
  }
 });
+
+function pricedFixture(){
+ const {ir,spec}=authoredFixture();
+ const decimal=(name,precision,scale,min,max)=>({name,type:"decimal",required:true,nullable:false,decimal:{precision,scale,min,max}});
+ ir.entities.push(entity("Buyer",[ref("counter","Counter"),number("number",1,3000)],["counter","number"]));
+ ir.operations.push({entity:"Buyer",method:"GET",behavior:{kind:"get"},capability:"Buyer.read"});
+ ir.entities.find(e=>e.name==="Document").fields.push(ref("buyer","Buyer"));
+ ir.entities.find(e=>e.name==="Product").fields.push(decimal("price",5,2,"1.00","100.00"));
+ ir.entities.find(e=>e.name==="Detail").fields.push(decimal("amount",6,2,"0.00","1000.00"));
+ spec.transaction.roots=[
+  {alias:"homeDepot",entity:"Depot",from:{role:"sequence",field:"depot"}},
+  {alias:"buyer",entity:"Buyer",criteria:[{field:"counter",source:{kind:"identity",role:"sequence"}},{field:"number",source:{kind:"input",name:"buyerNumber"}}]}
+ ];
+ spec.create[0].fields.push({field:"buyer",value:{kind:"rootRole",alias:"buyer"}});
+ spec.create[2].fields.push({field:"amount",value:{kind:"rowProduct",role:"product",field:"price",parameter:"units"}});
+ return {ir,spec};
+}
+test("select additional roots with proven parent identity, author exact row price from stored catalog",()=>{
+ const {ir,spec}=pricedFixture(),p=rankedAuthoredCollectionPlan(ir,spec);
+ assert.deepEqual(p.transaction.rootParameters.map(x=>x.name),["home","partition","buyerNumber"]);
+ assert.match(p.rootSql,/JOIN "counter" src ON src\."depot" = t\."code"/);
+ assert.match(p.rootSql,/s\."counter" = v_sequence_root/);
+ assert.match(p.rootSql,/FOR SHARE OF t/);
+ assert.match(p.headerSql,/v_extra_root_1/);
+ assert.match(p.perRowSql,/SELECT "price" FROM "product" WHERE "code" = v_collection_role_0/);
+ assert.match(p.perRowSql,/BETWEEN 0.00 AND 1000.00/);
+ assert.ok(p.requiredReads.includes("Buyer.read"));
+ assert.ok(p.requiredReads.includes("Depot.read"));
+ assert.doesNotMatch(p.structureSql,/SELECT "price"|FROM "buyer"/);
+});
+test("additional roots and exact derivation reject cross-parent, overflow and wire drift",()=>{
+ for(const mutate of [
+  (i,s)=>s.transaction.roots[1].criteria.pop(),
+  (i,s)=>s.transaction.roots[1].criteria[0].source.role="homeDepot",
+  (i,s)=>s.transaction.roots[1].criteria[1].source.name="home",
+  (i,s)=>s.transaction.roots[0].from.field="partition",
+  (i,s)=>s.create[2].fields.at(-1).value.field="code",
+  (i,s)=>s.create[2].fields.at(-1).value.parameter="item",
+  (i,s)=>i.entities.find(e=>e.name==="Detail").fields.at(-1).decimal.max="999.99",
+  (i,s)=>i.entities.find(e=>e.name==="Detail").fields.at(-1).decimal.scale=1
+ ]){
+  const {ir,spec}=pricedFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
+ }
+ const {ir,spec}=pricedFixture(),p=rankedAuthoredCollectionPlan(ir,spec);
+ const {request}=composedFixture();
+ assert.throws(()=>assertRankedSequenceCollectionRequest(p.transaction,request),/Unsupported/);
+ request.properties.buyerNumber={type:"integer",format:"int32",minimum:1,maximum:3000};request.required.push("buyerNumber");
+ assert.equal(assertRankedSequenceCollectionRequest(p.transaction,request),p.transaction);
+});
