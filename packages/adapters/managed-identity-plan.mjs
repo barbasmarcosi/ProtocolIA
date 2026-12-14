@@ -3,6 +3,9 @@
  */
 import {authenticationSessionSql} from "./authentication-session-sql.mjs";
 import {supportsDomainPattern} from "./domain-pattern.mjs";
+const adminKinds={managedAdminView:"200,400,401,403,404",managedAdminList:"200,400,401,403",managedAdminUpdate:"204,400,401,403,404,409",managedAdminDelete:"204,400,401,403,404,409"};
+const administrative=k=>Object.hasOwn(adminKinds,k);
+const managedOperation=k=>["managedProvision","managedLogout"].includes(k)||administrative(k);
 const fail=m=>{throw Error("Unsupported managed identity: "+m);};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);
@@ -14,7 +17,7 @@ const lit=x=>"'"+x.replaceAll("'","''")+"'";
 const clean=f=>f&&!f.nullable&&f.required&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.initial&&!f.fixedInitial&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
 export function bindManagedIdentity(ir){
  const managed=ir.entities.filter(e=>e.managedIdentity!==undefined);
- if(!managed.length){if(ir.operations.some(o=>["managedProvision","managedLogout"].includes(o.behavior?.kind)))fail("orphan managed operation");return null;}
+ if(!managed.length){if(ir.operations.some(o=>managedOperation(o.behavior?.kind)))fail("orphan managed operation");return null;}
  if(managed.length!==1||ir.entities.filter(e=>e.account).length!==1)fail("one managed local account");
  const e=managed[0],a=e.account,s=e.managedIdentity;
  if(!a||a.identityMode!=="generated"||a.scheme!=="Bearer"||!Array.isArray(a.capabilities)||!a.capabilities.length||!unique(a.capabilities)||!a.capabilities.every(grant)||
@@ -35,8 +38,8 @@ export function bindManagedIdentity(ir){
  // Only authentication and health at this stage. No anonymous signup,
  // generic identity directory, token-issuing currentAccount or patch path.
  const provisions=ops.filter(o=>o.behavior?.kind==="managedProvision"),logouts=ops.filter(o=>o.behavior?.kind==="managedLogout");
- if(signIn.length!==1||provisions.length!==logouts.length||provisions.length>1||ops.some(o=>!["login","health","managedProvision","managedLogout"].includes(o.behavior?.kind))||
-    ir.operations.some(o=>o.entity!==e.name&&["managedProvision","managedLogout"].includes(o.behavior?.kind)))fail("identity operation bypass");
+ if(signIn.length!==1||provisions.length!==logouts.length||provisions.length>1||ops.some(o=>!["login","health"].includes(o.behavior?.kind)&&!managedOperation(o.behavior?.kind))||
+    ir.operations.some(o=>o.entity!==e.name&&managedOperation(o.behavior?.kind)))fail("identity operation bypass");
  if(provisions.length){
   const provision=provisions[0],logout=logouts[0];
   const route=(o,statuses)=>o.method==="POST"&&typeof o.path==="string"&&/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)&&!o.path.startsWith("/api/_protocolia/")&&shape(o.behavior,"kind")&&
@@ -44,6 +47,12 @@ export function bindManagedIdentity(ir){
   if(!route(provision,"204,400,401,403,409")||!route(logout,"204,400,401,403")||
      provision.capability!==s.administration||logout.capability==="public"||!s.roles.every(r=>r.capabilities.includes(logout.capability))||
      !unique([a.login,s.roleField,s.enabledField,"password","confirmPassword"])||new Set([provision.path,logout.path,signIn[0].path]).size!==3)fail("managed operation authority");
+ }
+ const admin=ops.filter(o=>administrative(o.behavior?.kind));
+ if(admin.length){
+  if(provisions.length!==1||admin.length!==4||!unique(admin.map(o=>o.behavior.kind))||!unique(ops.map(o=>o.path))||
+     admin.some(o=>o.capability!==s.administration||o.method!=="POST"||typeof o.path!=="string"||!o.path.startsWith("/api/")||!(/^[A-Za-z0-9_\/-]+$/).test(o.path)||o.path.startsWith("/api/_protocolia/")||
+       !shape(o.behavior,"kind")||o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope||o.responseMapping||!Array.isArray(o.statuses)||[...o.statuses].sort((a,b)=>a-b).join(",")!==adminKinds[o.behavior.kind]))fail("managed administration authority");
  }
  const op=signIn[0];
  if(op.method!=="POST"||op.capability!=="public"||typeof op.path!=="string"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||!id(op.password)||!id(op.issueToken)||
@@ -56,13 +65,14 @@ export function bindManagedIdentity(ir){
  const roles=s.roles.map(r=>({role:r.role,capabilities:[...r.capabilities].sort()})).sort((a,b)=>a.role.localeCompare(b.role));
  return {profile:"managed-identity-candidate/v1",entity:e.name,identity:e.publicIdentity,login:a.login,roleField:s.roleField,enabledField:s.enabledField,
   administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),
+  ...(admin.length?{adminOperations:Object.fromEntries(admin.map(o=>[o.behavior.kind,o.name]))}:{}),
   readiness:"candidate-only",pending:["administrative-provisioning","runtime-credential-verification","trusted-origin","session-dispatch","source-audit","native-acceptance"]};
 }
 export function assertManagedIdentityLoginSchema(ir,api){
  const plan=bindManagedIdentity(ir);if(!plan)return null;
  const op=ir.operations.find(o=>o.name===plan.loginOperation),entity=ir.entities.find(e=>e.name===plan.entity),ep=api.paths?.[op.path]?.post;
  const resolve=v=>{if(!v?.$ref)return v;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(v.$ref);if(!m||!shape(v,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
- const object=(v,keys)=>{const x=resolve(v);if(x?.type!=="object"||Object.keys(x.properties??{}).sort().join(",")!==[...keys].sort().join(",")||!Array.isArray(x.required)||[...x.required].sort().join(",")!==[...keys].sort().join(",")||x.additionalProperties!==undefined&&x.additionalProperties!==false)fail("closed wire object");return x.properties;};
+ const object=(v,keys,required=keys)=>{const x=resolve(v);if(x?.type!=="object"||Object.keys(x.properties??{}).sort().join(",")!==[...keys].sort().join(",")||!Array.isArray(x.required)||[...x.required].sort().join(",")!==[...required].sort().join(",")||x.additionalProperties!==undefined&&x.additionalProperties!==false)fail("closed wire object");return x.properties;};
  if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401")fail("login HTTP schema");
  const input=object(ep.requestBody.content?.["application/json"]?.schema,[plan.login,op.password]);
  const output=object(ep.responses["200"]?.content?.["application/json"]?.schema,[plan.tokenField]);
@@ -81,6 +91,30 @@ export function assertManagedIdentityLoginSchema(ir,api){
      r?.type!=="string"||!Array.isArray(r.enum)||[...r.enum].sort().join(",")!==plan.roles.map(r=>r.role).sort().join(",")||
      enabled?.type!=="integer"||enabled.minimum!==0||enabled.maximum!==1||
      ["password","confirmPassword"].some(n=>{const s=resolve(props[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;}))fail("managed provision field bounds");
+ }
+ if(plan.adminOperations){
+  const identity=v=>{const x=resolve(v);return x?.type==="string"&&x.minLength===36&&x.maxLength===36&&x.pattern==="^[0-9a-f-]+$";};
+  const role=v=>{const x=resolve(v);return x?.type==="string"&&Array.isArray(x.enum)&&[...x.enum].sort().join(",")===plan.roles.map(r=>r.role).sort().join(",");};
+  const enabled=v=>{const x=resolve(v);return x?.type==="integer"&&x.minimum===0&&x.maximum===1;};
+  const record=v=>{const r=object(v,[plan.identity,plan.login,plan.roleField,plan.enabledField]),l=resolve(r[plan.login]);
+    if(!identity(r[plan.identity])||l?.type!=="string"||l.minLength!==lf.minLength||l.maxLength!==lf.maxLength||l.pattern!==lf.pattern||!role(r[plan.roleField])||!enabled(r[plan.enabledField]))fail("managed directory projection");};
+  for(const [kind,name] of Object.entries(plan.adminOperations)){
+   const op=ir.operations.find(o=>o.name===name),ep=api.paths?.[op.path]?.post;
+   if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!==adminKinds[kind])fail("managed administration HTTP schema");
+   const input=ep.requestBody.content?.["application/json"]?.schema;
+   if(kind==="managedAdminList"){
+    const p=object(input,["after","limit"],["limit"]),limit=resolve(p.limit);
+    if(!identity(p.after)||limit?.type!=="integer"||limit.minimum!==1||limit.maximum!==100)fail("managed directory bounds");
+    const r=object(ep.responses["200"]?.content?.["application/json"]?.schema,["records","next"],["records"]),items=resolve(r.records);
+    if(items?.type!=="array"||items.maxItems!==100||!identity(r.next))fail("managed directory window");
+    record(items.items);
+   }else{
+    const p=object(input,kind==="managedAdminUpdate"?["target",plan.roleField,plan.enabledField]:["target"]);
+    if(!identity(p.target)||kind==="managedAdminUpdate"&&(!role(p[plan.roleField])||!enabled(p[plan.enabledField])))fail("managed administration input");
+    if(kind==="managedAdminView")record(ep.responses["200"]?.content?.["application/json"]?.schema);
+    else if(ep.responses["204"]?.content)fail("managed administration mutation response");
+   }
+  }
  }
  return {...plan,passwordBounds:{min:ps.minLength,max:ps.maxLength}};
 }

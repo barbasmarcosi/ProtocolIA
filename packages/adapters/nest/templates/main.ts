@@ -2828,6 +2828,47 @@ class RuntimeService{
         if(a.identityMode==="generated")delete record[accountEntity.publicIdentity];
         respond(200,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(row.id)}:{})});return;
       }
+      if(["managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete"].includes(op.kind)){
+        if(!spec.managedIdentity||!a||!accountEntity||op.entity!==a.entity||op.capability!==spec.managedIdentity.administration)throw new Problem(403,"Invalid managed administration");
+        const header=req.headers.authorization;
+        if(typeof header!=="string"||!/^Bearer [A-Za-z0-9_-]{43}$/.test(header))throw new Problem(401,"Authentication required");
+        const session=await this.login(req);
+        if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient account authority");
+        if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Invalid administration input");
+        const body=req.body,policy=spec.managedIdentity,digest=createHash("sha256").update(header.slice(7),"ascii").digest("hex");
+        const uuid=(v:unknown):v is string=>typeof v==="string"&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+        const list=op.kind==="managedAdminList",update=op.kind==="managedAdminUpdate",view=op.kind==="managedAdminView";
+        const keys=list?(Object.hasOwn(body,"after")?["after","limit"]:["limit"]):update?["target",policy.roleField,policy.enabledField]:["target"];
+        if(Object.keys(body).sort().join(",")!==keys.sort().join(","))throw new Problem(400,"Invalid administration fields");
+        let sql:string,args:unknown[];
+        if(list){
+          if(typeof body.limit!=="number"||!Number.isInteger(body.limit)||body.limit<1||body.limit>100||(Object.hasOwn(body,"after")&&!uuid(body.after)))throw new Problem(400,"Invalid directory window");
+          sql="SELECT public.pia_managed_admin_list($1,$2,$3) AS decision";args=[digest,body.after??null,body.limit];
+        }else{
+          if(!uuid(body.target))throw new Problem(400,"Invalid identity selector");
+          if(update){
+            const role=body[policy.roleField],enabled=body[policy.enabledField],field=accountEntity.fields.find(f=>f.name===policy.roleField);
+            if(typeof role!=="string"||!field?.choices?.some(c=>c.value===role)||(enabled!==0&&enabled!==1))throw new Problem(400,"Invalid identity state");
+            sql="SELECT public.pia_managed_admin_update($1,$2,$3,$4) AS decision";args=[digest,body.target,role,enabled];
+          }else{
+            sql=view?"SELECT public.pia_managed_admin_view($1,$2) AS decision":"SELECT public.pia_managed_admin_delete($1,$2) AS decision";args=[digest,body.target];
+          }
+        }
+        let decision:any;
+        try{decision=(await this.sqlPool().query(sql,args)).rows[0]?.decision;}
+        catch(error){
+          const code=(error as {code?:string})?.code;
+          if(code==="P0400")throw new Problem(400,"Invalid administration input");
+          if(!list&&!view&&["P0409","23503","23505"].includes(code??""))throw new Problem(409,"Identity conflict");
+          throw error;
+        }
+        if(!decision?.admitted)throw new Problem(403,"Insufficient account authority");
+        if(!list&&!decision.found)throw new Problem(404,"Identity not found");
+        res.setHeader("Cache-Control","no-store");
+        if(list){respond(200,{records:decision.records,...(decision.next===null?{}:{next:decision.next})});return;}
+        if(view){respond(200,decision.record);return;}
+        res.status(204).end();return;
+      }
       if(op.kind==="managedProvision"||op.kind==="managedLogout"){
         if(!spec.managedIdentity||!a||!accountEntity||op.entity!==a.entity)throw new Problem(403,"Invalid managed operation");
         const header=req.headers.authorization;

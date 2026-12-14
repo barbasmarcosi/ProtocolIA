@@ -431,6 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
+    if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedProvision","managedLogout").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
@@ -1028,6 +1029,49 @@ public class DomainRuntime {
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
   }
+  private ResponseEntity<Object> managedAdministration(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
+    var a=Manifest.ACCOUNT;
+    if(!Manifest.MANAGED_IDENTITY||a==null||!a.entity().equals(op.entity()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    String header=request.getHeader("Authorization");
+    if(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))||header==null||!header.matches("Bearer [A-Za-z0-9_-]{43}"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(user.getAuthorities().stream().noneMatch(g->g.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(body==null||!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    String digest=AccountTokens.digest(header.substring(7)),kind=op.kind(),sql;
+    boolean list=kind.equals("managedAdminList"),view=kind.equals("managedAdminView"),update=kind.equals("managedAdminUpdate");
+    Set<String> keys=list?(body.containsKey("after")?Set.of("after","limit"):Set.of("limit")):update?Set.of("target",Manifest.MANAGED_ROLE_FIELD,Manifest.MANAGED_ENABLED_FIELD):Set.of("target");
+    if(!body.keySet().equals(keys))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    Object[] args;
+    if(list){
+      if(!(body.get("limit") instanceof Integer limit)||limit<1||limit>100||body.containsKey("after")&&!managedUuid(body.get("after")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      sql="SELECT public.pia_managed_admin_list(?,?,?)::text";args=new Object[]{digest,body.get("after"),limit};
+    }else{
+      if(!managedUuid(body.get("target")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if(update){
+        if(!(body.get(Manifest.MANAGED_ROLE_FIELD) instanceof String role)||!(body.get(Manifest.MANAGED_ENABLED_FIELD) instanceof Integer enabled)||enabled<0||enabled>1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        sql="SELECT public.pia_managed_admin_update(?,?,?,?)::text";args=new Object[]{digest,body.get("target"),role,enabled};
+      }else{
+        sql=view?"SELECT public.pia_managed_admin_view(?,?)::text":"SELECT public.pia_managed_admin_delete(?,?)::text";args=new Object[]{digest,body.get("target")};
+      }
+    }
+    Map decision;
+    try{
+      String json=jdbc.getJdbcTemplate().queryForObject(sql,String.class,args);
+      decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+    }catch(DataAccessException error){
+      if(constraintSqlState(error,"P0400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      if(!list&&!view&&(constraintSqlState(error,"P0409")||constraintSqlState(error,"23503")||constraintSqlState(error,"23505")))throw new ResponseStatusException(HttpStatus.CONFLICT);
+      throw error;
+    }
+    if(!Boolean.TRUE.equals(decision.get("admitted")))return ResponseEntity.status(403).header("Cache-Control","no-store").body(Map.of("message","Insufficient account authority"));
+    if(!list&&!Boolean.TRUE.equals(decision.get("found")))return ResponseEntity.status(404).header("Cache-Control","no-store").body(Map.of("message","Identity not found"));
+    if(list){
+      Map<String,Object> result=new LinkedHashMap<>();result.put("records",decision.get("records"));if(decision.get("next")!=null)result.put("next",decision.get("next"));
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(result);
+    }
+    if(view)return ResponseEntity.ok().header("Cache-Control","no-store").body(decision.get("record"));
+    return ResponseEntity.status(204).header("Cache-Control","no-store").build();
+  }
+  private static boolean managedUuid(Object value){return value instanceof String key&&key.matches("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");}
   private ResponseEntity<Object> managedMutation(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     var a=Manifest.ACCOUNT;
     if(!Manifest.MANAGED_IDENTITY||a==null||!a.entity().equals(op.entity()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
