@@ -62,11 +62,11 @@ function localAccountOwner(ir,entity,field){
 // only the source field may change it and the UUID is generated on create.
 function resourceAliasPlan(entity,operations,localAccount){
   const a=entity.resourceAlias;if(a===undefined)return undefined;
-  const digest=a?.mode==="digestSuffix";
+  const digest=a?.mode==="digestSuffix",forbidden=a?.ownerDenial==="forbidden";
   const key=entity.fields.find(f=>f.name===entity.publicIdentity),alias=entity.fields.find(f=>f.name===a?.field),source=entity.fields.find(f=>f.name===a?.source);
   const plain=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&!f.choices&&f.initial===undefined&&!f.fixedInitial;
   const patches=operations.filter(o=>o.behavior.kind==="patchFields");
-  if(!localAccount||!a||Object.keys(a).sort().join(",")!==(digest?"field,mode,source":"field,source")||!ident(a.field)||!ident(a.source)||
+  if(!localAccount||!a||Object.keys(a).sort().join(",")!==["field","source",...(digest?["mode"]:[]),...(forbidden?["ownerDenial"]:[])].sort().join(",")||!ident(a.field)||!ident(a.source)||
     Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership","resourceChildren"].includes(k))||
     new Set([entity.publicIdentity,a.field,a.source]).size!==3||!plain(key)||!key.unique||key.minLength!==36||key.maxLength!==36||
     !plain(alias)||!alias.unique||alias.minLength!==1||!Number.isInteger(alias.maxLength)||alias.maxLength<1||alias.maxLength>128||
@@ -77,6 +77,7 @@ function resourceAliasPlan(entity,operations,localAccount){
       o.path.includes("{"))||
     operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>!o.responseMapping?.fields.includes(a.field)||o.responseMapping.fields.includes(entity.publicIdentity)))
     throw Error("Invalid stable resource alias "+entity.name);
+  if(forbidden&&(!patches[0].respondWith||operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>o.capability!=="public")||operations.filter(o=>["patchFields","delete"].includes(o.behavior.kind)).some(o=>!o.statuses.includes(403)||!o.statuses.includes(404))))throw Error("Invalid public resource owner denial "+entity.name);
   if(digest&&(alias.maxLength<66||!patches[0].respondWith||!operations.find(o=>o.behavior.kind==="create")?.respondWith))throw Error("Invalid digest suffix resource alias "+entity.name);
   const clocks=entity.fields.filter(f=>f.serverTimestamp!==undefined);
   const validClock=f=>f.type==="utcDateTime"&&f.required&&!f.nullable&&!f.unique&&[true,"update"].includes(f.serverTimestamp)&&Object.keys(f).every(k=>["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"].includes(k));
@@ -98,7 +99,7 @@ function resourceAliasPlan(entity,operations,localAccount){
     const t=entity.resourceTags;
     if(!t||Object.keys(t).sort().join(",")!=="maxLength,maximum,name"||!ident(t.name)||["constructor","prototype"].includes(t.name)||entity.fields.some(f=>f.name===t.name)||!Number.isInteger(t.maximum)||t.maximum<1||t.maximum>50||!Number.isInteger(t.maxLength)||t.maxLength<1||t.maxLength>128||!operations.find(o=>o.behavior.kind==="create")?.respondWith||!patches[0].respondWith||operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>o.responseMapping.related?.name===t.name||o.responseMapping.fields.includes(t.name)||o.responseMapping.collection||o.responseMapping.through||o.responseMapping.countRelation||o.responseMapping.principalMembership))throw Error("Invalid resource tags "+entity.name);
   }
-  return {field:a.field,column:snake(a.field),source:a.source,...(tagEdits?{tagEdits:true}:{}),...(digest?{digestPrefixMax:alias.maxLength-65,digestIdentity:snake(entity.publicIdentity)}:{})};
+  return {field:a.field,column:snake(a.field),source:a.source,...(tagEdits?{tagEdits:true}:{}),...(digest?{digestPrefixMax:alias.maxLength-65,digestIdentity:snake(entity.publicIdentity)}:{}),...(forbidden?{ownerDenial:"forbidden"}:{})};
 }
 // Both generators emit the same DB invariant as their ASCII slug normalizer.
 // C collation and translate make the result independent of database locale.
@@ -112,7 +113,10 @@ export function resourceAliasConstraints(plan){
   if(plan.digestPrefixMax!==undefined){
     if(!Number.isInteger(plan.digestPrefixMax)||plan.digestPrefixMax<1||plan.digestPrefixMax>63||!ident(plan.digestIdentity))throw Error("Invalid digest alias SQL plan");
     const key=plan.digestIdentity;
-    extra=["  CHECK ("+base+" <> '')","  CHECK ("+key+" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}...(plan.reserved?["  CHECK ("+col+" <> '"+plan.reserved+"')"]:[]),...(plan.tagEdits?["  pia_tag_revision BIGINT NOT NULL DEFAULT 0 CHECK (pia_tag_revision >= 0)"]:[])];
+    extra=["  CHECK ("+base+" <> '')","  CHECK ("+key+" ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')"];
+    value="rtrim(left("+base+", "+plan.digestPrefixMax+"), '-') || '-' || encode(sha256(convert_to("+key+", 'UTF8')), 'hex')";
+  }
+  return ["  CHECK ("+col+" = "+value+")",...extra,...(plan.reserved?["  CHECK ("+col+" <> '"+plan.reserved+"')"]:[]),...(plan.tagEdits?["  pia_tag_revision BIGINT NOT NULL DEFAULT 0 CHECK (pia_tag_revision >= 0)"]:[])];
 }
 // Per-resource-type tag vocabulary and ordered many-to-many relation.
 export function resourceTagPlans(ir){

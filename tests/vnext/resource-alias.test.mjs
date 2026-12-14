@@ -276,6 +276,15 @@ test("digest-suffixed aliases opt in only for projected writes and retain a chec
  const small=structuredClone(ir);small.entities[1].fields.find(f=>f.name==="slug").maxLength=65;
  assert.throws(()=>compileOwnerScopes(small),/Invalid/);
 });
+test("public owner denial explicitly opts into forbidden while retaining the closed write guard",()=>{
+ const ir=childrenCandidate(),e=ir.entities[1];
+ e.resourceAlias.ownerDenial="forbidden";
+ assert.equal(compileOwnerScopes(ir).get("Entry").resourceAlias.ownerDenial,"forbidden");
+ const bad=structuredClone(ir);bad.entities[1].resourceAlias.ownerDenial="unknown";
+ assert.throws(()=>compileOwnerScopes(bad),/Invalid stable resource alias/);
+ const missing=structuredClone(ir),patch=missing.operations.find(o=>o.name==="patch");patch.statuses=patch.statuses.filter(s=>s!==403);
+ assert.throws(()=>compileOwnerScopes(missing),/Invalid/);
+});
 test("child creation honors the declared successful HTTP status",()=>{
  const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");
  assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,201);
