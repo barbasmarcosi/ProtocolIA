@@ -1241,7 +1241,7 @@ jobs:
       - name: Check alternative criteria and rooted responses against external shapes
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',protocol-selection,') }}
         run: |
-          for domain in tpcc-stock-level selected-ticket-status; do
+          for domain in tpcc-payment-composed selected-ticket-status; do
             output="${RUNNER_TEMP}/${domain}"
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-protocol-selection-http.mjs "$output" ${{ matrix.target }}

@@ -17,8 +17,9 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-const domain={TpccOrderStatus:'tpcc',TpccStockLevel:'tpcc',SelectedTicketStatus:'tickets'}[ir.namespace];
-const stockLevel=ir.namespace==='TpccStockLevel';
+const domain={TpccOrderStatus:'tpcc',TpccStockLevel:'tpcc',TpccPaymentComposed:'tpcc',SelectedTicketStatus:'tickets'}[ir.namespace];
+const payment=ir.namespace==='TpccPaymentComposed';
+const stockLevel=payment||ir.namespace==='TpccStockLevel';
 assert.ok(domain,'unexpected contract '+ir.namespace);
 const project='pia_protocol_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-protocol-'));
@@ -29,7 +30,7 @@ const env={
   PROTOCOLIA_READER_USERNAME:'protocol_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
   PROTOCOLIA_SCOPED_USERNAME:'protocol_scoped',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),
   // Can read the selected rows and the nested row, but not the nested children.
-  PROTOCOLIA_SCOPED_CAPABILITIES:domain==='tpcc'?'customers.read,orders.read,districts.read':'accounts.read,tickets.read'
+  PROTOCOLIA_SCOPED_CAPABILITIES:domain==='tpcc'?'customers.read,orders.read,districts.read'+(payment?',payment.command':''):'accounts.read,tickets.read'
 };
 const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')).map(([,v])=>v);
 const redact=t=>secrets().reduce((s,v)=>s.replaceAll(v,'[redacted]'),t);
@@ -73,8 +74,8 @@ try{
     assert.deepEqual(plan.shared.sort(),['district','warehouse']);
     await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
     await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
-    for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:stockLevel&&code==='D1'?100:1});
-    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00'});
+    for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:stockLevel&&code==='D1'?100:1,...(payment?{ytd:'0.00'}:{})});
+    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00',...(payment?{paid:'0.00',paymentCount:0}:{})});
     await customer('C1','D1',1,'ALICE','BARBARBAR');await customer('C2','D1',2,'BOB','BARBARBAR');await customer('C3','D1',3,'CARL','BARBARBAR');
     await customer('C4','D1',4,'DORA','OUGHTABLE');await customer('C5','D2',1,'BEN','BARBARBAR');await customer('C6','D3',2,'ZOE','BARBARBAR');
     await create('items',{code:'I1',name:'Widget',price:'5.25'});
@@ -156,6 +157,65 @@ try{
       entries.push([99,'MISSING']);stock.MISSING=0;
       assert.deepEqual(await request('READER','stock-level',200,input),{lowStock:oracle(10)});
       console.log('WINDOWED_DISTINCT_HTTP_PASS '+target);
+    }
+    if(payment){
+      const pay=(body,status=200,role='MANAGER')=>request(role,'payment',status,body);
+      const get=(path)=>request('MANAGER',path,200);
+      const history=()=>get('history?limit=50');
+      const local={payingWarehouse:'W1',payingDistrict:1,customer:{warehouse:'W1',district:1,lastName:'BARBARBAR'},amount:'25.50'};
+      const remote={payingWarehouse:'W1',payingDistrict:2,customer:{warehouse:'W2',district:1,customerNumber:2},amount:'10.25'};
+      const oracle=values=>{
+        const r=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import payment_after; print(json.dumps(payment_after(*json.load(sys.stdin))))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify(values.map(Number)),encoding:'utf8',timeout:10000});
+        assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout).map(BigInt);
+      };
+      const state=async(w,d,c)=>{
+        const [wh,di,cu]=await Promise.all([get('warehouses/'+w),get('districts/'+d),get('customers/'+c)]);
+        return [cents(wh.ytd),cents(di.ytd),cents(cu.balance),cents(cu.paid),BigInt(cu.paymentCount)];
+      };
+      const before=await state('W1','D1','C2');
+      const h0=(await history()).total;
+      await pay(local,401,null);await pay(local,403,'READER');await pay(local,403,'SCOPED');
+      for(const bad of [{...local,amount:25.5},{...local,amount:'0.99'},{...local,amount:'5000.01'},{...local,amount:'1.001'},{...local,extra:1},{...local,customer:{warehouse:'W1',district:1}},{...local,customer:{...local.customer,customerNumber:2}}])await pay(bad,400);
+      await pay({...local,customer:{warehouse:'W1',district:1,customerNumber:3000}},404);
+      assert.deepEqual(await state('W1','D1','C2'),before);
+      assert.equal((await history()).total,h0);
+      const checkResult=(r,c,d,amount)=>{
+        assert.deepEqual(keys(r),['customer','history']);
+        assert.deepEqual(keys(r.customer),['balance','code','customerNumber','district','firstName','lastName']);
+        assert.equal(r.customer.code,c);assert.equal(r.history.customer,c);assert.equal(r.history.payingDistrict,d);
+        assert.equal(cents(r.history.amount),cents(amount));assert.match(r.history.code,/^[0-9a-f-]{36}$/);
+        assert.ok(Number.isFinite(Date.parse(r.history.at)));
+      };
+      checkResult(await pay(local),'C2','D1','25.50');
+      assert.deepEqual(await state('W1','D1','C2'),oracle([...before,2550n]));
+      const r0=await state('W1','D2','C6'),home=await get('warehouses/W2'),homeDistrict=await get('districts/D3');
+      checkResult(await pay(remote),'C6','D2','10.25');
+      assert.deepEqual(await state('W1','D2','C6'),oracle([...r0,1025n]));
+      assert.deepEqual(await get('warehouses/W2'),home);
+      assert.deepEqual(await get('districts/D3'),homeDistrict);
+      // Force the last paying-warehouse update to overflow, after prior
+      // assignments have executed. Neither customer nor district nor history may change.
+      await create('warehouses',{code:'W3',name:'Limit',tax:'0.1000',ytd:'9999999999.99'});
+      await create('districts',{code:'D4',warehouse:'W3',districtNumber:1,nextOrder:1,ytd:'0.00'});
+      const limit0=await state('W3','D4','C2'),h1=(await history()).total;
+      await pay({...local,payingWarehouse:'W3',amount:'1.00'},409);
+      assert.deepEqual(await state('W3','D4','C2'),limit0);assert.equal((await history()).total,h1);
+      // Concurrent requests must serialize or return a declared conflict,
+      // not lose updates. Retry rejected commands only when the server has
+      // explicitly reported 409, never on a network/unknown COMMIT result.
+      const parallel0=await state('W1','D1','C2'),h2=(await history()).total;
+      const payload={...local,amount:'1.00'};
+      const concurrent=()=>fetch(base+'/api/payment',{method:'POST',headers:{Authorization:basic('MANAGER'),'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      let applied=0;
+      for(const response of await Promise.all([concurrent(),concurrent(),concurrent()])){
+        if(response.status===200){checkResult(await response.json(),'C2','D1','1.00');applied++;}
+        else{assert.equal(response.status,409,await response.text());}
+      }
+      assert.ok(applied>=1);let expected=parallel0;
+      for(let i=0;i<applied;i++)expected=oracle([...expected,100n]);
+      assert.deepEqual(await state('W1','D1','C2'),expected);
+      assert.equal((await history()).total,h2+applied);
+      console.log('RANKED_PAYMENT_HTTP_PASS '+target+' concurrent_commits='+applied);
     }
   }
   if(domain==='tickets'){

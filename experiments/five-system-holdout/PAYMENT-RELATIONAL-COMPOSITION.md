@@ -38,3 +38,7 @@ A single static PL/pgSQL function now lowers the checked plan and original neste
 ## Both HTTP adapter bindings
 
 Both generators now emit the same ranked-command DDL and a minimal manifest containing only the checked function and required grants. Nest executes on one pooled connection with explicit serializable BEGIN/COMMIT and bounded whole retries; Spring suspends the existing dispatch transaction with REQUIRES_NEW and runs the function through a serializable TransactionTemplate. Both deny unsupported routed database contexts and enforce authenticated capabilities before SQL. The Spring candidate consumes a second pool connection while dispatch is suspended; pool sizing and contention require validation. A native generator test is committed, not executed. No live PostgreSQL/HTTP acceptance yet.
+
+## Composed acceptance prepared
+
+Existing protocol-selection HTTP witness now recognizes `TpccPaymentComposed`, retains Stock-Level/Order-Status cases and adds local and remote payments, independent Python monetary oracle, grant denial, bad body/amount/alternative, missing customer, late overflow rollback and concurrent serialized effects with history count. The existing workflow's protocol-selection step runs the composed candidate and separate ticket example. Reviewed diff selects semantic witnesses and existing atomic smoke; no new workflow or credit suite. Pending actual execution. The candidate is deliberately incomplete for bad-credit data and server-only History policy, and must not be called full Payment acceptance.
