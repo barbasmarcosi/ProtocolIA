@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {partitionedPendingPlan,partitionedPendingEffects} from "../../packages/adapters/partitioned-pending-plan.mjs";
-import {partitionedPendingJobPlan,partitionedPendingJobCapabilities} from "../../packages/adapters/partitioned-pending-job.mjs";
+import {partitionedPendingJobPlan,partitionedPendingJobCapabilities,assertPartitionedPendingJobSchemas,bindPartitionedPendingJob} from "../../packages/adapters/partitioned-pending-job.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,minLength:1,maxLength:40,...extra});
 const ref=(name,target,extra={})=>text(name,{reference:{target,onDelete:"restrict"},...extra});
 const int=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
@@ -111,4 +111,15 @@ test("durable job rejects direct writes, bad bounds, foreign state and mismatche
  ]){
   const {ir,spec}=jobFixture();mutate(ir,spec);assert.throws(()=>partitionedPendingJobPlan(ir,spec),/Unsupported/);
  }
+});
+
+test("enqueue schemas forbid extra state or drift and synthetic ownership cannot authorize public jobs",()=>{
+ const {ir,spec}=jobFixture(),p=partitionedPendingJobPlan(ir,spec);
+ const object=properties=>({type:"object",properties,required:Object.keys(properties)});
+ assert.equal(assertPartitionedPendingJobSchemas(p,object(p.request),object(p.response)),p);
+ assert.throws(()=>assertPartitionedPendingJobSchemas(p,object({...p.request,state:{type:"string"}}),object(p.response)),/Unsupported/);
+ assert.throws(()=>assertPartitionedPendingJobSchemas(p,object({...p.request,agent:{...p.request.agent,maximum:11}}),object(p.response)),/Unsupported/);
+ assert.throws(()=>assertPartitionedPendingJobSchemas(p,object(p.request),object({job:{type:"string"}})),/Unsupported/);
+ ir.operations.push({name:"processBatch",entity:"BatchJob",method:"POST",path:"/api/batch",request:"BatchInput",capability:"batch.command",statuses:[202,400,401,403,409],behavior:{kind:"partitionedPendingJob",spec}});
+ assert.throws(()=>bindPartitionedPendingJob(ir,"processBatch"),/Unsupported/);
 });
