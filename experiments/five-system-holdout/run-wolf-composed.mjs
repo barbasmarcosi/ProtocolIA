@@ -92,7 +92,7 @@ try{
  const ir=join(app,'protocolia-contract-ir.json');
  const result={engine,target,candidate,inputs:Object.fromEntries([sourcePath,rubricPath,candidate+'/contracts/main.tsp',candidate+'/tspconfig.yaml'].map(p=>[p,sha(p)])),irSha256:existsSync(ir)?sha(ir):null,counts,criteria:rows,build:report?.build??null,composition,runnerExit:run.status,fullSystem:'NOT_APPROVED'};
  writeFileSync(join(root,'wolf-composed.json'),JSON.stringify(result,null,2)+'\n');
- console.log('WOLF_COMPOSED '+JSON.stringify({engine,target,counts,composition,runnerExit:run.status}));
+ console.log('WOLF_COMPOSED '+JSON.stringify({engine,target,counts,composition,runnerExit:run.status,failures:rows.filter(c=>c.status==='FAIL').map(c=>({id:c.id,reason:c.reason}))}));
  assert.equal(run.status,0,'Harness did not complete');
  assert.deepEqual(counts,{PASS:18,FAIL:0,NOT_RUN:10,BLOCKED_BUILD:0},'Original API criteria must pass; browser criteria remain ungraded');
  assert.ok(composition,'Composition witness did not complete');
