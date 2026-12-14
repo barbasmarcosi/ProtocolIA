@@ -92,6 +92,7 @@ export const $lib = createTypeSpecLibrary({
     readCollection: {description:"Explicit bounded reverse FK read collection"},
     rankedTransaction: {description:"Candidate independently selected relational command"},
     rankedCollectionTransaction: {description:"Bounded ordered authored collection transaction"},
+    partitionedPendingJob: {description:"Durable partitioned pending lifecycle command"},
     windowedDistinctAggregate: {description:"Bounded distinct count across an anchored relational window"},
     selectOne: {description:"Single-row selection by query criteria, order and position (repeatable: alternatives)"},
     readRoot: {description:"Publishes a nested read as the response root (S27)"},
@@ -459,6 +460,11 @@ function selectOne(context: DecoratorContext, target: Operation, criteria: strin
   map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{criteria,orderField,direction,position}]);
 }
 
+function partitionedPendingJob(context: DecoratorContext,target: Operation,spec: string): void {
+  const map=context.program.stateMap($lib.stateKeys.partitionedPendingJob);
+  map.set(target,[...((map.get(target) as string[]|undefined)??[]),spec]);
+}
+
 function rankedCollectionTransaction(context: DecoratorContext,target: Operation,spec: string): void {
   const map=context.program.stateMap($lib.stateKeys.rankedCollectionTransaction);
   map.set(target,[...((map.get(target) as string[]|undefined)??[]),spec]);
@@ -596,6 +602,7 @@ export const $decorators = {
     windowedDistinctAggregate,
     rankedTransaction,
     rankedCollectionTransaction,
+    partitionedPendingJob,
     readRoot,
     readAggregate,
     readNested,
