@@ -23,7 +23,7 @@ const env={
   PROTOCOLIA_MANAGER_USERNAME:'protocol_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
   PROTOCOLIA_READER_USERNAME:'protocol_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
   PROTOCOLIA_SCOPED_USERNAME:'protocol_scoped',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),
-  // Can read the selected rows and the nested row, but not the nested children.
+  // Has the command and all read grants, but lacks stocks.write.
   PROTOCOLIA_SCOPED_CAPABILITIES:'new-order.command,customers.read,districts.read,warehouses.read,items.read,orders.read,order-lines.read,new-orders.read,stocks.read,districts.write'
 };
 const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')).map(([,v])=>v);
