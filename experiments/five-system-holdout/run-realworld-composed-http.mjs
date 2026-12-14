@@ -32,7 +32,7 @@ const report={campaign:'S26d-realworld-composed-original-http',target,engine:git
 const save=()=>writeFileSync(join(reports,'original-http.json'),JSON.stringify(report,null,2)+'\n');
 const port=await new Promise((ok,bad)=>{const server=createServer();server.once('error',bad);server.listen(0,'127.0.0.1',()=>{const p=server.address().port;server.close(e=>e?bad(e):ok(p));});});
 const scratch=mkdtempSync(join(tmpdir(),'pia-realworld-composed-')),project='pia_rw_'+randomBytes(8).toString('hex');
-const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'rw_admin',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'rw_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_HOST_PORT:String(port)};
+const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ACCOUNT_SECRET:randomBytes(24).toString('hex'),PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'rw_admin',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_READER_USERNAME:'rw_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_HOST_PORT:String(port)};
 const envFile=join(scratch,'env');writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
 const docker=(...args)=>run('docker',['compose','--project-name',project,'--env-file',envFile,...args],{cwd:app,env:{...process.env,...env},timeout:600000});
 const base='http://127.0.0.1:'+port;
@@ -63,7 +63,14 @@ try{
  if(report.officialHttp==='FAIL')console.log('::warning::Original RealWorld HTTP acceptance FAILED; inspect original-hurl.log. Full system remains NOT_APPROVED.');
 }catch(e){report.runtimeError=String(e.message).slice(0,300);if(report.runtime!=='DEPLOYED')report.runtime='BLOCKED_RUNTIME';report.officialHttp='INFRA_ERROR';infrastructure=true;}
 finally{
- if(started){const down=docker('down','--volumes','--remove-orphans');if(down.status!==0){infrastructure=true;report.cleanup='INFRA_ERROR';report.officialHttp='INFRA_ERROR';}else report.cleanup='PASS';}
+ if(started){
+  if(report.runtime!=='DEPLOYED'){
+   const diagnostic=docker('logs','--no-color','--tail','100');
+   let log=(diagnostic.stdout??'')+'\n'+(diagnostic.stderr??'');
+   for(const [k,v] of Object.entries(env))if(/PASSWORD|SECRET/.test(k))log=log.replaceAll(v,'[REDACTED]');
+   writeFileSync(join(reports,'startup.log'),log);
+  }
+  const down=docker('down','--volumes','--remove-orphans');if(down.status!==0){infrastructure=true;report.cleanup='INFRA_ERROR';report.officialHttp='INFRA_ERROR';}else report.cleanup='PASS';}
  rmSync(scratch,{recursive:true,force:true});save();
 }
 for(const x of sourceFiles)assert.equal(hash(join(src,x.path)),x.sha256,'Upstream bytes changed: '+x.path);
