@@ -194,9 +194,24 @@ const composedPersistencePaths=new Set([
  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
  'tests/vnext/shared-interval.test.mjs'
 ]);
+// Reviewed local-account transport boundary; no JWT verifier, tenant, role or
+// financial changes. Exercise existing account and error witnesses plus
+// the new actor collision / envelope / no-directory runtime witness.
+const accountEdgePaths=new Set([
+ 'packages/adapters/account-profile.mjs','packages/compiler/src/index.ts',
+ 'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs',
+ 'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
+ 'packages/adapters/modular/templates/SecurityConfig.java',
+ 'examples/vnext/realworld-account-edge/contracts/main.tsp','examples/vnext/realworld-account-edge/tspconfig.yaml',
+ 'tests/vnext/account-profile.test.mjs','scripts/vnext/probe-realworld-account-http.mjs'
+]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&executable.includes('packages/adapters/account-profile.mjs')&&executable.includes('scripts/vnext/probe-realworld-account-http.mjs')&&
+    executable.every(p=>accountEdgePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account']};
+ }
  if(!full&&['packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs',
     'tests/vnext/shared-interval.test.mjs','tests/vnext/clock-ui.test.mjs',
     'experiments/five-system-holdout/run-wolf-composed.mjs'].every(p=>executable.includes(p))&&

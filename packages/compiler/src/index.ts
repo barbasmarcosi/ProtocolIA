@@ -843,9 +843,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const login=kind==="login";
       const bad=diagnostics.length>0||!entity.account||http.path.includes("{")||http.parameters.parameters.length>0||
-        (login?http.verb!=="post"||http.parameters.body?.bodyKind!=="single"||cap.name!=="public"||![200,400,401].every(x=>statuses.includes(x)):
+        (login?http.verb!=="post"||http.parameters.body?.bodyKind!=="single"||cap.name!=="public"||![200,401].every(x=>statuses.includes(x))||!statuses.some(x=>x===400||x===422):
           http.verb!=="get"||http.parameters.body!==undefined||!entity.account.capabilities.includes(cap.name)||![200,401].every(x=>statuses.includes(x)));
-      if(bad){reject("invalid-account-operation",op.name+(login?" requires a public POST with a login body and 200/400/401":" requires a GET without parameters, one of the account capabilities and 200/401"),op);continue;}
+      if(bad){reject("invalid-account-operation",op.name+(login?" requires a public POST with a login body and 200/401 plus 400 or declared 422":" requires a GET without parameters, one of the account capabilities and 200/401"),op);continue;}
       operations.push({name:op.name,entity:entity.name,method:login?"POST":"GET",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
     }
     if(kind==="view"){
@@ -3338,6 +3338,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
         bodies.push({status,envelope});
       }
+      if(o.behavior.kind==='login'&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
       if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
     }
   }

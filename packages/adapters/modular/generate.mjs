@@ -1,4 +1,5 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
+import {selfOnlyAccount,accountSignUpShape} from "../account-profile.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -334,9 +335,10 @@ export function generate(ir, openapi, outDir) {
   const readCaps=[],writeCaps=[],auditCaps=[],assignmentCaps=[];
   for(const e of entities){
     const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
+    const selfOnly=selfOnlyAccount(ir,e);
     for(const kind of ["create","get","listPage"])
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
-      if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(kind==="create"&&serverOwned?0:1))throw Error("Invalid "+kind+" on "+e.name);
+      if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
@@ -345,7 +347,7 @@ export function generate(ir, openapi, outDir) {
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
-    const read=byKind("get",e.name)[0].capability;
+    const read=(byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability;
     const write=byKind("relate",e.name)[0]&&!byKind("create",e.name).length?byKind("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&byKind("create",e.name).some(op=>op.password);
@@ -547,9 +549,13 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
       const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);
       return "java.util.Map.entry("+j(o.name)+",new Relation("+[j(snake(e.name)),j(snake(e.publicIdentity)),j(snake(owner.name)),j(snake(o.behavior.field)),j(o.respondWith)].join(",")+"))";}).join(",")+");",
-    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope) {}",
+    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired) {}",
     "  public static final java.util.Map<String,AccountOp> ACCOUNT_OPS=java.util.Map.ofEntries("+ops.filter(o=>o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope)
-      .map(o=>"java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+"))").join(",")+");",
+      .map(o=>{
+        const shape=accountSignUpShape(ir,o,openapi);
+        return "java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+
+          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+")))";
+      }).join(",")+");",
     "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead(List.of("+p.alternatives.map(a=>"new SelectedAlternative("+j(a.spring)+",List.of("+a.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(a.position)+")").join(",")+"),"+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
     "  public static final java.util.Map<String,String> RELATED_READ_SQL=java.util.Map.ofEntries("+[...relatedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+","+j(p.spring)+")").join(",")+");",
     "  public static final java.util.Set<String> SERVER_TIMESTAMP_FIELDS=java.util.Set.of("+ir.entities.flatMap(e=>e.fields.filter(f=>f.serverTimestamp===true||f.serverTimestamp==="update").map(f=>j(e.name+"."+f.name))).join(",")+");",
@@ -698,7 +704,7 @@ export function generate(ir, openapi, outDir) {
   // Views and selections carry their own response shape and renderer, so they
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
-  const apiOnlyResources=entities.filter(entity=>ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const apiOnlyResources=entities.filter(entity=>selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -809,7 +815,7 @@ export function generate(ir, openapi, outDir) {
     });
     const versioned=ops.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
     const checked=auditedTransitionAuthority(ir,e,
-      byKind("get",e.name)[0].capability,byKind("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
+      (byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability,byKind("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     sql.push("CREATE TABLE "+table+" (\n"+[...columns,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
     ]:[]),...(versioned?["  document_version INTEGER NOT NULL DEFAULT 1 CHECK (document_version >= 1)"]:[]),...conditional,...forbidden,...chronological,...compared,...uniqueTogetherSql(e)].join(",\n")+"\n);");

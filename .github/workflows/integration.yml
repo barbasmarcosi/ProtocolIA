@@ -1282,6 +1282,13 @@ jobs:
           output="${RUNNER_TEMP}/account-notes"
           npm run app:build -- examples/vnext/account-notes --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-account-http.mjs "$output" ${{ matrix.target }}
+      - name: Check local account-only transport and identity collision refusal
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-account,') }}
+        timeout-minutes: 8
+        run: |
+          output="${RUNNER_TEMP}/realworld-account-edge"
+          npm run app:build -- examples/vnext/realworld-account-edge --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-realworld-account-http.mjs "$output" ${{ matrix.target }}
       - name: Check the declared external error body on refusals
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',error-format,') }}
         run: |
@@ -1351,7 +1358,7 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness','composition'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
+          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","realworld-account","view","assigned-review"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
           if (focus === 'composition' && (checks.join(',') !== 'coffee-common,wolf-composed' || results.scope.outputs.atomic !== 'smoke'))
             throw Error('Missing required composition witnesses');

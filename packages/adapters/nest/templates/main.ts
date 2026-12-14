@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
+type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;signUpShape?:{fields:string[];required:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -141,7 +141,9 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[]):void{
     pgError?.code==="23503"?400:
     ["23502","23514","22P02","22008"].includes(pgError?.code??"")?400:500;
   if(status===500)console.error("PROTOCOLIA_NEST_UNEXPECTED_ERROR",error);
-  res.status(status).json({statusCode:status,message:status===500?"Internal server error":"Database constraint violation"});
+  const problem=new Problem(status,status===500?"Internal server error":"Database constraint violation");
+  if(status!==500&&declaredErrorBody(declared,problem)){sendProblem(res,problem,declared);return;}
+  res.status(status).json({statusCode:status,message:problem.message});
 }
 function isRecord(value:unknown):value is Record<string,unknown>{
   return !!value&&typeof value==="object"&&!Array.isArray(value);
@@ -915,7 +917,7 @@ class RuntimeService{
     return spec.operations.some(op=>op.entity===e.name&&op.kind==="create"&&
       op.capability===e.name.toLowerCase()+".write.tenant");
   }
-  async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string}>{
+  async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string;localAccount?:true}>{
     const authorization=req.headers.authorization;
     if(spec.account&&typeof authorization==="string"&&authorization.startsWith(spec.account.scheme+" ")){
       const token=authorization.slice(spec.account.scheme.length+1);
@@ -929,7 +931,7 @@ class RuntimeService{
         // A deleted account's tokens stop working at once.
         const found=await this.sqlPool().query("SELECT 1 FROM "+a.table+" WHERE "+a.identityColumn+"=$1",[subject]);
         if(found.rowCount!==1)throw new Problem(401,"Invalid account token");
-        return {username:subject,capabilities:[...a.capabilities]};
+        return {username:subject,capabilities:[...a.capabilities],localAccount:true};
       }
     }
     if(this.jwtConfig){
@@ -2591,6 +2593,7 @@ class RuntimeService{
       if(op.kind==="create"&&op.password){
         if(!a||!accountEntity||op.entity!==a.entity||op.capability!=="public")throw new Problem(403,"Invalid sign-up");
         if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Expected a JSON object");
+        if(!op.signUpShape||Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k))||op.signUpShape.required.some(k=>!Object.hasOwn(req.body,k)))throw new Problem(400,"Invalid registration fields");
         const password=accountPassword(req.body[op.password]);
         const fields={...req.body};delete fields[op.password];
         const record=await this.create(accountEntity,op,fields,"",[...a.capabilities],undefined,undefined,await hashPassword(password));
@@ -2630,6 +2633,10 @@ class RuntimeService{
         res.status(200).json(this.readResponse(op,data));return;
       }
       const session=await this.login(req);
+      if(op.kind==='currentAccount'){
+        if(!session.localAccount)throw new Problem(401,'Account token required');
+        if(Object.keys(req.query??{}).length)throw new Problem(400,'Unexpected query');
+      }
       if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
       if(op.reset){
         if(op.reset.requiredWrites.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient reset authority");
