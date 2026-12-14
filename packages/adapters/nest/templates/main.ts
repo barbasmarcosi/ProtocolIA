@@ -1533,8 +1533,9 @@ class RuntimeService{
     if(!isRecord(body))throw new Problem(400,"Expected JSON object");
     const create=op.kind==="create";
     if(!create&&op.kind!=="patchFields")throw new Error("Invalid projected operation");
-    const names=create?e.fields.filter(f=>f!==owner&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==a.field).map(f=>f.name):op.editFields??[];
-    const tagPlan=create?e.resourceTags:undefined;
+    const tagPlan=create||e.resourceTags&&op.editFields?.includes(e.resourceTags.name)?e.resourceTags:undefined;
+    const names=create?e.fields.filter(f=>f!==owner&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==a.field).map(f=>f.name):(op.editFields??[]).filter(n=>n!==tagPlan?.name);
+    const hasTags=!!tagPlan&&Object.hasOwn(body,tagPlan.name);
     let tags:string[]=[];
     let scalarBody=body;
     if(tagPlan&&Object.hasOwn(body,tagPlan.name)){
@@ -1543,7 +1544,7 @@ class RuntimeService{
       tags=v;scalarBody={...body};delete scalarBody[tagPlan.name];
     }
     const input=validateInput(e,scalarBody,names,false);
-    if(!create&&!Object.keys(input).length)throw new Problem(400,"At least one editable field is required");
+    if(!create&&!Object.keys(input).length&&!hasTags)throw new Problem(400,"At least one editable field is required");
     const client=await this.sqlPool().connect();
     try{
       await client.query("BEGIN");
@@ -1560,14 +1561,30 @@ class RuntimeService{
         }
       }else{
         if(typeof key!=="string"||!key)throw new Problem(404,"Not found");
+        const locked=await client.query("SELECT "+e.identityColumn+" AS resource_id FROM "+e.table+" WHERE "+a.column+"=$1 AND "+owner.column+"=$2 FOR UPDATE",[key,subject]);
+        if(locked.rowCount!==1)throw new Problem(404,"Not found");
+        id=locked.rows[0].resource_id;
+        let tagsChanged=false;
+        if(hasTags&&tagPlan){
+          const catalog=safeIdentifier(tagPlan.catalog),link=safeIdentifier(tagPlan.link);
+          const before=await client.query("SELECT tag FROM "+link+" WHERE resource_id=$1 ORDER BY position",[id]);
+          tagsChanged=JSON.stringify(before.rows.map(r=>r.tag))!==JSON.stringify(tags);
+          if(tagsChanged){
+            for(const tag of [...tags].sort())await client.query("INSERT INTO "+catalog+" (tag) VALUES ($1) ON CONFLICT (tag) DO NOTHING",[tag]);
+            await client.query("DELETE FROM "+link+" WHERE resource_id=$1",[id]);
+            for(const [position,tag] of tags.entries())await client.query("INSERT INTO "+link+" (resource_id,tag,position) VALUES ($1,$2,$3)",[id,tag,position]);
+          }
+        }
         const fields=names.filter(n=>Object.hasOwn(input,n));
         const columns=fields.map(n=>e.fields.find(f=>f.name===n)!.column);
         const values=fields.map(n=>input[n]);
         if(Object.hasOwn(input,a.source)){columns.push(a.column);values.push(this.resourceSlug(input[a.source]));}
-        const assignments=columns.map((c,i)=>c+"=$"+(i+1)).join(",");
-        const changed=await client.query("UPDATE "+e.table+" SET "+assignments+" WHERE "+a.column+"=$"+(values.length+1)+" AND "+owner.column+"=$"+(values.length+2)+" RETURNING "+e.identityColumn+" AS resource_id",[...values,key,subject]);
-        if(changed.rowCount!==1)throw new Problem(404,"Not found");
-        id=changed.rows[0].resource_id;
+        const assignments=columns.map((c,i)=>c+"=$"+(i+1));
+        if(tagsChanged)assignments.push("pia_tag_revision=pia_tag_revision+1");
+        if(assignments.length){
+          const changed=await client.query("UPDATE "+e.table+" SET "+assignments.join(",")+" WHERE "+e.identityColumn+"=$"+(values.length+1)+" AND "+owner.column+"=$"+(values.length+2),[...values,id,subject]);
+          if(changed.rowCount!==1)throw new Problem(404,"Not found");
+        }
       }
       const projected=await client.query(op.relatedReadSql,[id,subject]);
       if(projected.rowCount!==1)throw new Error("Missing mutation projection");
