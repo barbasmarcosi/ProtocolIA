@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
+type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1460,6 +1460,28 @@ class RuntimeService{
   // Closed local-resource profile. The row lock from the write remains held
   // while the checked GET projection selects its immutable UUID. No response
   // can accidentally refer to a concurrently renamed or reused alias.
+  private async resourceMembershipMutation(op:Operation,key:string|undefined,subject:string):Promise<unknown>{
+    const p=op.resourceMembership;
+    if(!p||!op.relatedReadSql||op.principalIssuer!=="local-account"||!subject)throw new Problem(403,"Invalid membership mutation");
+    if(!key)throw new Problem(404,"Not found");
+    const table=safeIdentifier(p.table),resource=safeIdentifier(p.resourceTable),idColumn=safeIdentifier(p.resourceKey),alias=safeIdentifier(p.alias);
+    const client=await this.sqlPool().connect();
+    try{
+      await client.query("BEGIN");
+      // Serialize relation changes for the same target and hold it stable
+      // against delete/rename until the contextual response is read.
+      const target=await client.query("SELECT "+idColumn+" AS id FROM "+resource+" WHERE "+alias+"=$1 FOR UPDATE",[key]);
+      if(target.rowCount!==1)throw new Problem(404,"Not found");
+      const id=target.rows[0].id;
+      if(op.kind==="resourceRelate")await client.query("INSERT INTO "+table+" (source_id,target_id) VALUES ($1,$2) ON CONFLICT (source_id,target_id) DO NOTHING",[subject,id]);
+      else if(op.kind==="resourceUnrelate")await client.query("DELETE FROM "+table+" WHERE source_id=$1 AND target_id=$2",[subject,id]);
+      else throw new Error("Invalid membership operation");
+      const projection=await client.query(op.relatedReadSql,[id,subject]);
+      if(projection.rowCount!==1)throw new Error("Missing membership projection");
+      const result=JSON.parse(projection.rows[0].result);
+      await client.query("COMMIT");return result;
+    }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+  }
   private async projectedResourceMutation(e:Entity,op:Operation,key:string|undefined,body:unknown,subject:string):Promise<unknown>{
     const a=e.resourceAlias,owner=e.fields.find(f=>f.ownerManaged);
     if(!a||!owner||!e.localAccountOwner||!op.relatedReadSql||op.principalIssuer!=="local-account"||!subject)
@@ -2865,6 +2887,11 @@ class RuntimeService{
         throw new Problem(403,"Decision requires read and review authority");
       const identity=req.params?.[entity.resourceAlias?.field??entity.publicIdentity];
       await this.withTenantSql(session.tenant,async()=>{
+      if(op.resourceMembership){
+        if(Object.keys(req.query??{}).length||req.body!==undefined&&req.body!==null&&(!isRecord(req.body)||Object.keys(req.body).length))throw new Problem(400,"Unexpected membership input");
+        const payload=await this.resourceMembershipMutation(op,identity,session.username);
+        res.setHeader("Cache-Control","no-store");res.setHeader("Vary","Authorization");res.status(200).json(payload);return;
+      }
       if(op.projectedMutation){
         if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
         const payload=await this.projectedResourceMutation(entity,op,identity,req.body,session.username);

@@ -108,7 +108,7 @@ try{
     const edit=(slug,entry,token=manager.token,status=200)=>call('PUT','/api/catalog/'+slug,status,{entry},token);
     const author=following=>({username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following});
     let createdAt,updatedAt;const tagList=['zeta','alpha'];
-    const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,createdAt,updatedAt,tagList,author:author(following)}});
+    const expected=(slug,title,desc,following,favorited=false,favoritesCount=0)=>({entry:{slug,title,description:desc,createdAt,updatedAt,tagList,favorited,favoritesCount,author:author(following)}});
     const clock=value=>{assert.match(value,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);assert.ok(Number.isFinite(Date.parse(value)));};
     await call('POST','/api/catalog',401,{entry:{title:'A public entry',description}},basic,'Basic');
     await create('A public entry',signed.token,{authorKey},400);
@@ -128,6 +128,18 @@ try{
     assert.throws(()=>sql("INSERT INTO pia_tag_link_catalog_entry(resource_id,tag,position) VALUES ('"+code+"','alpha',10)"),/constraint/i);
     assert.throws(()=>sql("UPDATE catalog_entry SET slug='mismatch' WHERE slug='a-public-entry'"),/check constraint/i);
     await call('GET','/api/catalog/'+code,404);
+    const favorite=(method,slug,token,status=200,body)=>call(method,'/api/catalog/'+slug+'/favorite',status,body,token);
+    await favorite('POST','a-public-entry',undefined,401);
+    await favorite('POST','missing',signed.token,404);
+    await favorite('POST','a-public-entry',signed.token,400,{sourceId:authorKey});
+    assert.deepEqual(await favorite('POST','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,true,1));
+    assert.deepEqual(await favorite('POST','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,true,1));
+    assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),expected('a-public-entry','A public entry',description,false,false,1));
+    assert.deepEqual(await favorite('POST','a-public-entry',manager.token),expected('a-public-entry','A public entry',description,false,true,2));
+    assert.deepEqual(await favorite('DELETE','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,false,1));
+    assert.deepEqual(await favorite('DELETE','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,false,1));
+    assert.deepEqual(await favorite('DELETE','a-public-entry',manager.token),expected('a-public-entry','A public entry',description,false,false,0));
+    assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
     await create('A PUBLIC entry',signed.token,{tagList:['must-not-exist']},409);
     assert.equal(sql("SELECT count(*) FROM pia_tags_catalog_entry WHERE tag='must-not-exist'"),'0');
     await edit('a-public-entry',{title:'Not yours',description:'Not yours'},signed.token,404);
@@ -166,6 +178,9 @@ try{
     await call('GET','/api/catalog/a-public-entry',404);
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='renamed-entry'"),code);
     assert.deepEqual(await call('GET','/api/catalog/renamed-entry',200),expected('renamed-entry','Renamed entry','Both changed',false));
+    const favoriteResponse=await favorite('POST','renamed-entry',signed.token);
+    assert.deepEqual(favoriteResponse,expected('renamed-entry','Renamed entry','Both changed',true,true,1));
+    assert.equal(sql("SELECT target_id FROM pia_membership_catalog_entry_favorite"),code);
   }
   const renamed=(await update({username:'renamed-target'},200,manager.token)).user;
   assert.equal(renamed.username,'renamed-target');
@@ -183,6 +198,7 @@ try{
     assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE slug='renamed-entry'"),'1');
     await call('DELETE','/api/catalog/renamed-entry',204,undefined,manager.token);
     assert.equal(sql('SELECT count(*) FROM pia_tag_link_catalog_entry'),'0');
+    assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
     await call('GET','/api/catalog/renamed-entry',404);
   }
   console.log((contextual?'LOCAL_ACCOUNT_RELATED_READ_PASS ':'REALWORLD_ACCOUNT_EDGE_PASS ')+target);
