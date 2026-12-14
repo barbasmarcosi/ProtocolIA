@@ -14,10 +14,10 @@ const bound=f=>Number.isInteger(f.min)&&Number.isInteger(f.max)&&
 export function intervalExclusionSql(ir){
  const entities=ir.entities??[],rules=entities.filter(e=>e.nonOverlapping!==undefined);
  if(!rules.length)return [];
- const ops=ir.operations??[],grouped=rules.filter(e=>Object.hasOwn(e.nonOverlapping??{},"group")||Object.hasOwn(e.nonOverlapping??{},"members")),local=rules.filter(e=>!grouped.includes(e));
+ const ops=ir.operations??[],grouped=rules.filter(e=>Object.hasOwn(e.nonOverlapping??{},"group")||Object.hasOwn(e.nonOverlapping??{},"members")||Object.hasOwn(e.nonOverlapping??{},"absentMember")),local=rules.filter(e=>!grouped.includes(e));
  if(entities.some(e=>e.recipientIdentity||e.overdueAlert||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ops.some(o=>!["create","get","listPage","delete","health",...(local.length?[]:["patchFields"])].includes(o.behavior?.kind)||
-      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||typeof o.capability!=="string"||
+    ops.some(o=>!["create","get","listPage","delete","health",...(local.length?[]:["patchFields","view","reset","importRecords","exportRecords"])].includes(o.behavior?.kind)||
+      Object.keys(o.behavior).some(k=>!(o.behavior.kind==="patchFields"?["kind","field","input"]:o.behavior.kind==="reset"?["kind","reset"]:["kind"]).includes(k))||typeof o.capability!=="string"||
       (o.behavior.kind!=="health"&&o.capability==="public")||
       o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))
    throw Error("Unsupported mixed interval write/authorization profile");
@@ -85,7 +85,7 @@ function sharedIntervals(ir,participants){
  for(const e of [...participants].sort((a,b)=>a.name.localeCompare(b.name))){
   const r=e.nonOverlapping;
   if(!r||Object.getPrototypeOf(r)!==Object.prototype||
-    Object.keys(r).sort().join(",")!=="endExclusive,group,members,partition,start"||
+    !["endExclusive,group,members,partition,start","absentMember,endExclusive,group,members,partition,start"].includes(Object.keys(r).sort().join(","))||
     typeof r.group!=="string"||!/^[a-z][a-z0-9_]{0,23}$/.test(r.group)||
     typeof r.members!=="string"||!/^[A-Z]{1,12}$/.test(r.members)||new Set(r.members).size!==r.members.length||
     !Array.isArray(r.partition)||r.partition.length!==2||!name(r.partition[0])||!identity(e)||e.uniqueWhen)
@@ -102,8 +102,17 @@ function sharedIntervals(ir,participants){
   if(!source||(paths[0].length===2&&(!link||source===e||source===parent||!simpleReference(link,source)||source.nonOverlapping!==undefined)))
    throw Error("Invalid shared interval source reference");
   const [days,start,end]=paths.map(p=>field(source,p[p.length-1]));
-  if(!plain(days)||!boundedText(days)||days.reference||days.greaterThanField||days.maxLength>r.members.length||
-    !plain(start)||!plain(end)||start.type!=="int32"||end.type!=="int32"||
+  // The opt-out symbol is explicit and outside the occupancy alphabet. Only
+  // a referenced immutable source may have no interval. Both endpoints must
+  // be optional together; PostgreSQL enforces their presence or absence.
+  const absent=r.absentMember;
+  if(Object.hasOwn(r,"absentMember")&&(!link||typeof absent!=="string"||!/^[A-Z]$/.test(absent)||r.members.includes(absent)))
+   throw Error("Invalid absent interval member");
+  const endpoint=f=>plain(absent===undefined?f:f&&{...f,required:true})&&
+   (absent===undefined||f.required===false);
+  const dayText=boundedText(absent===undefined?days:days&&{...days,pattern:undefined});
+  if(!plain(days)||!dayText||days.reference||days.greaterThanField||days.maxLength>r.members.length||
+    !endpoint(start)||!endpoint(end)||start.type!=="int32"||end.type!=="int32"||
     !bound(start)||!bound(end)||start.reference||end.reference||start.greaterThanField||end.greaterThanField!==start.name||
     new Set([days.name,start.name,end.name]).size!==3||
     (!link&&[days.name,start.name,end.name].includes(scope.name)))
@@ -113,20 +122,33 @@ function sharedIntervals(ir,participants){
   const signature=JSON.stringify([parent.name,r.members,read,write]);
   const g=groups.get(r.group)??{signature,members:r.members,items:[]};
   if(g.signature!==signature)throw Error("Shared interval group scope, alphabet or authority mismatch");
-  g.items.push({e,scope,source,link,days,start,end});groups.set(r.group,g);
+  g.items.push({e,scope,source,link,days,start,end,absent});groups.set(r.group,g);
   protect(e,[scope.name,...(link?[link.name]:[days.name,start.name,end.name])]);
   protect(source,[days.name,start.name,end.name]);
   const checkKey=source.name+":"+days.name;
-  if(checks.has(checkKey)&&checks.get(checkKey).alphabet!==r.members)throw Error("Conflicting shared interval member alphabets");
-  checks.set(checkKey,{source,days,alphabet:r.members});
+  if(checks.has(checkKey)&&(checks.get(checkKey).alphabet!==r.members||checks.get(checkKey).absent!==absent||checks.get(checkKey).start.name!==start.name||checks.get(checkKey).end.name!==end.name))throw Error("Conflicting shared interval member or endpoint declarations");
+  checks.set(checkKey,{source,days,start,end,alphabet:r.members,absent});
  }
  if(ops.some(o=>o.behavior.kind==="patchFields"&&(!name(o.behavior.field)||!name(o.behavior.input)||protectedFields.get(o.entity)?.has(o.behavior.field))))
   throw Error("Shared interval source fields are immutable in this profile");
- for(const {source,days,alphabet} of checks.values()){
+ // Resets may delete participants through their ordinary SQL triggers, but
+ // may not mutate any immutable source field. Imports only target ordinary
+ // source rows, never a projected participant or derived child.
+ for(const op of ops){
+  if(op.behavior.kind==="reset"&&(!Array.isArray(op.behavior.reset?.assignments)||op.behavior.reset.assignments.some(a=>protectedFields.get(op.entity)?.has(a.field))))
+   throw Error("Reset cannot modify shared interval source fields");
+  if(op.behavior.kind==="importRecords"&&(participants.some(e=>e.name===op.entity)||!ops.some(o=>o.entity===op.entity&&o.behavior.kind==="create"&&o.capability===op.capability)))
+   throw Error("Import requires ordinary source create authority");
+ }
+ for(const {source,days,start,end,alphabet,absent} of checks.values()){
   const col=q(days.name),constraint="ck_"+snake(source.name)+"_"+snake(days.name)+"_members";
   if(constraint.length>63)throw Error("Shared interval check identifier too long");
   const unique=[...alphabet].map(c=>"length("+col+")-length(replace("+col+","+literal(c)+",''))<=1");
-  sql.push("ALTER TABLE "+q(source.name)+" ADD CONSTRAINT "+constraint+" CHECK (length("+col+")>0 AND translate("+col+","+literal(alphabet)+",'')='' AND "+unique.join(" AND ")+");");
+  const valid="length("+col+")>0 AND translate("+col+","+literal(alphabet)+",'')='' AND "+unique.join(" AND ");
+  const endpoints=q(start.name)+" IS NOT NULL AND "+q(end.name)+" IS NOT NULL AND "+q(end.name)+">"+q(start.name);
+  const predicate=absent===undefined?valid:
+    "(("+col+"="+literal(absent)+" AND "+q(start.name)+" IS NULL AND "+q(end.name)+" IS NULL) OR ("+valid+" AND "+endpoints+"))";
+  sql.push("ALTER TABLE "+q(source.name)+" ADD CONSTRAINT "+constraint+" CHECK ("+predicate+");");
  }
  const tableNames=new Set(entities.map(e=>snake(e.name)));
  if(tableNames.size!==entities.length||entities.some(e=>snake(e.name).length>63||new Set(e.fields.map(f=>snake(f.name))).size!==e.fields.length||e.fields.some(f=>snake(f.name).length>63)))
@@ -137,14 +159,18 @@ function sharedIntervals(ir,participants){
   const table="pia_interval_"+group;
   if(tableNames.has(table))throw Error("Shared interval projection table collision");
   sql.push("CREATE TABLE public."+table+" (source_type text NOT NULL,source_id text NOT NULL,scope_key text NOT NULL,member text NOT NULL,slot int4range NOT NULL,PRIMARY KEY(source_type,source_id,member),EXCLUDE USING gist(scope_key WITH =,member WITH =,slot WITH &&));");
-  for(const {e,scope,source,link,days,start,end} of g.items){
+  for(const {e,scope,source,link,days,start,end,absent} of g.items){
    const fn="pia_interval_sync_"+idx++,kind=literal(snake(e.name)),key=q(e.publicIdentity);
-   const extract=link?
-     "SELECT "+q(days.name)+","+q(start.name)+","+q(end.name)+" INTO v_members,v_start,v_end FROM public."+q(source.name)+" WHERE "+q(source.publicIdentity)+"=NEW."+q(link.name)+" FOR SHARE; IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23503', MESSAGE='Interval source missing'; END IF;":
-     "v_members:=NEW."+q(days.name)+"; v_start:=NEW."+q(start.name)+"; v_end:=NEW."+q(end.name)+";";
+   const extract=(row)=>link?
+     "SELECT "+q(days.name)+","+q(start.name)+","+q(end.name)+" INTO v_members,v_start,v_end FROM public."+q(source.name)+" WHERE "+q(source.publicIdentity)+"="+row+"."+q(link.name)+" FOR SHARE; IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='23503', MESSAGE='Interval source missing'; END IF;":
+     "v_members:="+row+"."+q(days.name)+"; v_start:="+row+"."+q(start.name)+"; v_end:="+row+"."+q(end.name)+";";
    const lock=scopeExpr=>"PERFORM pg_advisory_xact_lock(hashtext("+literal(table)+"),hashtext("+scopeExpr+")); ";
    const insert=lock("NEW."+q(scope.name))+"FOR i IN 1..length("+literal(g.members)+") LOOP v_member:=substring("+literal(g.members)+" from i for 1); IF position(v_member in v_members)>0 THEN INSERT INTO public."+table+" VALUES ("+kind+",NEW."+key+",NEW."+q(scope.name)+",v_member,int4range(v_start,v_end,'[)')); END IF; END LOOP;";
-   sql.push("CREATE FUNCTION public."+fn+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE v_members text; v_member text; v_start integer; v_end integer; i integer; BEGIN IF TG_OP='DELETE' THEN "+lock("OLD."+q(scope.name))+"DELETE FROM public."+table+" WHERE source_type="+kind+" AND source_id=OLD."+key+"; IF NOT FOUND THEN RAISE EXCEPTION 'Interval projection missing'; END IF; RETURN OLD; END IF; "+extract+" "+insert+" RETURN NEW; END; $pia$;");
+   const deleteExtract=absent===undefined?"":extract("OLD")+" ";
+   const deleteGuard=absent===undefined?"IF NOT FOUND THEN RAISE EXCEPTION 'Interval projection missing'; END IF;":
+     "IF v_members="+literal(absent)+" THEN IF FOUND THEN RAISE EXCEPTION 'Unexpected absent interval projection'; END IF; ELSE IF NOT FOUND THEN RAISE EXCEPTION 'Interval projection missing'; END IF; END IF;";
+   const insertGuard=absent===undefined?"":"IF v_members="+literal(absent)+" THEN RETURN NEW; END IF; ";
+   sql.push("CREATE FUNCTION public."+fn+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ DECLARE v_members text; v_member text; v_start integer; v_end integer; i integer; BEGIN IF TG_OP='DELETE' THEN "+lock("OLD."+q(scope.name))+deleteExtract+"DELETE FROM public."+table+" WHERE source_type="+kind+" AND source_id=OLD."+key+"; "+deleteGuard+" RETURN OLD; END IF; "+extract("NEW")+" "+insertGuard+insert+" RETURN NEW; END; $pia$;");
    sql.push("CREATE TRIGGER "+fn+" AFTER INSERT OR DELETE ON "+q(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
   }
  }
