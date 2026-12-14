@@ -1,0 +1,11 @@
+# S30 candidate — windowed distinct aggregate (TPC-C 2.8)
+
+Branch off main 6574d94d78c1829eed6a6609b5745365f86cc446. RealWorld #356 acceptance runs independently. This is a planner implementation, not a complete compiler binding or a generated application.
+
+TPC-C Stock-Level requires distinct item identities in order-number range [nextOrder-20, nextOrder), for one district, compared with the stock of that district's warehouse (not the supplying warehouse). The threshold is strict less-than. Existing protected collection aggregates cover one reverse edge but not a second detail edge, an anchored numerical range, and a unique lookup scoped by root and item. The original source lock, contract attempt and independent Python oracle remain unchanged.
+
+The candidate `packages/adapters/windowed-distinct-aggregate.mjs` builds one parameterized PostgreSQL statement for both adapters. It checks required restrictive references, composite uniqueness of root/sequence/lookup, int32 fields, bounded window, safe names and explicit criteria; derives the authorization grants from actual read operations and reuses protected-collection neutral scope. It deduplicates before joining stock, uses a bigint range calculation, and makes a missing stock row visible rather than silently undercounting. No caller-supplied SQL, TPC-C names or route appear in the planner.
+
+Next: declare the generic operation in TypeSpec/IR; bind and validate request/response shapes against OpenAPI; wire both runtimes (including 404 for no root, 409 for missing lookup, required reads, input bounds, no success on null); add Passport/manifest classification and indexes; compose with Order-Status and original Stock-Level route. Reuse the existing Python oracle, with cases for repeated items, both boundaries, gaps, other districts, remote supplying warehouses, threshold equality, missing stock, concurrent changes and a semantically different domain. Existing neutral-scope guard currently refuses atomic command profiles; do not remove that restriction without proving compositional authorization. No claim of TPC-C acceptance, database execution, or integration into main. No new workflow.
+
+Focused command once dependencies are available: `node --test tests/vnext/windowed-distinct-aggregate.test.mjs`. Candidate not yet run against PostgreSQL.
