@@ -13,3 +13,7 @@ Focused command once dependencies are available: `node --test tests/vnext/window
 ## Candidate IR binding
 
 Added `@windowedDistinctAggregate` and matching read-only POST behavior with a closed descriptor, checked criteria types, threshold bounds, response shape, and final whole-graph planning. `tpcc-stock-level` composes the existing Order-Status candidate with the original Stock-Level input/result and a local Stock entity; the extra errors represent fail-closed authority and inconsistent lookup data. Existing adapters intentionally reject the new operation kind until runtime and OpenAPI binding are implemented. No original translation modified. TypeSpec/compiler execution has not yet been verified; the focused contract test is committed for that purpose.
+
+## Runtime candidate
+
+Both generators now bind the protected window plan through the existing selected-read transport: exact body keys, typed parameters, real related read grants, parameterized SQL and cache-control. A distinct runtime discriminator refuses cross-profile drift; zero root rows yield 404, missing scoped lookup or unexpected cardinality yields 409, and a valid empty window yields zero. OpenAPI request/response shapes and threshold bounds are checked before generation, Passport revalidates the graph. The earlier refusal description is historical. Still pending: actual generated builds, real PostgreSQL probe, second domain, indexes/performance and integration into main. No runtime acceptance claimed.

@@ -38,7 +38,7 @@ const plain=f=>f&&(["string","int32","utcDateTime"].includes(f.type)||f.type==="
 const leaf=f=>f&&(["string","int32","utcDateTime"].includes(f.type)||f.type==="decimal"&&Number.isInteger(f.decimal?.scale))&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const projected=(e,fields,max)=>Array.isArray(fields)&&fields.length>0&&fields.length<=max&&new Set(fields).size===fields.length&&fields.every(n=>safe(n)&&plain(e.fields.find(f=>f.name===n)));
 // Operations whose result exposes stored rows of their entity.
-const ROW_READS=new Set(["get","listPage","queryPage","selectOne","view"]);
+const ROW_READS=new Set(["get","listPage","queryPage","selectOne","view","windowedDistinctAggregate"]);
 // Every entity reachable through references must be visibility neutral:
 // ownership can be inherited through a reference (owner relation).
 function reachable(ir,start){
@@ -64,7 +64,7 @@ export function directReadGrant(ir,e,label){
  const all=ir.operations.filter(o=>o.entity===e.name&&ROW_READS.has(o.behavior?.kind));
  const direct=all.filter(o=>["get","listPage"].includes(o.behavior.kind));
  // A read is a GET, or a selection whose criteria come from a POST body.
- const readMethod=o=>o.method==="GET"||o.method==="POST"&&o.behavior?.kind==="selectOne"&&(o.behavior.alternatives??[o.behavior.select]).every(x=>x?.source==="body");
+ const readMethod=o=>o.method==="GET"||o.method==="POST"&&(o.behavior?.kind==="windowedDistinctAggregate"||o.behavior?.kind==="selectOne"&&(o.behavior.alternatives??[o.behavior.select]).every(x=>x?.source==="body"));
  if(!direct.length||all.some(o=>!readMethod(o)||!grant(o.capability)||o.capability!==direct[0].capability)||
     direct.some(o=>o.responseMapping!==undefined&&o.responseMapping.collections===undefined&&o.responseMapping.aggregates===undefined)||
     all.some(o=>o.behavior.kind==="view"&&o.capability!==direct[0].capability))fail(label+" read authority");

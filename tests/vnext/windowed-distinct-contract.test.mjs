@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {compile,NodeHost} from "@typespec/compiler";
+import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {windowedDistinctAggregatePlans} from "../../packages/adapters/windowed-distinct-aggregate.mjs";
 import {resolve} from "node:path";
@@ -11,7 +12,10 @@ test("Stock-Level composes with Order-Status in the candidate semantic IR",async
  const op=ir.operations.find(o=>o.name==="stockLevel");
  assert.equal(op.behavior.kind,"windowedDistinctAggregate");
  assert.ok(ir.operations.some(o=>o.name==="orderStatus"&&o.behavior.kind==="selectOne"));
- const p=windowedDistinctAggregatePlans(ir).get("stockLevel");
+ const [result]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
+ const p=windowedDistinctAggregatePlans(ir,result.document).get("stockLevel");
+ const changed=structuredClone(result.document);const response=changed.paths["/api/stock-level"].post.responses["200"].content["application/json"];response.schema={type:"string"};
+ assert.throws(()=>windowedDistinctAggregatePlans(ir,changed),/OpenAPI wire/);
  assert.deepEqual(p.parameters.map(x=>x.name),["warehouse","district","threshold"]);
  assert.deepEqual(p.requiredReads,["items.read","order-lines.read","orders.read","stocks.read","warehouses.read"]);
  assert.match(p.nest,/SELECT DISTINCT/);

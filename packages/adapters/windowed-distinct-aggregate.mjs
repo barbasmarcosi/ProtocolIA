@@ -1,4 +1,4 @@
-// Candidate planner and IR binding. HTTP adapters still refuse this new operation kind.
+// Generic planner, IR and OpenAPI binding for protected window counts.
 // All names, paths, threshold and window originate in a reviewed finite IR.
 import {assertNeutralScope,directReadGrant} from './protected-collection.mjs';
 function build(ir,op,spec,assertNeutralScope,directReadGrant){
@@ -39,7 +39,7 @@ function build(ir,op,spec,assertNeutralScope,directReadGrant){
  for(const c of spec.criteria){
   if(!exact(c,"field,parameter")||!safe(c.parameter)||!safe(c.field)||params.some(p=>p.name===c.parameter)||fields.includes(c.field)||c.parameter===spec.threshold.parameter)fail("criteria");
   const f=field(root,c.field);
-  if(!plain(f)||!["string","int32"].includes(f.type))fail("criterion field");
+  if(!plain(f)||!["string","int32"].includes(f.type)||f.pattern||f.choices)fail("criterion field");
   fields.push(c.field);params.push({name:c.parameter,type:f.type,...(f.type==="string"?{minLength:f.minLength??0,maxLength:f.maxLength??255}:{min:f.min??-2147483648,max:f.max??2147483647})});
  }
  if(!unique(root,fields)||!fields.includes(spec.rootScope))fail("root uniqueness or scope");
@@ -63,7 +63,7 @@ function build(ir,op,spec,assertNeutralScope,directReadGrant){
 }
 export function windowedDistinctAggregatePlan(ir,op,spec){return build(ir,op,spec,assertNeutralScope,directReadGrant);}
 
-export function windowedDistinctAggregatePlans(ir){
+export function windowedDistinctAggregatePlans(ir,api){
  const plans=new Map();
  for(const op of ir.operations){
   if(op.behavior?.kind!=="windowedDistinctAggregate"){
@@ -74,7 +74,51 @@ export function windowedDistinctAggregatePlans(ir){
   if(!descriptor||Object.keys(descriptor).sort().join(",")!=="profile,spec"||descriptor.profile!=="windowed-distinct-aggregate/v1"||
      Object.keys(op.behavior).sort().join(",")!=="kind,windowedDistinctAggregate"||op.responseMapping!==undefined||plans.has(op.name))
    throw Error("Invalid windowed aggregate IR binding");
-  plans.set(op.name,windowedDistinctAggregatePlan(ir,op,descriptor.spec));
+  const plan=windowedDistinctAggregatePlan(ir,op,descriptor.spec);
+  if(api!==undefined)assertWindowWire(api,op,plan,descriptor.spec);
+  plans.set(op.name,plan);
  }
  return plans;
+}
+
+// Only local, plain OpenAPI schemas; no remote refs, unions or unknown constraints.
+function assertWindowWire(api,op,plan,spec){
+ const fail=()=>{throw Error("Invalid windowed aggregate OpenAPI wire: "+op.name);};
+ const resolve=s=>{
+  if(!s?.$ref)return s;
+  const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(s.$ref);
+  if(!m||Object.keys(s).length!==1)fail();
+  const target=api.components?.schemas?.[m[1]];
+  if(!target||target.$ref)fail();return target;
+ };
+ const keys=(a,b)=>Array.isArray(a)&&a.length===b.length&&[...a].sort().join(",")===[...b].sort().join(",");
+ const object=(s,names)=>{
+  const v=resolve(s);
+  if(!v||v.type!=="object"||!keys(Object.keys(v.properties??{}),names)||!keys(v.required,names)||
+   Object.keys(v).some(k=>!["type","properties","required","description","title","additionalProperties"].includes(k))||
+   (v.additionalProperties!==undefined&&v.additionalProperties!==false))fail();
+  return v.properties;
+ };
+ const scalar=(s,p,strict=false)=>{
+  const v=resolve(s),integer=p.type==="int32";
+  const bounds=integer?["minimum","maximum"]:["minLength","maxLength"];
+  const allowed=["type","format","description","title","example","examples",...bounds];
+  if(!v||v.type!==(integer?"integer":"string")||(integer?v.format!=="int32":v.format!==undefined)||Object.keys(v).some(k=>!allowed.includes(k)))fail();
+  const expected=integer?[p.min,p.max]:[p.minLength,p.maxLength];
+  for(let i=0;i<2;i++)if((strict||Object.hasOwn(v,bounds[i]))&&v[bounds[i]]!==expected[i])fail();
+ };
+ const ep=api.paths?.[op.path]?.post;
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||!keys(Object.keys(ep.responses??{}),op.statuses.map(String)))fail();
+ const body=object(ep.requestBody.content?.["application/json"]?.schema,plan.parameters.map(p=>p.name));
+ for(const p of plan.parameters)scalar(body[p.name],p,p.name===spec.threshold.parameter);
+ const result=object(ep.responses["200"].content?.["application/json"]?.schema,[plan.result]);
+ scalar(result[plan.result],{type:"int32"},true);
+}
+// Share the existing runtime's parameter validation and read authorization.
+// This adapter is not a selection by rank: the discriminator is explicit and
+// a missing lookup must fail, not be interpreted as a legitimate zero.
+export function protectedWindowRuntimePlans(ir,api){
+ return new Map([...windowedDistinctAggregatePlans(ir,api)].map(([name,p])=>[name,{
+  alternatives:[{nest:p.nest,spring:p.spring,parameters:p.parameters,position:"windowed"}],source:"body",requiredReads:p.requiredReads
+ }]));
 }
