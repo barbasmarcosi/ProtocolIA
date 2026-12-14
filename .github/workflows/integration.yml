@@ -30,6 +30,8 @@ jobs:
       external: ${{ steps.select.outputs.external }}
       details: ${{ steps.select.outputs.details }}
       semantic: ${{ steps.select.outputs.semantic }}
+      semantic_focus: ${{ steps.select.outputs.semantic_focus }}
+      semantic_checks: ${{ steps.select.outputs.semantic_checks }}
       atomic: ${{ steps.select.outputs.atomic }}
       exact: ${{ steps.select.outputs.exact }}
       replay: ${{ steps.select.outputs.replay }}
@@ -1167,11 +1169,12 @@ jobs:
           distribution: temurin
           java-version: '21'
           cache: maven
+      - run: npm ci
       - name: Run original frozen API acceptance
-        run: |
-          npm ci
-          node experiments/five-system-holdout/probe-coffee-round1.mjs "${RUNNER_TEMP}/coffee-round1" "${RUNNER_TEMP}/coffee-report" ${{ matrix.target }}
+        if: ${{ needs.scope.outputs.semantic_focus == 'default' }}
+        run: node experiments/five-system-holdout/probe-coffee-round1.mjs "${RUNNER_TEMP}/coffee-round1" "${RUNNER_TEMP}/coffee-report" ${{ matrix.target }}
       - name: Verify generated collection lifecycle and cross-operation invariants
+        if: ${{ needs.scope.outputs.semantic_focus == 'default' }}
         run: node experiments/five-system-holdout/probe-owned-collection-http.mjs "${RUNNER_TEMP}/coffee-round1" ${{ matrix.target }}
       - name: Verify contractual dependent writes in generated app
         if: ${{ needs.scope.outputs.atomic != 'none' }}
@@ -1179,7 +1182,7 @@ jobs:
           npm run app:build -- examples/vnext/measurement-effect-flow --target ${{ matrix.target }} --out "${RUNNER_TEMP}/measurement-effect-flow" --passport
           node scripts/vnext/probe-measurement-effect-flow-http.mjs "${RUNNER_TEMP}/measurement-effect-flow" ${{ matrix.target }}
       - name: Check protected related filters and snapshot pagination
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',related-query,') }}
         run: |
           domain=orderline
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=event; fi
@@ -1187,7 +1190,7 @@ jobs:
           npm run app:build -- "examples/vnext/query-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-related-query-http.mjs "$output" ${{ matrix.target }}
       - name: Check protected keyed collections under concurrent writes
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',protected-collection,') }}
         run: |
           domain=order-lines
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=schedule-events; fi
@@ -1195,7 +1198,7 @@ jobs:
           npm run app:build -- "examples/vnext/protected-collection-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-protected-collection-http.mjs "$output" ${{ matrix.target }}
       - name: Check snapshot-consistent selected reads
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',selected-read,') }}
         run: |
           domain=machine-work
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=customer-orders; fi
@@ -1203,7 +1206,7 @@ jobs:
           npm run app:build -- "examples/vnext/selected-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-selected-read-http.mjs "$output" ${{ matrix.target }}
       - name: Check nested paths and aggregates in one snapshot
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',aggregate-read,') }}
         run: |
           domain=invoices
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=course-plan; fi
@@ -1211,25 +1214,32 @@ jobs:
           npm run app:build -- "examples/vnext/aggregate-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-aggregate-read-http.mjs "$output" ${{ matrix.target }}
       - name: Check database-enforced document revisions
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',versioned-write,') }}
         run: |
           domain=schedule
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=purchase-draft; fi
           output="${RUNNER_TEMP}/versioned-${domain}"
           npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
-      - name: Check two browser sessions editing one versioned draft
-        if: ${{ needs.scope.outputs.security == 'full' }}
-        timeout-minutes: 20
+      - name: Install pinned browser tools once per target
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
+        timeout-minutes: 12
         run: |
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          npm install --no-save --ignore-scripts playwright@1.56.1
+          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
           npx playwright install --with-deps chromium
-          output="${RUNNER_TEMP}/versioned-ui"
-          npm run app:build -- examples/vnext/versioned-purchase-draft --target ${{ matrix.target }} --out "$output" --passport
+      - name: Check two browser sessions editing one versioned draft
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
+        timeout-minutes: 20
+        run: |
+          output="${RUNNER_TEMP}/versioned-purchase-draft"
+          if [ "${{ matrix.target }}" != "nestjs" ] || [ "${{ needs.scope.outputs.semantic_focus }}" = "ui" ]; then
+            npm run app:build -- examples/vnext/versioned-purchase-draft --target ${{ matrix.target }} --out "$output" --passport
+          fi
+          test -f "$output/protocolia-build.json"
           node scripts/vnext/probe-versioned-ui.mjs "$output" ${{ matrix.target }}
       - name: Check alternative criteria and rooted responses against external shapes
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',protocol-selection,') }}
         run: |
           for domain in tpcc-order-status selected-ticket-status; do
             output="${RUNNER_TEMP}/${domain}"
@@ -1237,12 +1247,9 @@ jobs:
             node scripts/vnext/probe-protocol-selection-http.mjs "$output" ${{ matrix.target }}
           done
       - name: Check contract-declared task menus in a real browser
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
         timeout-minutes: 25
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
           # Failure screenshots go to the job's uploaded report folder.
           export TASK_MENU_SHOTS="${RUNNER_TEMP}/coffee-report/task-menu"
           mkdir -p "$TASK_MENU_SHOTS"
@@ -1252,45 +1259,47 @@ jobs:
             node scripts/vnext/probe-task-menu-browser.mjs "$output" ${{ matrix.target }}
           done
       - name: Check deferred jobs
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',deferred-jobs,') }}
         run: |
           output="${RUNNER_TEMP}/deferred-reset"
           npm run app:build -- examples/vnext/deferred-reset --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-deferred-jobs-http.mjs "$output" ${{ matrix.target }}
       - name: Check delimited text import and export
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',text-records,') }}
         run: |
           output="${RUNNER_TEMP}/wolf-files"
           npm run app:build -- examples/vnext/wolf-files --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-text-records-http.mjs "$output" ${{ matrix.target }}
       - name: Check local accounts and owner-only writes
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',account,') }}
         run: |
           output="${RUNNER_TEMP}/account-notes"
           npm run app:build -- examples/vnext/account-notes --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-account-http.mjs "$output" ${{ matrix.target }}
       - name: Check the declared external error body on refusals
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',error-format,') }}
         run: |
           output="${RUNNER_TEMP}/external-error-format"
           npm run app:build -- examples/vnext/external-error-format --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-error-format-http.mjs "$output" ${{ matrix.target }}
       - name: Check account entry screens and runner import, export and related toggles in a real browser
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
         timeout-minutes: 25
         run: |
-          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
-          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
-          npx playwright install --with-deps chromium
           export ACCOUNT_UI_SHOTS="${RUNNER_TEMP}/coffee-report/account-ui"
           mkdir -p "$ACCOUNT_UI_SHOTS"
           for domain in account-notes wolf-files; do
-            output="${RUNNER_TEMP}/${domain}-ui"
-            npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
+            # Full security already generated these same contracts for HTTP.
+            # The browser probe uses a fresh Compose project and database.
+            output="${RUNNER_TEMP}/${domain}"
+            if [ "${{ needs.scope.outputs.semantic_focus }}" = "ui" ]; then
+              npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
+            fi
+            test -f "$output/protocolia-build.json"
             node scripts/vnext/probe-account-ui-browser.mjs "$output" ${{ matrix.target }}
           done
       - name: Check protected views with unbounded collections
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',view,') }}
         run: |
           domain=view-playlist
           if [ "${{ matrix.target }}" = "nestjs" ]; then domain=wolf-final-view; fi
@@ -1301,7 +1310,7 @@ jobs:
           npm run app:build -- examples/vnext/view-expense-report --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-view-http.mjs "$output" ${{ matrix.target }}
       - name: Check assigned decisions and audit rollback across domains
-        if: ${{ needs.scope.outputs.security == 'full' }}
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',assigned-review,') }}
         run: |
           for domain in appointment procurement; do
             output="${RUNNER_TEMP}/assigned-${domain}"
@@ -1329,6 +1338,14 @@ jobs:
           const results = JSON.parse(process.env.RESULTS);
           const required = [{"id":"semantic-operation-input-runtime","group":"semantic","level":"smoke"},{"id":"credit-replay-runtime","group":"credit","level":"smoke"},{"id":"credit-repayment-native","group":"credit","level":"smoke","also":"replay"},{"id":"credit-repayment-runtime","group":"credit","level":"smoke"},{"id":"credit-foundation-oracle","group":"credit","level":"full"},{"id":"credit-foundation-foundation","group":"credit","level":"full"},{"id":"credit-foundation-exact-table","group":"credit","level":"smoke","also":"exact"},{"id":"credit-append-native","group":"credit","level":"smoke"},{"id":"credit-append-runtime","group":"credit","level":"full"},{"id":"credit-composed-native","group":"credit","level":"smoke","also":"atomic"},{"id":"credit-composed-runtime","group":"credit","level":"smoke"},{"id":"workshop-receipts-real-payment-guard","group":"workshop","level":"full"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop","level":"smoke"},{"id":"workshop-lines-verified-source-bundle","group":"workshop","level":"full"},{"id":"security-jwt-real-human-jwt-postgres","group":"security","level":"full"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security","level":"smoke"},{"id":"security-p2-strict-grammar","group":"security","level":"smoke"},{"id":"security-p2-generated-runtime","group":"security","level":"smoke"},{"id":"security-r2-signature-and-boundary","group":"security","level":"full"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security","level":"full"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider","level":"smoke"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome","level":"smoke"},{"id":"external-inventory","group":"external","level":"smoke"},{"id":"open311-holdout","group":"external","level":"full"},{"id":"details-versioned-versioned-document","group":"details","level":"full"},{"id":"details-append-bounded-append","group":"details","level":"smoke"}];
           if (results.scope.result !== 'success') throw Error('Scope selection failed');
+          const focus = results.scope.outputs.semantic_focus;
+          if (!['default','ui','witness'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
+          const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
+          const known = ["related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
+          if (checks.some(c=>!known.includes(c)) || (focus === 'witness') !== (checks.length > 0)) throw Error('Invalid witness selection');
+          if (focus !== 'default' && (results.scope.outputs.semantic !== 'smoke' ||
+              ['credit','workshop','security','provider','cocome','external','details','atomic','exact','replay'].some(g=>results.scope.outputs[g]!=='none')))
+            throw Error('Inconsistent focused semantic selection');
           for (const {id,group,level,also} of required) {
             const selected = results.scope.outputs[group];
             if (!['none','smoke','full'].includes(selected)) throw Error('Missing selection: '+group);
