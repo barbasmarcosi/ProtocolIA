@@ -1,4 +1,5 @@
 import test from "node:test";
+import {rankedAuthoredCollectionSql} from "../../packages/adapters/ranked-collection-command.mjs";
 import assert from "node:assert/strict";
 import {rankedCollectionPlan,rankedSequenceCollectionPlan,assertRankedSequenceCollectionRequest,rankedAuthoredCollectionPlan} from "../../packages/adapters/ranked-collection-plan.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,minLength:1,maxLength:40,unique:name==="code",...extra});
@@ -267,4 +268,39 @@ test("result refuses unrelated collection, unsafe rates, insufficient bounds or 
  const {ir,spec}=totalFixture();delete spec.result.total.adjustment;spec.result.total.max="15000.00";
  const p=rankedAuthoredCollectionPlan(ir,spec);assert.deepEqual(p.result.totalRange,{minMinorUnits:"0",maxMinorUnits:"1500000"});
  assert.match(p.resultSql,/v_result_total := v_result_sum;/);
+});
+
+function commandFixture(){
+ const {ir,spec}=totalFixture(),{request}=composedFixture();
+ request.properties.buyerNumber={type:"integer",format:"int32",minimum:1,maximum:3000};request.required.push("buyerNumber");
+ const op={name:"submitDocument",entity:"Document",method:"POST",path:"/api/submit",request:"Submit",capability:"document.command",statuses:[200,400,401,403,409],behavior:{kind:"rankedCollectionTransaction",spec}};
+ ir.operations.push(op);
+ const obj=properties=>({type:"object",properties,required:Object.keys(properties)});
+ const scalar=f=>f.type==="int32"?{type:"integer",format:"int32"}:f.type==="utcDateTime"?{type:"string",format:"date-time"}:{type:"string"};
+ const response=obj({order:obj(Object.fromEntries(spec.result.header.fields.map(n=>[n,scalar(ir.entities.find(e=>e.name==="Document").fields.find(f=>f.name===n))]))),
+  lines:{type:"array",items:obj(Object.fromEntries(spec.result.detail.fields.map(n=>[n,scalar(ir.entities.find(e=>e.name==="Detail").fields.find(f=>f.name===n))])))},total:{type:"string"}});
+ const ep={requestBody:{required:true,content:{"application/json":{schema:request}}},responses:Object.fromEntries(op.statuses.map(s=>[s,s===200?{content:{"application/json":{schema:response}}}:{}]))};
+ const api={paths:{"/api/submit":{post:ep}}};
+ return {ir,op,api,ep,response};
+}
+test("checked command lowers one serializable function and independent capability set",()=>{
+ const {ir,api}=commandFixture(),p=rankedAuthoredCollectionSql(ir,"submitDocument",api);
+ assert.deepEqual(p.serverOwnedEntities,["Document","Pending","Detail"]);
+ assert.ok(p.requiredCapabilities.includes("document.command"));
+ assert.ok(p.requiredCapabilities.includes("Inventory.write"));
+ assert.match(p.ddl,/SECURITY INVOKER/);assert.match(p.ddl,/REVOKE ALL ON FUNCTION/);
+ assert.match(p.ddl,/current_setting\('transaction_isolation'\) <> 'serializable'/);
+ const start=p.ddl.indexOf('UPDATE "counter"'),header=p.ddl.indexOf('INSERT INTO "document"'),loop=p.ddl.indexOf('WITH ORDINALITY ORDER BY ordinality'),update=p.ddl.indexOf('UPDATE "inventory"'),detail=p.ddl.indexOf('INSERT INTO "detail"'),result=p.ddl.indexOf('RETURN v_result;');
+ assert.ok(start>=0&&start<header&&header<loop&&loop<update&&update<detail&&detail<result);
+ assert.equal(p.retry.unknownCommit,"do-not-retry");assert.match(p.nest,/\$1::jsonb/);assert.match(p.spring,/CAST\(:input AS jsonb\)/);
+});
+test("command rejects authority bypass, schema drift and other unreviewed operations",()=>{
+ for(const mutate of [
+  x=>x.op.capability="Inventory.write",x=>x.op.entity="Pending",x=>x.op.statuses.push(404),
+  x=>x.response.properties.total.type="number",x=>x.response.properties.lines.items.required.pop(),
+  x=>x.ep.requestBody.content["application/json"].schema.properties.lines.maxItems=16,
+  x=>x.ir.operations.push({...x.op,name:"otherCommand",path:"/api/other"})
+ ]){
+  const f=commandFixture();mutate(f);assert.throws(()=>rankedAuthoredCollectionSql(f.ir,"submitDocument",f.api),/Unsupported/);
+ }
 });
