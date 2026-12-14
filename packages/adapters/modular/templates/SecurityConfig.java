@@ -429,13 +429,22 @@ public class SecurityConfig {
         @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)
             throws ServletException,IOException{
           String header=request.getHeader("Authorization"),prefix=Manifest.ACCOUNT.scheme()+" ";
+          var op=DomainRuntime.errorOperation(request);
+          var declared=DomainRuntime.declaredErrorBody(request,401);
+          boolean localRequired=op!=null&&!op.capability().equals("public")&&(Manifest.LOCAL_ACCOUNT_OWNERS.contains(op.entity())||Set.of("currentAccount","updateAccount","accountRelate","accountUnrelate").contains(op.kind()));
+          if(header==null&&localRequired&&declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){
+            response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");
+            new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Authentication required"));return;
+          }
           if(header!=null&&header.startsWith(prefix)){
             String token=header.substring(prefix.length());
             if(Manifest.ACCOUNT.scheme().equals("Token")||AccountTokens.isAccountToken(token)){
               String subject=AccountTokens.subject(token);
               Integer found=subject==null?null:jdbc.getObject().queryForObject(
                 "SELECT count(*) FROM "+Manifest.ACCOUNT.table()+" WHERE "+Manifest.ACCOUNT.identityColumn()+"=?",Integer.class,subject);
-              if(found==null||found!=1){response.sendError(401,"Invalid account token");return;}
+              if(found==null||found!=1){
+                if(declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Invalid account token"));}else response.sendError(401,"Invalid account token");return;
+              }
               var authorities=Manifest.ACCOUNT.capabilities().stream()
                 .map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority(c)).toList();
               var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();

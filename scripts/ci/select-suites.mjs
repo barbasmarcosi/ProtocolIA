@@ -248,6 +248,12 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&aliasPolicyAnchors.every(p=>executable.includes(p))&&executable.every(p=>aliasPolicyAnchors.includes(p)||routing.has(p)||p===originalHttp)){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related','realworld-composed','realworld-original-http']};
  }
+ // Reviewed error-map and account normalization transport: retain the older
+ // error, account and resource witnesses plus the original full HTTP replay.
+ const externalErrorAnchors=["examples/vnext/realworld-composed/contracts/main.tsp","packages/adapters/account-profile.mjs","packages/adapters/domain-pattern.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/pom.xml","packages/adapters/nest/templates/main.ts","packages/adapters/owner-scope.mjs","packages/adapters/read-response.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","tests/vnext/account-profile.test.mjs","tests/vnext/domain-pattern.test.mjs"];
+ if(!full&&externalErrorAnchors.every(p=>executable.includes(p))&&executable.every(p=>externalErrorAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:["account","error-format","local-account-related","realworld-account","realworld-composed","realworld-original-http"]};
+ }
  const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
  if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};

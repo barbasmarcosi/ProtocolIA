@@ -19,3 +19,13 @@ test('calendar UI retains month semantics; no combinatorial alternatives',()=>{
  assert.equal(supportsDomainPattern(f('^[0-9]{4}-[0-9]{2}$',7,7)),true);
  assert.equal(supportsDomainPattern(f('^(A|A)(B|B)C$',3,3)),false);
 });
+
+test('reviewed bounded ASCII mailbox pattern is portable and not a generic regex relaxation',()=>{
+ const p='^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}([.][A-Za-z0-9-]{1,63}){1,8}$';
+ const field=f(p,5,120);
+ assert.ok(supportsDomainPattern(field));
+ assert.match(domainPatternSql('login',field),/CHECK \(login COLLATE/);
+ for(const good of ['a@b.co','first.last+test@example.org'])assert.match(good,new RegExp(p));
+ for(const bad of ['','not-an-email','a@','x@y','x@y..z'])assert.doesNotMatch(bad,new RegExp(p));
+ assert.equal(supportsDomainPattern(f(p.replace('{1,8}','+'),5,120)),false);
+});

@@ -649,7 +649,7 @@ export function assertReadResponseMappings(ir,api){
   const ep=api?.paths?.[op.path]?.[bodySelection?"post":"get"], result=ep?.responses?.["200"]?.content?.["application/json"]?.schema;
   if(!result||(bodySelection?!ep.requestBody:ep.requestBody))fail("missing GET response");
   const params=ep.parameters??[],filters=graph.plans.get(op.name)?.filters??[];
-  if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!op.statuses.includes(400)))fail("filter operation");
+  if(m.filters!==undefined&&(!page||!filters.length||op.capability!=="public"||!(op.statuses.includes(400)||e.resourceAlias&&op.statuses.includes(422))))fail("filter operation");
   const allowed=["limit","offset",...filters.map(f=>f.parameter)];
   // Every criterion of every alternative, once per parameter name.
   const criteria=selected?[...new Map((op.behavior.alternatives??[op.behavior.select]).flatMap(x=>x.criteria).map(c=>[c.parameter,c])).values()]:[];
