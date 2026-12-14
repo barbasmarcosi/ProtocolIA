@@ -21,3 +21,46 @@ The archived 100 original YAML blobs match the manifest and original commit e77a
 The previous serialized optimization caused a failed regression run whose job logs could not be retrieved due to GitHub API timeouts. This change restores the exact previously green regression job definitions, and removes its automatic PR trigger; run full regression manually before relying on release evidence.
 
 The technical atomic, exact and replay jobs reuse the existing native PostgreSQL job bodies, without launching separate full-domain app builds or duplicating those jobs in full regression. All existing credit app, repayment, replay, browser and other domain jobs remain selected in full mode. The integration gate validates selected versus skipped results, including the technical aliases.
+
+## Focused presentation execution
+
+An exact allowlist of presentation files and their probes can select the two-target
+semantic job in UI mode. It runs the versioned-draft browser witness, task menus,
+and account/file/relationship browser flows, including existing server-side denial
+checks. It does not run credit or unrelated full security jobs. Any contract,
+compiler, backend, dependency or unknown executable mixed into the PR restores the
+existing conservative selection; ci:full and scheduled regression override focus.
+The integration gate verifies the selection. The ordinary quality suite remains.
+
+The semantic job installs pinned Playwright/axe/Chromium once per target instead
+of three times. In full mode, the account-notes and wolf-files browser probes reuse
+the artifacts generated for the preceding HTTP probes, with fresh random Compose
+projects and databases. The full matrix still exercises every original assertion;
+no runtime or acceptance scenarios were removed. Measured duration improvement
+requires the next representative runs.
+
+## Witness-only execution and repeated build reduction
+
+PRs that only change an explicitly recognized acceptance fixture, probe or unit
+test select the matching HTTP witnesses on both targets, without unrelated
+CoffeeMaker, credit, or security-regression runs. Mixed or unknown files and
+explicit ci:full keep the original conservative plan. A shared runtime/compiler
+change is not eligible. Full regression keeps all previously selected witnesses.
+The same generated versioned purchase draft is also reused in Nest's full run.
+
+The legacy Python quality jobs are skipped only for a verified PR merge diff
+containing exclusively recognized vNext paths. The full vNext quality job is
+unchanged. Unknown/mixed paths, failed scope discovery, ci:full, main pushes,
+manual and scheduled regression still run legacy quality. No Python checks have
+been removed; the first CI change itself runs the ordinary quality suite.
+
+All three TypeScript projects use native incremental compilation with build-info
+inside their ignored dist directories and no emission on errors. Each fresh
+runner still compiles the complete compiler on first use; later builds in that
+same runner reuse TypeScript's dependency-aware cache. No cache is shared across
+PRs or runners. Deleting dist invalidates the local cache.
+
+Baseline from PR #333 (run 49198196374): the Spring semantic job ran from
+02:26:24 to 02:42:06 UTC (about 15m42s); the preceding quality run 49198196341
+spent about 1m57s on check:vnext. These are measured baselines, not claims about
+post-change runtime. Compare actual wall and runner minutes after validation.
