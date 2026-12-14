@@ -30,3 +30,7 @@ Added explicit path mappings from the original flat paying warehouse/district pl
 ## Compiler candidate and composed source
 
 The new rankedTransaction behavior and decorator are checked by the compiler against the declared model shapes and by Passport against the closed graph/wire binding. The candidate `tpcc-payment-composed` preserves Order-Status and Stock-Level and adds Payment with its original nested request and response shape; added accounting fields are excluded from the original Payment customer projection. Existing HTTP generators intentionally do not support the new kind yet. The source contract and compiler test are committed but not natively compiled. History ordinary creation is a diagnostic authority, not the final server-owned policy; bad-credit text behavior, portable runtime and database acceptance remain open.
+
+## Shared PostgreSQL lowering candidate
+
+A single static PL/pgSQL function now lowers the checked plan and original nested wire mapping. It requires SERIALIZABLE isolation, validates closed JSON objects and scalar bounds, resolves alternatives and references, locks unique rows in physical order, executes guarded assignments, inserts History and returns the declared projection. SECURITY INVOKER and explicit PUBLIC revoke; no executable SQL from request or descriptor. Both adapters can call the same function using bound JSON, with the same grant checks and explicit retry/error policy. SQL structure is tested in isolation only: live PostgreSQL compilation/execution and HTTP wiring are still required.

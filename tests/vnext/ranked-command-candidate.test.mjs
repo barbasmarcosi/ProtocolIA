@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {bindRankedCommand} from "../../packages/adapters/ranked-command-candidate.mjs";
 import {executeRankedCommand} from "../../packages/adapters/ranked-transaction-runtime.mjs";
 import {bindRankedCommandWire,normalizeRankedWire} from "../../packages/adapters/ranked-command-wire.mjs";
+import {rankedCommandSql} from "../../packages/adapters/ranked-command-sql.mjs";
 import {fixture} from "./ranked-transaction-plan.test.mjs";
 function command(){
  const {ir,spec}=fixture();
@@ -104,6 +105,17 @@ test("original nested request mapping, closed input and exact response projectio
  const result=object({customer:object({code:str,district:str,number:int,first:str,last:str,balance:dec}),history:object({code:str,customer:str,district:str,at:date,amount:dec})});
  const api={paths:{"/api/payment":{post:{requestBody:{required:true,content:{"application/json":{schema:body}}},responses:Object.fromEntries(op.statuses.map(n=>[n,n===200?{content:{"application/json":{schema:result}}}:{}]))}}}};
  const w=bindRankedCommandWire(ir,"payment",api);
+ const sql=rankedCommandSql(ir,"payment",api);
+ assert.match(sql.ddl,/SECURITY INVOKER/);
+ assert.match(sql.ddl,/REVOKE ALL ON FUNCTION/);
+ assert.match(sql.ddl,/current_setting\('transaction_isolation'\) = 'serializable'/);
+ assert.match(sql.ddl,/row_number\(\) OVER/);
+ assert.match(sql.ddl,/FOR v_locked IN SELECT .*FOR UPDATE/);
+ assert.match(sql.ddl,/WITH changed AS \(UPDATE/);
+ assert.match(sql.ddl,/WITH created AS \(INSERT INTO "history"/);
+ assert.doesNotMatch(sql.ddl,/SECURITY DEFINER|\$[1-9][0-9]*\b/);
+ assert.deepEqual(sql.errors,{P0400:400,P0404:404,P0409:409});
+ assert.equal(sql.retry.unknownCommit,"do-not-retry");
  assert.deepEqual(normalizeRankedWire(w,{payingWarehouse:"W1",payingDistrict:1,customer:{warehouse:"W2",district:2,lastName:"SMITH"},amount:"1.00"}),{roles:{payingDistrict:{warehouse:"W1",district:1},customer:{warehouse:"W2",district:2,last:"SMITH"}},amounts:{amount:"1.00"}});
  assert.doesNotMatch(w.plan.result.nest,/'paid'|'count'/);
  assert.throws(()=>normalizeRankedWire(w,{payingWarehouse:"W1",payingDistrict:1,customer:{warehouse:"W2",district:2,lastName:"SMITH",extra:true},amount:"1.00"}),/unknown input/);
