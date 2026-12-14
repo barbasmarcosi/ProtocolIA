@@ -971,7 +971,7 @@ public class DomainRuntime {
     if(typed){
       Object raw=body.get(a.login()),secret=body.get(accountOp.password());
       if(!(raw instanceof String text)||text.isBlank()||loginField.minLength()!=null&&text.length()<loginField.minLength()||loginField.maxLength()!=null&&text.length()>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),text))throw new InvalidInputField(a.login(),"invalid_format",raw==null||raw instanceof String blankText&&blankText.isBlank()?"blank":"invalid_format");
-      if(!(secret instanceof String text)||text.isEmpty()||text.codePointCount(0,text.length())>256)throw new InvalidInputField(accountOp.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");
+      if(!(secret instanceof String secretText)||secretText.isEmpty()||secretText.codePointCount(0,secretText.length())>256)throw new InvalidInputField(accountOp.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");
     }
     if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
        !(body.get(accountOp.password()) instanceof String password)||password.length()>256)

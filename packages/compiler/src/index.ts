@@ -3002,7 +3002,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         o.behavior.input!==target.name||o.capability==="public"||
         o.capability===entityOps.find(x=>x.behavior.kind==="get")?.capability||
         o.capability===entityOps.find(x=>x.behavior.kind==="create")?.capability||
-        ![200,400,401,403,404].every(status=>o.statuses.includes(status))||
+        !(o.statuses.includes(400)||entity.resourceAlias&&o.statuses.includes(422))||![200,401,403,404].every(status=>o.statuses.includes(status))||
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
     // S26: with owner scope "writes" the owner may also delete the row.
