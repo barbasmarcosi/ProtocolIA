@@ -72,6 +72,7 @@ namespace ProtocolIA.Domain {
   // under a label, sorted by order. Presentation only; never changes authority.
   // Optional mode: startupWhenEmpty for an import, saveFile for a text export.
   extern dec uiTask(target: Operation, label: valueof string, order?: valueof int32, mode?: valueof string);
+  extern dec uiPublication(target: Operation, brand: valueof string, routes: valueof string, fields: valueof string, profileFields: valueof string, tokenStorage: valueof string, debug: valueof string, pageSize: valueof int32);
   // Optimistic concurrency: PostgreSQL keeps a document revision; every update
   // or delete of the row requires a strong If-Match equal to it, then bumps it.
   extern dec versioned(target: Model);

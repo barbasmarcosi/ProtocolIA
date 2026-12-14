@@ -254,6 +254,11 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&externalErrorAnchors.every(p=>executable.includes(p))&&executable.every(p=>externalErrorAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:["account","error-format","local-account-related","realworld-account","realworld-composed","realworld-original-http"]};
  }
+ // Opt-in publication graph and shared renderer, with original HTTP plus browser oracle.
+ const publicationAnchors=["examples/vnext/realworld-composed/contracts/main.tsp","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","packages/compiler/src/index.ts","packages/adapters/publication-ui.mjs","packages/adapters/publication-ui.d.mts","packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","packages/adapters/modular/templates/web/src/Publication.css","packages/adapters/modular/templates/web/src/default-avatar.svg","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs"];
+ if(!full&&publicationAnchors.every(p=>executable.includes(p))&&executable.every(p=>publicationAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:["account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser"]};
+ }
  const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
  if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
