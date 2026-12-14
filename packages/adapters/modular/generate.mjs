@@ -765,10 +765,9 @@ export function generate(ir, openapi, outDir) {
   for(const file of [
     "package.json","index.html","vite.config.mjs",
     "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"
-  ]) copy("web/"+file,"web/"+file);
+  ]) copy("web/"+file,"web/"+(publication&&file==="src/main.jsx"?"src/PublicationMain.jsx":file));
   if(publication){
     for(const f of ["PublicationApp.jsx","Publication.css"])copy("web/src/"+f,"web/src/"+f);
-    copy("web/src/main.jsx","web/src/PublicationMain.jsx");
     copy("src/main/resources/static/assets/default-avatar.svg","web/src/default-avatar.svg");
     write(base+"PublicationPages.java",["package dev.protocolia.modular;","import org.springframework.stereotype.Controller;","import org.springframework.web.bind.annotation.GetMapping;","@Controller public class PublicationPages {"," @GetMapping({"+publicationPagePaths(publication).map(j).join(",")+"}) public String page(){return \"forward:/index.html\";}","}"].join("\n")+"\n");
   }

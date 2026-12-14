@@ -14,7 +14,7 @@ function ErrorList({error}){return error&&<ul className="error-messages" role="a
 export default function PublicationApp({plan:p}){
  const [href,setHref]=useState(location.pathname+location.search),[token,setToken]=useState(()=>loadToken(p.tokenStorage)),[user,setUser]=useState(null),[authState,setAuthState]=useState(token?"loading":"unauthenticated"),[revision,setRevision]=useState(0);
  const credential=useRef(token);credential.current=token;
- const url=new URL(href,location.origin),route=routeAt(p.routes,url.pathname),page=Math.max(1,Math.min(50000,Number(url.searchParams.get("page"))||1)),following=url.searchParams.get("feed")==="following";
+ const url=new URL(href,location.origin),route=routeAt(p.routes,url.pathname),page=Math.max(1,Math.min(50000,Math.trunc(Number(url.searchParams.get("page"))||1))),following=url.searchParams.get("feed")==="following";
  const [data,setData]=useState(null),[tags,setTags]=useState([]),[error,setError]=useState(null),[form,setForm]=useState({}),[tagDraft,setTagDraft]=useState(""),[commentText,setCommentText]=useState(""),[busy,setBusy]=useState(false);
  const go=(to,replace=false)=>{if(replace)history.replaceState(null,"",to);else history.pushState(null,"",to);setHref(location.pathname+location.search);};
  useEffect(()=>{const onPop=()=>setHref(location.pathname+location.search);addEventListener("popstate",onPop);return()=>removeEventListener("popstate",onPop);},[]);
@@ -48,7 +48,7 @@ export default function PublicationApp({plan:p}){
  async function authenticate(e){e.preventDefault();const kind=route.name==="login"?"login":"register";await perform(async()=>{const next=await call(kind,{body:form,auth:null});session(next);go("/");});}
  const input=(k,placeholder=k,textarea=false,type="text")=>textarea?<textarea name={k} placeholder={placeholder} value={form[k]??""} onChange={e=>update(k,e.target.value)}/>:<input name={k} placeholder={placeholder} type={type} value={form[k]??""} onChange={e=>update(k,e.target.value)}/>;
  const profileLink=(name)=>link(fill(p.routes.profile,name),name,"author");
- const img=(v,cls)=> <img className={cls} src={avatarSrc(v)} alt=""/>;
+ const img=(v,cls)=> <img className={cls} src={avatarSrc(v)} referrerPolicy="no-referrer" alt=""/>;
  const followButton=(item)=>item&&item[p.display]!==me&&<button onClick={()=>guarded(async()=>{await call(item[p.following]?"unfollow":"follow",{keys:[item[p.display]]});refresh();})}>{item[p.following]?"Unfollow ":"Follow "}{item[p.display]}</button>;
  const favButton=(item,word=false)=><button className={item[p.membership]?"btn-primary":"btn-outline-primary"} onClick={()=>guarded(async()=>{await call(item[p.membership]?"unfavorite":"favorite",{keys:[item[p.alias]]});refresh();})}>{word?(item[p.membership]?"Unfavorite":"Favorite")+" Article ":"♥ "}{item[p.count]}</button>;
  const meta=(item)=><div className="article-meta">{img(item?.[p.author]?.[p.avatar])}<div>{profileLink(item?.[p.author]?.[p.display]??"")}<small>{item?.[p.created]?new Date(item[p.created]).toLocaleDateString():""}</small></div></div>;
