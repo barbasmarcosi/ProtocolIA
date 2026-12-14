@@ -38,6 +38,7 @@ test("all five logical TPC-C operations compile and generate a persistent serial
    assert.match(ddl,/CREATE FUNCTION public\."pia_ranked_enqueue_delivery_job"/);
    assert.match(ddl,/CREATE FUNCTION public\."pia_jobs_step_0"/);
    assert.match(ddl,/LIMIT 1 FOR UPDATE SKIP LOCKED/);
+   assert.match(ddl,/state IN \('done','failed','queued'\)/);
    assert.match(ddl,/serialization_failure OR deadlock_detected THEN RAISE/);
    assert.match(ddl,/"delivery_count" = "delivery_count" \+ 1/);
   }

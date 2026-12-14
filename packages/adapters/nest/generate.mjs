@@ -583,7 +583,7 @@ export function generate(ir,spec,out){
         checks.push("CHECK ("+col+" = '"+f.initial+"')");
       }else if(f.initial!==undefined){
         // S28: a job's state values are its declared choices (moved by the processor).
-        const states=new Set([f.initial,...(e.deferred?.state===f.name?(f.choices??[]).map(c=>c.value):[]),...ir.operations.filter(op=>
+        const states=new Set([f.initial,...((e.deferred?.state===f.name||pendingJobs.some(([,p])=>p.entity===e.name&&p.stateField===f.name))?(f.choices??[]).map(c=>c.value):[]),...ir.operations.filter(op=>
           op.entity===e.name&&op.behavior.kind==="transition"&&op.behavior.field===f.name)
           .flatMap(op=>[op.behavior.from,op.behavior.to])]);
         if(states.size<2||[...states].some(v=>typeof v!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(v)))
