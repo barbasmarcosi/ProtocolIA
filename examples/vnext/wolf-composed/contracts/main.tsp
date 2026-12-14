@@ -48,14 +48,14 @@ namespace WolfComposed {
  model ImportResult { courses:Course[]; skipped:int32; }
  // S29b: import and export are entries of the generated task menu too.
  @route("/api/catalog/import") @post @behavior("importRecords","Course") @uiTask("Importar catálogo", 5)
- @textRecords("courseName,title,section,credits,instructor,meetingDays,startMinute:hhmm,endExclusive:hhmm","meetingDays=A","courseName,section")
+ @textRecords("courseName,title,section,credits,instructor,meetingDays,startMinute:hhmm,endExclusive:hhmmInclusiveEnd","meetingDays=A","courseName,section")
  @capability("courses.write")
  op importCatalog(@body input:CatalogText):ImportResult|Invalid|Unauthenticated|Forbidden;
  // UC10: courses as "name,section,title,credits,instructor,meetingDays[,start,end]"
  // and events as "title,meetingDays,start,end,details".
  @route("/api/schedules/{code}/export") @get @behavior("exportRecords","Schedule") @uiTask("Exportar horario", 90)
- @textExport("ScheduledCourse","scheduleCode","courseCode.courseName,courseCode.section,courseCode.title,courseCode.credits,courseCode.instructor,courseCode.meetingDays,courseCode.startMinute:hhmm,courseCode.endExclusive:hhmm")
- @textExport("Event","scheduleCode","title,meetingDays,startMinute:hhmm,endExclusive:hhmm,details")
+ @textExport("ScheduledCourse","scheduleCode","courseCode.courseName,courseCode.section,courseCode.title,courseCode.credits,courseCode.instructor,courseCode.meetingDays,courseCode.startMinute:hhmm,courseCode.endExclusive:hhmmInclusiveEnd")
+ @textExport("Event","scheduleCode","title,meetingDays,startMinute:hhmm,endExclusive:hhmmInclusiveEnd,details")
  @capability("schedules.read")
  op exportSchedule(@path code:string):string|Missing|Unauthenticated|Forbidden;
  @route("/health") @get @behavior("health","Schedule") @capability("public") op health():Health;
