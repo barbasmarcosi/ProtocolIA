@@ -119,8 +119,9 @@ label ignoring case; an order outside 0–999 (default 100); a `public`
 operation; and kinds that are not user actions on their own (`get`, `health`,
 internal reads). Accepted kinds: `create`, `listPage`, `patchFields`,
 `patchTogether`, `transition`, `delete`, `reset`, `view`, `selectOne`,
-`ownedCollectionDelete`, `ownedCollectionReplace`, `atomicBatchIncrement` and
-`atomicRelatedDecrement`.
+`ownedCollectionDelete`, `ownedCollectionReplace`, `atomicBatchIncrement`,
+`atomicRelatedDecrement`, and (S29b) `relate`, `unrelate`, `importRecords`,
+`exportRecords`.
 
 Both generators publish the tasks in `protocolia-ui.json` (`tasks`, sorted by
 order then label) with the operation's entity, kind, method, path and
@@ -148,3 +149,44 @@ keep their ordinary screens; entities with mapped `get` reads remain API-only.
 
 Not covered: nested menus or groups, per-task icons, default filters, a task
 that chains several operations, calendar views.
+
+## S29b — Account entry screen and runner file/relation tasks
+
+A contract that declares `@account` also publishes an `account` block in
+`protocolia-ui.json`, derived from the IR only:
+
+```json
+{
+  "entity": "Member", "loginField": "email", "scheme": "Token",
+  "capabilities": ["notes.read", "notes.write"],
+  "fields": [{"name": "username", "type": "string", "required": true, "...": "..."}],
+  "login": {"name": "signIn", "method": "POST", "path": "/api/users/login",
+            "requestEnvelope": "user", "responseEnvelope": "user",
+            "password": "password", "token": "token"},
+  "signUp": {"name": "register", "method": "POST", "path": "/api/users",
+             "requestEnvelope": "user", "responseEnvelope": "user",
+             "password": "password", "token": "token"},
+  "current": {"name": "currentUser", "method": "GET", "path": "/api/user",
+              "responseEnvelope": "user", "token": "token"}
+}
+```
+
+The generated UI then replaces the demo Basic form with "Ingresar" and
+"Crear cuenta" screens. The sign-up form is built from the account entity's
+writable fields plus the operation's declared password property; the token
+property, envelopes and scheme come from the contract. After sign-up or
+sign-in the UI asks `/api/_protocolia/me` with `<scheme> <token>` and uses the
+server's grants, so a presentation file never decides authority. The public
+sign-up create is not offered again as a generic entity screen. Without
+`@account` the Basic/JWT/BFF forms are unchanged.
+
+The generic runner adds three forms: related toggles (`relate`/`unrelate`)
+name the related row in the path and review before acting; `importRecords`
+shows a text area plus a plain-text file picker and reports the created rows
+and skipped lines from the declared response properties; `exportRecords`
+downloads the `text/plain` response as a file. None of these builds SQL,
+invents fields or retries a write.
+
+Not covered: password recovery, email verification, account administration
+screens, native file dialogs (the browser download is used), and import row
+preview before confirmation.

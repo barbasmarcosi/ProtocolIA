@@ -62,9 +62,10 @@ namespace AccountNotes {
  op getFavorite(@path code:string):Favorite|Missing|Unauthorized|Forbidden;
  @route("/api/favorites") @get @behavior("listPage","Favorite") @capability("favorites.read")
  op listFavorites(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):FavoritePage|Invalid|Unauthorized|Forbidden;
- @route("/api/articles/{slug}/favorite") @post @behavior("relate","Favorite") @respondWith("getArticle") @capability("favorites.write")
+ // S29b: both favorite toggles are also entries of the generated task menu.
+ @route("/api/articles/{slug}/favorite") @post @behavior("relate","Favorite") @respondWith("getArticle") @capability("favorites.write") @uiTask("Marcar favorito", 10)
  op favorite(@path slug:string):Article|Missing|Unauthorized|Forbidden;
- @route("/api/articles/{slug}/favorite") @delete @behavior("unrelate","Favorite") @respondWith("getArticle") @capability("favorites.write")
+ @route("/api/articles/{slug}/favorite") @delete @behavior("unrelate","Favorite") @respondWith("getArticle") @capability("favorites.write") @uiTask("Desmarcar favorito", 20)
  op unfavorite(@path slug:string):Article|Missing|Unauthorized|Forbidden;
  @route("/health") @get @behavior("health","Note") @capability("public") op health():Health;
 }

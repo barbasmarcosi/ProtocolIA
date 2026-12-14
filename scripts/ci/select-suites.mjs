@@ -87,6 +87,11 @@ export function select(paths,{full=false}={}){
      p==='tests/vnext/ui-task.test.mjs'||p==='packages/adapters/modular/templates/web/src/TaskRunner.jsx'){
     mark('semantic');mark('security','full');continue;
   }
+  // S29b account entry screens and runner import/export/relate tasks in a browser.
+  if(p==='scripts/vnext/probe-account-ui-browser.mjs'||p==='tests/vnext/account-ui.test.mjs'||
+     p==='packages/adapters/account-ui.mjs'||p==='packages/adapters/modular/templates/web/src/App.jsx'){
+    mark('semantic');mark('security','full');continue;
+  }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
      p==='tests/vnext/assigned-review.test.mjs'||/^packages\/adapters\/owner-scope\.(mjs|d\.mts)$/.test(p)){
     mark('semantic');mark('security','full');continue;

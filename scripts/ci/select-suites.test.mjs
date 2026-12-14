@@ -111,6 +111,12 @@ test('task menus run the two-target browser probe with security coverage',()=>{
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
   }
 });
+test('account entry screens and runner tasks run the two-target browser probe with security coverage',()=>{
+  for(const path of ['scripts/vnext/probe-account-ui-browser.mjs','tests/vnext/account-ui.test.mjs',
+    'packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
 
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',

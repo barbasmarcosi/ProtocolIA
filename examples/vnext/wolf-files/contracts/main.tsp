@@ -43,13 +43,14 @@ namespace WolfFiles {
  // HHMM times, omitted exactly for arranged ("A") courses; invalid lines are skipped.
  model CatalogText { text:string; }
  model ImportResult { courses:Course[]; skipped:int32; }
- @route("/api/catalog/import") @post @behavior("importRecords","Course")
+ // S29b: import and export are entries of the generated task menu too.
+ @route("/api/catalog/import") @post @behavior("importRecords","Course") @uiTask("Importar catálogo", 10)
  @textRecords("courseName,title,section,credits,instructor,meetingDays,startMinute:hhmm,endExclusive:hhmm","meetingDays=A","courseName,section")
  @capability("courses.write")
  op importCatalog(@body input:CatalogText):ImportResult|Invalid|Unauthenticated|Forbidden;
  // UC10: courses as "name,section,title,credits,instructor,meetingDays[,start,end]"
  // and events as "title,meetingDays,start,end,details".
- @route("/api/schedules/{code}/export") @get @behavior("exportRecords","Schedule")
+ @route("/api/schedules/{code}/export") @get @behavior("exportRecords","Schedule") @uiTask("Exportar horario", 20)
  @textExport("ScheduledCourse","scheduleCode","courseCode.courseName,courseCode.section,courseCode.title,courseCode.credits,courseCode.instructor,courseCode.meetingDays,courseCode.startMinute:hhmm,courseCode.endExclusive:hhmm")
  @textExport("Event","scheduleCode","title,meetingDays,startMinute:hhmm,endExclusive:hhmm,details")
  @capability("schedules.read")

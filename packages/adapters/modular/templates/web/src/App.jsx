@@ -1279,6 +1279,10 @@ export default function App(){
   const [capabilities,setCapabilities]=useState([]);
   const [loginError,setLoginError]=useState("");
   const [loginBusy,setLoginBusy]=useState(false);
+  // S29b: local accounts declared by the contract (sign in and sign up).
+  const [accountMode,setAccountMode]=useState("login");
+  const [accountValues,setAccountValues]=useState({});
+  const [accountErrors,setAccountErrors]=useState({});
   const [items,setItems]=useState([]);
   const [total,setTotal]=useState(0);
   const [offset,setOffset]=useState(0);
@@ -1418,6 +1422,7 @@ export default function App(){
     setConfig(c);setForm(createEmpty(c.entity.fields));
   }).catch(e=>setStartupError(e.message));},[]);
   const active=config?.resources?.[resourceIndex]??config;
+  const account=config?.account??null;
   const relatedLinks=active?relatedNavigation(config?.resources??[],active.entity,capabilities):[];
   const rootEdits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
   const operations=useMemo(()=>{
@@ -1435,15 +1440,18 @@ export default function App(){
   const allResources=config?.resources?.length?config.resources:(config?.entity?[config]:[]);
   // A task uses the generated screen for its kind when its resource publishes
   // exactly that operation; otherwise path-only operations use the runner.
+  // S29b: related toggles, delimited text import and export have their own
+  // runner forms and never open an entity screen.
+  const RUNNER_ONLY=new Set(["get","view","reset","selectOne","relate","unrelate","importRecords","exportRecords"]);
   function taskScreen(t){
     const r=allResources.find(x=>x.entity.name===t.entity);
     if(!r)return null;
     if(t.kind==="transition")return r.transitions?.some(x=>x.name===t.name)?r:null;
     if(t.kind==="patchFields")return r.patchFieldsOptions?.some(x=>x.name===t.name)?r:null;
     const op=r.operations?.[t.kind];
-    return op&&op.path===t.path&&op.method===t.method&&!["get","view","reset","selectOne"].includes(t.kind)?r:null;
+    return op&&op.path===t.path&&op.method===t.method&&!RUNNER_ONLY.has(t.kind)?r:null;
   }
-  const RUNNER_KINDS=new Set(["get","view","reset","selectOne","delete","transition"]);
+  const RUNNER_KINDS=new Set([...RUNNER_ONLY,"delete","transition"]);
   // A task is offered only when its screen would be usable too: the
   // operation's grant and any extra read grants its screen needs.
   const tasks=(config?.tasks??[]).filter(t=>{
@@ -1977,6 +1985,87 @@ export default function App(){
       setLoginError("Credenciales incorrectas o servicio no disponible");
     }finally{setLoginBusy(false);}
   }
+  // S29b: local account sign-in and sign-up, both published by the contract.
+  async function sessionFromAccount(op,data){
+    const token=op?.token?data?.[op.token]:undefined;
+    if(typeof token!=="string"||!token||token.length>4096)
+      throw Error("El servidor no devolvió una sesión válida.");
+    const authorization=account.scheme+" "+token;
+    // The session is only accepted once the server confirms it; capabilities
+    // come from the server, not from the presentation manifest.
+    const response=await fetch("/api/_protocolia/me",{headers:{Authorization:authorization},cache:"no-store"});
+    if(!response.ok)throw Error("El servidor no confirmó la sesión creada.");
+    const session=await response.json();
+    if(!Array.isArray(session.capabilities))throw Error("El servidor no devolvió los permisos de la sesión.");
+    setAuth(authorization);
+    setCapabilities(session.capabilities);
+    setSubject(String(session.username??data[account.loginField]??""));
+    setPassword("");setAccountValues({});setAccountErrors({});setAccountMode("login");
+  }
+  async function accountCall(op,body){
+    const response=await fetch(op.path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+      body:JSON.stringify(op.requestEnvelope?{[op.requestEnvelope]:body}:body)});
+    const raw=await response.text();
+    let json=null;try{json=raw?JSON.parse(raw):null;}catch{json=null;}
+    const data=op.responseEnvelope?json?.[op.responseEnvelope]:json;
+    return {response,data:data&&typeof data==="object"?data:null};
+  }
+  function accountFailure(result){
+    const status=result.response.status;
+    return status===401?"Credenciales incorrectas.":
+      status===409?"Ya existe una cuenta con esos datos.":
+      status===403?"La operación de cuenta no está permitida.":
+      status===400?"Revisá los datos ingresados.":
+      "No se pudo completar la operación (HTTP "+status+").";
+  }
+  async function logInAccount(event){
+    event.preventDefault();
+    if(loginBusy)return;
+    if(!account?.login){setLoginError("El contrato no declara un inicio de sesión.");return;}
+    if(!String(username).trim()||!password){setLoginError("Completá tu usuario y contraseña.");return;}
+    setLoginBusy(true);setLoginError("");
+    try{
+      const result=await accountCall(account.login,{[account.loginField]:String(username).trim(),
+        [account.login.password??"password"]:password});
+      if(!result.response.ok){setLoginError(accountFailure(result));return;}
+      await sessionFromAccount(account.login,result.data);
+    }catch(error){setLoginError(error.message||"No se pudo iniciar sesión.");}
+    finally{setLoginBusy(false);}
+  }
+  async function signUpAccount(event){
+    event.preventDefault();
+    if(loginBusy)return;
+    if(!account?.signUp){setLoginError("El contrato no declara un alta de cuenta.");return;}
+    const passwordField=account.signUp.password??"password";
+    const found=validateCreate(account.fields??[],accountValues,null,null,null);
+    const chosen=String(accountValues[passwordField]??"");
+    const length=[...chosen].length;
+    if(!length)found[passwordField]="Elegí una contraseña.";
+    else if(length<8||length>256)found[passwordField]="Usá entre 8 y 256 caracteres.";
+    setAccountErrors(found);
+    if(Object.keys(found).length){
+      setLoginError("");
+      requestAnimationFrame(()=>document.querySelector('[data-testid="signup-'+Object.keys(found)[0]+'"]')?.focus());
+      return;
+    }
+    setLoginBusy(true);setLoginError("");
+    try{
+      const body=normalizePayload(account.fields??[],accountValues);
+      body[passwordField]=chosen;
+      const result=await accountCall(account.signUp,body);
+      if(!result.response.ok){setLoginError(accountFailure(result));return;}
+      // Sign-up normally issues the session directly; otherwise sign in once.
+      if(account.signUp.token&&typeof result.data?.[account.signUp.token]==="string")
+        await sessionFromAccount(account.signUp,result.data);
+      else if(account.login){
+        const login=await accountCall(account.login,{[account.loginField]:body[account.loginField],
+          [account.login.password??"password"]:chosen});
+        if(!login.response.ok){setLoginError("La cuenta se creó. "+accountFailure(login));return;}
+        await sessionFromAccount(account.login,login.data);
+      }else setLoginError("La cuenta se creó. Ya podés iniciar sesión.");
+    }catch(error){setLoginError(error.message||"No se pudo crear la cuenta.");}
+    finally{setLoginBusy(false);}
+  }
   async function startExternalLogin(){
     setLoginBusy(true);setLoginError("");
     try{
@@ -2002,6 +2091,7 @@ export default function App(){
     listRequestEpoch.current++;
     setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");
     setAuth("");setCapabilities([]);setPassword("");setSelected(null);setDetailOpen(false);setCreating(false);setActivePicker("");setItems([]);setError("");setNotice("");setAuditItems([]);setAuditOffset(0);setLoginError("");
+    setAccountMode("login");setAccountValues({});setAccountErrors({});
   }
   async function act(kind,params){
     setError("");setNotice("");setLoading(true);
@@ -2062,16 +2152,68 @@ export default function App(){
       </div>
       {auth&&<button className="ghost logout-button" onClick={logOut}>Cerrar sesión</button>}
     </header>
-    {!auth?<section className="panel login"><h2>Ingresar</h2>
+    {!auth?<section className="panel login">
       {loginError&&<p className="message error" role="alert">{loginError}</p>}
-      {authConfig.mode==="jwt"||authConfig.mode==="bff"?<>
+      {account?<>
+        {accountMode==="login"&&account.login?<form onSubmit={logInAccount} data-testid="account-login" noValidate>
+          <h2>Ingresar</h2>
+          <label className="field"><span>{label({name:account.loginField})}</span>
+            <input data-testid="username" autoComplete="username" value={username}
+              onChange={e=>setUsername(e.target.value)} required/></label>
+          <label className="field"><span>Contraseña</span>
+            <input data-testid="password" type="password" autoComplete="current-password" value={password}
+              onChange={e=>setPassword(e.target.value)} required/></label>
+          <button type="submit" disabled={loginBusy} data-testid="login-submit">
+            {loginBusy?<LoadingIndicator message="Verificando… " compact/>:"Ingresar"}</button>
+          {account.signUp&&<button type="button" className="ghost" data-testid="account-signup-open" disabled={loginBusy}
+            onClick={()=>{setAccountMode("signup");setLoginError("");}}>Crear cuenta</button>}
+        </form>:<form onSubmit={signUpAccount} data-testid="account-signup" noValidate>
+          <h2>Crear cuenta</h2>
+          {(account.fields??[]).map(field=>{
+            const id="signup-"+field.name,error=accountErrors[field.name];
+            return <label className="field" key={field.name}>
+              <span>{fieldLabel(field)}{field.required?" *":""}</span>
+              <input id={id} data-testid={id} value={accountValues[field.name]??""} disabled={loginBusy}
+                type={field.uiControl==="month"?"month":field.type==="int32"?"number":field.type==="utcDateTime"?"datetime-local":"text"}
+                autoComplete={field.name===account.loginField?"username":"off"}
+                aria-invalid={error?"true":undefined} aria-describedby={error?id+"-error":undefined}
+                onChange={e=>{const value=e.target.value;
+                  setAccountValues(old=>({...old,[field.name]:value}));
+                  setAccountErrors(old=>({...old,[field.name]:""}));}}/>
+              {field.uiHelp&&<span className="field-hint">{field.uiHelp}</span>}
+              {error&&<span className="field-error" id={id+"-error"}>{error}</span>}
+            </label>;
+          })}
+          <label className="field"><span>Contraseña *</span>
+            <input data-testid="signup-password" type="password" autoComplete="new-password" disabled={loginBusy}
+              value={accountValues[account.signUp?.password??"password"]??""}
+              aria-invalid={accountErrors[account.signUp?.password??"password"]?"true":undefined}
+              aria-describedby={"signup-password-hint"+(accountErrors[account.signUp?.password??"password"]?" signup-password-error":"")}
+              onChange={e=>{const name=account.signUp?.password??"password",value=e.target.value;
+                setAccountValues(old=>({...old,[name]:value}));
+                setAccountErrors(old=>({...old,[name]:""}));}}/>
+            <span className="field-hint" id="signup-password-hint">Entre 8 y 256 caracteres.</span>
+            {accountErrors[account.signUp?.password??"password"]&&
+              <span className="field-error" id="signup-password-error">{accountErrors[account.signUp?.password??"password"]}</span>}
+          </label>
+          <button type="submit" disabled={loginBusy} data-testid="signup-submit">
+            {loginBusy?<LoadingIndicator message="Creando cuenta… " compact/>:"Crear cuenta"}</button>
+          {account.login&&<button type="button" className="ghost" data-testid="account-login-open" disabled={loginBusy}
+            onClick={()=>{setAccountMode("login");setLoginError("");}}>Ya tengo cuenta</button>}
+        </form>}
+        {authConfig.mode!=="demo"&&authConfig.enabled&&<div className="login-provider">
+          <button type="button" disabled={loginBusy} data-testid="login-provider" onClick={startExternalLogin}>
+            {loginBusy?<LoadingIndicator message="Verificando identidad… " compact/>:"Ingresar con proveedor de identidad"}
+          </button></div>}
+      </>:authConfig.mode==="jwt"||authConfig.mode==="bff"?<>
+        <h2>Ingresar</h2>
         {authConfig.enabled?<button type="button" disabled={loginBusy}
           data-testid="login-provider" onClick={startExternalLogin}>
           {loginBusy?<LoadingIndicator message="Verificando identidad… " compact/>:"Ingresar con proveedor de identidad"}
         </button>:<p role="alert" className="message error">El inicio de sesión externo todavía no está configurado para esta aplicación.</p>}
-      </>:<form onSubmit={logIn}><label className="field"><span>Usuario</span><input data-testid="username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/></label>
+      </>:<><h2>Ingresar</h2><form onSubmit={logIn}><label className="field"><span>Usuario</span><input data-testid="username" autoComplete="username" value={username} onChange={e=>setUsername(e.target.value)} required/></label>
       <label className="field"><span>Contraseña</span><input data-testid="password" type="password" autoComplete="current-password" value={password} onChange={e=>setPassword(e.target.value)} required/></label>
-      <button type="submit" disabled={loginBusy}>{loginBusy?<LoadingIndicator message="Verificando… " compact/>:"Entrar"}</button></form>}</section>:
+      <button type="submit" disabled={loginBusy}>{loginBusy?<LoadingIndicator message="Verificando… " compact/>:"Entrar"}</button></form></>}</section>:
       <>
       {(config.resources??[]).filter(r=>r.operations.inboxPage).map(r=><NotificationInbox
         key={auth+":"+r.entity.name} operations={r.operations} auth={auth} capabilities={capabilities}/>)}
