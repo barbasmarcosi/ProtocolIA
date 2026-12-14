@@ -9,7 +9,8 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-partitioned-pending-http.mjs GENERATED_APP TARGET');
+const mixed=process.argv[4]==='--mixed';
+if((process.argv.length!==4&&!(process.argv.length===5&&mixed))||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-partitioned-pending-http.mjs GENERATED_APP TARGET [--mixed]');
 const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
@@ -177,6 +178,76 @@ try{
   assert.equal((await get('customers/C3')).deliveryCount,2);
   assert.deepEqual(await pending(),[foreign.order.code]);
   console.log('PARTITIONED_DELIVERY_HTTP_PASS '+target+' persisted_restart=pass concurrent_jobs=2 rollback=pass failed_attempts=3');
+  // Opt-in mixed witness: preserve the original independent acceptance path.
+  // No timing assumption: allow either serial order for concurrent effects.
+  if(mixed){
+    const selection={warehouse:'W1',district:1,customerNumber:1};
+    const readStatus=()=>request('MANAGER','order-status',200,selection);
+    const readLow=()=>request('MANAGER','stock-level',200,{warehouse:'W1',district:1,threshold:20});
+    const pay=()=>request('MANAGER','payment',200,{payingWarehouse:'W1',payingDistrict:1,customer:selection,amount:'7.25'});
+    const customerBefore=await get('customers/C1'), districtBefore=await get('districts/D1');
+    const warehouseBefore=await get('warehouses/W1'), stockBefore=await get('stocks/W1-I2');
+    const otherBefore=await get('stocks/W1-I1'), foreignBefore=await get('customers/C2');
+    const historyBefore=(await get('history?limit=50&offset=0')).total;
+    const previous=await readStatus();assert.equal(previous.order.code,e.order.code);
+    assert.equal(previous.lines.length,e.lines.length);
+    const expectedLowBefore=Number(stockBefore.quantity<20)+Number(otherBefore.quantity<20);
+    assert.equal((await readLow()).lowStock,expectedLowBefore);
+    const orderLines=Array.from({length:5},()=>item('I2','W1',1));
+    // Independent arithmetic from the source stock update rule, not engine metadata.
+    let nextStock=stockBefore.quantity;
+    for(const line of orderLines){nextStock-=line.quantity;if(nextStock<10)nextStock+=91;}
+    const expectedLowAfter=Number(nextStock<20)+Number(otherBefore.quantity<20);
+    const [created,paid,receipt,observed,low]=await Promise.all([
+      submit(orderLines),pay(),delivery(8),readStatus(),readLow()
+    ]);
+    assert.equal(created.order.orderNumber,districtBefore.nextOrder);
+    assert.equal(created.lines.length,5);
+    assert.equal(sum(created),5000n);
+    assert.equal(paid.customer.code,'C1');
+    assert.equal(cents(paid.history.amount),725n);
+    assert.equal(paid.history.payingDistrict,'D1');
+    assert.ok([cents(customerBefore.balance)-725n,cents(customerBefore.balance)+5000n-725n].includes(cents(paid.customer.balance)));
+    assert.ok([previous.order.code,created.order.code].includes(observed.order.code));
+    const observedExpected=observed.order.code===previous.order.code?previous:created;
+    assert.deepEqual(observed.lines.map(l=>[l.code,l.item,l.quantity,l.amount]),observedExpected.lines.map(l=>[l.code,l.item,l.quantity,l.amount]));
+    assert.equal(cents(observed.total),sum(observedExpected));
+    assert.ok([expectedLowBefore,expectedLowAfter].includes(low.lowStock));
+    const mixedJob=await settled(receipt.job);
+    const processedMixed=JSON.parse(mixedJob.outcome).filter(x=>!x.skipped);
+    assert.ok(processedMixed.length<=1);
+    if(processedMixed.length){
+      assert.equal(processedMixed[0].orderKey,created.order.code);
+      await checkDelivered(created,8);
+    }else{
+      assert.deepEqual(await pending(),[created.order.code,foreign.order.code].sort());
+      const drain=await settled((await delivery(9)).job);
+      assert.deepEqual(JSON.parse(drain.outcome).filter(x=>!x.skipped).map(x=>x.orderKey),[created.order.code]);
+      await checkDelivered(created,9);
+    }
+    const customerAfter=await get('customers/C1'), districtAfter=await get('districts/D1');
+    const warehouseAfter=await get('warehouses/W1'), stockAfter=await get('stocks/W1-I2');
+    assert.equal(cents(customerAfter.balance),cents(customerBefore.balance)+5000n-725n);
+    assert.equal(cents(customerAfter.paid),cents(customerBefore.paid)+725n);
+    assert.equal(customerAfter.paymentCount,customerBefore.paymentCount+1);
+    assert.equal(customerAfter.deliveryCount,customerBefore.deliveryCount+1);
+    assert.equal(districtAfter.nextOrder,districtBefore.nextOrder+1);
+    assert.equal(cents(districtAfter.ytd),cents(districtBefore.ytd)+725n);
+    assert.equal(cents(warehouseAfter.ytd),cents(warehouseBefore.ytd)+725n);
+    assert.equal(stockAfter.quantity,nextStock);
+    assert.equal(stockAfter.yearUnits,stockBefore.yearUnits+5);
+    assert.equal(stockAfter.orderCount,stockBefore.orderCount+5);
+    assert.equal(stockAfter.remoteCount,stockBefore.remoteCount);
+    assert.deepEqual(await get('stocks/W1-I1'),otherBefore);
+    assert.deepEqual(await get('customers/C2'),foreignBefore);
+    assert.equal((await get('history?limit=50&offset=0')).total,historyBefore+1);
+    assert.deepEqual(await pending(),[foreign.order.code]);
+    const latest=await readStatus();assert.equal(latest.order.code,created.order.code);
+    assert.equal(cents(latest.total),5000n);assert.ok(latest.lines.every(l=>l.deliveryAt));
+    assert.equal((await readLow()).lowStock,expectedLowAfter);
+    console.log('TPC_C_MIXED_HTTP_PASS '+target+' five_operations=5 concurrent=5 exact_balance=pass stock_window=pass');
+  }
+
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
 }
