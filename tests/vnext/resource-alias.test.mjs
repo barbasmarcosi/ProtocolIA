@@ -43,3 +43,41 @@ test("stable resource alias rejects forged routes, DTO exposure and unsafe ident
  x=>x.entities[1].versioned=true
  ]){const ir=candidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid stable resource alias/);}
 });
+
+function projectedCandidate(){
+ const ir=candidate(),e=ir.entities.find(x=>x.name==="Entry");
+ e.fields.push({name:"description",type:"string",required:true,nullable:false,unique:false,minLength:1,maxLength:400});
+ for(const o of ir.operations.filter(x=>x.entity===e.name)){
+  if(o.responseMapping)o.responseMapping.fields.push("description");
+  if(["create","patchFields"].includes(o.behavior.kind)){o.respondWith="entry";o.requestEnvelope="entry";}
+  if(o.behavior.kind==="patchFields"){o.editFields=["title","description"];o.method="PUT";o.path="/api/entries/{slug}";}
+ }
+ return ir;
+}
+test("projected owned mutation reuses GET by immutable key, not mutable alias",()=>{
+ const ir=projectedCandidate(),plans=relatedReadPlans(ir).plans;
+ for(const n of ["create","patch"]){
+  assert.equal(plans.get(n).mutation,true);
+  assert.equal(plans.get(n).principalIssuer,"local-account");
+  assert.match(plans.get(n).nest,/WHERE s\."id" = \$1$/);
+  assert.match(plans.get(n).spring,/WHERE s\."id" = :key$/);
+  assert.doesNotMatch(plans.get(n).nest,/'id'|'authorKey'/);
+  assert.match(plans.get(n).nest,/'description'/);
+ }
+ assert.match(plans.get("entry").nest,/WHERE s\."slug" = \$1$/);
+});
+test("projected multi-field mutation rejects undeclared authority, identity edits and invalid response binding",()=>{
+ for(const mutate of [
+  x=>x.operations.find(o=>o.name==="patch").editFields.push("id"),
+  x=>x.operations.find(o=>o.name==="patch").editFields.push("authorKey"),
+  x=>x.operations.find(o=>o.name==="patch").editFields.push("slug"),
+  x=>x.operations.find(o=>o.name==="patch").editFields=["description","description"],
+  x=>x.operations.find(o=>o.name==="patch").editFields=["description"],
+  x=>delete x.operations.find(o=>o.name==="patch").editFields,
+  x=>x.operations.find(o=>o.name==="patch").respondWith="profile",
+  x=>x.operations.find(o=>o.name==="patch").responseEnvelope="extra",
+  x=>x.operations.find(o=>o.name==="patch").capability="foreign.write",
+  x=>x.operations.find(o=>o.name==="create").respondWith="page",
+  x=>x.operations.find(o=>o.name==="patch").method="POST"
+ ]){const ir=projectedCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unsupported read response mapping/);}
+});

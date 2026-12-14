@@ -608,6 +608,11 @@ public class DomainRuntime {
       return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
     }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
+    if(Manifest.PROJECTED_MUTATIONS.containsKey(authorized.name())){
+      if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
+      Object payload=projectedResourceMutation(entity,authorized,publicKey,body,user.getName());
+      return ResponseEntity.status(authorized.kind().equals("create")?201:200).header("Cache-Control","no-store").header("Vary","Authorization").body(payload);
+    }
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
     boolean reviewer=review!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(review.decide()));
@@ -1612,6 +1617,53 @@ public class DomainRuntime {
     String slug=source.replaceAll("[^A-Za-z0-9]+","-").replaceAll("^-+|-+$","").toLowerCase(java.util.Locale.ROOT);
     if(slug.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Alias source requires at least one ASCII letter or digit");
     return slug;
+  }
+  // dispatch() owns the transaction. Write and projection use the same
+  // connection and the immutable UUID returned by the guarded write.
+  private Object projectedResourceMutation(Manifest.Entity e,Manifest.Op op,String key,Map<String,Object> body,String subject){
+    var a=Manifest.RESOURCE_ALIASES.get(e.name());
+    var edits=Manifest.PROJECTED_MUTATIONS.get(op.name());
+    String projection=Manifest.RELATED_READ_SQL.get(op.name());
+    if(a==null||edits==null||projection==null||e.ownerField()==null||subject==null||!Manifest.LOCAL_ACCOUNT_OWNERS.contains(e.name())||!"local-account".equals(Manifest.PRINCIPAL_READ_ISSUERS.get(op.name())))
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    boolean create=op.kind().equals("create");
+    if(!create&&!op.kind().equals("patchFields"))throw new IllegalStateException("Invalid projected operation");
+    var names=create?e.fields().stream().map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
+    validate(e,body,false,Set.copyOf(names));
+    if(!create&&body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"At least one editable field is required");
+    String id;
+    try{
+      if(create){
+        var enriched=new LinkedHashMap<String,Object>(body);
+        enriched.put(e.identity(),java.util.UUID.randomUUID().toString());
+        enriched.put(a.field(),resourceSlug(body.get(a.source())));
+        enriched.put(e.ownerField(),subject);
+        validate(e,enriched,true,e.fields().stream().map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet()));
+        var params=new MapSqlParameterSource();
+        var cols=new ArrayList<String>();var binds=new ArrayList<String>();
+        for(var f:e.fields()){String p="v"+cols.size();cols.add(f.column());binds.add(":"+p);params.addValue(p,enriched.get(f.name()));}
+        id=jdbc.queryForObject("INSERT INTO "+e.table()+" ("+String.join(",",cols)+") VALUES ("+String.join(",",binds)+") RETURNING "+e.identityColumn(),params,String.class);
+      }else{
+        if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        var params=new MapSqlParameterSource().addValue("key",key).addValue("owner",subject);
+        var assignments=new ArrayList<String>();
+        for(String n:names)if(body.containsKey(n)){
+          var f=e.fields().stream().filter(x->x.name().equals(n)).findFirst().orElseThrow();
+          String p="v"+assignments.size();assignments.add(f.column()+"=:"+p);params.addValue(p,body.get(n));
+        }
+        if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceSlug(body.get(a.source())));}
+        var ids=jdbc.queryForList("UPDATE "+e.table()+" SET "+String.join(",",assignments)+" WHERE "+a.column()+"=:key AND "+e.ownerColumn()+"=:owner RETURNING "+e.identityColumn(),params,String.class);
+        if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        id=ids.get(0);
+      }
+    }catch(DataIntegrityViolationException ex){
+      if(constraintSqlState(ex,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Alias already exists",ex);
+      if(constraintSqlState(ex,"23503")||constraintSqlState(ex,"23514")||constraintSqlState(ex,"23502"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Resource constraint violation",ex);
+      throw ex;
+    }
+    var rows=jdbc.queryForList(projection,new MapSqlParameterSource().addValue("key",id).addValue("principal",subject));
+    if(rows.size()!=1)throw new IllegalStateException("Missing mutation projection");
+    return new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
   }
   private Map<String,Object> create(Manifest.Entity e, Manifest.Op op, Map<String,Object> body,
       Authentication user,String ifMatch,boolean nested) {

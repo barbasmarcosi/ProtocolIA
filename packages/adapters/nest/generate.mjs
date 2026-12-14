@@ -247,7 +247,7 @@ export function generate(ir,spec,out){
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const b=op.behavior,kind=b?.kind;
       // A selection may read its criteria from the body of a read-only POST.
-      const method=kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
+      const method=kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
       if(!methods[kind]||op.method!==method||!op.statuses?.includes(ok[kind]))
         throw Error("Verb/status mismatch "+op.name);
       if(kind==="patchTogether")assertPatchTogether(e,op);
@@ -379,7 +379,7 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
-        ...(op.password?{password:op.password}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
+        ...(op.password?{password:op.password}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
           columns:x.fields.map(f=>{const [a,b2]=f.path.split(".");const child=ir.entities.find(e=>e.name===x.child);
             if(b2===undefined)return {path:f.path,codec:f.codec,column:"t."+snake(a)};

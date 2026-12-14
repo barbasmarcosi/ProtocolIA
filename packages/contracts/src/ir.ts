@@ -92,6 +92,8 @@ export interface IrOperation {
   issueToken?: string;
   /** S25: answer with this GET operation of the same key. */
   respondWith?: string;
+  /** Explicit, optional-subset edit of 2–8 scalar fields in one owned resource mutation. */
+  editFields?: string[];
   /** S27: delimited text import/export. */
   textRecords?: {fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list?:string;skipped?:string;request?:string};
   textExport?: {child:string;reference:string;fields:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[]}[];
