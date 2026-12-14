@@ -35,8 +35,8 @@ function docker(...args){
 // Only the random disposable Compose database is instrumented. Sequence
 // increments deliberately survive rollback, unlike the business writes.
 function witnessSql(sql){
- const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',sql),
-   {cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+ const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-q','-f','-'),
+   {cwd:root,env:{...process.env,...env},input:sql+'\n',encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
  if(r.error||r.status!==0)throw Error('Rollback witness SQL failed: '+redact(r.stderr||r.error?.message||''));
  return r.stdout.trim();
 }
