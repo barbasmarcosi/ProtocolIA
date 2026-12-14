@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -409,7 +409,7 @@ class RuntimeService{
     }else this.providerIngressPool=null;
     const mode=process.env.PROTOCOLIA_AUTH_MODE??"demo";
     if(!["demo","jwt"].includes(mode))throw Error("Unsupported ProtocolIA authentication mode");
-    if(spec.operations.some(op=>op.principalIssuer&&(mode!=="jwt"||op.principalIssuer!==process.env.PROTOCOLIA_JWT_ISSUER||process.env.PROTOCOLIA_BFF_ENABLED==="true")))throw Error("Contextual read requires its declared JWT issuer and no BFF");
+    if(spec.operations.some(op=>op.principalIssuer&&(op.principalIssuer==="local-account"?(!spec.account||spec.account.identityMode!=="generated"||process.env.PROTOCOLIA_BFF_ENABLED==="true"):(mode!=="jwt"||op.principalIssuer!==process.env.PROTOCOLIA_JWT_ISSUER||process.env.PROTOCOLIA_BFF_ENABLED==="true"))))throw Error("Contextual read requires its declared principal namespace and no BFF");
     if(mode==="jwt"){
       if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH==="true")throw Error("JWT mode cannot enable demo credentials");
       const issuer=process.env.PROTOCOLIA_JWT_ISSUER??"",audience=process.env.PROTOCOLIA_JWT_AUDIENCE??"";
@@ -2654,8 +2654,10 @@ class RuntimeService{
             args=[limit,offset,...filters.map(f=>{const value=Object.hasOwn(query,f.parameter)?query[f.parameter]:undefined;if(value===undefined)return null;if(typeof value!=="string"||[...value].length<f.minLength||[...value].length>f.maxLength||value.includes("\u0000"))throw new Problem(400,"Invalid filter");return value;})];
           }
           if(op.principalIssuer){
+            if(op.principalIssuer==="local-account"?(req.headers.authorization!==undefined&&!publicSession?.localAccount):publicSession?.localAccount)throw new Problem(401,"Wrong principal namespace");
             if(publicSession?.username.includes("\u0000"))throw new Problem(401,"Invalid principal identity");
             args.push(publicSession?.username??null);
+            res.setHeader("Vary","Authorization");
           }
           const result=await this.sqlPool().query(op.relatedReadSql,args);
           if(!result.rows.length)throw new Problem(404,"Not found");
@@ -2667,6 +2669,7 @@ class RuntimeService{
         res.status(200).json(this.readResponse(op,data));return;
       }
       const session=await this.login(req);
+      if(this.entities.get(op.entity)?.localAccountOwner&&!session.localAccount)throw new Problem(401,"Account token required for resource ownership");
       if(['currentAccount','updateAccount'].includes(op.kind)){
         if(!session.localAccount)throw new Problem(401,'Account token required');
         if(Object.keys(req.query??{}).length)throw new Problem(400,'Unexpected query');

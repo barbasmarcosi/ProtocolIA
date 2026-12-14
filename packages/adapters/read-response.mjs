@@ -1,5 +1,7 @@
 import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
+import {accountRelationshipPlans} from "./account-relationships.mjs";
+import {selfOnlyAccount} from "./account-profile.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -154,7 +156,12 @@ export function clockPatchAllowed(ir,o){
 // owner is public ("writes") do not change what a public read exposes.
 // S25 relate/unrelate change only the subject's own junction rows and answer
 // with an existing GET.
-const accountOrOwnerEdit=(ir,o)=>["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+const checkedLocalAccountOperation=(ir,o)=>{
+ const e=ir.entities.find(x=>x.name===o.entity);
+ if(o.behavior?.kind==="updateAccount")return !!e?.account&&e.account.identityMode==="generated"&&selfOnlyAccount(ir,e);
+ return ["accountProfile","accountRelate","accountUnrelate"].includes(o.behavior?.kind)&&accountRelationshipPlans(ir).plans.has(o.name);
+};
+const accountOrOwnerEdit=(ir,o)=>checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
  ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
@@ -239,6 +246,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
 }
 export function relatedReadPlans(ir){
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
+ const accountPlans=accountRelationshipPlans(ir).plans;
  for(const op of ir.operations){
   const m=op.responseMapping;
   if(!m||(!own(m,"sort")&&!own(m,"filters")))continue;
@@ -301,21 +309,30 @@ export function relatedReadPlans(ir){
   const m=op.responseMapping,r=m?.related;
   if(r===undefined)continue;
   const e=ir.entities.find(x=>x.name===op.entity),fk=e?.fields.find(f=>f.name===r?.reference),target=ir.entities.find(x=>x.name===fk?.reference?.target);
+  // A generated account exposes only its independently checked profile, not a CRUD directory.
+  const localProfiles=target?.account?.identityMode==="generated"?ir.operations.filter(o=>o.entity===target.name&&o.behavior.kind==="accountProfile"&&accountPlans.has(o.name)&&o.accountProjection.membership===r?.principalField):[];
+  const local=localProfiles.length===1?accountPlans.get(localProfiles[0].name):undefined;
   if(!r||typeof r!=="object"||Array.isArray(r)||!["fields,name,reference","fields,name,principalField,reference"].includes(Object.keys(r).sort().join(","))||
      (own(r,"principalField")&&(!safe(r.principalField)||r.fields?.includes(r.principalField)))||
      !safe(r.name)||!safe(r.reference)||!Array.isArray(r.fields)||r.fields.length<1||r.fields.length>16||
      new Set(r.fields).size!==r.fields.length||!Array.isArray(m.fields)||m.fields.includes(r.name)||
-     !ordinaryEntity(e)||!ordinaryEntity(target)||e===target||!fk||fk.nullable||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
+     !ordinaryEntity(e)||(!local&&!ordinaryEntity(target))||e===target||!fk||fk.nullable||fk.type!=="string"||fk.reference?.onDelete!=="restrict"||
      e.fields.filter(f=>f.reference).length!==1||target.fields.some(f=>f.reference)||
      !pair(reads(ir,e))||!reads(ir,e).every(o=>o.responseMapping.related?.reference===r.reference)||
-     !pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||!Array.isArray(o.responseMapping.fields))||
-     r.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))fail("related authority or graph");
+     (local?(!selfOnlyAccount(ir,target)||!reads(ir,e).every(o=>o.responseMapping.related?.principalField===r.principalField)||r.fields.some(n=>!safe(n)||!local.fields.includes(n))):
+      (!pair(reads(ir,target))||reads(ir,target).some(o=>o.responseMapping.related!==undefined||!Array.isArray(o.responseMapping.fields))||
+       r.fields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.reference)||!reads(ir,target).every(o=>o.responseMapping.fields.includes(n))))))fail("related authority or graph");
   if(op.capability!=="public"||!["get","listPage"].includes(op.behavior.kind)||!safe(m.envelope)||
      m.fields.length<1||m.fields.length>32||m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference))||
      (op.behavior.kind==="listPage"?!safe(m.count)||m.count===m.envelope:m.count!==undefined))fail("related response binding");
   const source=ident(e.name),destination=ident(target.name),key=ident(e.publicIdentity);
   let nested=objectSql(r.fields,"t",target);
-  if(r.principalField!==undefined){
+  if(local){
+   if(principalExpressions.has(op.name))fail("mixed principal namespace");
+   principalIssuers.add("local-account");operationIssuers.set(op.name,"local-account");
+   const membership="EXISTS (SELECT 1 FROM "+ident(local.table)+" q WHERE q.source_id = CAST(__PIA_VERIFIED_PRINCIPAL__ AS text) AND q.target_id = t."+ident(target.publicIdentity)+")";
+   nested="("+nested+" || jsonb_build_object("+literal(local.membership)+","+membership+"))";
+  }else if(r.principalField!==undefined){
    const targetReads=reads(ir,target),bindings=targetReads.map(o=>principalExpressions.get(o.name));
    if(!reads(ir,e).every(o=>o.responseMapping.related?.principalField===r.principalField)||
       bindings.some(b=>!b||b.name!==r.principalField)||
@@ -593,7 +610,10 @@ export function assertReadResponseMappings(ir,api){
    const target=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
    const nested=shape(api,fields[m.related.name],[...m.related.fields,...(m.related.principalField?[m.related.principalField]:[])]);
    if(m.related.principalField)scalar(api,nested[m.related.principalField],"boolean");
-   for(const n of m.related.fields)assertProjectedScalar(api,nested[n],target.fields.find(f=>f.name===n));
+   if(graph.plans.get(op.name)?.principalIssuer==="local-account"){
+    accountRelationshipPlans(ir,api);
+    for(const n of m.related.fields)leafWire(api,nested[n],target.fields.find(f=>f.name===n));
+   }else for(const n of m.related.fields)assertProjectedScalar(api,nested[n],target.fields.find(f=>f.name===n));
   }
   // Public S13 collection: bounded, plain fields.
   if(m.collection){

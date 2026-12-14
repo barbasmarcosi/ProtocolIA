@@ -76,3 +76,20 @@ test("compilation refuses forgeable owner DTO and unsupported domain operations"
   }finally{rmSync(folder,{recursive:true,force:true});}
  }
 });
+
+test("local generated account FK is a session owner, never a generic parent relation",()=>{
+ const account={name:"Member",publicIdentity:"id",account:{identityMode:"generated",capabilities:["content.write"]},fields:[{name:"id",type:"string",required:true,nullable:false,unique:true,minLength:36,maxLength:36}]};
+ const owner={name:"authorKey",type:"string",required:true,nullable:false,unique:false,minLength:1,maxLength:128,ownerManaged:true,ownerScope:"writes",reference:{target:"Member",onDelete:"restrict"}};
+ const entity={name:"Content",publicIdentity:"code",fields:[{name:"code",type:"string",required:true,unique:true},owner]};
+ const op=(kind,method,capability,statuses,extra={})=>({name:kind,entity:"Content",behavior:{kind},method,capability,statuses,...extra});
+ const read={responseMapping:{fields:["code"],related:{reference:"authorKey",principalField:"following"}}};
+ const ir={entities:[account,entity],operations:[
+  {name:"profile",entity:"Member",behavior:{kind:"accountProfile"},capability:"public",accountProjection:{membership:"following"}},
+  op("create","POST","content.write",[201,400,401,403,409]),op("get","GET","public",[200,404],read),op("listPage","GET","public",[200,400],read),op("delete","DELETE","content.write",[204,401,403,404])
+ ]};
+ const plan=compileOwnerScopes(ir).get("Content");
+ assert.equal(plan.localAccount,true);assert.equal(plan.relation,undefined);
+ for(const mutate of [x=>delete x.entities[0].account.identityMode,x=>x.entities[1].fields[1].reference.onDelete="cascade",x=>x.operations[1].capability="external.write",x=>delete x.operations[2].responseMapping,x=>x.operations[2].responseMapping.fields.push("authorKey")]){
+  const bad=structuredClone(ir);mutate(bad);assert.throws(()=>compileOwnerScopes(bad),/Invalid local account owner reference/);
+ }
+});

@@ -226,3 +226,13 @@ test('reviewed account transport selects account, error and identity collision w
  assert.equal(selectExecution([...paths,'examples/vnext/credit-foundation/contracts/main.tsp']).result.credit,'full');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+
+test('local owner FK and nested public account read run only their real witnesses',()=>{
+ const paths=['packages/adapters/read-response.mjs','packages/adapters/owner-scope.mjs','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/SecurityConfig.java','packages/compiler/src/index.ts','packages/cli/passport-bundle.mjs','scripts/research/project-passport.mjs','tests/vnext/read-response.test.mjs','tests/vnext/owner-scope.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/local-account-related-read/tspconfig.yaml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml'];
+ const p=selectExecution(paths);assert.equal(p.focus,'witness');assert.deepEqual(p.checks,['account','local-account-related']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(['examples/vnext/local-account-related-read/contracts/main.tsp']).focus,'witness');
+ for(const extra of ['packages/adapters/auth-runtime.mjs','packages/adapters/modular/templates/AccountTokens.java','package-lock.json','unknown.mjs','examples/vnext/credit-foundation/contracts/main.tsp'])assert.equal(selectExecution([...paths,extra]).focus,'default');
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/owner-scope.mjs')).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});
