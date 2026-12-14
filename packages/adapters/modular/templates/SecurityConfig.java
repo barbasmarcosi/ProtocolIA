@@ -252,7 +252,8 @@ public class SecurityConfig {
   }
   @Bean
   UserDetailsService users() {
-    if(mode().equals("jwt"))return new InMemoryUserDetailsManager();
+    // Managed identities never populate or enable the legacy demo user store.
+    if(Manifest.MANAGED_IDENTITY||mode().equals("jwt"))return new InMemoryUserDetailsManager();
     if (!"true".equals(System.getenv("PROTOCOLIA_ALLOW_DEMO_AUTH")))
       throw new IllegalStateException("Demo Basic authentication requires explicit isolated profile opt-in");
     if(required("PROTOCOLIA_READER_USERNAME").equalsIgnoreCase(required("PROTOCOLIA_MANAGER_USERNAME")))

@@ -47,7 +47,11 @@ async function ready(base){
     try{if((await fetch(base+'/health',{signal:abort.signal})).status===200)return;}catch{}finally{clearTimeout(timer);}
     await new Promise(r=>setTimeout(r,1000));
   }
-  throw Error('Generated app not healthy');
+  // Report safe startup classifications, not arbitrary logs or bearer values.
+  const r=spawnSync('docker',compose('logs','--no-color','--tail','100','app'),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:15000,maxBuffer:1024*1024});
+  const log=(r.stdout??'')+'\n'+(r.stderr??'');
+  const hints=['Demo Basic authentication requires explicit isolated profile opt-in','Managed identity requires exclusive local authentication','Application run failed','Flyway','BeanCreationException','UnsatisfiedDependencyException','SQL State','Failed to initialize','Connection refused'].filter(x=>log.includes(x));
+  throw Error('Generated app not healthy; startup classifications: '+(hints.join(', ')||'none available'));
 }
 const admin='00000000-0000-4000-8000-000000000001',pass='synthetic-admin-pass',patientPassword='synthetic-patient';
 const hash=password=>{const salt=randomBytes(16);return 'pbkdf2-sha256$600000$'+salt.toString('base64')+'$'+pbkdf2Sync(password,salt,600000,32,'sha256').toString('base64');};

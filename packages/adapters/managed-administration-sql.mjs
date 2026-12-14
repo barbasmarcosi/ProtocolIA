@@ -1,4 +1,4 @@
-// Internal, opt-in next-step SQL candidate. Not yet emitted by either adapter.
+// Opt-in SQL candidate, emitted only by an explicitly bound administration profile.
 // The already independently bound managed-identity schema must exist first.
 import {assertManagedIdentityLoginSchema} from "./managed-identity-plan.mjs";
 const q=n=>'"'+n.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';
@@ -27,6 +27,7 @@ export function managedAdministrationSql(ir,api){
  LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$
  DECLARE decision jsonb; result jsonb;
  BEGIN
+ PERFORM pg_advisory_xact_lock(137173,427);
  ${auth}
  ${validateTarget}
  SELECT ${record("i")} INTO result FROM ${table} i WHERE i.${key}=p_target FOR SHARE;
@@ -38,6 +39,7 @@ export function managedAdministrationSql(ir,api){
  LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$
  DECLARE decision jsonb; records jsonb; next_key text;
  BEGIN
+ PERFORM pg_advisory_xact_lock(137173,427);
  ${auth}
  IF p_limit IS NULL OR p_limit NOT BETWEEN 1 AND 100 OR (p_after IS NOT NULL AND p_after !~ '${uuid}')
  THEN RAISE EXCEPTION USING ERRCODE='P0400',MESSAGE='Invalid directory window'; END IF;
