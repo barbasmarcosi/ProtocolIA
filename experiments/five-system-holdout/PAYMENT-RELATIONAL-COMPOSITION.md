@@ -34,3 +34,7 @@ The new rankedTransaction behavior and decorator are checked by the compiler aga
 ## Shared PostgreSQL lowering candidate
 
 A single static PL/pgSQL function now lowers the checked plan and original nested wire mapping. It requires SERIALIZABLE isolation, validates closed JSON objects and scalar bounds, resolves alternatives and references, locks unique rows in physical order, executes guarded assignments, inserts History and returns the declared projection. SECURITY INVOKER and explicit PUBLIC revoke; no executable SQL from request or descriptor. Both adapters can call the same function using bound JSON, with the same grant checks and explicit retry/error policy. SQL structure is tested in isolation only: live PostgreSQL compilation/execution and HTTP wiring are still required.
+
+## Both HTTP adapter bindings
+
+Both generators now emit the same ranked-command DDL and a minimal manifest containing only the checked function and required grants. Nest executes on one pooled connection with explicit serializable BEGIN/COMMIT and bounded whole retries; Spring suspends the existing dispatch transaction with REQUIRES_NEW and runs the function through a serializable TransactionTemplate. Both deny unsupported routed database contexts and enforce authenticated capabilities before SQL. The Spring candidate consumes a second pool connection while dispatch is suspended; pool sizing and contention require validation. A native generator test is committed, not executed. No live PostgreSQL/HTTP acceptance yet.
