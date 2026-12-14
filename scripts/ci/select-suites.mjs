@@ -231,6 +231,13 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // Reviewed finite window read diff: exercise existing protected selections,
+ // projections and RealWorld HTTP alongside the composed TPC-C candidate.
+ const windowAnchors=["examples/vnext/tpcc-stock-level/contracts/main.tsp","examples/vnext/tpcc-stock-level/tspconfig.yaml","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/protected-collection.mjs","packages/adapters/windowed-distinct-aggregate.d.mts","packages/adapters/windowed-distinct-aggregate.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","tests/vnext/windowed-distinct-aggregate.test.mjs","tests/vnext/windowed-distinct-contract.test.mjs","scripts/vnext/probe-protocol-selection-http.mjs","packages/cli/passport-bundle.mjs","packages/adapters/jhipster/src/index.ts","tests/vnext/semantic-surface.test.mjs"];
+ if(!full&&windowAnchors.every(p=>executable.includes(p))&&executable.every(p=>windowAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['protected-collection','selected-read','protocol-selection','realworld-composed','realworld-original-http']};
+ }
+
  // Reviewed active tag catalog + composed candidate: the exact paths below
  // exercise both backends; unknown/shared unrelated changes retain fallback.
  const originalHttp='experiments/five-system-holdout/run-realworld-composed-http.mjs';

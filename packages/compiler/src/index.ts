@@ -14,6 +14,7 @@ import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
+import { windowedDistinctAggregatePlans } from "../../adapters/windowed-distinct-aggregate.mjs";
 import { deferredPlans } from "../../adapters/deferred-jobs.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { resetPlans } from "../../adapters/document-reset.mjs";
@@ -30,7 +31,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -939,6 +940,45 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-view",op.name+" requires a protected GET by identity with @readResponse and collections or aggregates",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
+    }
+    const windowMeta=metadata(p,"windowedDistinctAggregate",op) as unknown as string[]|undefined;
+    if(windowMeta!==undefined&&kind!=="windowedDistinctAggregate"){
+      reject("invalid-windowed-aggregate",op.name+" requires matching behavior",op);continue;
+    }
+    if(kind==="windowedDistinctAggregate"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const body=http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      let spec:unknown;
+      try{
+        if(!windowMeta||windowMeta.length!==1)throw Error("exactly one decorator");
+        spec=JSON.parse(windowMeta[0]);
+        const candidate:IrOperation={name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"windowedDistinctAggregate",windowedDistinctAggregate:{profile:"windowed-distinct-aggregate/v1",spec}},capability:cap.name,statuses,request:body?.name};
+        if(diagnostics.length||http.verb!=="post"||!body||!body.name||http.parameters.parameters.length||op.parameters.properties.size!==1||responseMapping||cap.name==="public"||
+          Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!=="200,400,401,403,404,409")throw Error("protected POST with closed JSON input and declared 200/400/401/403/404/409");
+        // Validate after all read operations are collected; this first pass checks
+        // the exact request and response property names against the descriptor.
+        const raw=spec as {criteria?:{parameter:string;field:string}[];threshold?:{parameter:string;min:number;max:number};result?:string};
+        if(!Array.isArray(raw?.criteria)||!raw.threshold||typeof raw.result!=="string")throw Error("descriptor shape");
+        const names=[...raw.criteria.map(x=>x.parameter),raw.threshold.parameter];
+        if(new Set(names).size!==names.length||body.properties.size!==names.length)throw Error("input shape");
+        for(const criterion of raw.criteria){
+          const prop=body.properties.get(criterion.parameter),column=entity.fields.find(f=>f.name===criterion.field);
+          const wire=prop?typeOfField(prop):null;
+          if(!prop||prop.optional||!wire||wire.nullable||wire.choices||!column||wire.type!==column.type||
+             getPattern(p,prop)!==undefined)throw Error("criterion "+criterion.parameter);
+          const min=wire.type==="string"?getMinLength(p,prop):getMinValue(p,prop),max=wire.type==="string"?getMaxLength(p,prop):getMaxValue(p,prop);
+          const expectedMin=wire.type==="string"?column.minLength:column.min,expectedMax=wire.type==="string"?column.maxLength:column.max;
+          if((min!==undefined&&min!==expectedMin)||(max!==undefined&&max!==expectedMax))throw Error("criterion bounds "+criterion.parameter);
+        }
+        const threshold=body.properties.get(raw.threshold.parameter);
+        if(!threshold||threshold.optional||typeOfField(threshold)?.type!=="int32"||typeOfField(threshold)?.nullable||
+          getMinValue(p,threshold)!==raw.threshold.min||getMaxValue(p,threshold)!==raw.threshold.max)throw Error("threshold bounds");
+        if(!variants.some(v=>{if(v.kind!=="Model"||v.properties.size!==1)return false;const f=v.properties.get(raw.result!);return !!f&&!f.optional&&typeOfField(f)?.type==="int32"&&!typeOfField(f)?.nullable&&getMinValue(p,f)===undefined&&getMaxValue(p,f)===undefined;}))throw Error("single required int32 result");
+        operations.push(candidate);
+      }catch(e){reject("invalid-windowed-aggregate",op.name+" "+String(e),op);}
+      continue;
     }
     if(kind==="selectOne"){
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -3441,6 +3481,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
   try{deferredPlans({entities,operations});}
   catch(e){reject("invalid-deferred",String(e),models[0]);}
+  try{windowedDistinctAggregatePlans({entities,operations});}
+  catch(e){reject("invalid-windowed-aggregate",String(e),models[0]);}
   try{selectedReadPlans({entities,operations});}
   catch(e){reject("invalid-select-one",String(e),models[0]);}
   try{versionedDocuments({entities,operations});}

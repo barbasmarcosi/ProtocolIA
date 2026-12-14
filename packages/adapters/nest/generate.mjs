@@ -4,6 +4,7 @@ import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../accou
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
+import {protectedWindowRuntimePlans} from "../windowed-distinct-aggregate.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
 import {collectionIndexes} from "../protected-collection.mjs";
 import {resetPlans,resetSql} from "../document-reset.mjs";
@@ -82,7 +83,7 @@ export function generate(ir,spec,out){
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
   const relatedReads=assertPublicReadProfile(ir,spec);
-  const selectedReads=selectedReadPlans(ir);
+  const selectedReads=new Map([...selectedReadPlans(ir),...protectedWindowRuntimePlans(ir,spec)]);
   assertVersionedWire(ir,spec);
   const intervals=intervalExclusionSql(ir);
   const cardinalities=cardinalitySql(ir);
@@ -198,9 +199,9 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
@@ -496,7 +497,7 @@ export function generate(ir,spec,out){
         if(!plan)throw Error("Missing reset plan "+op.name);
         item.reset={functionName:plan.functionName,requiredWrites:plan.requiredWrites};
       }
-      if(kind==="selectOne"){
+      if(kind==="selectOne"||kind==="windowedDistinctAggregate"){
         const plan=selectedReads.get(op.name);
         if(!plan)throw Error("Missing selected read plan "+op.name);
         item.selectedRead={alternatives:plan.alternatives.map(a=>({sql:a.nest,parameters:a.parameters,position:a.position})),source:plan.source,requiredReads:plan.requiredReads};

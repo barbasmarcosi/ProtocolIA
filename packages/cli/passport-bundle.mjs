@@ -75,6 +75,9 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/selected-read.mjs",name:"selected-read.mjs",direct:true,edges:[
       ['import {assertNeutralScope,directReadGrant,envelopeExpression} from "./protected-collection.mjs";',"protected-collection.mjs"]
     ]},
+    {from:"../../packages/adapters/windowed-distinct-aggregate.mjs",name:"windowed-distinct-aggregate.mjs",direct:true,edges:[
+      ["import {assertNeutralScope,directReadGrant} from './protected-collection.mjs';","protected-collection.mjs"]
+    ]},
     {from:"../../packages/adapters/read-response.mjs",name:"read-response.mjs",direct:false,edges:[
       ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"],
       ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"],

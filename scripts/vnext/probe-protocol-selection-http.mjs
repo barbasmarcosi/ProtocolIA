@@ -17,7 +17,8 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-const domain={TpccOrderStatus:'tpcc',SelectedTicketStatus:'tickets'}[ir.namespace];
+const domain={TpccOrderStatus:'tpcc',TpccStockLevel:'tpcc',SelectedTicketStatus:'tickets'}[ir.namespace];
+const stockLevel=ir.namespace==='TpccStockLevel';
 assert.ok(domain,'unexpected contract '+ir.namespace);
 const project='pia_protocol_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-protocol-'));
@@ -72,7 +73,7 @@ try{
     assert.deepEqual(plan.shared.sort(),['district','warehouse']);
     await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
     await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
-    for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:1});
+    for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:stockLevel&&code==='D1'?100:1});
     const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00'});
     await customer('C1','D1',1,'ALICE','BARBARBAR');await customer('C2','D1',2,'BOB','BARBARBAR');await customer('C3','D1',3,'CARL','BARBARBAR');
     await customer('C4','D1',4,'DORA','OUGHTABLE');await customer('C5','D2',1,'BEN','BARBARBAR');await customer('C6','D3',2,'ZOE','BARBARBAR');
@@ -120,6 +121,42 @@ try{
     }
     await writer;
     console.log('PROTOCOL_SELECTION_RACE '+JSON.stringify([...seen].sort((a,b)=>a-b)));
+    if(stockLevel){
+      const entries=[[79,'OLD'],[80,'A'],[81,'A'],[99,'B'],[99,'C'],[100,'FUTURE']];
+      const stock={I1:0,OLD:0,A:9,B:10,C:0,FUTURE:0,OTHER:0};
+      for(const [code,quantity] of Object.entries(stock)){
+        if(code!=='I1')await create('items',{code,name:code,price:'5.00'});
+        await create('stocks',{code:'S1'+code,warehouse:'W1',item:code,quantity});
+        await create('stocks',{code:'S2'+code,warehouse:'W2',item:code,quantity:quantity===9?100:0});
+      }
+      for(const n of [79,80,81,99,100])await order('W'+n,'D1','C2',n,t(10));
+      await order('OtherDistrict','D2','C5',99,t(10));
+      for(let i=0;i<entries.length;i++){
+        const [n,item]=entries[i];
+        await create('order-lines',{code:'WL'+i,orderCode:'W'+n,item,supplyingWarehouse:i===1?'W2':'W1',lineNumber:i+1,quantity:1,amount:'5.00'});
+      }
+      await create('order-lines',{code:'OtherLine',orderCode:'OtherDistrict',item:'OTHER',supplyingWarehouse:'W1',lineNumber:1,quantity:1,amount:'5.00'});
+      // Independent original Python clause witness; generator SQL is not the oracle.
+      const oracle=threshold=>{
+        const r=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import low_stock_count; x=json.load(sys.stdin); print(low_stock_count(x["nextOrder"],x["lines"],x["stock"],x["threshold"]))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify({nextOrder:100,lines:entries,stock,threshold}),encoding:'utf8',timeout:10000});
+        assert.equal(r.status,0,r.stderr);return Number(r.stdout.trim());
+      };
+      const input={warehouse:'W1',district:1,threshold:10};
+      for(const threshold of [10,11,20])assert.deepEqual(await request('READER','stock-level',200,{...input,threshold}),{lowStock:oracle(threshold)});
+      assert.deepEqual(await request('READER','stock-level',200,{...input,district:2}),{lowStock:0});
+      assert.deepEqual(await request('READER','stock-level',200,{...input,warehouse:'W2'}),{lowStock:0});
+      await request('READER','stock-level',404,{...input,district:10});
+      for(const invalid of [{...input,threshold:9},{...input,threshold:21},{...input,threshold:'10'},{...input,district:11},{...input,unknown:1},{warehouse:'W1',district:1}])await request('READER','stock-level',400,invalid);
+      await request(null,'stock-level',401,input);
+      await request('SCOPED','stock-level',403,input);
+      await create('items',{code:'MISSING',name:'Missing stock',price:'5.00'});
+      await create('order-lines',{code:'MissingLine',orderCode:'W99',item:'MISSING',supplyingWarehouse:'W1',lineNumber:15,quantity:1,amount:'5.00'});
+      await request('READER','stock-level',409,input);
+      await create('stocks',{code:'MissingStock',warehouse:'W1',item:'MISSING',quantity:0});
+      entries.push([99,'MISSING']);stock.MISSING=0;
+      assert.deepEqual(await request('READER','stock-level',200,input),{lowStock:oracle(10)});
+      console.log('WINDOWED_DISTINCT_HTTP_PASS '+target);
+    }
   }
   if(domain==='tickets'){
     assert.equal(plan.alternatives.length,3);

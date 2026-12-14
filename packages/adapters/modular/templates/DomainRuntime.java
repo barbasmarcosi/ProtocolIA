@@ -519,7 +519,7 @@ public class DomainRuntime {
     }
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
-      if(!authorized.kind().equals("selectOne")||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(!Set.of("selectOne","windowedDistinctAggregate").contains(authorized.kind())||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(selection.requiredReads().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(entity.ownerField()!=null||entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||entity.fields().stream().anyMatch(f->f.readCapability()!=null))
@@ -563,6 +563,8 @@ public class DomainRuntime {
       }
       var rows=jdbc.queryForList(chosen.sql(),arguments);
       if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(authorized.kind().equals("windowedDistinctAggregate")!=chosen.position().equals("windowed"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(chosen.position().equals("windowed")&&(rows.size()!=1||!(rows.get(0).get("missing_count") instanceof Number count)||count.intValue()!=0||!(rows.get(0).get("result") instanceof String)))throw new ResponseStatusException(HttpStatus.CONFLICT);
       // "only" never discloses one of several matches.
       if(chosen.position().equals("only")&&((Number)rows.get(0).get("matched")).intValue()!=1)
         throw new ResponseStatusException(HttpStatus.CONFLICT);

@@ -193,6 +193,8 @@ namespace ProtocolIA.Domain {
   // on same-named fields), an order with identity tie-break and a position:
   // first, last, lowerMedian (ceil(n/2)-th) or only (exactly one, else 409).
   extern dec selectOne(target: Operation, criteria: valueof string, orderField: valueof string, direction: valueof string, position: valueof string);
+  // Explicit bounded relational count; the JSON contains identifiers and bounds, never SQL.
+  extern dec windowedDistinctAggregate(target: Operation, spec: valueof string);
   // S27: publish the nested read `name` as the response root: its leaves under
   // `name`, its collections and aggregates as siblings; 404 when it is absent.
   extern dec readRoot(target: Operation, name: valueof string);
