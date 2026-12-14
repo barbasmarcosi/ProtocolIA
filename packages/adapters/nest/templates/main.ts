@@ -409,7 +409,7 @@ class RuntimeService{
     }else this.providerIngressPool=null;
     const mode=process.env.PROTOCOLIA_AUTH_MODE??"demo";
     if(!["demo","jwt"].includes(mode))throw Error("Unsupported ProtocolIA authentication mode");
-    if(spec.operations.some(op=>op.principalIssuer&&(mode!=="jwt"||op.principalIssuer!==process.env.PROTOCOLIA_JWT_ISSUER||process.env.PROTOCOLIA_BFF_ENABLED==="true")))throw Error("Contextual read requires its declared JWT issuer and no BFF");
+    if(spec.operations.some(op=>op.principalIssuer&&(op.principalIssuer==="local-account"?(!spec.account||spec.account.identityMode!=="generated"||process.env.PROTOCOLIA_BFF_ENABLED==="true"):(mode!=="jwt"||op.principalIssuer!==process.env.PROTOCOLIA_JWT_ISSUER||process.env.PROTOCOLIA_BFF_ENABLED==="true"))))throw Error("Contextual read requires its declared principal namespace and no BFF");
     if(mode==="jwt"){
       if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH==="true")throw Error("JWT mode cannot enable demo credentials");
       const issuer=process.env.PROTOCOLIA_JWT_ISSUER??"",audience=process.env.PROTOCOLIA_JWT_AUDIENCE??"";
@@ -2654,8 +2654,10 @@ class RuntimeService{
             args=[limit,offset,...filters.map(f=>{const value=Object.hasOwn(query,f.parameter)?query[f.parameter]:undefined;if(value===undefined)return null;if(typeof value!=="string"||[...value].length<f.minLength||[...value].length>f.maxLength||value.includes("\u0000"))throw new Problem(400,"Invalid filter");return value;})];
           }
           if(op.principalIssuer){
+            if(op.principalIssuer==="local-account"?(req.headers.authorization!==undefined&&!publicSession?.localAccount):publicSession?.localAccount)throw new Problem(401,"Wrong principal namespace");
             if(publicSession?.username.includes("\u0000"))throw new Problem(401,"Invalid principal identity");
             args.push(publicSession?.username??null);
+            res.setHeader("Vary","Authorization");
           }
           const result=await this.sqlPool().query(op.relatedReadSql,args);
           if(!result.rows.length)throw new Problem(404,"Not found");

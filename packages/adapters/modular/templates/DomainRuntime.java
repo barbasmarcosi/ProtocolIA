@@ -583,7 +583,12 @@ public class DomainRuntime {
         if(principalIssuer!=null){
           String principal=null;
           if(request.getHeader("Authorization")!=null&&user==null)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-          if(user!=null){
+          if("local-account".equals(principalIssuer)){
+            if(request.getHeader("Authorization")!=null){
+              if(!(request.getAttribute("protocolia.verifiedLocalAccount") instanceof String id)||user==null||!id.equals(user.getName())||id.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+              principal=id;
+            }
+          }else if(user!=null){
             if(!(user instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt)||!jwt.isAuthenticated()||
                jwt.getToken().getIssuer()==null||!principalIssuer.equals(jwt.getToken().getIssuer().toString()))
               throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -595,7 +600,9 @@ public class DomainRuntime {
         var rows=jdbc.queryForList(relatedSql,args);
         if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
-        return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+        var response=ResponseEntity.ok().header("Cache-Control","no-store");
+        if(principalIssuer!=null)response.header("Vary","Authorization");
+        return response.body(data);
       }
       Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null,false);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));

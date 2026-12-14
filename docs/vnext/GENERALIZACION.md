@@ -1,6 +1,6 @@
 # ProtocolIA · Roadmap de generalización
 
-**Corte del 14 de diciembre de 2026 · [main 55a18421](https://github.com/barbasmarcosi/ProtocolIA/commit/55a18421817da512424f2d28f9365be19c38162a) como base del motor · 2 de 5 sistemas con aceptación automatizada individual completa · S31 pendiente.**
+**Corte del 14 de diciembre de 2026 · [main ec6c84a](https://github.com/barbasmarcosi/ProtocolIA/commit/ec6c84a0f39bbdf2d0d0377eef1fa864fdc77361) como base del motor · 2 de 5 sistemas con aceptación automatizada individual completa · S31 pendiente.**
 
 **Continuación activa:** RealWorld. El tablero y el punto de continuación distinguen código integrado, evidencia funcional de ramas y trabajo todavía sin ejecutar. Las descripciones históricas de S21–S29 conservan su alcance original.
 
@@ -60,6 +60,8 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 | Main `55a18421` / PR #340 | Integrado. [Integration 49212838107](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49212838107): AccountNotes, candidato RealWorld de registro/login/cuenta propia y errores externos aprobados en ambos destinos. 4 jobs ejecutados, 25 omitidos. |
 | PR [#341](https://github.com/barbasmarcosi/ProtocolIA/pull/341), `beab8ad5` | Abierto al corte. Identidad UUID generada e inmutable y actualización atómica de perfil/credencial. [Integration 49214934688](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49214934688) y [Quality 49214934700](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49214934700) aprobadas; Research todavía en ejecución al comprobar. Conserva las sesiones hasta su expiración tras cambiar la contraseña; migración de identidades antiguas y revocación explícita pendientes. |
 | Rama [feat/contextual-account-relationships](https://github.com/barbasmarcosi/ProtocolIA/tree/feat/contextual-account-relationships), `de3612ca` | Implementación sin PR ni comprobación de ejecución al corte. Proyección pública por alias único, seguimiento direccional idempotente, contexto autenticado local, sin exponer clave interna ni login privado. No está en main. |
+
+**Actualización posterior al corte:** #341 integrado en `9204b50`; #342 integrado en `ec6c84a` después de Integration 49215936608 (ambos destinos; 25/29 omitidos), Quality 49215936532 y Research 49215936539. S26a/S26b integrados, 7/19 rutas del candidato, todavía sin aceptación Hurl/Playwright original. S26c activo. Esta rama implementa una composición acotada de perfiles de cuenta en lecturas públicas mediante `@readRelated`, reutilizando la publicación y pertenencia verificadas, con la identidad local diferenciada del JWT externo. Pendiente de compilación y pruebas reales; no se contabilizan rutas nuevas todavía. La creación, alias/slug, etiquetas, edición/borrado y respuestas de mutaciones siguen pendientes.
 
 **Orden de ejecución desde este punto (no reiniciar hitos por cambio de sesión):**
 

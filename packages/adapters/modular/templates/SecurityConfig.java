@@ -346,8 +346,8 @@ public class SecurityConfig {
       ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbc) throws Exception {
     String selected=mode();
     if(Manifest.ACCOUNT!=null)AccountTokens.secret();
-    if(!Manifest.PRINCIPAL_READ_ISSUERS.isEmpty()&&(!selected.equals("jwt")||bffEnabled()||Manifest.PRINCIPAL_READ_ISSUERS.values().stream().anyMatch(v->!v.equals(System.getenv("PROTOCOLIA_JWT_ISSUER")))))
-      throw new IllegalStateException("Contextual read requires its declared JWT issuer and no BFF");
+    if(Manifest.PRINCIPAL_READ_ISSUERS.values().stream().anyMatch(v->bffEnabled()||("local-account".equals(v)?Manifest.ACCOUNT==null||!Manifest.ACCOUNT.generatedIdentity():!selected.equals("jwt")||!v.equals(System.getenv("PROTOCOLIA_JWT_ISSUER")))))
+      throw new IllegalStateException("Contextual read requires its declared principal namespace and no BFF");
     if(!System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()&&Manifest.OPS.stream().anyMatch(op->op.capability().equals("public")&&!op.kind().equals("health")))
       throw new IllegalStateException("Public reads require ordinary SQL routing");
     if(selected.equals("jwt"))browserAuthConfig();
