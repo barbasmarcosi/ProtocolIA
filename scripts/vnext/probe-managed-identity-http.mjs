@@ -138,7 +138,7 @@ try{
    assert.equal(Number(witnessSql("SELECT count(*) FROM public.protocolia_identity_event")),beforeAudit);
    // Force an audit write to fail inside the same transaction: identity and
    // its sessions must remain unchanged. No real credentials in this database.
-   witnessSql("CREATE FUNCTION public.pia_probe_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.kind='updated' THEN RAISE EXCEPTION 'Synthetic audit rollback'; END IF; RETURN NEW; END; $; CREATE TRIGGER pia_probe_audit_failure BEFORE INSERT ON public.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_audit_failure()");
+   witnessSql("CREATE FUNCTION public.pia_probe_audit_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN IF NEW.kind=''updated'' THEN RAISE EXCEPTION ''Synthetic audit rollback''; END IF; RETURN NEW; END;' ; CREATE TRIGGER pia_probe_audit_failure BEFORE INSERT ON public.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_audit_failure()");
    try{await call('update',{target:patient.code,role:'patient',enabled:0},500);}
    finally{witnessSql("DROP TRIGGER pia_probe_audit_failure ON public.protocolia_identity_event; DROP FUNCTION public.pia_probe_audit_failure()");}
    assert.deepEqual(await call('view',{target:patient.code}),patient);
