@@ -248,6 +248,20 @@ test("contextual feed uses one verified actor and reserves only its declared lit
  assert.equal(compileOwnerScopes(ir).get("Entry").resourceAlias.reserved,"stream");
  for(const change of [o=>o.capability="public",o=>o.behavior.field="missing",o=>o.path=listing.path+"/{slug}"]){const x=structuredClone(ir);change(x.operations.at(-1));assert.throws(()=>resourceFeedPlans(x),/Invalid contextual resource feed/);}
 });
+test("explicit tag editing admits only the declared virtual collection and advances the generated clock on revision",()=>{
+ const ir=childrenCandidate(),patch=ir.operations.find(o=>o.name==="patch");
+ patch.editFields.push("tagList");
+ const plan=compileOwnerScopes(ir).get("Entry").resourceAlias;
+ assert.equal(plan.tagEdits,true);
+ assert.match(resourceAliasConstraints(plan).join("\n"),/pia_tag_revision BIGINT NOT NULL DEFAULT 0/);
+ const clock=clockUpdateSql(ir).join("\n");
+ assert.match(clock,/NEW.pia_tag_revision IS DISTINCT FROM OLD.pia_tag_revision/);
+ assert.doesNotMatch(clock,/NEW."tag_list"/);
+ assert.equal(relatedReadPlans(ir).plans.get("patch").mutation,true);
+ for(const change of [x=>x.operations.find(o=>o.name==="patch").editFields.push("unknown"),x=>x.entities[1].fields.push({name:"piaTagRevision",type:"string",required:true,nullable:false,unique:false,minLength:1,maxLength:10})]){
+  const x=structuredClone(ir);change(x);assert.throws(()=>compileOwnerScopes(x),/Invalid/);
+ }
+});
 test("child creation honors the declared successful HTTP status",()=>{
  const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");
  assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,201);
