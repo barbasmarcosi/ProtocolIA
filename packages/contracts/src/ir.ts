@@ -52,6 +52,7 @@ export interface IrField {
 export interface IrEntity {
   /** S26: local account: login field, capabilities granted to its sessions, token scheme. */
   account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};
+  managedIdentity?: unknown;
   /** S28: persisted job requests for a reset, processed asynchronously. */
   deferred?: {operation:string;key:string;state:string;attempts:string;outcome:string;maxAttempts:number};
   name: string;

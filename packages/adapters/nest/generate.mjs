@@ -80,6 +80,7 @@ function numberSchema(spec,op,query){
   return field;
 }
 export function generate(ir,spec,out){
+  if(ir?.entities?.some(e=>e.managedIdentity!==undefined))throw Error("Managed identity runtime not yet supported; refusing legacy account fallback");
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||

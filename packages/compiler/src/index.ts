@@ -10,6 +10,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
+import {bindManagedIdentity,assertManagedIdentityLoginSchema} from "../../adapters/managed-identity-plan.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
@@ -3456,6 +3457,38 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(res)o.responseEnvelope=String(res.name);
     }
   }
+  // Register the closed managed-identity candidate only after password/token
+  // metadata has been collected. Both targets still reject this profile
+  // until the new issuer and administrative boundary are wired.
+  for(const m of models){
+    const meta=metadata(p,"managedIdentity",m);
+    if(meta===undefined)continue;
+    try{
+      const e=entities.find(e=>e.name===m.name),specs=meta.specs;
+      if(!e||!Array.isArray(specs)||specs.length!==1||typeof specs[0]!=="string")throw Error("one descriptor on an entity");
+      e.managedIdentity=JSON.parse(specs[0]);
+      if(e.managedIdentity===null)throw Error("null descriptor");
+    }catch(error){reject("invalid-account",m.name+" "+String(error),m);}
+  }
+  try{
+    const managed=bindManagedIdentity({entities,operations});
+    if(managed){
+      const source=sourceOperations.get(managed.loginOperation)!;
+      const [http]=getHttpOperation(p,source);
+      const input=http.parameters.body?.type,output=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+      const wire=(m:Type|undefined)=>{
+        if(m?.kind!=="Model"||m.baseModel||m.indexer)throw Error("plain identity DTO");
+        const properties:Record<string,unknown>={};
+        for(const prop of m.properties.values()){
+          const f=field(p,prop);
+          if(!f||f.type!=="string"||f.nullable||f.choices||getEncode(p,prop))throw Error("plain identity string field");
+          properties[prop.name]={type:"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern})};
+        }
+        return {type:"object",properties,required:[...m.properties.values()].filter(p=>!p.optional).map(p=>p.name)};
+      };
+      assertManagedIdentityLoginSchema({entities,operations},{paths:{[http.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:wire(input)}}},responses:{"200":{content:{"application/json":{schema:wire(output)}}},"400":{},"401":{}}}}}});
+    }
+  }catch(error){reject("invalid-account",String(error),models[0]);}
   try{accountRelationshipPlans({entities,operations});}
   catch(e){reject("invalid-account-projection",String(e),models[0]);}
   for(const e of entities.filter(e=>e.resourceAlias)){

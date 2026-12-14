@@ -64,6 +64,16 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     "../../scripts/research/project-passport.mjs");
   const dependencies=[
     {from:"../../packages/adapters/account-profile.mjs",name:"account-profile.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/authentication-attempt-policy.mjs",name:"authentication-attempt-policy.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/authentication-attempt-sql.mjs",name:"authentication-attempt-sql.mjs",direct:false,edges:[
+      ['import {bindAuthenticationAttemptPolicy} from "./authentication-attempt-policy.mjs";',"authentication-attempt-policy.mjs"]
+    ]},
+    {from:"../../packages/adapters/authentication-session-sql.mjs",name:"authentication-session-sql.mjs",direct:false,edges:[
+      ['import {authenticationAttemptSql} from "./authentication-attempt-sql.mjs";',"authentication-attempt-sql.mjs"]
+    ]},
+    {from:"../../packages/adapters/managed-identity-plan.mjs",name:"managed-identity-plan.mjs",direct:true,edges:[
+      ['import {authenticationSessionSql} from "./authentication-session-sql.mjs";',"authentication-session-sql.mjs"]
+    ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},

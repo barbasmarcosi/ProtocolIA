@@ -90,6 +90,7 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
+  if(ir?.entities?.some(e=>e.managedIdentity!==undefined))throw Error("Managed identity runtime not yet supported; refusing legacy account fallback");
   const accountRelationships=accountRelationshipPlans(ir,openapi);
   const publication=publicationUiManifest(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");

@@ -17,6 +17,7 @@ namespace ProtocolIA.Domain {
   // to sign in; every authenticated account holds `capabilities` (comma list);
   // requests carry the issued token with the `scheme` ("Bearer" or "Token").
   extern dec account(target: Model, login: valueof string, capabilities: valueof string, scheme?: valueof string, identityMode?: valueof string);
+  extern dec managedIdentity(target: Model, spec: valueof string);
   // S26: a write-only secret of an account's registration or login body. It is
   // never stored in the entity: the runtime keeps only a salted PBKDF2 hash.
   extern dec password(target: ModelProperty);
