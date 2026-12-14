@@ -160,13 +160,17 @@ public class DomainRuntime {
 
   // S27c: an external contract may declare the exact error body
   // ({"errors":{"field":["code"]}}) and status of its refusals.
-  private static Manifest.ErrorBody declaredErrorBody(HttpServletRequest request,int status){
+  static Manifest.Op errorOperation(HttpServletRequest request){
     Manifest.Op matched=null;
     for(var op:Manifest.OPS){
       if(!op.method().equals(request.getMethod()))continue;
       String pattern=op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)");
-      if(Pattern.compile("^"+pattern+"$").matcher(request.getRequestURI()).matches())matched=op;
+      if(Pattern.compile("^"+pattern+"$").matcher(request.getRequestURI()).matches()){matched=op;break;}
     }
+    return matched;
+  }
+  static Manifest.ErrorBody declaredErrorBody(HttpServletRequest request,int status){
+    var matched=errorOperation(request);
     if(matched==null)return null;
     var bodies=Manifest.ERROR_BODIES.get(matched.name());
     if(bodies==null)return null;
@@ -176,19 +180,32 @@ public class DomainRuntime {
     return null;
   }
 
+  static Manifest.ErrorMessage errorDefault(Manifest.ErrorBody declared,HttpServletRequest request,int status){
+    if(status==401){
+      String code=request.getHeader("Authorization")==null?"missing_token":"invalid_token";
+      for(var rule:declared.messages())if(code.equals(rule.code())&&!rule.key().equals("*"))return rule;
+    }
+    for(var rule:declared.messages())if(rule.code()==null)return rule;
+    return null;
+  }
+  static Map<String,Object> errorPayload(Manifest.ErrorBody declared,HttpServletRequest request,int status,String fallback){
+    var rule=errorDefault(declared,request,status);
+    return Map.of(declared.envelope(),Map.of(rule==null?"base":rule.key(),List.of(rule==null?fallback:rule.message())));
+  }
   @ExceptionHandler(ResponseStatusException.class)
   public ResponseEntity<Map<String,Object>> handleDeclaredStatus(ResponseStatusException error,HttpServletRequest request){
     var declared=declaredErrorBody(request,error.getStatusCode().value());
     if(declared==null)throw error;
-    return ResponseEntity.status(declared.status()).body(Map.of(declared.envelope(),
-      Map.of("base",List.of(error.getReason()==null?"Request refused":error.getReason()))));
+    return ResponseEntity.status(declared.status()).body(errorPayload(declared,request,error.getStatusCode().value(),error.getReason()==null?"Request refused":error.getReason()));
   }
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
     var declared=declaredErrorBody(request,HttpStatus.BAD_REQUEST.value());
     if(declared!=null){
+      var exact=declared.messages().stream().filter(m->error.code.equals(m.code())&&error.field.equals(m.key())).findFirst();
+      var wire=exact.orElseGet(()->declared.messages().stream().filter(m->error.code.equals(m.code())&&m.key().equals("*")).findFirst().orElse(null));
       return ResponseEntity.status(declared.status()).body(Map.of(
-        declared.envelope(),Map.of(error.field,List.of(error.code))));
+        declared.envelope(),Map.of(error.field,List.of(wire==null?error.code:wire.message()))));
     }
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
       "statusCode",400,"message","Validation failed",

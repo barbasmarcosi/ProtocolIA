@@ -47,6 +47,7 @@ namespace ProtocolIA.Domain {
   extern dec textExport(target: Operation, child: valueof string, reference: valueof string, fields: valueof string);
   // S26/S27: request or response body wrapped in one named property ({"user":{...}}).
   extern dec requestEnvelope(target: Operation, name: valueof string);
+  extern dec errorMessage(target: Operation, status: valueof int32, key: valueof string, message: valueof string, code?: valueof string);
   extern dec responseEnvelope(target: Operation, name: valueof string);
   // Required immutable subject selected at creation. Decision also needs a separate role.
   extern dec assignedReviewer(target: ModelProperty);

@@ -106,7 +106,7 @@ class Problem extends Error{
 }
 // S27c: an external contract may declare the exact error body
 // ({"errors":{"field":["message"]}}) and status of its refusals.
-type DeclaredErrorBody={status:number;envelope:string};
+type DeclaredErrorBody={status:number;envelope:string;messages?:{key:string;message:string;code?:string}[]};
 function declaredErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem):DeclaredErrorBody|undefined{
   if(!declared?.length)return undefined;
   const exact=declared.find(b=>b.status===error.status);
@@ -118,14 +118,20 @@ function declaredErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem)
 function invalidField(field:Field,code:string):Problem{
   return new Problem(400,"Validation failed",[{field:field.name,code}]);
 }
-function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[]):void{
+function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCode?:string):void{
   if(error instanceof Problem){
     const external=declaredErrorBody(declared,error);
     if(external){
       // Each field name maps to its messages, exactly as the contract declares.
-      const grouped:Record<string,string[]>={};
-      for(const issue of error.issues??[])(grouped[issue.field]??=[]).push(issue.code);
-      if(!error.issues?.length)(grouped.base??=[]).push(error.message);
+      const grouped:Record<string,string[]>=Object.create(null);
+      for(const issue of error.issues??[]){
+        const wire=external.messages?.find(m=>m.code===issue.code&&m.key===issue.field)??external.messages?.find(m=>m.code===issue.code&&m.key==="*");
+        (grouped[issue.field]??=[]).push(wire?.message??issue.code);
+      }
+      if(!error.issues?.length){
+        const wire=(error.status===401&&authCode?external.messages?.find(m=>m.code===authCode&&m.key!=="*"):undefined)??external.messages?.find(m=>m.code===undefined);
+        (grouped[wire?.key??"base"]??=[]).push(wire?.message??error.message);
+      }
       res.status(external.status).json({[external.envelope]:grouped});
       return;
     }
@@ -142,7 +148,7 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[]):void{
     ["23502","23514","22P02","22008"].includes(pgError?.code??"")?400:500;
   if(status===500)console.error("PROTOCOLIA_NEST_UNEXPECTED_ERROR",error);
   const problem=new Problem(status,status===500?"Internal server error":"Database constraint violation");
-  if(status!==500&&declaredErrorBody(declared,problem)){sendProblem(res,problem,declared);return;}
+  if(status!==500&&declaredErrorBody(declared,problem)){sendProblem(res,problem,declared,authCode);return;}
   res.status(status).json({statusCode:status,message:problem.message});
 }
 function isRecord(value:unknown):value is Record<string,unknown>{
@@ -3095,7 +3101,7 @@ class RuntimeService{
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
         sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"));
-      }else sendProblem(res,error,op.errorBodies);
+      }else sendProblem(res,error,op.errorBodies,req.headers.authorization===undefined?"missing_token":"invalid_token");
     }
   }
 }

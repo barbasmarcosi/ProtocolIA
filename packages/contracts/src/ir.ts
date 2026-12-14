@@ -163,7 +163,7 @@ export interface IrOperation {
    * `{"<envelope>":{"<field>":["<message>"]}}` with the declared status; the
    * runtime never invents another error shape for these operations.
    */
-  errorBodies?: {status:number;envelope:string}[];
+  errorBodies?: {status:number;envelope:string;messages?:{key:string;message:string;code?:string}[]}[];
   statuses: number[];
 }
 export interface IrDocument {

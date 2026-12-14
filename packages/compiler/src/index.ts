@@ -3452,14 +3452,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
   // holding a map of string arrays, answered exactly as declared. Only the
   // statuses the runtime already raises are accepted, and each status once.
   {
-    const EXTERNAL_ERROR_STATUS=new Set([400,404,409,422]);
+    const EXTERNAL_ERROR_STATUS=new Set([400,401,403,404,409,422]);
     const stringArray=(t:Type|undefined):boolean=>t?.kind==="Model"&&t.name==="Array"&&
       t.indexer?.value?.kind==="Scalar"&&t.indexer.value.name==="string";
     for(const o of operations){
       const source=sourceOperations.get(o.name);
       if(!source)continue;
       const [http]=getHttpOperation(p,source);
-      const bodies:{status:number;envelope:string}[]=[];
+      const rules=(metadata(p,"errorMessage",source) as unknown as {status:number;key:string;message:string;code?:string}[]|undefined)??[];
+      const bodies:NonNullable<IrOperation["errorBodies"]>=[];
       for(const response of http.responses){
         const status=response.statusCodes;
         if(typeof status!=="number"||!EXTERNAL_ERROR_STATUS.has(status)||!o.statuses.includes(status))continue;
@@ -3471,8 +3472,23 @@ export function compileDomain(p: Program): IrDocument | undefined {
            map.indexer.key?.kind!=="Scalar"||map.indexer.key.name!=="string"||!stringArray(map.indexer.value))
           continue;
         if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
+        if([401,403].includes(status)&&!rules.some(r=>r.status===status))continue;
         bodies.push({status,envelope});
       }
+      const seen=new Set<string>();
+      for(const rule of rules){
+        const body=bodies.find(b=>b.status===rule.status),key=rule.key,code=rule.code;
+        const selector=String(rule.status)+":"+String(code??"default")+":"+(code===undefined?"":String(key));
+        if(!body||typeof key!=="string"||!(key==="*"&&code!==undefined||/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&!["constructor","prototype","__proto__"].includes(key))||
+          typeof rule.message!=="string"||!rule.message.trim()||rule.message.length>160||/[\x00-\x1f\x7f]/.test(rule.message)||
+          (code!==undefined&&(typeof code!=="string"||! /^[a-z][a-z0-9_]{0,39}$/.test(code)))||
+          seen.has(selector)||rules.length>64){
+          reject("invalid-error-message",o.name+" requires a unique bounded error message on a declared error-map status",source);continue;
+        }
+        seen.add(selector);
+        (body.messages??=[]).push({key,message:rule.message,...(code!==undefined?{code}:{})});
+      }
+      for(const body of bodies)body.messages?.sort((a,b)=>(a.code??"").localeCompare(b.code??"")||a.key.localeCompare(b.key));
       if(['login','updateAccount'].includes(o.behavior.kind)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
       if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
     }
