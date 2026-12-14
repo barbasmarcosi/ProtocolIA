@@ -177,7 +177,7 @@ function witnessFor(p){
 // stack only validate display hints; a kernel/runtime or unknown file
 // always falls back to ordinary technical/security coverage.
 const clockUiPaths=new Set([
- 'packages/contracts/src/ir.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts',
+ 'packages/contracts/src/ir.ts','packages/contracts/src/index.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts',
  'packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx',
  'packages/adapters/modular/templates/web/src/TaskRunner.jsx',
  'scripts/vnext/probe-task-menu-browser.mjs','tests/vnext/clock-ui.test.mjs',

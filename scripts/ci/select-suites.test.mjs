@@ -191,7 +191,7 @@ test('composed interval changes retain ordinary technical consumers and add thei
 });
 
 test('bounded clock UI stack reuses the two complete candidates but cannot hide kernel changes',()=>{
- const paths=['tests/vnext/clock-ui.test.mjs','packages/contracts/src/ir.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts','packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','examples/vnext/wolf-composed/contracts/main.tsp','experiments/five-system-holdout/run-wolf-composed.mjs','scripts/vnext/probe-task-menu-browser.mjs','.github/workflows/integration.yml','scripts/ci/select-suites.mjs'];
+ const paths=['tests/vnext/clock-ui.test.mjs','packages/contracts/src/ir.ts','packages/contracts/src/index.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts','packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','examples/vnext/wolf-composed/contracts/main.tsp','experiments/five-system-holdout/run-wolf-composed.mjs','scripts/vnext/probe-task-menu-browser.mjs','.github/workflows/integration.yml','scripts/ci/select-suites.mjs'];
  const plan=selectExecution(paths);
  assert.equal(plan.focus,'witness');assert.deepEqual(plan.checks,['coffee-common','wolf-composed']);
  assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);

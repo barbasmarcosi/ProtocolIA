@@ -89,7 +89,8 @@ try{
     await page.getByTestId('username').fill(env['PROTOCOLIA_'+user+'_USERNAME']);
     await page.getByTestId('password').fill(env['PROTOCOLIA_'+user+'_PASSWORD']);
     await page.getByRole('button',{name:'Entrar',exact:true}).click();
-    await page.getByRole('navigation',{name:'Secciones de la aplicación'}).waitFor();
+    if(composed&&role!=='READER')await page.getByTestId('nav-home').waitFor();
+    else await page.getByRole('navigation',{name:'Secciones de la aplicación'}).waitFor();
     await page.waitForLoadState('networkidle');
     pages.push(page);
     return page;
@@ -115,6 +116,54 @@ try{
 
   // Generic: per-role menus follow capabilities, and the server stays authoritative.
   const manager=await login('MANAGER');
+  if(composed){
+    let dialog=manager.getByTestId('task-dialog-importCatalog');
+    await dialog.waitFor(); // Declared startup import on an empty catalog, not a menu click.
+    // Inject only the host's missing-file error. A subsequent valid file uses
+    // Chromium's actual FileReader with the existing server importer.
+    async function missingFile(){
+      await manager.evaluate(()=>{
+        const read=FileReader.prototype.readAsText;
+        FileReader.prototype.readAsText=function(){
+          FileReader.prototype.readAsText=read;
+          Object.defineProperty(this,'error',{value:new DOMException('File disappeared','NotFoundError')});
+          queueMicrotask(()=>this.onerror?.(new Event('error')));
+        };
+      });
+      await dialog.getByTestId('task-import-file').setInputFiles({name:'missing.txt',mimeType:'text/plain',buffer:Buffer.from('cannot be read')});
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/No se encuentra el archivo/);
+      assert.equal(await dialog.getByTestId('task-import').inputValue(),'');
+      assert.equal((await api('GET','/api/courses?limit=1&offset=0')).data.total,0);
+    }
+    await missingFile();
+    await dialog.getByRole('button',{name:'Salir',exact:true}).click();
+    await manager.getByTestId('username').waitFor();
+    assert.equal(await dialog.count(),0);
+    await manager.getByTestId('username').fill(env.PROTOCOLIA_MANAGER_USERNAME);
+    await manager.getByTestId('password').fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+    await manager.getByRole('button',{name:'Entrar',exact:true}).click();
+    await dialog.waitFor();
+    await missingFile(); // Retry in the same startup dialog.
+      await dialog.getByTestId('task-import-file').setInputFiles({name:'catalog.txt',mimeType:'text/plain',buffer:Buffer.from([
+        'CSC 216,Software Development Fundamentals,001,3,sesmith5,MW,1000,1114',
+        'CSC 226,Discrete Mathematics,002,4,tmbarnes,TH,1300,1414',
+        'CSC 230,Arranged course,001,3,teacher,A',
+        'CSC 216,Duplicate course section,002,3,teacher,F,1000,1114',
+        'CSC 231,Overlapping course,001,3,teacher,M,1114,1200','invalid'
+      ].join('\n'))});
+      await manager.waitForFunction(()=>document.querySelector('[data-testid="task-import"]')?.value.includes('Arranged course'));
+      await dialog.getByRole('button',{name:'Revisar'}).click();
+      await dialog.getByRole('button',{name:'Confirmar'}).click();
+      await dialog.getByTestId('task-import-summary').waitFor();
+      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Creados: 5/);
+      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Salteados: 1/);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();
+      await backHome(manager,'Importar catálogo');
+    assert.equal((await api('GET','/api/courses?limit=1&offset=0')).data.total,5);
+    ok('Wolf startup import handles missing file, exit and retry with real valid file');
+    console.log('WOLF_BROWSER_CRITERION UC1.file');
+  }
   const managerCaps=await me('MANAGER'),readerCaps=await me('READER');
   assert.ok(Array.isArray(managerCaps)&&Array.isArray(readerCaps));
   assert.deepEqual(await menuLabels(manager),visibleFor(managerCaps));
@@ -288,26 +337,6 @@ try{
     const firstName=composed?'CSC 216':'CSC216',secondName=composed?'CSC 226':'CSC226';
     let dialog;
     if(composed){
-      // Exercise the actual file picker, not only the textarea or API.
-      await start(page,'Importar catálogo');
-      dialog=page.getByTestId('task-dialog-importCatalog');
-      await dialog.getByRole('button',{name:'Revisar'}).click();
-      await dialog.getByTestId('task-message').waitFor();
-      await dialog.getByTestId('task-import-file').setInputFiles({name:'catalog.txt',mimeType:'text/plain',buffer:Buffer.from([
-        'CSC 216,Software Development Fundamentals,001,3,sesmith5,MW,1000,1114',
-        'CSC 226,Discrete Mathematics,002,4,tmbarnes,TH,1300,1414',
-        'CSC 230,Arranged course,001,3,teacher,A',
-        'CSC 216,Duplicate course section,002,3,teacher,F,1000,1114',
-        'CSC 231,Overlapping course,001,3,teacher,M,1114,1200','invalid'
-      ].join('\n'))});
-      await page.waitForFunction(()=>document.querySelector('[data-testid="task-import"]')?.value.includes('Arranged course'));
-      await dialog.getByRole('button',{name:'Revisar'}).click();
-      await dialog.getByRole('button',{name:'Confirmar'}).click();
-      await dialog.getByTestId('task-import-summary').waitFor();
-      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Creados: 5/);
-      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Salteados: 1/);
-      await dialog.getByRole('button',{name:'Cerrar'}).click();
-      await backHome(page,'Importar catálogo');
       await start(page,'Ver catálogo');
       await page.getByTestId('open-detail-'+firstCourse).click();
       const detail=page.getByTestId('detail-dialog');
@@ -449,20 +478,68 @@ try{
     ok('final view rendered from the response (missing input, 404 and nested tables)');
     if(composed)for(const id of ['UC2.ui','UC5.ui','UC6.ui','UC7.ui','UC9.ui'])console.log('WOLF_BROWSER_CRITERION '+id);
     if(composed){
+      const before=(await api('GET','/api/schedules/S1/final')).data;
+      // Playwright cannot operate native OS file dialogs. Inject their return
+      // values/errors only; successful writes use Chromium's real OPFS handle.
+      await page.evaluate(()=>{
+        window.__wolfSaveAttempts=0;window.__wolfAbortCalls=0;
+        Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async options=>{
+          if(!options.suggestedName.endsWith('.txt'))throw Error('missing filename');
+          const attempt=++window.__wolfSaveAttempts;
+          if(attempt===1)return {name:'wolf.txt',createWritable:async()=>({
+            write:async()=>{throw new DOMException('Write denied','NotAllowedError');},
+            abort:async()=>{window.__wolfAbortCalls++;}
+          })};
+          if(attempt===2)throw new DOMException('Canceled','AbortError');
+          const dir=await navigator.storage.getDirectory();
+          return await dir.getFileHandle('wolf.txt',{create:true});
+        }});
+      });
       await start(page,'Exportar horario');
       dialog=page.getByTestId('task-dialog-exportSchedule');
       await dialog.getByTestId('task-input-code').fill('NOPE');
-      await dialog.getByRole('button',{name:'Descargar'}).click();
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
       await dialog.getByRole('alert').waitFor();
       assert.match(await dialog.getByRole('alert').innerText(),/No existe/);
+      assert.equal(await page.evaluate(()=>window.__wolfSaveAttempts),0);
       await dialog.getByTestId('task-input-code').fill('S1');
-      const [download]=await Promise.all([page.waitForEvent('download'),dialog.getByRole('button',{name:'Descargar'}).click()]);
-      const exported=readFileSync(await download.path(),'utf8');
-      assert.ok(exported.includes('CSC 216,001,Software Development Fundamentals,3,sesmith5,MW,1000,1114'));
-      assert.ok(exported.includes('Tutoría,F,1500,1559'));
-      assert.ok(!exported.includes(secondName));
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      const save=dialog.getByTestId('task-save-file');await save.waitFor();
+      await save.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/No se pudo guardar/);
+      assert.equal(await page.evaluate(()=>window.__wolfAbortCalls),1);
+      await save.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/Guardado cancelado/);
+      assert.deepEqual((await api('GET','/api/schedules/S1/final')).data,before);
+      await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await backHome(page);
+      await start(page,'Exportar horario');
+      dialog=page.getByTestId('task-dialog-exportSchedule');
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      await dialog.getByTestId('task-save-file').click();
+      await dialog.getByTestId('task-download').waitFor();
+      assert.match(await dialog.getByTestId('task-message').innerText(),/Archivo guardado/);
+      const exported=await page.evaluate(async()=>{
+        const dir=await navigator.storage.getDirectory();
+        return await (await (await dir.getFileHandle('wolf.txt')).getFile()).text();
+      });
+      assert.equal(exported,['CSC 216,001,Software Development Fundamentals,3,sesmith5,MW,1000,1114','Tutoría,F,1500,1559'].join('\n')+'\n');
+      assert.deepEqual((await api('GET','/api/schedules/S1/final')).data,before);
       await dialog.getByRole('button',{name:'Cerrar'}).click();await backHome(page,'Exportar horario');
-      ok('Wolf composed export retries missing schedule and downloads exact inclusive times');
+      // Unsupported-browser fallback remains a real download, never claims a disk write.
+      await page.evaluate(()=>Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:undefined}));
+      await start(page,'Exportar horario');dialog=page.getByTestId('task-dialog-exportSchedule');
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      const [download]=await Promise.all([page.waitForEvent('download'),dialog.getByTestId('task-save-file').click()]);
+      assert.equal(readFileSync(await download.path(),'utf8'),exported);
+      await dialog.getByTestId('task-download').waitFor();
+      assert.match(await dialog.getByTestId('task-message').innerText(),/Descarga iniciada/);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();await backHome(page,'Exportar horario');
+      ok('Wolf export handles host write failure, abort, retry, real file write and browser download fallback');
+      console.log('WOLF_BROWSER_CRITERION UC10.file');
     }
     // Runner: a write asks for review before applying, then returns with a notice.
     await start(page,'Reiniciar horario');
