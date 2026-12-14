@@ -561,12 +561,12 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
       const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);
       return "java.util.Map.entry("+j(o.name)+",new Relation("+[j(snake(e.name)),j(snake(e.publicIdentity)),j(snake(owner.name)),j(snake(o.behavior.field)),j(o.respondWith)].join(",")+"))";}).join(",")+");",
-    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired) {}",
+    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired,List<String> emptyToNull) {}",
     "  public static final java.util.Map<String,AccountOp> ACCOUNT_OPS=java.util.Map.ofEntries("+ops.filter(o=>o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope)
       .map(o=>{
         const shape=accountSignUpShape(ir,o,openapi);
         return "java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+
-          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+")))";
+          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+"),List.of("+(shape?.emptyToNull??[]).map(j).join(",")+")))";
       }).join(",")+");",
     "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead(List.of("+p.alternatives.map(a=>"new SelectedAlternative("+j(a.spring)+",List.of("+a.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(a.position)+")").join(",")+"),"+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
     "  public record ResourceChildren(String table,String resourceTable,String resourceKey,String alias,String identity,String body,int maxLength,int createStatus) {}",

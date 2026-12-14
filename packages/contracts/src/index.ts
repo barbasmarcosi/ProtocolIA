@@ -36,6 +36,7 @@ export const $lib = createTypeSpecLibrary({
     textExport: {description:"Repeatable section of a delimited text export (S27)"},
     requestEnvelope: {description:"Request body wrapped in one named property"},
     errorMessage: {description:"Explicit wire message for a declared refusal or typed issue; repeatable"},
+    normalizeEmptyToNull: {description:"Normalize explicitly selected nullable account edit fields from empty string to null"},
     responseEnvelope: {description:"Response body wrapped in one named property"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
     reference: {description:"ProtocolIA foreign-key reference to a public identity"},
@@ -281,6 +282,9 @@ function requestEnvelope(context: DecoratorContext, target: Operation, name: str
 function errorMessage(context: DecoratorContext,target: Operation,status:number,key:string,message:string,code?:string):void {
   const map=context.program.stateMap($lib.stateKeys.errorMessage);
   map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{status,key,message,...(code!==undefined?{code}:{})}]);
+}
+function normalizeEmptyToNull(context:DecoratorContext,target:Operation,fields:string):void {
+  context.program.stateMap($lib.stateKeys.normalizeEmptyToNull).set(target,{fields});
 }
 function responseEnvelope(context: DecoratorContext, target: Operation, name: string): void {
   context.program.stateMap($lib.stateKeys.responseEnvelope).set(target,{name});
@@ -564,6 +568,7 @@ export const $decorators = {
     textExport,
     requestEnvelope,
     errorMessage,
+    normalizeEmptyToNull,
     responseEnvelope,
     selectOne,
     readRoot,

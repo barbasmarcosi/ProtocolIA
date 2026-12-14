@@ -164,6 +164,7 @@ export interface IrOperation {
    * runtime never invents another error shape for these operations.
    */
   errorBodies?: {status:number;envelope:string;messages?:{key:string;message:string;code?:string}[]}[];
+  emptyToNull?: string[];
   statuses: number[];
 }
 export interface IrDocument {

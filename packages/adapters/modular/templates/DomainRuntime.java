@@ -145,9 +145,11 @@ public class DomainRuntime {
   private static final class InvalidInputField extends ResponseStatusException {
     final String field;
     final String code;
-    InvalidInputField(String field,String code) {
-      super(HttpStatus.BAD_REQUEST,"Validation failed");
-      this.field=field;this.code=code;
+    final String wireCode;
+    InvalidInputField(String field,String code) {this(HttpStatus.BAD_REQUEST,field,code,code);}
+    InvalidInputField(String field,String code,String wireCode) {this(HttpStatus.BAD_REQUEST,field,code,wireCode);}
+    InvalidInputField(HttpStatus status,String field,String code,String wireCode) {
+      super(status,"Validation failed");this.field=field;this.code=code;this.wireCode=wireCode;
     }
   }
   // S24 document revisions are decided by PostgreSQL triggers.
@@ -200,15 +202,16 @@ public class DomainRuntime {
   }
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
-    var declared=declaredErrorBody(request,HttpStatus.BAD_REQUEST.value());
+    var declared=declaredErrorBody(request,error.getStatusCode().value());
     if(declared!=null){
-      var exact=declared.messages().stream().filter(m->error.code.equals(m.code())&&error.field.equals(m.key())).findFirst();
-      var wire=exact.orElseGet(()->declared.messages().stream().filter(m->error.code.equals(m.code())&&m.key().equals("*")).findFirst().orElse(null));
+      var exact=declared.messages().stream().filter(m->error.wireCode.equals(m.code())&&error.field.equals(m.key())).findFirst();
+      var wire=exact.orElseGet(()->declared.messages().stream().filter(m->error.wireCode.equals(m.code())&&m.key().equals("*")).findFirst().orElse(null));
+      if(wire==null)wire=declared.messages().stream().filter(m->error.code.equals(m.code())&&(error.field.equals(m.key())||m.key().equals("*"))).findFirst().orElse(null);
       return ResponseEntity.status(declared.status()).body(Map.of(
         declared.envelope(),Map.of(error.field,List.of(wire==null?error.code:wire.message()))));
     }
-    return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
-      "statusCode",400,"message","Validation failed",
+    return ResponseEntity.status(error.getStatusCode()).body(Map.of(
+      "statusCode",error.getStatusCode().value(),"message","Validation failed",
       "issues",List.of(Map.of("field",error.field,"code",error.code))));
   }
 
@@ -992,6 +995,7 @@ public class DomainRuntime {
        !query.isEmpty()||!shape.signUpFields().containsAll(body.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid account update fields");
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     var fields=new LinkedHashMap<String,Object>(body);
+    for(String name:shape.emptyToNull())if("".equals(fields.get(name)))fields.put(name,null);
     String hash=null;
     if(shape.password()!=null&&fields.containsKey(shape.password())){
       String password=AccountTokens.password(fields.remove(shape.password()));
@@ -1462,7 +1466,7 @@ public class DomainRuntime {
             (f.minLength()!=null && s.length() < f.minLength()) ||
             (f.maxLength()!=null && s.length() > f.maxLength()) ||
              (f.pattern()!=null && !Pattern.matches(f.pattern(),s)))
-          throw new InvalidInputField(f.name(),v instanceof String?"invalid_format":"invalid_type");
+          throw new InvalidInputField(f.name(),v instanceof String?"invalid_format":"invalid_type",v instanceof String s&&s.isBlank()?"blank":v instanceof String?"invalid_format":"invalid_type");
         if (!f.choices().isEmpty() && !f.choices().contains(v))
           throw new InvalidInputField(f.name(),"invalid_choice");
       } else if (f.type().equals("int32")) {

@@ -152,7 +152,7 @@ export function resourceMembershipPlans(ir){
       names.some(n=>e.fields.some(f=>f.name===n)||e.resourceTags?.name===n||reads.some(o=>o.responseMapping?.related?.name===n))||reads.some(o=>o.responseMapping?.related?.name===m.relation)||e.resourceTags?.name===m.relation||
       reads.some(o=>o.capability!=="public"||!o.responseMapping?.related?.principalField||o.responseMapping.countRelation||o.responseMapping.principalMembership||o.responseMapping.collection||o.responseMapping.through)||
       ops.length!==2||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||ops[0].path!==ops[1].path||ops[0].capability!==ops[1].capability||
-      ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.respondWith!==get.name||o.method!==(o.behavior.kind==="resourceRelate"?"POST":"DELETE")||!account.account.capabilities.includes(o.capability)||o.capability==="public"||![200,400,401,403,404].every(n=>o.statuses?.includes(n))||o.requestEnvelope||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||
+      ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.respondWith!==get.name||o.method!==(o.behavior.kind==="resourceRelate"?"POST":"DELETE")||!account.account.capabilities.includes(o.capability)||o.capability==="public"||!o.statuses?.some(n=>n===400||n===422)||![200,401,403,404].every(n=>o.statuses?.includes(n))||o.requestEnvelope||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||
         !o.path.startsWith(get.path+"/")||! /^[A-Za-z0-9_-]+$/.test(o.path.slice(get.path.length+1))||ir.operations.some(x=>x!==o&&x.method===o.method&&x.path.split("/").length===o.path.split("/").length&&x.path.split("/").every((p,i)=>p.toLowerCase()===o.path.split("/")[i].toLowerCase()||p.startsWith("{")||o.path.split("/")[i].startsWith("{")))))
       throw Error("Invalid resource membership "+e.name);
     const table="pia_membership_"+snake(e.name)+"_"+snake(m.relation);
@@ -185,7 +185,7 @@ export function resourceChildrenPlans(ir){
       ops.length!==3||!create||!list||!remove||create.path!==list.path||!create.path.startsWith(get.path+"/")||! /^[A-Za-z0-9_-]+$/.test(create.path.slice(get.path.length+1))||remove.path!==list.path+"/{"+c.identity+"}"||
       create.capability!==remove.capability||create.capability==="public"||!account.account.capabilities.includes(create.capability)||list.capability!=="public"||
       ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.method!==({resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE"})[o.behavior.kind]||
-       ![400,401,404].every(n=>o.statuses?.includes(n))||(o===create?[200,201].filter(n=>o.statuses?.includes(n)).length!==1:!o.statuses?.includes(o===list?200:204))||
+       !o.statuses?.some(n=>n===400||n===422)||![401,404].every(n=>o.statuses?.includes(n))||(o===create?[200,201].filter(n=>o.statuses?.includes(n)).length!==1:!o.statuses?.includes(o===list?200:204))||
        (o!==list&&!o.statuses.includes(403))||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||o.respondWith||
        (o===create?o.requestEnvelope!==c.single:o.requestEnvelope!==undefined)||
        ir.operations.some(x=>x!==o&&x.method===o.method&&x.path.split("/").length===o.path.split("/").length&&x.path.split("/").every((p,i)=>p.toLowerCase()===o.path.split("/")[i].toLowerCase()||p.startsWith("{")||o.path.split("/")[i].startsWith("{")))))
@@ -231,7 +231,7 @@ export function resourceFeedPlans(ir){
        !m?.related?.principalField||m.related.reference!==owner.name||!m.sort||m.through||m.collection||m.countRelation||m.principalMembership||
        !get||get.path!==base+"/{"+alias+"}"||!validSegment||op.path!==base+"/"+segment||segment.length>(e.fields.find(f=>f.name===alias)?.maxLength??0)||seen.has(e.name)||ir.operations.some(overlap)||
        Object.keys(op.behavior).sort().join(",")!=="field,kind"||op.method!=="GET"||op.capability==="public"||!account.account.capabilities.includes(op.capability)||
-       ir.operations.some(x=>x!==op&&x.capability===op.capability)||!op.statuses||![200,400,401,403].every(n=>op.statuses.includes(n))||
+       ir.operations.some(x=>x!==op&&x.capability===op.capability)||!op.statuses||!op.statuses.some(n=>n===400||n===422)||![200,401,403].every(n=>op.statuses.includes(n))||
        op.request!==undefined||op.responseMapping||op.requestEnvelope||op.responseEnvelope||op.password||op.issueToken||op.respondWith||op.editFields||op.precondition)
       throw Error("Invalid contextual resource feed "+op.name);
     seen.add(e.name);plans.set(op.name,{source:source.name,entity:e.name,segment,capability:op.capability});
@@ -323,11 +323,11 @@ export function compileOwnerScopes(ir){
     const create=operations.find(o=>o.behavior.kind==="create"),get=operations.find(o=>o.behavior.kind==="get");
     const listing=operations.find(o=>o.behavior.kind==="listPage");
     if((create&&(create.method!=="POST"||create.capability===get.capability||
-      ![201,400,401,403,409].every(s=>create.statuses.includes(s))))||get.method!=="GET"||listing.method!=="GET"||
+      ![201,401,403,409].every(s=>create.statuses.includes(s))||!(create.statuses.includes(400)||resourceAlias&&create.statuses.includes(422)))))||get.method!=="GET"||listing.method!=="GET"||
       get.capability!==listing.capability||
       // A public read has no 401/403 to declare (S26 shared reads).
       ![200,404,...(get.capability==="public"?[]:[401,403])].every(s=>get.statuses.includes(s))||
-      ![200,400,...(listing.capability==="public"?[]:[401,403])].every(s=>listing.statuses.includes(s)))
+      !(listing.statuses.includes(400)||resourceAlias&&listing.statuses.includes(422))||![200,...(listing.capability==="public"?[]:[401,403])].every(s=>listing.statuses.includes(s)))
       throw Error("Invalid S1a owner capability/status "+entity.name);
     const patch=operations.find(o=>o.behavior.kind==="patchFields");
     if(patch){
@@ -340,7 +340,7 @@ export function compileOwnerScopes(ir){
         target.computedSum||target.computedProduct||target.computedRoundedProduct||
         target.computedDiscountedTotal||target.requiredWhen||target.forbidWhen||
         patch.behavior.input!==target.name||patch.behavior.audit||
-        ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
+        !(patch.statuses.includes(400)||resourceAlias&&patch.statuses.includes(422))||![200,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
     result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(membership.has(entity.name)?{resourceMembership:membership.get(entity.name)}:{}),...(children.has(entity.name)?{resourceChildren:children.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});

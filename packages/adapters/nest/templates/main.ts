@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
+type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -100,7 +100,7 @@ function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
   });
   return pool;
 }
-type FieldIssue={field:string;code:string};
+type FieldIssue={field:string;code:string;wireCode?:string};
 class Problem extends Error{
   constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number){super(message);}
 }
@@ -115,8 +115,8 @@ function declaredErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem)
   if(error.status===400)return declared.find(b=>b.status===422);
   return undefined;
 }
-function invalidField(field:Field,code:string):Problem{
-  return new Problem(400,"Validation failed",[{field:field.name,code}]);
+function invalidField(field:Field,code:string,wireCode?:string):Problem{
+  return new Problem(400,"Validation failed",[{field:field.name,code,...(wireCode?{wireCode}:{})}]);
 }
 function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCode?:string):void{
   if(error instanceof Problem){
@@ -125,7 +125,8 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCod
       // Each field name maps to its messages, exactly as the contract declares.
       const grouped:Record<string,string[]>=Object.create(null);
       for(const issue of error.issues??[]){
-        const wire=external.messages?.find(m=>m.code===issue.code&&m.key===issue.field)??external.messages?.find(m=>m.code===issue.code&&m.key==="*");
+        const code=issue.wireCode??issue.code;
+        const wire=external.messages?.find(m=>m.code===code&&m.key===issue.field)??external.messages?.find(m=>m.code===code&&m.key==="*")??external.messages?.find(m=>m.code===issue.code&&m.key===issue.field)??external.messages?.find(m=>m.code===issue.code&&m.key==="*");
         (grouped[issue.field]??=[]).push(wire?.message??issue.code);
       }
       if(!error.issues?.length){
@@ -136,7 +137,7 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCod
       return;
     }
     res.status(error.status).json({statusCode:error.status,message:error.message,
-      ...(error.issues?{issues:error.issues}:{}),...(error.refund!==undefined?{refund:error.refund}:{})});
+      ...(error.issues?{issues:error.issues.map(({field,code})=>({field,code}))}:{}),...(error.refund!==undefined?{refund:error.refund}:{})});
     return;
   }
   const pgError=error as {code?:string};
@@ -231,7 +232,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
     if(!f)throw new Problem(400,"Unknown field");
     if(create&&f.initial!==undefined&&value!==f.initial)throw invalidField(f,"invalid_initial");
     if(value===null){if(!f.nullable)throw invalidField(f,"required");continue;}
-    if(f.type==="string"&&!checkString(value,f))throw invalidField(f,typeof value==="string"?"invalid_format":"invalid_type");
+    if(f.type==="string"&&!checkString(value,f))throw invalidField(f,typeof value==="string"?"invalid_format":"invalid_type",typeof value==="string"&&!value.trim()?"blank":undefined);
     if(f.type==="string"&&f.choices?.length&&!f.choices.some(c=>c.value===value))
       throw invalidField(f,"invalid_choice");
     if(f.type==="int32"&&(!Number.isInteger(value)||(value as number)<-2147483648||
@@ -2888,6 +2889,7 @@ class RuntimeService{
         if(!a||a.identityMode!=="generated"||!accountEntity||op.entity!==a.entity||!op.signUpShape||!isRecord(req.body)||
            Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k)))throw new Problem(400,"Invalid account update fields");
         const input={...req.body};
+        for(const name of op.signUpShape.emptyToNull??[])if(input[name]==="")input[name]=null;
         const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password])):undefined;
         if(op.password)delete input[op.password];
         const validated=validateInput(accountEntity,input,op.signUpShape.fields.filter(k=>k!==op.password),false);
