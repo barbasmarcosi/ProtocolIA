@@ -1,0 +1,26 @@
+# iTrust2 next composition — source review and authentication policy
+
+Pinned source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f. Reviewed Requirements.md and UC1–UC14. All statuses below are gaps or partial evidence, never full acceptance. Existing registry/appointment witnesses stay unchanged; original Cucumber scenarios not run here.
+
+| Source | Required capability / remaining gap |
+| --- | --- |
+| UC1 | Administrator-controlled seven roles, active flag, credential confirmation and lifecycle; no public self-signup substitution. |
+| UC2 | Separate account and origin failure streaks, 3/6 thresholds, 60-minute lockout, 3 lockouts in 24 hours leading to administrator release; ten-minute idle expiry and logout. |
+| UC3 | Audit create/read/edit/delete plus authentication and home access; primary/secondary identities, timestamps, patient visibility and source event codes. |
+| UC4 | Role-specific own/patient demographics with exact formats and optional existing parent relationships. |
+| UC5 | Hospital registry has partial witness; administrator scope and source audit/validation remain. |
+| UC6 | Patient request/delete, assigned HCP approve/decline and upcoming list; original witness lacks full lifecycle and source audit. |
+| UC7 | Visit aggregate owned by patient/provider, type-dependent details, read-only patient access. Source cross-links UC21/22 outside the frozen numbered scope; record rather than silently assert coverage. |
+| UC8 | Calendar-age conditional field sets (<3, 3–11, >=12), exact numeric bounds and read/edit restrictions. |
+| UC9 | Registry witness partial; visit prescriptions, positive dose/renewals, dated fields, past/current patient read, registry modification and auditing. |
+| UC10 | ICD catalog and visit diagnoses, source data formats, patient read-only access and audit. |
+| UC11 | Password change with existing-secret verification, confirmation, different password; temporary expiring recovery and notification. |
+| UC12 | Authorized demographic edit, dirty form warning, source validation/audit. |
+| UC13 | Own access log, most recent ten, date-range filter, relative role, invalid range handling. |
+| UC14 | Durable tracked notifications for password change, appointment decisions, account lockout; synthetic destination only. |
+
+Global: NFR1 HIPAA is not established by synthetic tests; NFR2 independent concurrent sessions, NFR3 simultaneous form errors, NFR4 privacy policy link, NFR5 MID privacy (no MID URLs). Constraints C1–C8 tracked separately: Java/Hibernate and AngularJS/Thymeleaf are not equivalent to current Spring JDBC/React output, Maven exists for Spring, source testing/coverage/deployment/connection/CheckStyle gates still unverified. No clinical or legal certification claim.
+
+## Increment: generic bounded attempt policy
+
+The new pure policy binds account/origin thresholds, lock duration, rolling ban window and lockout count. It computes both axes from trusted transaction time and already verified credential result, including unknown-account failures on origin only. Successful admitted authentication resets failure streaks but preserves recent lockout history; blocked requests do not extend penalties. A ban survives the time window until authorized administrative release. Boundary decisions: integer UTC seconds, half-open rolling window (oldest event at exactly 24 hours is excluded), locked requests not counted, valid login resets the origin consecutive streak. These are explicit interpretations to check against original scenarios; no raw names, IPs or secrets passed to reducer. Production still needs durable rows, trusted normalized origin, locking, clock/credential/session/audit/outbox integration, safe external error behavior, privacy and original acceptance. No CI launched on this draft branch.
