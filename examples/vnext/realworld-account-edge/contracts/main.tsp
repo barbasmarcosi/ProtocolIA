@@ -6,9 +6,10 @@ using ProtocolIA.Domain;
 // No invented member-list or arbitrary account-read routes.
 @service(#{title:"RealWorld — account transport candidate"})
 namespace RealWorldAccount {
- @entity @account("email","users.self","Token")
+ @entity @account("email","users.self","Token","generated")
  model Member {
-  @publicIdentity @unique @minLength(1) @maxLength(40) username:string;
+  @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
+  @unique @minLength(1) @maxLength(40) username:string;
   @unique @minLength(3) @maxLength(120) email:string;
   @maxLength(500) bio?:string|null;
   @maxLength(500) image?:string|null;
@@ -17,6 +18,7 @@ namespace RealWorldAccount {
  model UserResponse {user:User;}
  model Registration {@minLength(1) @maxLength(40) username:string; @minLength(3) @maxLength(120) email:string; @password password:string;}
  model Login {email:string;@password password:string;}
+ model Update {username?:string;email?:string;bio?:string|null;image?:string|null;@password password?:string;}
  model ErrorBody {errors:Record<string[]>;}
  @error model Invalid {@statusCode _:422; @body error:ErrorBody;}
  @error model Conflict {@statusCode _:409; @body error:ErrorBody;}
@@ -27,6 +29,8 @@ namespace RealWorldAccount {
  op login(@body input:{user:Login}):UserResponse|Unauthorized|Invalid;
  @route("/api/user") @get @behavior("currentAccount","Member") @responseEnvelope("user") @issueToken("token") @capability("users.self")
  op currentUser():UserResponse|Unauthorized|Invalid;
+ @route("/api/user") @put @behavior("updateAccount","Member") @requestEnvelope("user") @responseEnvelope("user") @issueToken("token") @capability("users.self")
+ op updateUser(@body input:{user:Update}):UserResponse|Unauthorized|Conflict|Invalid;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 }

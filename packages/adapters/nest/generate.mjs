@@ -1,5 +1,5 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
-import {selfOnlyAccount,accountSignUpShape} from "../account-profile.mjs";
+import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -194,9 +194,9 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
@@ -204,6 +204,7 @@ export function generate(ir,spec,out){
   for(const e of ir.entities){
     const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     const selfOnly=selfOnlyAccount(ir,e);
+    for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,spec);
     for(const kind of ["create","get","listPage"])
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
       if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
@@ -258,7 +259,7 @@ export function generate(ir,spec,out){
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
       // S25: relating and unrelating use the junction's write grant.
       // S27: importing creates rows (the write grant); exporting reads them.
-      const cap=kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":kind==="currentAccount"?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
+      const cap=kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"?"public":["currentAccount","updateAccount"].includes(kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:
         ["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete"].includes(kind)?write:read;
       const ownerPatch=kind==="patchFields"&&e.fields.some(field=>field.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(kind);
@@ -376,7 +377,7 @@ export function generate(ir,spec,out){
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
         kind,capability:op.capability,...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
-        ...(op.password?{password:op.password}:{}),...(op.password&&kind==="create"?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
+        ...(op.password?{password:op.password}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
           columns:x.fields.map(f=>{const [a,b2]=f.path.split(".");const child=ir.entities.find(e=>e.name===x.child);
             if(b2===undefined)return {path:f.path,codec:f.codec,column:"t."+snake(a)};
@@ -638,7 +639,7 @@ export function generate(ir,spec,out){
   // S26: the account entity, its login column and the grants of its sessions.
   const accountEntity=ir.entities.find(e=>e.account);
   const account=accountEntity?{entity:accountEntity.name,login:accountEntity.account.login,table:snake(accountEntity.name),identityColumn:snake(accountEntity.publicIdentity),
-    loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme}:undefined;
+    loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme,...(accountEntity.account.identityMode?{identityMode:accountEntity.account.identityMode}:{})}:undefined;
   if(accountEntity)schema.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
   // S28: job processors (one PostgreSQL function per deferred entity).

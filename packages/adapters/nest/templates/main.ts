@@ -1,7 +1,7 @@
 import {Controller,Get,Post,Inject,Injectable,Module,NestModule,RequestMapping,RequestMethod,Req,Res} from "@nestjs/common";
 import {NestFactory} from "@nestjs/core";
 import {NestExpressApplication} from "@nestjs/platform-express";
-import {createHash,createHmac,pbkdf2,randomBytes,timingSafeEqual} from "node:crypto";
+import {createHash,createHmac,pbkdf2,randomBytes,randomUUID,timingSafeEqual} from "node:crypto";
 import {promisify} from "node:util";
 import {AsyncLocalStorage} from "node:async_hooks";
 import {createRemoteJWKSet,jwtVerify} from "jose";
@@ -87,7 +87,7 @@ type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:s
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;signUpShape?:{fields:string[];required:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -2587,6 +2587,7 @@ class RuntimeService{
         const row=found.rows[0];
         if(!(await verifyPassword(password,row?.hash))||!row)throw new Problem(401,"Invalid credentials");
         const record=await this.row(accountEntity,row.id);
+        if(a.identityMode==="generated")delete record[accountEntity.publicIdentity];
         respond(200,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(row.id)}:{})});return;
       }
       // S26: public sign-up creates the account and its credential together.
@@ -2596,8 +2597,10 @@ class RuntimeService{
         if(!op.signUpShape||Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k))||op.signUpShape.required.some(k=>!Object.hasOwn(req.body,k)))throw new Problem(400,"Invalid registration fields");
         const password=accountPassword(req.body[op.password]);
         const fields={...req.body};delete fields[op.password];
+        if(a.identityMode==="generated")fields[accountEntity.publicIdentity]=randomUUID();
         const record=await this.create(accountEntity,op,fields,"",[...a.capabilities],undefined,undefined,await hashPassword(password));
         const id=String(record[accountEntity.publicIdentity]);
+        if(a.identityMode==="generated")delete record[accountEntity.publicIdentity];
         respond(201,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(id)}:{})});return;
       }
       if(op.capability==="public"){
@@ -2633,11 +2636,35 @@ class RuntimeService{
         res.status(200).json(this.readResponse(op,data));return;
       }
       const session=await this.login(req);
-      if(op.kind==='currentAccount'){
+      if(['currentAccount','updateAccount'].includes(op.kind)){
         if(!session.localAccount)throw new Problem(401,'Account token required');
         if(Object.keys(req.query??{}).length)throw new Problem(400,'Unexpected query');
       }
       if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
+      if(op.kind==="updateAccount"){
+        if(!a||a.identityMode!=="generated"||!accountEntity||op.entity!==a.entity||!op.signUpShape||!isRecord(req.body)||
+           Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k)))throw new Problem(400,"Invalid account update fields");
+        const input={...req.body};
+        const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password])):undefined;
+        if(op.password)delete input[op.password];
+        const validated=validateInput(accountEntity,input,op.signUpShape.fields.filter(k=>k!==op.password),false);
+        const cols=Object.keys(validated).map(k=>accountEntity.fields.find(f=>f.name===k)!);
+        const client=await this.sqlPool().connect();
+        try{
+          await client.query("BEGIN");
+          const locked=await client.query("SELECT 1 FROM "+a.table+" WHERE "+a.identityColumn+"=$1 FOR UPDATE",[session.username]);
+          if(locked.rowCount!==1)throw new Problem(401,"Invalid account token");
+          if(cols.length)await client.query("UPDATE "+a.table+" SET "+cols.map((f,i)=>f.column+"=$"+(i+2)).join(",")+" WHERE "+a.identityColumn+"=$1",[session.username,...cols.map(f=>validated[f.name])]);
+          if(hash){
+            const changed=await client.query("UPDATE protocolia_account_credential SET password_hash=$2 WHERE account_id=$1",[session.username,hash]);
+            if(changed.rowCount!==1)throw new Problem(401,"Invalid account token");
+          }
+          const found=await client.query(this.select(accountEntity)+" WHERE "+a.identityColumn+"=$1",[session.username]);
+          await client.query("COMMIT");
+          const record=found.rows[0];delete record[accountEntity.publicIdentity];
+          respond(200,{...record,[op.issueToken!]:signAccountToken(session.username)});return;
+        }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+      }
       if(op.reset){
         if(op.reset.requiredWrites.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient reset authority");
         if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
@@ -2810,7 +2837,11 @@ class RuntimeService{
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
       let payload=this.readResponse(op,data);
-      if(op.kind==="currentAccount"&&op.issueToken&&isRecord(payload))payload={...payload,[op.issueToken]:signAccountToken(session.username)};
+      if(op.kind==="currentAccount"&&op.issueToken&&isRecord(payload)){
+        payload={...payload,[op.issueToken]:signAccountToken(session.username)};
+        if(spec.account?.identityMode==="generated")delete (payload as Record<string,unknown>)[entity.publicIdentity];
+        res.setHeader("Cache-Control","no-store");
+      }
       res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(op.responseEnvelope?{[op.responseEnvelope]:payload}:payload);
       },session.username);
     }catch(error){

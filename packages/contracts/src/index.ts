@@ -227,8 +227,8 @@ function readCapability(context: DecoratorContext, target: ModelProperty, capabi
 function assignedReviewer(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.assignedReviewer).set(target,{enabled:true});
 }
-function account(context: DecoratorContext, target: Model, login: string, capabilities: string, scheme?: string): void {
-  context.program.stateMap($lib.stateKeys.account).set(target,{login,capabilities,...(scheme!==undefined?{scheme}:{})});
+function account(context: DecoratorContext, target: Model, login: string, capabilities: string, scheme?: string, identityMode?: string): void {
+  context.program.stateMap($lib.stateKeys.account).set(target,{login,capabilities,...(scheme!==undefined?{scheme}:{}),...(identityMode!==undefined?{identityMode}:{})});
 }
 function password(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.password).set(target,{enabled:true});

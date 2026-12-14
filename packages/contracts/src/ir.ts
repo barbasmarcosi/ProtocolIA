@@ -51,7 +51,7 @@ export interface IrField {
 }
 export interface IrEntity {
   /** S26: local account: login field, capabilities granted to its sessions, token scheme. */
-  account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token"};
+  account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};
   /** S28: persisted job requests for a reset, processed asynchronously. */
   deferred?: {operation:string;key:string;state:string;attempts:string;outcome:string;maxAttempts:number};
   name: string;
@@ -95,7 +95,7 @@ export interface IrOperation {
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "currentAccount" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "currentAccount" | "updateAccount" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};
