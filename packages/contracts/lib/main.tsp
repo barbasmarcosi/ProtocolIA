@@ -16,6 +16,9 @@ namespace ProtocolIA.Domain {
   // S26: a write-only secret of an account's registration or login body. It is
   // never stored in the entity: the runtime keeps only a salted PBKDF2 hash.
   extern dec password(target: ModelProperty);
+  // Public projection by a unique account alias, with membership of a declared
+  // directional relationship relative to the verified local account.
+  extern dec accountProjection(target: Operation, relation: valueof string, lookup: valueof string, fields: valueof string, membership: valueof string, envelope: valueof string);
   // S26: the operation's response carries a newly issued account token in `field`.
   extern dec issueToken(target: Operation, field: valueof string);
   // S25: after the operation, answer with the named GET of the same key

@@ -23,6 +23,7 @@ export const $lib = createTypeSpecLibrary({
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
     account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
+    accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
     respondWith: {description:"Answer with a named GET of the same key (S25)"},
     deferred: {description:"Persisted asynchronous job entity (S28)"},
@@ -229,6 +230,9 @@ function assignedReviewer(context: DecoratorContext, target: ModelProperty): voi
 }
 function account(context: DecoratorContext, target: Model, login: string, capabilities: string, scheme?: string, identityMode?: string): void {
   context.program.stateMap($lib.stateKeys.account).set(target,{login,capabilities,...(scheme!==undefined?{scheme}:{}),...(identityMode!==undefined?{identityMode}:{})});
+}
+function accountProjection(context: DecoratorContext,target: Operation,relation:string,lookup:string,fields:string,membership:string,envelope:string):void {
+  context.program.stateMap($lib.stateKeys.accountProjection).set(target,{relation,lookup,fields,membership,envelope});
 }
 function password(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.password).set(target,{enabled:true});
@@ -521,6 +525,7 @@ export const $decorators = {
     readCollection,
     account,
     password,
+    accountProjection,
     issueToken,
     respondWith,
     deferred,

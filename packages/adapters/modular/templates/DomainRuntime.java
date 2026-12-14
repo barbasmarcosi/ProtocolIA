@@ -404,6 +404,7 @@ public class DomainRuntime {
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
+    if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
     Manifest.Op authorized = matched;
     if(Set.of("currentAccount","updateAccount").contains(authorized.kind())&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -973,6 +974,31 @@ public class DomainRuntime {
       throw error;
     }
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(shape,withToken(shape,row(entity,subject),subject)));
+  }
+
+  private ResponseEntity<Object> accountProjection(Manifest.Op op,String key,Map<String,Object> body,Map<String,String> query,Authentication user,HttpServletRequest request){
+    var p=Manifest.ACCOUNT_PROJECTIONS.get(op.name());
+    boolean read=op.kind().equals("accountProfile");
+    String subject=request.getAttribute("protocolia.verifiedLocalAccount") instanceof String id?id:null;
+    if((request.getHeader("Authorization")!=null||!read)&&(subject==null||user==null||!subject.equals(user.getName())))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(!read&&user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!query.isEmpty()||body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected input");
+    if(key==null||key.isEmpty()||key.codePointCount(0,key.length())>255||key.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    var args=new MapSqlParameterSource("key",key).addValue("subject",subject,java.sql.Types.VARCHAR);
+    String column=p.lookupColumn();
+    if(!read){
+      var found=jdbc.queryForList("SELECT "+p.keyColumn()+" AS id FROM "+p.accountTable()+" WHERE "+p.lookupColumn()+"=:key FOR KEY SHARE",args);
+      if(found.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      args.addValue("key",found.get(0).get("id"));column=p.keyColumn();
+      try{
+        if(op.kind().equals("accountRelate"))jdbc.update("INSERT INTO "+p.table()+"(source_id,target_id) VALUES (:subject,:key) ON CONFLICT(source_id,target_id) DO NOTHING",args);
+        else if(op.kind().equals("accountUnrelate"))jdbc.update("DELETE FROM "+p.table()+" WHERE source_id=:subject AND target_id=:key",args);
+        else throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      }catch(DataIntegrityViolationException error){if(constraintSqlState(error,"23503"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);throw error;}
+    }
+    var rows=jdbc.queryForList("SELECT "+p.select()+",EXISTS(SELECT 1 FROM "+p.table()+" r WHERE r.source_id=:subject AND r.target_id=a."+p.keyColumn()+") AS \""+p.membership()+"\" FROM "+p.accountTable()+" a WHERE a."+column+"=:key",args);
+    if(rows.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(Map.of(p.envelope(),rows.get(0)));
   }
 
   private Map<String,Object> projectRead(Manifest.ReadResponse mapping,Object value){

@@ -2,7 +2,7 @@
 // a directory of private e-mail addresses or require a public CRUD surface.
 export function selfOnlyAccount(ir,entity){
  if(!entity.account)return false;
- const ops=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+ const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","accountProfile","accountRelate","accountUnrelate"].includes(o.behavior.kind));
  if(ops.some(o=>["get","listPage"].includes(o.behavior.kind))){if(entity.account.identityMode)throw Error("Generated account identity requires self-only profile");return false;}
  const kinds=["create","login","currentAccount",...(ops.some(o=>o.behavior.kind==="updateAccount")?["updateAccount"]:[])];
  if(ops.length!==kinds.length||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||
