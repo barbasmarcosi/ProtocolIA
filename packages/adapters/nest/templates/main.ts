@@ -1756,8 +1756,9 @@ class RuntimeService{
       const spec=t.fields[i],field=e.fields.find(f=>f.name===spec.name),raw=values[i];
       if(!field)return null;
       if(spec.codec==="hhmm"||spec.codec==="hhmmInclusiveEnd"){
-        if(!/^[0-9]{4}$/.test(raw))return null;
-        const h=Number(raw.slice(0,2)),m=Number(raw.slice(2));
+        // Numeric HHMM source records may omit leading zeroes; output stays four digits.
+        if(!/^[0-9]{1,4}$/.test(raw))return null;
+        const digits=Number(raw),h=Math.floor(digits/100),m=digits%100;
         if(h>23||m>59)return null;
         record[spec.name]=h*60+m+(spec.codec==="hhmmInclusiveEnd"?1:0);
       }else if(field.type==="int32"){
