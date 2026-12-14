@@ -1697,8 +1697,10 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     boolean create=op.kind().equals("create");
     if(!create&&!op.kind().equals("patchFields"))throw new IllegalStateException("Invalid projected operation");
-    var names=create?e.fields().stream().filter(f->!serverTimestamp(e,f)).map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
-    var tagPlan=create?Manifest.RESOURCE_TAGS.get(e.name()):null;
+    var declaredTags=Manifest.RESOURCE_TAGS.get(e.name());
+    var tagPlan=create||declaredTags!=null&&edits.contains(declaredTags.name())?declaredTags:null;
+    var names=create?e.fields().stream().filter(f->!serverTimestamp(e,f)).map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits.stream().filter(n->tagPlan==null||!n.equals(tagPlan.name())).toList();
+    boolean hasTags=tagPlan!=null&&body!=null&&body.containsKey(tagPlan.name());
     var tags=new ArrayList<String>();
     if(tagPlan!=null&&body!=null&&body.containsKey(tagPlan.name())){
       Object raw=body.get(tagPlan.name());
@@ -1708,7 +1710,7 @@ public class DomainRuntime {
       body=new LinkedHashMap<>(body);body.remove(tagPlan.name());
     }
     validate(e,body,false,Set.copyOf(names));
-    if(!create&&body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"At least one editable field is required");
+    if(!create&&body.isEmpty()&&!hasTags)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"At least one editable field is required");
     String id;
     try{
       if(create){
@@ -1728,15 +1730,27 @@ public class DomainRuntime {
       }else{
         if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var params=new MapSqlParameterSource().addValue("key",key).addValue("owner",subject);
+        var locked=jdbc.queryForList("SELECT "+e.identityColumn()+" FROM "+e.table()+" WHERE "+a.column()+"=:key AND "+e.ownerColumn()+"=:owner FOR UPDATE",params,String.class);
+        if(locked.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        id=locked.get(0);params.addValue("id",id);
+        boolean tagsChanged=false;
+        if(hasTags){
+          var before=jdbc.queryForList("SELECT tag FROM "+tagPlan.link()+" WHERE resource_id=:id ORDER BY position",Map.of("id",id),String.class);
+          tagsChanged=!before.equals(tags);
+          if(tagsChanged){
+            for(String tag:new java.util.TreeSet<>(tags))jdbc.update("INSERT INTO "+tagPlan.catalog()+" (tag) VALUES (:tag) ON CONFLICT (tag) DO NOTHING",Map.of("tag",tag));
+            jdbc.update("DELETE FROM "+tagPlan.link()+" WHERE resource_id=:id",Map.of("id",id));
+            for(int pos=0;pos<tags.size();pos++)jdbc.update("INSERT INTO "+tagPlan.link()+" (resource_id,tag,position) VALUES (:id,:tag,:pos)",Map.of("id",id,"tag",tags.get(pos),"pos",pos));
+          }
+        }
         var assignments=new ArrayList<String>();
         for(String n:names)if(body.containsKey(n)){
           var f=e.fields().stream().filter(x->x.name().equals(n)).findFirst().orElseThrow();
           String p="v"+assignments.size();assignments.add(f.column()+"=:"+p);params.addValue(p,body.get(n));
         }
         if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceSlug(body.get(a.source())));}
-        var ids=jdbc.queryForList("UPDATE "+e.table()+" SET "+String.join(",",assignments)+" WHERE "+a.column()+"=:key AND "+e.ownerColumn()+"=:owner RETURNING "+e.identityColumn(),params,String.class);
-        if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        id=ids.get(0);
+        if(tagsChanged)assignments.add("pia_tag_revision=pia_tag_revision+1");
+        if(!assignments.isEmpty()&&jdbc.update("UPDATE "+e.table()+" SET "+String.join(",",assignments)+" WHERE "+e.identityColumn()+"=:id AND "+e.ownerColumn()+"=:owner",params)!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       }
     }catch(DataIntegrityViolationException ex){
       if(constraintSqlState(ex,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Alias already exists",ex);

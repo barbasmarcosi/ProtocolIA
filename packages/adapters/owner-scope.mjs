@@ -79,8 +79,10 @@ function resourceAliasPlan(entity,operations,localAccount){
   const clocks=entity.fields.filter(f=>f.serverTimestamp!==undefined);
   const validClock=f=>f.type==="utcDateTime"&&f.required&&!f.nullable&&!f.unique&&[true,"update"].includes(f.serverTimestamp)&&Object.keys(f).every(k=>["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"].includes(k));
   if(clocks.length&&(clocks.length!==2||clocks.filter(f=>f.serverTimestamp===true).length!==1||clocks.filter(f=>f.serverTimestamp==="update").length!==1||clocks.some(f=>!validClock(f))||!patches[0].respondWith||!operations.find(o=>o.behavior.kind==="create")?.respondWith||operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>clocks.some(f=>!o.responseMapping.fields.includes(f.name)))))throw Error("Invalid resource clock lifecycle "+entity.name);
-  const edit=patches[0].editFields;
+  const edit=patches[0].editFields,tagEdits=!!entity.resourceTags&&Array.isArray(edit)&&edit.includes(entity.resourceTags.name);
+  if(tagEdits&&(!clocks.length||entity.fields.some(f=>snake(f.name)==="pia_tag_revision")||edit.filter(n=>n!==entity.resourceTags.name).length<2))throw Error("Invalid tag edit clock or reserved column "+entity.name);
   if(edit!==undefined&&(!Array.isArray(edit)||edit.length<2||edit.length>8||new Set(edit).size!==edit.length||!edit.includes(a.source)||!patches[0].respondWith||edit.some(n=>{
+    if(tagEdits&&n===entity.resourceTags.name)return false;
     const f=entity.fields.find(x=>x.name===n);return !ident(n)||!plain(f)||f.unique||n===entity.publicIdentity||n===a.field||!Number.isInteger(f.minLength)||f.minLength<1||!Number.isInteger(f.maxLength)||f.maxLength<f.minLength;
   })))throw Error("Invalid resource edit fields "+entity.name);
   for(const o of operations.filter(o=>o.respondWith!==undefined||o.editFields!==undefined||o.requestEnvelope!==undefined)){
@@ -94,7 +96,7 @@ function resourceAliasPlan(entity,operations,localAccount){
     const t=entity.resourceTags;
     if(!t||Object.keys(t).sort().join(",")!=="maxLength,maximum,name"||!ident(t.name)||["constructor","prototype"].includes(t.name)||entity.fields.some(f=>f.name===t.name)||!Number.isInteger(t.maximum)||t.maximum<1||t.maximum>50||!Number.isInteger(t.maxLength)||t.maxLength<1||t.maxLength>128||!operations.find(o=>o.behavior.kind==="create")?.respondWith||!patches[0].respondWith||operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>o.responseMapping.related?.name===t.name||o.responseMapping.fields.includes(t.name)||o.responseMapping.collection||o.responseMapping.through||o.responseMapping.countRelation||o.responseMapping.principalMembership))throw Error("Invalid resource tags "+entity.name);
   }
-  return {field:a.field,column:snake(a.field),source:a.source};
+  return {field:a.field,column:snake(a.field),source:a.source,...(tagEdits?{tagEdits:true}:{})};
 }
 // Both generators emit the same DB invariant as their ASCII slug normalizer.
 // C collation and translate make the result independent of database locale.
@@ -103,7 +105,7 @@ export function resourceAliasConstraints(plan){
   const col=snake(plan.field),source=snake(plan.source);
   if(!ident(col)||!ident(source))throw Error("Invalid resource alias SQL identifiers");
   if(plan.reserved!==undefined&&!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(plan.reserved))throw Error("Invalid reserved alias");
-  return ["  CHECK ("+col+" = translate(btrim(regexp_replace("+source+" COLLATE \"C\", '[^A-Za-z0-9]+', '-', 'g'), '-'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))",...(plan.reserved?["  CHECK ("+col+" <> '"+plan.reserved+"')"]:[])];
+  return ["  CHECK ("+col+" = translate(btrim(regexp_replace("+source+" COLLATE \"C\", '[^A-Za-z0-9]+', '-', 'g'), '-'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))",...(plan.reserved?["  CHECK ("+col+" <> '"+plan.reserved+"')"]:[]),...(plan.tagEdits?["  pia_tag_revision BIGINT NOT NULL DEFAULT 0 CHECK (pia_tag_revision >= 0)"]:[])];
 }
 // Per-resource-type tag vocabulary and ordered many-to-many relation.
 export function resourceTagPlans(ir){

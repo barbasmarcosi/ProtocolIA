@@ -53,7 +53,7 @@ namespace LocalAccountRelatedRead {
   @ownerIdentity("writes") @reference("Member","restrict") @minLength(1) @maxLength(128) authorKey:string;
  }
  model CatalogEntryInput {@minLength(1) @maxLength(80) title:string; @minLength(1) @maxLength(400) description:string; @maxItems(10) tagList?:string[];}
- model TitleInput {@minLength(1) @maxLength(80) title?:string; @minLength(1) @maxLength(400) description?:string;}
+ model TitleInput {@minLength(1) @maxLength(80) title?:string; @minLength(1) @maxLength(400) description?:string; @maxItems(10) tagList?:string[];}
  model NoteInput {@minLength(1) @maxLength(500) body:string;}
  model Note {id:int32;body:string;createdAt:utcDateTime;updatedAt:utcDateTime;author:Profile;}
  model NoteResponse {note:Note;}
@@ -71,7 +71,7 @@ namespace LocalAccountRelatedRead {
  op createCatalogEntry(@body input:{entry:CatalogEntryInput}):{@statusCode _:201;@body result:EntryResponse;}|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write")
  op deleteCatalogEntry(@path slug:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
- @route("/api/catalog/{slug}") @put @behavior("patchFields","CatalogEntry","title","title") @editFields("title,description") @requestEnvelope("entry") @respondWith("getCatalogEntry") @capability("catalog.title.write")
+ @route("/api/catalog/{slug}") @put @behavior("patchFields","CatalogEntry","title","title") @editFields("title,description,tagList") @requestEnvelope("entry") @respondWith("getCatalogEntry") @capability("catalog.title.write")
  op updateCatalogTitle(@path slug:string,@body input:{entry:TitleInput}):EntryResponse|Missing|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}/notes") @post @behavior("resourceChildCreate","CatalogEntry") @requestEnvelope("note") @capability("catalog.note.write")
  op createNote(@path slug:string,@body input:{note:NoteInput}):{@statusCode _:201;@body result:NoteResponse;}|Missing|GeneralInvalid|Unauthorized|Forbidden;
