@@ -1628,7 +1628,16 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     boolean create=op.kind().equals("create");
     if(!create&&!op.kind().equals("patchFields"))throw new IllegalStateException("Invalid projected operation");
-    var names=create?e.fields().stream().map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
+    var names=create?e.fields().stream().filter(f->!serverTimestamp(e,f)).map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
+    var tagPlan=create?Manifest.RESOURCE_TAGS.get(e.name()):null;
+    var tags=new ArrayList<String>();
+    if(tagPlan!=null&&body!=null&&body.containsKey(tagPlan.name())){
+      Object raw=body.get(tagPlan.name());
+      if(!(raw instanceof List<?> list)||list.size()>tagPlan.maximum())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid resource tags");
+      var seen=new java.util.HashSet<String>();
+      for(Object v:list){if(!(v instanceof String t)||!Pattern.compile("[^ \\t\\r\\n\\f\\x0B]").matcher(t).find()||t.codePointCount(0,t.length())>tagPlan.maxLength()||t.indexOf(0)>=0||!seen.add(t))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid resource tags");tags.add(t);}
+      body=new LinkedHashMap<>(body);body.remove(tagPlan.name());
+    }
     validate(e,body,false,Set.copyOf(names));
     if(!create&&body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"At least one editable field is required");
     String id;
@@ -1641,8 +1650,12 @@ public class DomainRuntime {
         validate(e,enriched,true,e.fields().stream().map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet()));
         var params=new MapSqlParameterSource();
         var cols=new ArrayList<String>();var binds=new ArrayList<String>();
-        for(var f:e.fields()){String p="v"+cols.size();cols.add(f.column());binds.add(":"+p);params.addValue(p,enriched.get(f.name()));}
+        for(var f:e.fields())if(!serverTimestamp(e,f)){String p="v"+cols.size();cols.add(f.column());binds.add(":"+p);params.addValue(p,enriched.get(f.name()));}
         id=jdbc.queryForObject("INSERT INTO "+e.table()+" ("+String.join(",",cols)+") VALUES ("+String.join(",",binds)+") RETURNING "+e.identityColumn(),params,String.class);
+        if(tagPlan!=null){
+          for(String tag:new java.util.TreeSet<>(tags))jdbc.update("INSERT INTO "+tagPlan.catalog()+" (tag) VALUES (:tag) ON CONFLICT (tag) DO NOTHING",Map.of("tag",tag));
+          for(int pos=0;pos<tags.size();pos++)jdbc.update("INSERT INTO "+tagPlan.link()+" (resource_id,tag,position) VALUES (:id,:tag,:pos)",Map.of("id",id,"tag",tags.get(pos),"pos",pos));
+        }
       }else{
         if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var params=new MapSqlParameterSource().addValue("key",key).addValue("owner",subject);

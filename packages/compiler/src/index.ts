@@ -475,6 +475,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
       ...(metadata(p,"resourceAlias",m)?{resourceAlias:{field:String(metadata(p,"resourceAlias",m)!.field),source:String(metadata(p,"resourceAlias",m)!.source)}}:{}),
+      ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(versionedMeta?{versioned:true as const}:{}),
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
       ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
@@ -2895,6 +2896,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   for(const entity of entities){
     const generated=entity.fields.filter(f=>f.serverTimestamp!==undefined);
     if(!generated.length)continue;
+    // Stable owned resources are checked after response/DTO binding by compileOwnerScopes.
+    if(entity.resourceAlias)continue;
     const model=models.find(m=>m.name===entity.name)!;
     const own=operations.filter(o=>o.entity===entity.name);
     const create=own.filter(o=>o.behavior.kind==="create");
@@ -3332,12 +3335,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const dto=create?.requestEnvelope&&outer?.kind==="Model"?outer.properties.get(create.requestEnvelope)?.type:outer;
     const keys=dto?.kind==="Model"?dto.properties:undefined;
     const sourceProp=keys?.get(e.resourceAlias!.source),sourceField=e.fields.find(f=>f.name===e.resourceAlias!.source),input=sourceProp?field(p,sourceProp):undefined;
-    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||(create?.requestEnvelope&&!create.respondWith))
+    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||e.fields.some(f=>f.serverTimestamp!==undefined&&keys.has(f.name))||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||(create?.requestEnvelope&&!create.respondWith))
       reject("invalid-resource-alias-dto",e.name+" create must omit the generated identity and alias and include its source",source??models[0]);
+  }
+  for(const e of entities.filter(e=>e.resourceTags)){
+    const t=e.resourceTags!,create=operations.find(o=>o.entity===e.name&&o.behavior.kind==="create"),source=create&&sourceOperations.get(create.name);
+    const outer=source&&getHttpOperation(p,source)[0].parameters.body?.type;
+    const dto=create?.requestEnvelope&&outer?.kind==="Model"?outer.properties.get(create.requestEnvelope)?.type:outer;
+    const prop=dto?.kind==="Model"?dto.properties.get(t.name):undefined,item=prop?.type.kind==="Model"?prop.type.indexer?.value:undefined;
+    if(!e.resourceAlias||!prop?.optional||getMaxItems(p,prop)!==t.maximum||item?.kind!=="Scalar"||item.name!=="string")reject("invalid-resource-tags",e.name+" requires an optional bounded string array on its projected create DTO",source??models[0]);
   }
   for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
     reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH or PUT",sourceOperations.get(o.name)??models[0]);
-  if(entities.some(e=>e.resourceAlias||e.fields.some(f=>f.ownerManaged&&f.reference))){
+  if(entities.some(e=>e.resourceAlias||e.resourceTags||e.fields.some(f=>f.ownerManaged&&f.reference))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}
   }

@@ -71,6 +71,8 @@ export interface IrEntity {
   referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
   /** S26c: server-generated stable UUID and a mutable, source-derived route alias. */
   resourceAlias?: {field:string;source:string};
+  /** Optional ordered set of text labels accepted at resource creation. */
+  resourceTags?: {name:string;maximum:number;maxLength:number};
   publicIdentity: string;
   fields: IrField[];
   view?: string;

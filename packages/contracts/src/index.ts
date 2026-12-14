@@ -8,6 +8,7 @@ export const $lib = createTypeSpecLibrary({
     entity: {description:"ProtocolIA entity contract metadata"},
     publicIdentity: {description:"ProtocolIA publicIdentity contract metadata"},
     resourceAlias: {description:"Server-generated UUID and mutable public slug derived from a declared source"},
+    resourceTags: {description:"Ordered unique text labels with normalized resource association"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
     patchTogether: {description:"Atomic 2–4-field business-key update on a declared uniqueTogether entity"},
@@ -108,6 +109,9 @@ function resourceAlias(context: DecoratorContext,target: Model,field:string,sour
   context.program.stateMap($lib.stateKeys.resourceAlias).set(target,{field,source});
 }
 
+function resourceTags(context:DecoratorContext,target:Model,name:string,maximum:number,maxLength:number):void {
+  context.program.stateMap($lib.stateKeys.resourceTags).set(target,{name,maximum,maxLength});
+}
 function unique(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.unique).set(target, {});
 }
@@ -468,6 +472,7 @@ export const $decorators = {
     entity,
     publicIdentity,
     resourceAlias,
+    resourceTags,
     assignedReviewer,
     ownerIdentity,
     readCapability,
