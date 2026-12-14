@@ -61,7 +61,7 @@ export function assertPublicReadProfile(ir,api){
      segments.slice(2).some(v=>!pathSegment.test(v)&&!placeholder.test(v))||
      segments.filter(v=>placeholder.test(v)).length!==(op.behavior.kind==='get'?1:0)||
      (op.behavior.kind==='get'&&segments.at(-1)!=='{'+(e.resourceAlias?.field??e.publicIdentity)+'}'))fail('route');
-  if(ir.operations.some(x=>x!==op&&x.method==='GET'&&overlap(op.path,x.path)))fail('overlapping route');
+  if(ir.operations.some(x=>x!==op&&x.method==='GET'&&overlap(op.path,x.path)&&!(op.behavior.kind==='get'&&graph.plans.get(x.name)?.feed?.entity===e.name)))fail('overlapping route');
   if(api){
    const ep=api.paths?.[op.path]?.get;
    if(!ep||ep.requestBody)fail('HTTP binding');
