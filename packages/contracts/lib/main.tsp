@@ -79,6 +79,8 @@ namespace ProtocolIA.Domain {
   // Presentation metadata only: never changes business validation or authorization.
   extern dec uiLabel(target: ModelProperty, label: valueof string);
   extern dec uiHelp(target: ModelProperty, help: valueof string);
+  // clockMinute and clockInclusiveEnd display a bounded int32 as a time of day;
+  // the latter displays the previous minute while preserving the exclusive wire bound.
   extern dec uiControl(target: ModelProperty, control: valueof string);
   extern dec uiSection(target: ModelProperty, section: valueof string);
   extern dec uiPlaceholder(target: ModelProperty, placeholder: valueof string);

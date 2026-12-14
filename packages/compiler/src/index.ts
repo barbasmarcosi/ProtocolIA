@@ -93,7 +93,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     }}:{}),
     ...(metadata(p,"uiLabel",prop) ? {uiLabel:String(metadata(p,"uiLabel",prop)?.label)} : {}),
     ...(metadata(p,"uiHelp",prop) ? {uiHelp:String(metadata(p,"uiHelp",prop)?.help)} : {}),
-    ...(metadata(p,"uiControl",prop) ? {uiControl:String(metadata(p,"uiControl",prop)?.control) as "month"|"textarea"} : {}),
+    ...(metadata(p,"uiControl",prop) ? {uiControl:String(metadata(p,"uiControl",prop)?.control) as "month"|"textarea"|"clockMinute"|"clockInclusiveEnd"} : {}),
     ...(metadata(p,"uiSection",prop) ? {uiSection:String(metadata(p,"uiSection",prop)?.section)} : {}),
     ...(metadata(p,"uiPlaceholder",prop) ? {uiPlaceholder:String(metadata(p,"uiPlaceholder",prop)?.placeholder)} : {}),
     ...(metadata(p,"fixedInitial",prop) ? {initial:String(metadata(p,"fixedInitial",prop)?.value),fixedInitial:true} :
@@ -212,13 +212,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
           " placeholder requires a short, plain example on a simple editable field",prop);
       if(value.uiControl!==undefined&&!((value.uiControl==="month"&&
          value.type==="string"&&value.minLength===7&&value.maxLength===7)||
+        ((value.uiControl==="clockMinute"||value.uiControl==="clockInclusiveEnd")&&value.type==="int32"&&
+         Number.isInteger(value.min)&&Number.isInteger(value.max)&&value.min!>=(value.uiControl==="clockInclusiveEnd"?1:0)&&
+         value.max!<=(value.uiControl==="clockInclusiveEnd"?1440:1439)&&value.min!<=value.max!&&
+         value.reference===undefined&&value.initial===undefined&&value.computedSum===undefined&&
+         !metadata(p,"publicIdentity",prop)&&
+         (value.uiControl!=="clockInclusiveEnd"||!!value.greaterThanField))||
         (value.uiControl==="textarea"&&value.type==="string"&&
          value.maxLength!==undefined&&value.maxLength>=1&&value.maxLength<=2000&&
          value.reference===undefined&&value.choices===undefined&&value.pattern===undefined&&
          value.initial===undefined&&value.computedSum===undefined&&
          !metadata(p,"publicIdentity",prop))))
         reject("invalid-ui-control",m.name+"."+prop.name+
-          " uiControl requires a bounded YYYY-MM input or a <=2000 character plain textarea",prop);
+          " uiControl requires a bounded YYYY-MM input, <=2000 character plain textarea, or bounded minute-of-day integer",prop);
       if (value.initial !== undefined &&
           (value.type !== "string" || !value.required || value.nullable ||
            value.unique || value.reference || !/^[a-z][a-z0-9_-]{0,63}$/.test(value.initial) ||

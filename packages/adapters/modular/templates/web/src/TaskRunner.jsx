@@ -86,10 +86,11 @@ function isRecordList(value){
   return Array.isArray(value)&&value.every(row=>row&&typeof row==="object"&&!Array.isArray(row));
 }
 
-export function ResultView({value,caption,label,format,depth=0}){
+export function ResultView({value,caption,label,format,depth=0,path=""}){
+  const childPath=key=>path?path+"."+key:key;
   const Heading=depth===0?"h3":"h4";
   if(value===null||value===undefined||typeof value!=="object")
-    return <p className="task-result-scalar">{format(value)}</p>;
+    return <p className="task-result-scalar">{format(value,path)}</p>;
   if(isRecordList(value)){
     const columns=[...new Set(value.flatMap(row=>Object.keys(row)))];
     return <section className="task-result-section">
@@ -98,7 +99,7 @@ export function ResultView({value,caption,label,format,depth=0}){
         <div className="scroll" tabIndex={0} role="region" aria-label={caption||"Resultado"}>
           <table><thead><tr>{columns.map(c=><th key={c} scope="col">{label(c)}</th>)}</tr></thead>
             <tbody>{value.map((row,i)=><tr key={i}>{columns.map(c=><td key={c}>
-              {row[c]!==null&&typeof row[c]==="object"?<ResultView value={row[c]} label={label} format={format} depth={depth+2}/>:format(row[c])}
+              {row[c]!==null&&typeof row[c]==="object"?<ResultView value={row[c]} label={label} format={format} depth={depth+2} path={childPath(c)}/>:format(row[c],childPath(c))}
             </td>)}</tr>)}</tbody></table>
         </div>}
     </section>;
@@ -106,19 +107,19 @@ export function ResultView({value,caption,label,format,depth=0}){
   if(Array.isArray(value))
     return <section className="task-result-section">
       {caption&&<Heading>{caption}</Heading>}
-      <ul>{value.map((item,i)=><li key={i}>{format(item)}</li>)}</ul>
+      <ul>{value.map((item,i)=><li key={i}>{format(item,path)}</li>)}</ul>
     </section>;
   const entries=Object.entries(value);
   // A single wrapping object ({"schedule":{...}}) is presented as its content.
   if(entries.length===1&&entries[0][1]&&typeof entries[0][1]==="object"&&!Array.isArray(entries[0][1]))
-    return <ResultView value={entries[0][1]} caption={caption??label(entries[0][0])} label={label} format={format} depth={depth}/>;
+    return <ResultView value={entries[0][1]} caption={caption??label(entries[0][0])} label={label} format={format} depth={depth} path={childPath(entries[0][0])}/>;
   const scalars=entries.filter(([,v])=>v===null||typeof v!=="object");
   const nested=entries.filter(([,v])=>v!==null&&typeof v==="object");
   return <section className="task-result-section">
     {caption&&<Heading>{caption}</Heading>}
     {scalars.length>0&&<dl className="task-result-fields">{scalars.map(([k,v])=><div key={k}>
-      <dt>{label(k)}</dt><dd>{format(v)}</dd></div>)}</dl>}
-    {nested.map(([k,v])=><ResultView key={k} value={v} caption={label(k)} label={label} format={format} depth={depth+1}/>)}
+      <dt>{label(k)}</dt><dd>{format(v,childPath(k))}</dd></div>)}</dl>}
+    {nested.map(([k,v])=><ResultView key={k} value={v} caption={label(k)} label={label} format={format} depth={depth+1} path={childPath(k)}/>)}
   </section>;
 }
 
