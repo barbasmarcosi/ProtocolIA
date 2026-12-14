@@ -333,3 +333,14 @@ test('ranked history and text composition retains exact scoped runtime witnesses
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+
+ test('ranked collection composition retains prior witnesses and executes the new two-target probe',()=>{
+ const paths=["examples/vnext/tpcc-order-composed/contracts/main.tsp","examples/vnext/tpcc-order-composed/tspconfig.yaml","experiments/five-system-holdout/test_tpcc_new_order_oracle.py","experiments/five-system-holdout/tpcc_new_order_oracle.py","packages/adapters/jhipster/src/index.ts","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/ranked-collection-command.d.mts","packages/adapters/ranked-collection-command.mjs","packages/adapters/ranked-collection-plan.mjs","packages/adapters/ranked-command-candidate.mjs","packages/adapters/ranked-transaction-plan.mjs","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-ranked-collection-http.mjs","tests/vnext/ranked-collection-contract.test.mjs","tests/vnext/ranked-collection-plan.test.mjs","tests/vnext/ranked-transaction-plan.test.mjs","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'ranked-collection');
+ assert.deepEqual(p.checks,["protected-collection","selected-read","protocol-selection","ranked-collection","realworld-composed","realworld-original-http"]);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke'],['atomic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.equal(selectExecution(paths.filter(p=>p!=="scripts/vnext/probe-ranked-collection-http.mjs")).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+ });

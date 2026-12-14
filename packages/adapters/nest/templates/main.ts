@@ -2931,7 +2931,7 @@ class RuntimeService{
       }
       if(op.rankedTransaction){
         const p=op.rankedTransaction;
-        if(op.kind!=="rankedTransaction"||this.tenantSqlEnabled||this.humanSqlEnabled||spec.atomicCommand||p.requiredCapabilities.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient ranked command authority");
+        if(!["rankedTransaction","rankedCollectionTransaction"].includes(op.kind)||this.tenantSqlEnabled||this.humanSqlEnabled||spec.atomicCommand||p.requiredCapabilities.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient ranked command authority");
         if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Expected command JSON body");
         const payload=JSON.stringify(req.body);
         const fn=safeIdentifier(p.functionName);

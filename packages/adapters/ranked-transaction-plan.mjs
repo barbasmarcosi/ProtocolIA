@@ -5,7 +5,7 @@
  */
 import {rankedIdentitySelection} from "./selected-read.mjs";
 import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
-import {integerBinaryRange} from "./integer-expression.mjs";
+import {integerBinaryRange,compileIntegerBinary,compileIntegerConditional} from "./integer-expression.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
 import {bindRowAssignment} from "./row-effect.mjs";
 import {planEffectOrder} from "./effect-composition.mjs";
@@ -48,6 +48,18 @@ function decimalBounds(f){
  const lo=exactMinorUnits(d.min,d.precision,d.scale),hi=exactMinorUnits(d.max,d.precision,d.scale);
  if(lo>hi)fail("decimal bounds");
  return {precision:d.precision,scale:d.scale,lo,hi};
+}
+// Closed opt-in adjustment: if the post-decrement value falls below a
+// declared floor, add a fixed positive offset. Both branches share the
+// existing exact integer expression kernel and final transactional guard.
+// SQL operands are planner-owned column/parameter expressions.
+export function conditionalAdjustment(target,amount,whenBelow,sqlField,sqlAmount){
+ const current={type:"int",lo:target.lo,hi:target.hi,sql:sqlField};
+ const delta={type:"int",lo:amount.lo,hi:amount.hi,sql:sqlAmount};
+ const constant=n=>({type:"int",lo:BigInt(n),hi:BigInt(n),sql:String(n)});
+ const remaining=compileIntegerBinary("sub",current,delta);
+ return compileIntegerConditional("gte",remaining,constant(whenBelow.minimum),
+  remaining,compileIntegerBinary("add",remaining,constant(whenBelow.add)));
 }
 export function rankedTransactionPlan(ir,spec){
  if(!exact(spec,Object.hasOwn(spec??{},"textEffects")?"effects,parameters,roles,textEffects":"effects,parameters,roles")||!Array.isArray(spec.roles)||spec.roles.length<2||spec.roles.length>8||
@@ -109,7 +121,7 @@ export function rankedTransactionPlan(ir,spec){
  }
  const destinations=new Set();
  for(const e of spec.effects){
-  if(!exact(e,"amount,direction,field,role")||!roles.has(e.role)||!id(e.field)||!["add","sub"].includes(e.direction))fail("effect");
+  if(!exact(e,Object.hasOwn(e??{},"whenBelow")?"amount,direction,field,role,whenBelow":"amount,direction,field,role")||!roles.has(e.role)||!id(e.field)||!["add","sub"].includes(e.direction))fail("effect");
   const role=roles.get(e.role),f=field(role.entity,e.field),target=decimalBounds(f);
   // A physical field may be written only once, even if two roles can resolve
   // to the same row. No alias-based bypass of the conflict rule.
@@ -121,10 +133,17 @@ export function rankedTransactionPlan(ir,spec){
   else if(exact(e.amount,"one")&&e.amount.one===true)amount={scale:0,lo:1n,hi:1n};
   else fail("effect amount");
   if(target.scale!==amount.scale)fail("scale mismatch");
-  const value=integerBinaryRange(e.direction,{type:"int",lo:target.lo,hi:target.hi},{type:"int",lo:amount.lo,hi:amount.hi});
+  const conditional=Object.hasOwn(e,"whenBelow");
+  if(conditional&&(!exact(e.whenBelow,"add,minimum")||e.direction!=="sub"||f.type!=="int32"||
+    target.scale!==0||!Number.isInteger(e.whenBelow.minimum)||!Number.isInteger(e.whenBelow.add)||
+    e.whenBelow.minimum<0||e.whenBelow.minimum>2147483647||e.whenBelow.add<1||e.whenBelow.add>2147483647||
+    BigInt(e.whenBelow.minimum)<target.lo||BigInt(e.whenBelow.minimum)>target.hi))fail("conditional integer adjustment");
+  const value=conditional?conditionalAdjustment(target,amount,e.whenBelow,q(e.field),"$2"):
+    integerBinaryRange(e.direction,{type:"int",lo:target.lo,hi:target.hi},{type:"int",lo:amount.lo,hi:amount.hi});
   const effect=bindIntegerAssignment({resource:role.entity.name,field:e.field,target:{type:"int",lo:target.lo,hi:target.hi},value});
   const a=writes.get(e.role)??[];
-  a.push({field:e.field,scale:target.scale,amount:e.amount,direction:e.direction,effect});
+  a.push({field:e.field,scale:target.scale,amount:e.amount,direction:e.direction,effect,
+    ...(conditional?{whenBelow:{...e.whenBelow},target:{lo:target.lo.toString(),hi:target.hi.toString()},amountBounds:{lo:amount.lo.toString(),hi:amount.hi.toString()}}:{})});
   writes.set(e.role,a);
  }
  // Conditional bounded prepend: fields from already locked roles and exact
@@ -182,7 +201,13 @@ export function rankedTransactionPlan(ir,spec){
  const updates=writePlan.steps.map(step=>{
   const role=roles.get(step.id),fields=writes.get(step.id);
   const build=placeholder=>{
-   const values=fields.map((f,i)=>{const col=q(f.field);return {column:col,expr:col+" "+(f.direction==="add"?"+":"-")+" "+placeholder(i+1)+"::numeric",scale:f.scale,range:f.effect.invariant};});
+   const values=fields.map((f,i)=>{
+    const col=q(f.field),arg=placeholder(i+1);
+    const bounds=x=>({lo:BigInt(x.lo),hi:BigInt(x.hi)});
+    const expr=f.whenBelow?conditionalAdjustment(bounds(f.target),bounds(f.amountBounds),f.whenBelow,col,arg).sql:
+      col+" "+(f.direction==="add"?"+":"-")+" "+arg+"::numeric";
+    return {column:col,expr,scale:f.scale,range:f.effect.invariant};
+   });
    const guard=values.map(v=>{const factor="1000000000000000000000000".slice(0,v.scale+1);return "("+v.expr+") * "+factor+" BETWEEN "+v.range.min+" AND "+v.range.max;}).join(" AND ");
    return "UPDATE "+q(role.entity.name)+" SET "+values.map(v=>v.column+" = "+v.expr).join(",")+" WHERE "+q(role.key.name)+" = "+placeholder(0)+" AND "+guard+" RETURNING "+values.map(v=>v.column+"::text AS "+v.column).join(",");
   };

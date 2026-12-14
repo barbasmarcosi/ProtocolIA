@@ -331,3 +331,40 @@ La primera campaña de navegador usa los 12 specs originales en modo upstream `f
 
 
 **TPC-C — núcleo transaccional integrado.** #359 fusionado en `6b256bb`; Quality 49369055082, Research 49369055094 e Integration 49369055337 aprobadas. La campaña anterior confirma los tres pagos concurrentes en ambos destinos, rollback tardío, selección por mediana y pago remoto, sin alterar las lecturas ni los testigos RealWorld. No confundir con aceptación completa de la cláusula 2.5 ni certificación TPC-C. Historial exclusivo y datos BC son candidatos adicionales en `feat/ranked-server-owned-history`; New-Order y Delivery siguen abiertos. Ver [evidencia](../../experiments/five-system-holdout/PAYMENT-RELATIONAL-COMPOSITION.md).
+
+
+### TPC-C — historial y efectos condicionales de Payment integrados
+
+#360 integrado en `2a185f1`: [Quality 49372074121](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074121), [Research 49372074294](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074294) e [Integration 49372074226](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074226) aprobadas; ambos HTTP reportan RANKED_PAYMENT_HISTORY_CREDIT_PASS y RANKED_PAYMENT_HTTP_PASS con tres commits concurrentes. Alcance funcional acotado, no aprobación completa de 2.5, tablas físicas, terminales ni certificación. New-Order y Delivery siguen sin vincular. S31 permanece abierto.
+
+### New-Order — primer incremento reutilizable (candidato)
+
+Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del plan ranked, reutilizando el núcleo de expresión exacta y el guard transaccional final; no cambia efectos existentes. No es una implementación de la colección de New-Order: faltan selección por elemento, secuencia del padre, múltiples altas relacionadas, datos derivados y rollback tardío conforme a 2.4.2.3. Ver [contraste y gates](../../experiments/five-system-holdout/NEW-ORDER-COMPOSITION.md). Pruebas focalizadas preparadas; sin ejecución nativa ni CI nueva. No aumentar cobertura aprobada.
+
+**New-Order, continuación:** candidato interno de colección ordenada y selección por clave compuesta con efectos int32 condicionados reutilizados. Validación estructural separada de resolución por fila, claves repetidas secuenciales, lecturas y escritores comprobados. Sin operación pública ni ejecución PostgreSQL; pendiente composición con secuencia y altas dependientes, autorización de comando y aceptación. No se modifica el denominador.
+
+**New-Order, secuencia y entrada:** candidato de asignación consecutiva atómica sobre raíz seleccionada, compuesto con colección ordenada; límites OpenAPI independientes, sin reservar números fuera de la transacción. Pendiente altas relacionadas y efectos restantes, autorización, resultados y ejecución nativa. No cambia aceptación.
+
+**New-Order, altas relacionadas:** candidato interno de grafo de cabecera/pendiente/detalle con identidades UUID del servidor, referencias comprobadas, secuencia, ordinal y parámetros de fila; reutiliza efectos de fila y orden por dependencias. Aún no hay endpoint ni prueba PostgreSQL; quedan roles raíz adicionales, valores derivados y enlace de autoridad/respuesta. Se mantiene TPC-C sin aprobar.
+
+**Evidencia focalizada:** implementación `df2e5598fea8e3de8fdbb93e763bef4db476027d`, nueve funciones de prueba aprobadas con fuentes recuperadas y ejecutadas en JavaScript aislado (10 módulos en total, adaptador mínimo de test/assert). No equivale a Node nativo, compilación TypeSpec ni ejecución PostgreSQL. Sin CI adicional ni merge; siguiente paso roles raíz y valores exactos derivados, seguido de enlace de operación y runtime. Conserva 3/5 aceptaciones individuales y S31 abierto.
+
+**New-Order, raíces y valores derivados:** selección única adicional por identidad de raíz/FK comprobada o criterio de entrada, permisos y bloqueo compartido; alta con referencias a esas raíces y producto exacto precio persistido × cantidad. Pendientes contadores, composición de total con tasas/descuento, resto de campos fuente y enlace de operación. Sin aprobación nativa.
+
+**New-Order, contadores:** composición de ajustes distintos por rol, incremento constante o por cantidad, contador condicionado por desigualdad raíz/fila y localidad derivada de todas las filas. No hay todavía endpoint ni prueba PostgreSQL; quedan total exacto y formato, datos fuente restantes y enlace de ejecución.
+
+**New-Order, resultado:** proyección de cabecera y detalles por FK/ordinal únicos, conteo de filas efectivas, suma exacta y total ajustado por tasas/descuento de raíces con redondeo half-up explícito. Candidato interno, sin endpoint ni ejecución PostgreSQL. Próximo: vincular operación, esquema y generadores; completar distribución/marca y verificar el rollback original.
+
+**New-Order, lowering:** unificador de comando y esquema independiente, función PostgreSQL SECURITY INVOKER serializable con secuencia, altas, efectos ordenados y resultado exacto. Pendiente registro TypeSpec/Passport, dispatch Nest/Spring, campos fuente y ejecución real. Sin aprobación nueva.
+
+**Evidencia focalizada:** código `9e78e068f5e6490fe180421d1f326c0c301b616f`, 17/17 funciones de prueba en 12 módulos recuperados y evaluados en JavaScript aislado; no ejecución Node nativa, TypeSpec ni PostgreSQL. Entorno local sin resolución DNS a GitHub ni psql/postgres/docker en PATH. Cero CIs nuevas. Próximo: registro de operación y adaptación Nest/Spring, después prueba real de rollback y concurrencia. No cambia el 3/5 ni S31.
+
+**New-Order, integración candidata:** registro TypeSpec/IR/Passport, adaptación de ambos generadores y dispatch transaccional existente; contrato compuesto de cuatro transacciones con altas protegidas, oráculo independiente y probe HTTP preparado. Comprobaciones aisladas 17/17, seis dependencias Passport afectadas verificadas, grafo extraído literalmente admite ambos comandos. No compilación nativa ni HTTP ejecutados; no CI adicional. Quedan distribución/marca, testigo de escritura previa al rollback, pruebas dual-target y Delivery. S31 abierto y 3/5 sin cambio.
+
+**Ruta de aceptación:** se añade un paso en la matriz Integration existente para el contrato compuesto, con selección por diff exacto que mantiene testigos previos y atomic smoke; sin workflow nuevo ni lanzamiento. JHipster declara bloqueo explícito para el nuevo kind. Pendiente ejecución nativa.
+
+**New-Order, datos de línea:** valores persistidos por rol, selección de texto por distrito y marca derivada de dos fuentes; respuesta incluye datos de terminal y cantidad remanente. El contrato sigue siendo candidato lógico, sin certificación física TPC-C.
+
+**New-Order, rollback tardío:** testigo preparado con secuencia no transaccional y trigger exclusivamente en la BD descartable; exige cuatro INSERT de detalle ejecutados antes del fallo final, junto con snapshot íntegramente restaurado. Pendiente ejecución nativa.
+
+**Preservación del baseline:** oráculo New-Order independiente en archivos nuevos, originales restaurados a main; se ejecuta el test del oráculo dentro del paso de integración ya previsto.
