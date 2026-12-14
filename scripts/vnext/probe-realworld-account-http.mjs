@@ -132,8 +132,8 @@ try{
     await favorite('POST','a-public-entry',undefined,401);
     await favorite('POST','missing',signed.token,404);
     await favorite('POST','a-public-entry',signed.token,400,{sourceId:authorKey});
-    assert.deepEqual(await favorite('POST','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,true,1));
-    assert.deepEqual(await favorite('POST','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,true,1));
+    for(const result of await Promise.all(Array.from({length:4},()=>favorite('POST','a-public-entry',signed.token))))assert.deepEqual(result,expected('a-public-entry','A public entry',description,true,true,1));
+    assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'1');
     assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),expected('a-public-entry','A public entry',description,false,false,1));
     assert.deepEqual(await favorite('POST','a-public-entry',manager.token),expected('a-public-entry','A public entry',description,false,true,2));
     assert.deepEqual(await favorite('DELETE','a-public-entry',signed.token),expected('a-public-entry','A public entry',description,true,false,1));
@@ -192,6 +192,12 @@ try{
   await call('POST','/api/profiles/renamed-target/follow',200,undefined,signed.token);
   sql("DELETE FROM member WHERE username='ana-new'");
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
+  if(contextual){
+    assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
+    const result=await call('GET','/api/catalog/renamed-entry',200);assert.equal(result.entry.favoritesCount,0);assert.equal(result.entry.favorited,false);
+    await call('POST','/api/catalog/renamed-entry/favorite',200,undefined,manager.token);
+    assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'1');
+  }
   await call('GET','/api/user',401,undefined,signed.token);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
   if(contextual){
