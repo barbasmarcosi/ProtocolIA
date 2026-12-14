@@ -234,6 +234,13 @@ export function selectExecution(paths,{full=false}={}){
  // Reviewed finite window read diff: exercise existing protected selections,
  // projections and RealWorld HTTP alongside the composed TPC-C candidate.
  // Exact reviewed ranked transaction change: preserve read and HTTP witnesses, plus the existing atomic smoke.
+ // Probe-only changes run the five-transaction candidate on both targets.
+ // A runtime, contract, dependency or unrelated routing change falls back.
+ const mixedProbe='scripts/vnext/probe-partitioned-pending-http.mjs';
+ const mixedRouting=new Set([mixedProbe,'scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml']);
+ if(!full&&executable.includes(mixedProbe)&&executable.every(p=>mixedRouting.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['partitioned-pending']};
+ }
  // Exact checked Delivery composition delta, retaining old worker and ranked witnesses.
  const partitionedPendingAnchors=["examples/vnext/tpcc-delivery-composed/contracts/main.tsp","examples/vnext/tpcc-delivery-composed/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/partitioned-pending-job.d.mts","packages/adapters/partitioned-pending-job.mjs","packages/adapters/partitioned-pending-plan.mjs","packages/adapters/ranked-collection-plan.mjs","packages/adapters/ranked-command-candidate.mjs","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-partitioned-pending-http.mjs","tests/vnext/partitioned-pending-contract.test.mjs","tests/vnext/partitioned-pending-plan.test.mjs","tests/vnext/semantic-surface.test.mjs"];
  if(!full&&partitionedPendingAnchors.every(p=>executable.includes(p))&&executable.every(p=>partitionedPendingAnchors.includes(p)||routing.has(p))){
