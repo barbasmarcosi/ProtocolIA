@@ -180,6 +180,7 @@ try{
       const selected=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import customer_by_last_name; print(customer_by_last_name(json.load(sys.stdin),"BARBARBAR"))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify(matching),encoding:'utf8',timeout:10000});
       assert.equal(selected.status,0,selected.stderr);
       const median=selected.stdout.trim();assert.equal(median,'C1');
+      await request('MANAGER','customers',400,{code:'BAD',district:'D1',customerNumber:2999,firstName:'BAD',lastName:'BAD',balance:'0.00',paid:'0.00',paymentCount:0,credit:'XX',data:'invalid'});
       const before=await state('W1','D1',median);
       const untouched=await get('customers/C2');
       const h0=(await history()).total;
@@ -220,7 +221,11 @@ try{
       assert.equal(secondCustomer.data,creditOracle('BC',badCredit.data,101));
       assert.equal(secondCustomer.data.length,500);
       assert.equal((await history()).total,h0+3);
-      assert.deepEqual(await get('history/'+second.history.code),second.history);
+      const persisted=await get('history/'+second.history.code);
+      // Ordinary GET can emit more fractional-second digits than the
+      // original command response, which is serialized to milliseconds.
+      assert.equal(Date.parse(persisted.at),Date.parse(second.history.at));
+      assert.deepEqual({...persisted,at:second.history.at},second.history);
       assert.deepEqual(await get('warehouses/W2'),home);
       assert.deepEqual(await get('districts/D3'),homeDistrict);
       // Force the last paying-warehouse update to overflow, after prior

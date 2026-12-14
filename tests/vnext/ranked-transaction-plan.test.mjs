@@ -51,7 +51,7 @@ test("independent paying and customer roles, exact effects, physical lock dedupl
 
 test("conditional bounded text effects use locked immutable operands and exact amounts",()=>{
  const {ir,spec}=fixture(),customer=ir.entities.find(e=>e.name==="Customer");
- customer.fields.push(text("credit",{minLength:2,maxLength:2}),text("data",{maxLength:500}));
+ customer.fields.push(text("credit",{minLength:2,maxLength:2,choices:[{value:"GC",label:"GC"},{value:"BC",label:"BC"}]}),text("data",{maxLength:500}));
  const effect={role:"customer",field:"data",maxLength:500,when:{field:"credit",equals:"BC"},parts:[{role:"customer",field:"number"},{role:"customerDistrict",field:"number"},{role:"customerWarehouse",field:"code"},{role:"payingDistrict",field:"number"},{role:"payingWarehouse",field:"code"},{parameter:"amount"}]};
  spec.textEffects=[effect];
  const p=rankedTransactionPlan(ir,spec),u=p.textUpdates[0];
@@ -60,7 +60,7 @@ test("conditional bounded text effects use locked immutable operands and exact a
  assert.match(u.nest,/,500\) ELSE "data" END/);
  assert.deepEqual(u.bindings,[{role:"customer"},{role:"customer"},{role:"customerDistrict"},{role:"customerWarehouse"},{role:"payingDistrict"},{role:"payingWarehouse"},{parameter:"amount"}]);
  for(const mutate of [
-  e=>e.maxLength=501,e=>e.when.equals="' OR 1=1",e=>e.parts.push({role:"customer",field:"balance"}),e=>e.parts.push({role:"customer",field:"data"}),e=>e.role="customerWarehouse",e=>e.parts.push({sql:"evil"})
+  e=>e.maxLength=501,e=>e.when.equals="XX",e=>e.when.equals="' OR 1=1",e=>e.parts.push({role:"customer",field:"balance"}),e=>e.parts.push({role:"customer",field:"data"}),e=>e.role="customerWarehouse",e=>e.parts.push({sql:"evil"})
  ]){
   const bad=structuredClone(spec);mutate(bad.textEffects[0]);assert.throws(()=>rankedTransactionPlan(ir,bad),/Unsupported/);
  }

@@ -8,7 +8,8 @@ using ProtocolIA.Domain;
 // protected selection declares. Create/get/list operations seed synthetic data.
 // Two read transactions are bound to the same candidate and protected runtime.
 // Real PostgreSQL acceptance is required before promoting this candidate.
-// Payment is a compiler candidate only; New-Order and Delivery remain unbound.
+// Payment monetary effects verified; server-owned History and BC extensions await acceptance.
+// New-Order and Delivery remain unbound.
 @service(#{title:"TPC-C 5.11 — Payment and read composition candidate"})
 namespace TpccPaymentComposed {
  @error model Invalid {@statusCode _:400;message:string;}
@@ -17,6 +18,7 @@ namespace TpccPaymentComposed {
  @error model Unauthenticated {@statusCode _:401;message:string;}
  @error model Forbidden {@statusCode _:403;message:string;}
  model Health {status:string;}
+ enum CreditStatus { GC: "GC", BC: "BC" }
  @entity model Warehouse { @publicIdentity @unique @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(10) name:string; @encode(string) @exactDecimal(4,4,"0.0000","0.2000") tax:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") ytd:decimal;}
  model WarehouseInput { @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(10) name:string; @encode(string) @exactDecimal(4,4,"0.0000","0.2000") tax:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") ytd:decimal;}
  model WarehousePage {items:Warehouse[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
@@ -35,8 +37,8 @@ namespace TpccPaymentComposed {
  op getDistrict(@path code:string):District|Missing|Unauthenticated|Forbidden;
  @route("/api/districts") @get @behavior("listPage","District") @capability("districts.read")
  op listDistrict(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):DistrictPage|Invalid|Unauthenticated|Forbidden;
- @entity @uniqueTogether("district,customerNumber") model Customer { @publicIdentity @unique @minLength(1) @maxLength(40) code:string; @reference("District","restrict") @minLength(1) @maxLength(40) district:string; @minValue(1) @maxValue(3000) customerNumber:int32; @minLength(1) @maxLength(16) firstName:string; @minLength(1) @maxLength(16) lastName:string; @encode(string) @exactDecimal(12,2,"-9999999999.99","9999999999.99") balance:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") paid:decimal; @minValue(0) @maxValue(2147483647) paymentCount:int32; @minLength(2) @maxLength(2) credit:string; @minLength(1) @maxLength(500) data:string;}
- model CustomerInput { @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(40) district:string; @minValue(1) @maxValue(3000) customerNumber:int32; @minLength(1) @maxLength(16) firstName:string; @minLength(1) @maxLength(16) lastName:string; @encode(string) @exactDecimal(12,2,"-9999999999.99","9999999999.99") balance:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") paid:decimal; @minValue(0) @maxValue(2147483647) paymentCount:int32; @minLength(2) @maxLength(2) credit:string; @minLength(1) @maxLength(500) data:string;}
+ @entity @uniqueTogether("district,customerNumber") model Customer { @publicIdentity @unique @minLength(1) @maxLength(40) code:string; @reference("District","restrict") @minLength(1) @maxLength(40) district:string; @minValue(1) @maxValue(3000) customerNumber:int32; @minLength(1) @maxLength(16) firstName:string; @minLength(1) @maxLength(16) lastName:string; @encode(string) @exactDecimal(12,2,"-9999999999.99","9999999999.99") balance:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") paid:decimal; @minValue(0) @maxValue(2147483647) paymentCount:int32; credit:CreditStatus; @minLength(1) @maxLength(500) data:string;}
+ model CustomerInput { @minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(40) district:string; @minValue(1) @maxValue(3000) customerNumber:int32; @minLength(1) @maxLength(16) firstName:string; @minLength(1) @maxLength(16) lastName:string; @encode(string) @exactDecimal(12,2,"-9999999999.99","9999999999.99") balance:decimal; @encode(string) @exactDecimal(12,2,"0.00","9999999999.99") paid:decimal; @minValue(0) @maxValue(2147483647) paymentCount:int32; credit:CreditStatus; @minLength(1) @maxLength(500) data:string;}
  model CustomerPage {items:Customer[];@minValue(1) @maxValue(50) limit:int32;@minValue(0) offset:int32;@minValue(0) total:int32;}
  @route("/api/customers") @post @behavior("create","Customer") @capability("customers.write")
  op createCustomer(@body input:CustomerInput):{@statusCode _:201;@body result:Customer;}|Invalid|Conflict|Unauthenticated|Forbidden;

@@ -136,6 +136,7 @@ export function rankedTransactionPlan(ir,spec){
     !Number.isInteger(e.maxLength)||e.maxLength<1||e.maxLength>500||f.maxLength!==e.maxLength||(f.minLength??0)>1||
     !plain(cond)||cond.type!=="string"||cond.reference||cond.name===f.name||
     e.when.equals.length<(cond.minLength??0)||e.when.equals.length>(cond.maxLength??255)||
+    cond.choices&&!cond.choices.some(x=>x.value===e.when.equals)||
     destinations.has(snake(role.entity.name)+"."+snake(cond.name)))fail("conditional text field");
   textDestinations.add(dest);
  }
