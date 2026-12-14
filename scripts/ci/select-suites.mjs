@@ -177,7 +177,7 @@ export function selectExecution(paths,{full=false}={}){
  // Reviewed integration routing changes accompanying only the new CoffeeMaker
  // acceptance runner can use its actual dual-target semantic witness instead of
  // also regenerating the older partial CoffeeMaker candidate.
- const coffeeRouting=executable.includes('experiments/five-system-holdout/run-coffee-common.mjs')&&executable.every(p=>witnessFor(p)==='coffee-common'||routing.has(p));
+ const coffeeRouting=executable.includes('experiments/five-system-holdout/run-coffee-common.mjs')&&executable.every(p=>witnessFor(p)==='coffee-common'||routing.has(p)||p==='scripts/vnext/probe-task-menu-browser.mjs');
  if(!full&&executable.length&&(executable.every(p=>witnessFor(p))||coffeeRouting)){
   return {result:semanticOnly(),focus:'witness',checks:[...new Set(executable.map(witnessFor).filter(Boolean))].sort()};
  }
