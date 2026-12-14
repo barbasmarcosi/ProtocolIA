@@ -7,6 +7,9 @@ import {rankedIdentitySelection} from "./selected-read.mjs";
 import {bindIntegerAssignment} from "./integer-effect.mjs";
 import {compileIntegerBinary} from "./integer-expression.mjs";
 import {conditionalAdjustment} from "./ranked-transaction-plan.mjs";
+import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
+import {bindRowCreate} from "./row-effect.mjs";
+import {planEffectOrder} from "./effect-composition.mjs";
 const fail=m=>{throw Error("Unsupported ranked collection: "+m);};
 const plain=x=>x&&Object.getPrototypeOf(x)===Object.prototype;
 const shape=(x,ks)=>plain(x)&&Object.keys(x).sort().join(",")===ks;
@@ -217,4 +220,111 @@ export function assertRankedSequenceCollectionRequest(plan,request,resolve=x=>x)
  const row=object(a.items,plan.collection.parameters.map(p=>p.name));
  for(const p of plan.collection.parameters)scalar(row[p.name],p);
  return plan;
+}
+
+/** Bind a bounded server-authored header/detail graph over the same
+ * sequence + collection transaction. Each identity is generated in the
+ * transaction and can only flow to a later, proven restrictive FK.
+ * This is still an internal planner, not an operation/runtime binding.
+ */
+export function rankedAuthoredCollectionPlan(ir,spec){
+ if(!shape(spec,"create,transaction")||!Array.isArray(spec.create)||spec.create.length<2||spec.create.length>8)fail("authored graph shape");
+ const transaction=rankedSequenceCollectionPlan(ir,spec.transaction);
+ const {sequence,collection}=transaction;
+ const entity=n=>ir.entities.find(e=>e.name===n),created=new Map(),tables=new Set([sequence.entity,...collection.roles.map(r=>r.entity)]);
+ const reads=new Set(transaction.requiredReads),writes=new Set(transaction.requiredWrites),steps=[],headers=[],details=[];
+ // Reuse the bounded neutral operation vocabulary of the existing ranked
+ // command. A future public binder must additionally check the actual
+ // command capability and complete response schema.
+ const allowed=new Set(["create","get","listPage","selectOne","windowedDistinctAggregate","health","rankedTransaction"]);
+ if(ir.operations.some(o=>!allowed.has(o.behavior?.kind)||o.behavior.kind==="create"&&!shape(o.behavior,"kind")))fail("unreviewed authored graph operation");
+ const sourceIdentity=(e,sql)=>{
+  const f=field(e,e.publicIdentity);
+  if(!f||f.type!=="string"||!f.required||f.nullable||!f.unique||f.reference||!Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength))fail("reference source identity");
+  return {entity:e.name,sql,min:f.minLength,max:f.maxLength};
+ };
+ const resolveRef=(v,phase,deps)=>{
+  if(shape(v,"kind")&&v.kind==="root")return sourceIdentity(entity(sequence.entity),sequence.rootVariable);
+  if(shape(v,"alias,kind")&&v.kind==="created"&&created.has(v.alias)){
+   const r=created.get(v.alias);
+   if(phase==="header"&&r.phase!=="header")fail("header depends on per-row value");
+   deps.add(v.alias);return {entity:r.entity,sql:r.variable,min:36,max:36};
+  }
+  if(shape(v,"alias,kind")&&v.kind==="rowRole"&&phase==="detail"){
+   const r=collection.roles.find(r=>r.alias===v.alias);
+   if(r)return sourceIdentity(entity(r.entity),r.variable);
+  }
+  fail("unproven creation reference");
+ };
+ const integerSource=(v,phase)=>{
+  if(shape(v,"kind")&&v.kind==="sequence")return {min:sequence.allocated.min,max:sequence.allocated.max,sql:sequence.allocated.variable};
+  if(shape(v,"kind")&&v.kind==="ordinal"&&phase==="detail")return {min:1,max:collection.maxRows,sql:"v_ordinal"};
+  if(shape(v,"kind")&&v.kind==="rowCount")return {min:collection.minRows,max:collection.maxRows,sql:"jsonb_array_length(p_input->"+lit(collection.rowsField)+")"};
+  if(shape(v,"kind,value")&&v.kind==="integer"&&int(v.value))return {min:v.value,max:v.value,sql:String(v.value)};
+  if(shape(v,"kind,name")&&v.kind==="rowParameter"&&phase==="detail"){
+   const p=collection.parameters.find(p=>p.name===v.name&&p.type==="int32");
+   if(p)return {min:p.min,max:p.max,sql:"("+value(p.name)+")::numeric::integer"};
+  }
+  fail("unproven creation integer");
+ };
+ for(const item of spec.create){
+  if(!shape(item,"alias,entity,fields,phase")||!id(item.alias)||!id(item.entity)||created.has(item.alias)||tables.has(item.entity)||
+     !["header","detail"].includes(item.phase)||item.phase==="header"&&details.length||
+     !Array.isArray(item.fields)||!item.fields.length||item.fields.length>32||
+     item.fields.some(x=>!shape(x,"field,value")||!id(x.field))||
+     new Set(item.fields.map(x=>x.field)).size!==item.fields.length)fail("authored row shape");
+  const e=entity(item.entity);
+  if(!cleanEntity(e)||!Array.isArray(e.fields)||e.fields.length>32||
+     e.fields.some(f=>!id(f.name)||f.initial!==undefined||f.fixedInitial||f.serverTimestamp||f.pattern||f.choices)||
+     new Set(e.fields.map(f=>snake(f.name))).size!==e.fields.length)fail("authored entity");
+  if(ir.operations.some(o=>o.entity===e.name&&!["get","listPage"].includes(o.behavior?.kind)||
+    o.behavior?.kind==="rankedTransaction"&&(o.behavior.spec?.create?.entity===e.name||o.behavior.spec?.selection?.roles?.some(r=>r.entity===e.name))))fail("server-owned graph authority");
+  assertNeutralScope(ir,[e]);reads.add(directReadGrant(ir,e,"authored graph"));
+  const supplied=new Set(item.fields.map(x=>x.field));
+  if(e.fields.some(f=>f.required&&!supplied.has(f.name))||!supplied.has(e.publicIdentity))fail("incomplete authored row");
+  // Optional columns are omitted, not implicitly fabricated; the eventual
+  // response binder must preserve the declared optional-field convention.
+  const columns=[],values=[],deps=new Set();let uuid=0;
+  for(const binding of item.fields){
+   const f=field(e,binding.field),v=binding.value;
+   if(!f||!f.required||f.nullable||!plain(v))fail("creation field");
+   columns.push(q(f.name));
+   if(shape(v,"kind")&&v.kind==="uuid"){
+    if(f.name!==e.publicIdentity||f.type!=="string"||f.unique!==true||f.reference||
+       !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength>36||f.maxLength<36||++uuid!==1)fail("authored UUID");
+    values.push("gen_random_uuid()::text");
+   }else if(f.reference){
+    const r=resolveRef(v,item.phase,deps);
+    if(f.type!=="string"||f.reference.onDelete!=="restrict"||f.reference.target!==r.entity||
+       !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength>r.min||f.maxLength<r.max)fail("authored FK bounds");
+    values.push(r.sql);
+   }else if(f.type==="int32"&&!f.unique){
+    const n=integerSource(v,item.phase);
+    if(!int(f.min)||!int(f.max)||n.min<f.min||n.max>f.max)fail("authored integer range");
+    values.push(n.sql);
+   }else if(f.type==="utcDateTime"&&!f.unique&&shape(v,"kind")&&v.kind==="transactionTime"){
+    values.push("transaction_timestamp()");
+   }else fail("unsupported authored value");
+  }
+  if(uuid!==1)fail("missing authored identity");
+  const variable="v_authored_"+created.size;
+  const effect=bindRowCreate({resource:e.name,fields:item.fields.map(x=>x.field),source:item.phase==="header"?"bound-values":"input-rows",
+    maxRows:item.phase==="header"?1:collection.maxRows});
+  // Detail rows must be related to a header or prior detail in the same
+  // iteration. Independent arbitrary server inserts are not admitted.
+  if(item.phase==="detail"&&!deps.size)fail("unrelated authored detail");
+  const sql="INSERT INTO "+q(e.name)+" ("+columns.join(",")+") VALUES ("+values.join(",")+") RETURNING "+q(e.publicIdentity)+" INTO "+variable+";";
+  const out={alias:item.alias,entity:e.name,phase:item.phase,variable,effect,after:[...deps],sql:sql+" "+requireSql("FOUND AND "+variable+" IS NOT NULL","P0409","Authored row missing")};
+  created.set(item.alias,out);tables.add(e.name);steps.push({id:item.alias,effect,after:[...deps]});
+  (item.phase==="header"?headers:details).push(out);
+ }
+ if(!headers.length||!details.length||[...reads].some(g=>writes.has(g)))fail("incomplete graph or overlapping grants");
+ const schedule=planEffectOrder(steps);
+ const order=parts=>schedule.steps.flatMap(s=>parts.filter(p=>p.alias===s.id)).map(p=>p.sql).join("\n");
+ return {profile:"ranked-authored-collection-candidate/v1",transaction,requiredReads:[...reads].sort(),requiredWrites:[...writes].sort(),
+  serverOwnedEntities:[...created.values()].map(r=>r.entity),created:[...created.values()],schedule,
+  declarations:[...transaction.declarations,...[...created.values()].map(r=>r.variable+" text")],
+  structureSql:transaction.structureSql,rootSql:transaction.rootSql,headerSql:order(headers),loopStart:transaction.loopStart,
+  perRowSql:[transaction.perRowSql,order(details)].join("\n"),loopEnd:transaction.loopEnd,
+  pending:["operation-authority","exact-derived-values","additional-root-roles","response-binding","generated-runtime","native-acceptance"]};
 }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rankedCollectionPlan,rankedSequenceCollectionPlan,assertRankedSequenceCollectionRequest} from "../../packages/adapters/ranked-collection-plan.mjs";
+import {rankedCollectionPlan,rankedSequenceCollectionPlan,assertRankedSequenceCollectionRequest,rankedAuthoredCollectionPlan} from "../../packages/adapters/ranked-collection-plan.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,minLength:1,maxLength:40,unique:name==="code",...extra});
 const ref=(name,target)=>text(name,{reference:{target,onDelete:"restrict"}});
 const number=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
@@ -92,5 +92,53 @@ test("sequence and request shape reject drift rather than silently narrowing",()
   s=>s.properties.lines.items.properties.extra={type:"string"}
  ]){
   const {ir,descriptor,request}=composedFixture();mutate(request);assert.throws(()=>assertRankedSequenceCollectionRequest(rankedSequenceCollectionPlan(ir,descriptor),request),/Unsupported/);
+ }
+});
+
+function authoredFixture(){
+ const {ir,descriptor}=composedFixture();
+ const clock=name=>({name,type:"utcDateTime",required:true,nullable:false});
+ ir.entities.push(entity("Document",[ref("counter","Counter"),number("number",1,2147483646),number("count",5,15),clock("at")],["counter","number"]),
+  entity("Pending",[ref("document","Document")]),entity("Detail",[ref("document","Document"),ref("product","Product"),ref("inventory","Inventory"),number("ordinal",1,15),number("units",1,10)],["document","ordinal"]));
+ for(const name of ["Document","Pending","Detail"])ir.operations.push({entity:name,method:"GET",behavior:{kind:"get"},capability:name+".read"});
+ const v=(field,kind,extra={})=>({field,value:{kind,...extra}});
+ const spec={transaction:descriptor,create:[
+  {alias:"doc",entity:"Document",phase:"header",fields:[v("code","uuid"),v("counter","root"),v("number","sequence"),v("count","rowCount"),v("at","transactionTime")]},
+  {alias:"pending",entity:"Pending",phase:"header",fields:[v("code","uuid"),v("document","created",{alias:"doc"})]},
+  {alias:"detail",entity:"Detail",phase:"detail",fields:[v("code","uuid"),v("document","created",{alias:"doc"}),v("product","rowRole",{alias:"product"}),v("inventory","rowRole",{alias:"stock"}),v("ordinal","ordinal"),v("units","rowParameter",{name:"units"})]}
+ ]};
+ return {ir,spec};
+}
+test("server-authored multi-row graph binds sequence, generated FKs and row ordinal",()=>{
+ const {ir,spec}=authoredFixture(),p=rankedAuthoredCollectionPlan(ir,spec);
+ assert.deepEqual(p.serverOwnedEntities,["Document","Pending","Detail"]);
+ assert.deepEqual(p.requiredReads,["Counter.read","Detail.read","Document.read","Inventory.read","Pending.read","Product.read"]);
+ assert.deepEqual(p.requiredWrites,["Counter.write","Inventory.write"]);
+ assert.match(p.headerSql,/INSERT INTO "document"/);
+ assert.ok(p.headerSql.indexOf('INSERT INTO "document"')<p.headerSql.indexOf('INSERT INTO "pending"'));
+ assert.match(p.headerSql,/gen_random_uuid\(\)::text/);
+ assert.match(p.headerSql,/v_sequence_root,v_sequence,jsonb_array_length/);
+ assert.match(p.headerSql,/transaction_timestamp\(\)/);
+ assert.match(p.perRowSql,/INSERT INTO "detail"/);
+ assert.ok(p.perRowSql.indexOf('UPDATE "inventory"')<p.perRowSql.indexOf('INSERT INTO "detail"'));
+ assert.match(p.perRowSql,/v_authored_0,v_collection_role_0,v_collection_role_1,v_ordinal/);
+ assert.equal(p.created.find(r=>r.alias==="detail").effect.maxRows,15);
+ assert.doesNotMatch(p.structureSql,/INSERT|UPDATE/);
+});
+test("authored rows reject bypass routes, forward refs and unsafe field derivation",()=>{
+ for(const mutate of [
+  (i,s)=>i.operations.push({entity:"Document",method:"POST",behavior:{kind:"create"},capability:"Document.write"}),
+  (i,s)=>s.create[0].fields.pop(),
+  (i,s)=>s.create[0].fields[1].value={kind:"rowRole",alias:"stock"},
+  (i,s)=>s.create[1].fields[1].value={kind:"created",alias:"detail"},
+  (i,s)=>s.create[2].fields[1].value={kind:"created",alias:"pending"},
+  (i,s)=>s.create[2].fields[4].value={kind:"integer",value:16},
+  (i,s)=>s.create[2].fields[5].value={kind:"rowParameter",name:"item"},
+  (i,s)=>s.create[0].fields[0].value={kind:"integer",value:1},
+  (i,s)=>i.entities.find(e=>e.name==="Detail").fields.find(f=>f.name==="units").max=9,
+  (i,s)=>i.operations.find(o=>o.entity==="Detail").capability="Inventory.write",
+  (i,s)=>s.create[2].fields[0].value={kind:"uuid",sql:"evil"}
+ ]){
+  const {ir,spec}=authoredFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
  }
 });
