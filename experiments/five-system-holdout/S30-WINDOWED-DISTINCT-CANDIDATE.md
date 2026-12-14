@@ -25,3 +25,7 @@ The existing protocol-selection probe additionally recognizes `TpccStockLevel`; 
 ## Preflight and CI integration
 
 Passport's standalone verifier now includes the new planner and its reviewed local dependency; JHipster explicitly blocks this operation instead of silently claiming support. Existing protocol-selection acceptance uses the composed Stock-Level + Order-Status candidate (same Order-Status assertions) and the separate help desk selection witness. The exact new diff selects protected collections, selected reads, protocol selection and RealWorld HTTP regressions on the existing matrix. Unrelated changes or full requests keep the conservative fallback. No additional workflow or credit check. Full compilation and SQL acceptance pending.
+
+## Evidencia real (PR #358)
+
+Integration 49348535741 PASS en ambos destinos, merge de prueba `f53e52f`, `WINDOWED_DISTINCT_HTTP_PASS` y `PROTOCOL_SELECTION_PASS` para el candidato compuesto. Se ejecutaron las comprobaciones HTTP/PostgreSQL contra el oráculo Python, además del witness de tickets y RealWorld HTTP. Research 49348535509 PASS. Quality 49348535563: un fallo en inventario de operaciones; la nueva capacidad pertenece a `projection`, sin cambiar las aserciones del inventario. El nuevo commit solo modifica clasificación, alcance exacto de CI y documentación. Faltan fusión, rendimiento, segundo dominio de ventana y las tres transacciones restantes.
