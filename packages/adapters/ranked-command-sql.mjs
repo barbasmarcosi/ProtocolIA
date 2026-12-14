@@ -86,7 +86,7 @@ export function rankedCommandSql(ir,name,api){
  // grants are a deployment concern. No transaction control inside the function.
  const qualified='public."'+functionName+'"';
  const ddl="CREATE FUNCTION "+qualified+"(p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia_ranked$\nDECLARE\n"+declarations.join(";\n")+";\nBEGIN\n"+lines.join("\n")+"\nEND;\n$pia_ranked$;\nREVOKE ALL ON FUNCTION "+qualified+"(jsonb) FROM PUBLIC;";
- return {functionName,ddl,requiredCapabilities:p.requiredCapabilities,
+ return {functionName,ddl,requiredCapabilities:p.requiredCapabilities,serverOwnedEntity:p.create.serverOwned?p.create.entity:undefined,commandCapability:p.capability,
   isolation:"serializable",retry:{sqlstates:["40001","40P01"],maxAttempts:3,unknownCommit:"do-not-retry"},
   errors:{P0400:400,P0404:404,P0409:409},nest:"SELECT "+qualified+"($1::jsonb) AS result",spring:"SELECT "+qualified+"(CAST(:input AS jsonb)) AS result"};
 }

@@ -183,6 +183,9 @@ try{
       const before=await state('W1','D1',median);
       const untouched=await get('customers/C2');
       const h0=(await history()).total;
+      // No ordinary History write route exists, even for the manager.
+      await request('MANAGER','history',404,{code:'arbitrary',customer:median,payingDistrict:'D1',at:t(20),amount:'1.00'});
+      assert.equal((await history()).total,h0);
       await pay(local,401,null);await pay(local,403,'READER');await pay(local,403,'SCOPED');
       for(const bad of [{...local,amount:25.5},{...local,amount:'0.99'},{...local,amount:'5000.01'},{...local,amount:'1.001'},{...local,extra:1},{...local,customer:{warehouse:'W1',district:1}},{...local,customer:{...local.customer,customerNumber:2}}])await pay(bad,400);
       await pay({...local,customer:{warehouse:'W1',district:1,customerNumber:3000}},404);
