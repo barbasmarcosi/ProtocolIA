@@ -16,7 +16,37 @@ concurrency:
   group: quality-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    outputs:
+      legacy: ${{ steps.select.outputs.legacy }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: select
+        env:
+          EVENT: ${{ github.event_name }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          FULL: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+        run: |
+          node --input-type=module - <<'JS'
+          import {appendFileSync} from 'node:fs';
+          import {changedPathsForMerge,selectLegacyQuality} from './scripts/ci/select-suites.mjs';
+          let legacy=true;
+          if(process.env.EVENT==='pull_request' && process.env.FULL!=='true'){
+            try{
+              const {base,paths}=changedPathsForMerge(process.env.HEAD_SHA);
+              if(base)legacy=selectLegacyQuality(paths);
+            }catch(e){console.error('Conservative legacy selection:',e.message);}
+          }
+          appendFileSync(process.env.GITHUB_OUTPUT,'legacy='+legacy+'\n');
+          console.log('Legacy quality selected:',legacy);
+          JS
   unit:
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.legacy != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
     strategy:
@@ -41,6 +71,8 @@ jobs:
           protocolia compile examples/sales.json --out generated
           python -m compileall -q src
   artifact-conformance:
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.legacy != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 8
     steps:
@@ -70,6 +102,8 @@ jobs:
           python tools/verify_artifacts.py "$RUNNER_TEMP/protocolia-v02/openapi.json"
           ./node_modules/.bin/tsc --strict --noEmit --skipLibCheck --target ES2022 "$RUNNER_TEMP/protocolia-v02/types.ts"
   contract-schema-conformance:
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.legacy != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 6
     steps:
@@ -84,6 +118,8 @@ jobs:
       - name: Validate normative schema and negative/positive corpus
         run: python tools/check_contract_schema.py
   v02-schema-runtime:
+    needs: [scope]
+    if: ${{ !cancelled() && (needs.scope.result != 'success' || needs.scope.outputs.legacy != 'false') }}
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:

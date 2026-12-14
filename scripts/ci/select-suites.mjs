@@ -9,7 +9,7 @@ export const groups=['credit','workshop','security','provider','cocome','externa
 const ranks={none:0,smoke:1,full:2};
 const standaloneResearch=new Set(['experiments/five-system-holdout/s11-realworld-recheck.mjs','.github/workflows/research.yml','experiments/five-system-holdout/s9-baseline.mjs','experiments/five-system-holdout/s9-coffee-browser.mjs','experiments/five-system-holdout/s9-wolf-acceptance.mjs','experiments/five-system-holdout/s9-realworld-acceptance.mjs','experiments/five-system-holdout/s9-tpcc-payment.mjs','examples/vnext/tpcc-local-payment-s9/contracts/main.tsp','examples/vnext/tpcc-local-payment-s9/tspconfig.yaml']);
 const nonExecutable=p=>publicReadRouting.has(p)||standaloneResearch.has(p)||p.startsWith('.github/ci/archive/')||p.startsWith('docs/')||p.endsWith('.md')||p.startsWith('.github/ISSUE_TEMPLATE/');
-const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml']);
+const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','tests/vnext/ci-semantic-scope.test.mjs','.github/workflows/integration.yml','.github/workflows/ci.yml']);
 const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
 const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression|integer-effect)\.test\.mjs$/;
 const sharedInput=new Set(['packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','scripts/research/project-passport.mjs','packages/cli/passport-bundle.mjs']);
@@ -127,6 +127,68 @@ export function select(paths,{full=false}={}){
  }
  return result;
 }
+// Only presentation consumers and their probes may use this execution profile.
+// A contract, shared runtime/compiler, dependency, unknown or mixed change
+// falls back to the existing selector; explicit full always wins.
+const uiOnly=new Set([
+ 'packages/adapters/modular/templates/web/src/App.jsx',
+ 'packages/adapters/modular/templates/web/src/TaskRunner.jsx',
+ 'packages/adapters/account-ui.mjs',
+ 'scripts/vnext/probe-task-menu-browser.mjs',
+ 'scripts/vnext/probe-account-ui-browser.mjs',
+ 'scripts/vnext/probe-versioned-ui.mjs',
+ 'tests/vnext/ui-task.test.mjs',
+ 'tests/vnext/account-ui.test.mjs'
+]);
+// Only existing acceptance fixtures, their isolated test files and probes.
+// A backend/compiler source change or a mixed unknown file cannot enter this profile.
+const witnessGroups = {
+ 'related-query': ['query-event','query-orderline'],
+ 'protected-collection': ['protected-collection-order-lines','protected-collection-schedule-events'],
+ 'selected-read': ['selected-customer-orders','selected-machine-work'],
+ 'aggregate-read': ['aggregate-course-plan','aggregate-invoices'],
+ 'versioned-write': ['versioned-schedule','versioned-purchase-draft'],
+ 'protocol-selection': ['tpcc-order-status','selected-ticket-status'],
+ 'deferred-jobs': ['deferred-reset'],
+ 'text-records': ['wolf-files'],
+ 'account': ['account-notes'],
+ 'error-format': ['external-error-format'],
+ 'view': ['wolf-final-view','view-playlist','view-expense-report'],
+ 'assigned-review': ['assigned-appointment','assigned-procurement']
+};
+function witnessFor(p){
+ for(const [id,fixtures] of Object.entries(witnessGroups)){
+  if(p==='scripts/vnext/probe-'+id+'-http.mjs' || p==='tests/vnext/'+id+'.test.mjs')return id;
+  for(const fixture of fixtures){
+   const prefix='examples/vnext/'+fixture+'/';
+   if(p===prefix+'tspconfig.yaml'||(p.startsWith(prefix+'contracts/')&&p.endsWith('.tsp')))return id;
+  }
+ }
+ return null;
+}
+export function selectExecution(paths,{full=false}={}){
+ const executable=paths.filter(p=>!nonExecutable(p));
+ const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&executable.length&&executable.every(p=>uiOnly.has(p))){
+  return {result:semanticOnly(),focus:'ui',checks:[]};
+ }
+ if(!full&&executable.length&&executable.every(p=>witnessFor(p))){
+  return {result:semanticOnly(),focus:'witness',checks:[...new Set(executable.map(witnessFor))].sort()};
+ }
+ return {result:select(paths,{full}),focus:'default',checks:[]};
+}
+// Only known vNext-only files may skip the unchanged legacy Python family.
+// Unknown or mixed legacy changes, dependency manifests, workflow changes,
+// missing merge metadata and explicit full all run the legacy jobs.
+export function selectLegacyQuality(paths,{full=false}={}){
+ if(full||!Array.isArray(paths)||!paths.length)return true;
+ return !paths.every(p=>
+  p.endsWith('.md')||p.startsWith('docs/')||
+  /^packages\/(?:compiler|contracts|cli|adapters)\/.*\.(?:ts|mts|js|mjs|jsx|java|tsp|json|sql|xml|css|html|properties|yaml|yml)$/.test(p)||
+  /^(?:tests\/vnext|tests\/research|scripts\/vnext|scripts\/research|scripts\/ci)\/.*\.(?:mjs|js|ts|json)$/.test(p)||
+  /^examples\/vnext\/.*\.(?:tsp|yaml|yml|json)$/.test(p)||
+  /^experiments\/five-system-holdout\/.*\.(?:mjs|json|tsp|yaml|yml)$/.test(p));
+}
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 // Checkout is the actual synthetic PR merge commit. Its first parent is the
 // base tree that was actually tested, even when the event's base SHA is stale.
@@ -149,7 +211,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   catch(error){console.error('Cannot inspect actual merge tree; selecting full coverage:',error.message);}
   if(!base)full=true;
  }
- const result=select(paths,{full});
- console.log(JSON.stringify({base,paths:paths.length,full,result}));
- appendFileSync(process.env.GITHUB_OUTPUT,Object.entries(result).map(([k,v])=>k+'='+v+'\n').join(''));
+ const {result,focus,checks}=selectExecution(paths,{full});
+ console.log(JSON.stringify({base,paths:paths.length,full,focus,checks,result}));
+ appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({...result,semantic_focus:focus,semantic_checks:checks.join(',')}).map(([k,v])=>k+'='+v+'\n').join(''));
 }
