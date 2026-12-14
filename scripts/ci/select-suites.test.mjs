@@ -99,6 +99,12 @@ test('local accounts run the two-target probe with security coverage',()=>{
   }
 });
 
+test('the declared external error body runs the two-target probe with security coverage',()=>{
+  for(const path of ['examples/vnext/external-error-format/contracts/main.tsp','scripts/vnext/probe-error-format-http.mjs','tests/vnext/error-format.test.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+});
+
 test('document resets run the two-target probes with security coverage',()=>{
   for(const path of ['packages/adapters/document-reset.mjs','tests/vnext/document-reset.test.mjs']){
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);

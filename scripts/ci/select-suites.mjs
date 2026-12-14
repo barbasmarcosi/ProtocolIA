@@ -74,6 +74,11 @@ export function select(paths,{full=false}={}){
   if(p.startsWith('examples/vnext/account-notes/')||p==='scripts/vnext/probe-account-http.mjs'||/^packages\/adapters\/modular\/templates\/AccountTokens\.java$/.test(p)){
     mark('semantic');mark('security','full');continue;
   }
+  // S27c declared external error body on both targets.
+  if(p.startsWith('examples/vnext/external-error-format/')||p==='scripts/vnext/probe-error-format-http.mjs'||
+     p==='tests/vnext/error-format.test.mjs'){
+    mark('semantic');mark('security','full');continue;
+  }
   // S23b protected views: several and unbounded collections on both targets.
   if(/^examples\/vnext\/(wolf-final-view|view-playlist|view-expense-report)\//.test(p)||p==='scripts/vnext/probe-view-http.mjs'||p==='tests/vnext/view-read.test.mjs'||p==='tests/vnext/decimal-body-selection.test.mjs'){
     mark('semantic');mark('security','full');continue;
