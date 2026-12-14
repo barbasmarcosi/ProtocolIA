@@ -72,6 +72,7 @@ export async function executeRankedCommand(pool,ir,name,input,principal){
    // must be reconciled by a future idempotency policy, never replayed here.
    if(begun)try{await client.query("ROLLBACK");begun=false;}catch{discard=true;throw e;}
    else discard=true;
+   if(committing&&!["40001","40P01"].includes(e.code))discard=true;
    if(["40001","40P01"].includes(e.code)&&!discard)retry=true;
    else if(!committing&&["23505","23503","23514","22003"].includes(e.code))problem(409,"Write invariant");
    else throw e;

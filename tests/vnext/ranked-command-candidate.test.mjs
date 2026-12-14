@@ -64,3 +64,31 @@ test("candidate executor uses one connection, ordered locks, exact inputs, rollb
  assert.deepEqual(calls.find(x=>x[1]===p.create.nest)[2],["C2","D1","25.50"]);
  assert.deepEqual(calls.filter(x=>x[0]===2&&p.locks.some(l=>l.nest===x[1])).map(x=>x[2][0]),[["C2"],["D1","D2"],["W1","W2"]]);
 });
+
+test("late write rejection and ambiguous COMMIT never replay a command",async()=>{
+ const ir=command(),p=bindRankedCommand(ir,"payment"),input={roles:{payingDistrict:{warehouse:"W1",district:1},customer:{warehouse:"W1",district:1,number:2}},amounts:{amount:"1.00"}},principal={grants:new Set(p.requiredCapabilities)};
+ for(const mode of ["guard","commit","rollback"]){
+  const calls=[];let sessions=0,discarded;
+  const pool={connect:async()=>{sessions++;return {release:arg=>{discarded=arg;},query:async(sql,args)=>{
+   calls.push(sql);
+   if(sql==="ROLLBACK"&&mode==="rollback")throw Error("connection lost during rollback");
+   if(sql==="COMMIT"&&mode==="commit")throw Error("connection lost after commit request");
+   if(sql===p.create.nest&&mode==="rollback")throw Object.assign(Error("serialization"),{code:"40001"});
+   if(sql.startsWith("BEGIN")||["ROLLBACK","COMMIT"].includes(sql))return {rows:[]};
+   for(const r of p.roles){
+    if(r.alternatives?.some(a=>a.nest===sql))return {rows:[{identity:r.alias==="customer"?"C2":"D1",matched:"1"}]};
+    if(r.resolveSql?.nest===sql)return {rows:[{identity:args[0]==="C2"?"D1":"W1"}]};
+   }
+   if(p.locks.some(l=>l.nest===sql))return {rows:args[0].map(identity=>({identity}))};
+   if(p.updates.some(u=>u.nest===sql))return {rows:mode==="guard"&&sql===p.updates.at(-1).nest?[]:[{}]};
+   if(sql===p.create.nest||sql===p.result.nest)return {rows:[{result:{code:"X"}}]};
+   throw Error(sql);
+  }}}};
+  await assert.rejects(()=>executeRankedCommand(pool,ir,"payment",input,principal),e=>mode==="guard"?e.status===409:mode==="commit"?/connection lost/.test(e.message):e.code==="40001");
+  assert.equal(sessions,1);
+  assert.equal(calls.filter(x=>x==="ROLLBACK").length,1);
+  assert.equal(calls.filter(x=>x==="COMMIT").length,mode==="commit"?1:0);
+  if(mode==="guard")assert.ok(!calls.includes(p.create.nest));
+  else assert.equal(discarded,true);
+ }
+});
