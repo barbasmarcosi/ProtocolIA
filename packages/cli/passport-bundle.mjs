@@ -109,6 +109,21 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/ranked-collection-command.mjs",name:"ranked-collection-command.mjs",direct:true,edges:[
       ['import {rankedAuthoredCollectionPlan,assertRankedSequenceCollectionRequest} from "./ranked-collection-plan.mjs";',"ranked-collection-plan.mjs"]
     ]},
+    {from:"../../packages/adapters/deferred-jobs.mjs",name:"deferred-jobs.mjs",direct:false,edges:[
+      ['import {resetPlans} from "./document-reset.mjs";',"document-reset.mjs"]
+    ]},
+    {from:"../../packages/adapters/partitioned-pending-plan.mjs",name:"partitioned-pending-plan.mjs",direct:false,edges:[
+      ['import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";',"protected-collection.mjs"],
+      ['import {bindRowDelete,bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {assertDecimalField} from "./exact-decimal.mjs";',"exact-decimal.mjs"],
+      ['import {exactMinorUnits} from "./ranked-transaction-plan.mjs";',"ranked-transaction-plan.mjs"]
+    ]},
+    {from:"../../packages/adapters/partitioned-pending-job.mjs",name:"partitioned-pending-job.mjs",direct:true,edges:[
+      ['import {partitionedPendingEffects} from "./partitioned-pending-plan.mjs";',"partitioned-pending-plan.mjs"],
+      ['import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";',"protected-collection.mjs"],
+      ['import {JOB_STATES} from "./deferred-jobs.mjs";',"deferred-jobs.mjs"],
+      ['import {bindRankedCollectionCommand} from "./ranked-collection-command.mjs";',"ranked-collection-command.mjs"]
+    ]},
     {from:"../../packages/adapters/read-response.mjs",name:"read-response.mjs",direct:false,edges:[
       ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"],
       ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"],

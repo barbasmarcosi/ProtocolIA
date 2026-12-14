@@ -370,3 +370,5 @@ Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del p
 **Preservación del baseline:** oráculo New-Order independiente en archivos nuevos, originales restaurados a main; se ejecuta el test del oráculo dentro del paso de integración ya previsto.
 
 **New-Order verificado:** PR #361 integrado, candidato `8d298695` y merge `2cf188cfd9509be4681181087589367c024cb389`; Quality 49382639729, Integration 49382639923 y Research 49382639825 aprobados. HTTP PostgreSQL real en ambos targets: cinco pedidos, tres concurrentes, rollback íntegro con cuatro altas de detalle observadas antes del fallo. Crédito omitido. TPC-C 4/5 transacciones lógicas acotadas; cinco sistemas 3/5, S31 abierto. Delivery es el siguiente gate.
+
+**Delivery, integración candidata:** nuevo kind TypeSpec/IR/Passport, encolado 202 y worker persistente SERIALIZABLE en ambos targets; contrato separado de cinco transacciones. Pendientes compilación y prueba HTTP/BD real; aceptación global 3/5 sin cambio.

@@ -519,12 +519,12 @@ public class DomainRuntime {
     }
     var ranked=Manifest.RANKED_TRANSACTIONS.get(authorized.name());
     if(ranked!=null){
-      if(!Set.of("rankedTransaction","rankedCollectionTransaction").contains(authorized.kind())||user==null||Manifest.ATOMIC_COMMAND!=null||
+      if(!Set.of("rankedTransaction","rankedCollectionTransaction","partitionedPendingJob").contains(authorized.kind())||user==null||Manifest.ATOMIC_COMMAND!=null||
          !System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()||
          ranked.requiredCapabilities().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(body==null||!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
-      return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(rankedTransaction(ranked,body));
+      return ResponseEntity.status("partitionedPendingJob".equals(authorized.kind())?202:200).header("Cache-Control","no-store").header("Vary","Authorization").body(rankedTransaction(ranked,body));
     }
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
@@ -834,7 +834,16 @@ public class DomainRuntime {
     executor.scheduleWithFixedDelay(()->{
       for(var job:Manifest.DEFERRED){
         if(!job.functionName().matches("pia_jobs_step_[0-9]+"))continue;
-        try{jdbc.getJdbcTemplate().queryForObject("SELECT public."+job.functionName()+"()",Integer.class);}
+        try{
+          String sql="SELECT public."+job.functionName()+"()";
+          if(job.serializable()){
+            var source=java.util.Objects.requireNonNull(jdbc.getJdbcTemplate().getDataSource());
+            var tx=new org.springframework.transaction.support.TransactionTemplate(new org.springframework.jdbc.datasource.DataSourceTransactionManager(source));
+            tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE);
+            tx.execute(status->jdbc.getJdbcTemplate().queryForObject(sql,Integer.class));
+          }else jdbc.getJdbcTemplate().queryForObject(sql,Integer.class);
+        }
         catch(RuntimeException error){System.err.println("PROTOCOLIA_JOB_STEP_FAILED");}
       }
     },delay,delay,java.util.concurrent.TimeUnit.MILLISECONDS);

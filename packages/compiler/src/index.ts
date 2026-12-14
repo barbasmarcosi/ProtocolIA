@@ -17,6 +17,7 @@ import { selectedReadPlans } from "../../adapters/selected-read.mjs";
 import { windowedDistinctAggregatePlans } from "../../adapters/windowed-distinct-aggregate.mjs";
 import { rankedWirePlan,assertRankedWireSchemas } from "../../adapters/ranked-command-wire.mjs";
 import { bindRankedCollectionCommand,assertRankedCollectionSchemas } from "../../adapters/ranked-collection-command.mjs";
+import { bindPartitionedPendingJob,assertPartitionedPendingJobSchemas } from "../../adapters/partitioned-pending-job.mjs";
 import { deferredPlans } from "../../adapters/deferred-jobs.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { resetPlans } from "../../adapters/document-reset.mjs";
@@ -33,7 +34,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -538,7 +539,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
   }
   const operations: IrOperation[] = [];
-  const rankedModels=new Map<string,{input:Model;output:Model;source:Operation;kind:"rankedTransaction"|"rankedCollectionTransaction"}>();
+  const rankedModels=new Map<string,{input:Model;output:Model;source:Operation;kind:"rankedTransaction"|"rankedCollectionTransaction"|"partitionedPendingJob"}>();
   const relevant = ops.filter((x)=> namespaces.has(x.namespace));
   const declared = new Map(entities.map((x)=>[x.name,x]));
   const sourceOperations=new Map<string,Operation>();
@@ -946,17 +947,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     const rankedMeta=metadata(p,"rankedTransaction",op) as unknown as string[]|undefined;
     const rankedCollectionMeta=metadata(p,"rankedCollectionTransaction",op) as unknown as string[]|undefined;
-    if(rankedMeta!==undefined&&kind!=="rankedTransaction"||rankedCollectionMeta!==undefined&&kind!=="rankedCollectionTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
-    if(kind==="rankedTransaction"||kind==="rankedCollectionTransaction"){
-      const meta=kind==="rankedTransaction"?rankedMeta:rankedCollectionMeta;
+    const pendingJobMeta=metadata(p,"partitionedPendingJob",op) as unknown as string[]|undefined;
+    if(rankedMeta!==undefined&&kind!=="rankedTransaction"||rankedCollectionMeta!==undefined&&kind!=="rankedCollectionTransaction"||pendingJobMeta!==undefined&&kind!=="partitionedPendingJob"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
+    if(kind==="rankedTransaction"||kind==="rankedCollectionTransaction"||kind==="partitionedPendingJob"){
+      const meta=kind==="rankedTransaction"?rankedMeta:kind==="rankedCollectionTransaction"?rankedCollectionMeta:pendingJobMeta;
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const input=http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
-      const output=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+      const output=http.responses.find(r=>r.statusCodes===(kind==="partitionedPendingJob"?202:200))?.responses[0]?.body?.type;
       try{
         if(!meta||meta.length!==1||diagnostics.length||http.verb!=="post"||!input?.name||output?.kind!=="Model"||
            http.parameters.parameters.length||op.parameters.properties.size!==1||responseMapping||cap.name==="public"||
-           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!==(kind==="rankedTransaction"?"200,400,401,403,404,409":"200,400,401,403,409"))throw Error("protected POST and exact declared status set");
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!==(kind==="rankedTransaction"?"200,400,401,403,404,409":kind==="partitionedPendingJob"?"202,400,401,403,409":"200,400,401,403,409"))throw Error("protected POST and exact declared status set");
         const spec:unknown=JSON.parse(meta[0]);
         operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind,spec},capability:cap.name,statuses,request:input.name});
         rankedModels.set(op.name,{input,output,source:op,kind});
@@ -3303,6 +3305,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("audit-query-capability",page.name+" needs audited operations and a separate non-public audit capability",models.find(m=>m.name===entity.name)!);
     }
   }
+  // Only a successfully bound worker may own a lifecycle without HTTP transitions.
+  const pendingWorkerStates=new Map<string,string>();
+  for(const op of operations.filter(o=>o.behavior.kind==="partitionedPendingJob")){
+    try{
+      const plan=bindPartitionedPendingJob({entities,operations},op.name);
+      pendingWorkerStates.set(plan.entity,plan.stateField);
+    }catch(e){reject("invalid-ranked-transaction",op.name+" "+String(e),rankedModels.get(op.name)!.source);}
+  }
   for (const entity of entities) {
     for (const state of entity.fields.filter((x)=>x.initial !== undefined)) {
       const transitions=operations.filter((o)=>o.entity===entity.name &&
@@ -3326,7 +3336,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
       // S28: a job's state is moved by the job processor, not by transitions.
-      if (!transitions.length && entity.deferred?.state===state.name) continue;
+      if (!transitions.length && (entity.deferred?.state===state.name||pendingWorkerStates.get(entity.name)===state.name)) continue;
       if (!transitions.length) {
         reject("orphan-initial",entity.name+"."+state.name+" has @initial but no transitions",models.find((m)=>m.name===entity.name)!);
       }
@@ -3532,7 +3542,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   };
   for(const [name,model] of rankedModels)try{
     if(model.kind==="rankedTransaction")assertRankedWireSchemas(rankedWirePlan({entities,operations},name),rankedShape(model.input),rankedShape(model.output));
-    else assertRankedCollectionSchemas(bindRankedCollectionCommand({entities,operations},name),rankedShape(model.input,0,true),rankedShape(model.output,0,true));
+    else if(model.kind==="rankedCollectionTransaction")assertRankedCollectionSchemas(bindRankedCollectionCommand({entities,operations},name),rankedShape(model.input,0,true),rankedShape(model.output,0,true));
+    else assertPartitionedPendingJobSchemas(bindPartitionedPendingJob({entities,operations},name),rankedShape(model.input),rankedShape(model.output));
   }catch(e){reject("invalid-ranked-transaction",name+" "+String(e),model.source);}
   try{windowedDistinctAggregatePlans({entities,operations});}
   catch(e){reject("invalid-windowed-aggregate",String(e),models[0]);}
