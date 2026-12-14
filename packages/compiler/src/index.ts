@@ -3503,7 +3503,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   for(const o of operations){
     const source=sourceOperations.get(o.name),meta=source?metadata(p,"uiPublication",source):undefined;
-    if(meta){const csv=(v:unknown)=>String(v??"").split(",").map(s=>s.trim());o.uiPublication={brand:String(meta.brand??""),routes:csv(meta.routes),fields:csv(meta.fields),profileFields:csv(meta.profileFields),tokenStorage:String(meta.tokenStorage??""),debug:String(meta.debug??"")};}
+    if(meta){const csv=(v:unknown)=>String(v??"").split(",").map(s=>s.trim());o.uiPublication={brand:String(meta.brand??""),routes:csv(meta.routes),fields:csv(meta.fields),profileFields:csv(meta.profileFields),tokenStorage:String(meta.tokenStorage??""),debug:String(meta.debug??""),pageSize:Number(meta.pageSize)};}
   }
   try{publicationUiManifest({entities,operations});}catch(e){reject("invalid-ui-publication",String(e),models[0]);}
   if (invalid) return undefined;

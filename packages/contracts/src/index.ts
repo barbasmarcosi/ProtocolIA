@@ -132,8 +132,8 @@ function referenceTogether(context: DecoratorContext, target: Model,
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
 }
 
-function uiPublication(context: DecoratorContext,target: Operation,brand:string,routes:string,fields:string,profileFields:string,tokenStorage:string,debug:string):void {
-  context.program.stateMap($lib.stateKeys.uiPublication).set(target,{brand,routes,fields,profileFields,tokenStorage,debug});
+function uiPublication(context: DecoratorContext,target: Operation,brand:string,routes:string,fields:string,profileFields:string,tokenStorage:string,debug:string,pageSize:number):void {
+  context.program.stateMap($lib.stateKeys.uiPublication).set(target,{brand,routes,fields,profileFields,tokenStorage,debug,pageSize});
 }
 function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number, mode?: string): void {
   context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order}),...(mode===undefined?{}:{mode})});

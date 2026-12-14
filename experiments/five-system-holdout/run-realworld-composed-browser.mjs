@@ -70,4 +70,4 @@ finally{
 for(const x of sourceFiles)assert.equal(hash(join(src,x.path)),x.sha256);
 assert.equal(git(src,"status","--porcelain","--untracked-files=no"),"");
 assert.equal(hash(irPath),report.irSha256);assert.equal(hash(buildPath),report.buildSha256);
-console.log("REALWORLD_COMPOSED_ORIGINAL_BROWSER "+JSON.stringify(report));assert.equal(infra,false,"Browser evidence incomplete");
+console.log("REALWORLD_COMPOSED_ORIGINAL_BROWSER "+JSON.stringify(report));assert.equal(infra,false,"Browser evidence incomplete");assert.ok(["PASS_FULLSTACK","PASS_FULLSTACK_WITH_SKIPS"].includes(report.browser),"Original browser acceptance failed; see preserved report");

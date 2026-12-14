@@ -173,7 +173,7 @@ namespace RealWorldComposed {
  @errorMessage(401,"token","is invalid","invalid_token")
  @errorMessage(401,"token","is missing")
  op feed(@query @minValue(1) @maxValue(50) limit?:int32=20,@query @minValue(0) @maxValue(1000000) offset?:int32=0):ArticlesResponse|Invalid|Unauthorized|Forbidden;
- @uiPublication("Conduit","/login,/register,/settings,/editor,/editor/{key},/article/{key},/profile/{key},/profile/{key}/favorites,/tag/{key}","title,description,body,createdAt","username,bio,image","jwtToken","__conduit_debug__")
+ @uiPublication("Conduit","/login,/register,/settings,/editor,/editor/{key},/article/{key},/profile/{key},/profile/{key}/favorites,/tag/{key}","title,description,body,createdAt","username,bio,image","jwtToken","__conduit_debug__",10)
  @route("/api/articles") @get @behavior("listPage","ArticleRecord") @queryOrder("createdAt","desc") @readResponse("articles","slug,title,description,createdAt,updatedAt","articlesCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  @errorMessage(403,"article","forbidden")
  @errorMessage(401,"token","is missing","missing_token")

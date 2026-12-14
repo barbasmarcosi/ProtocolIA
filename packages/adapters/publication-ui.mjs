@@ -12,12 +12,12 @@ export function publicationUiManifest(ir,api){
  if(!annotated.length)return null;
  if(annotated.length!==1)fail("one publication root required");
  const list=annotated[0],m=list.uiPublication;
- if(!m||Object.keys(m).sort().join(",")!=="brand,debug,fields,profileFields,routes,tokenStorage"||
+ if(!m||Object.keys(m).sort().join(",")!=="brand,debug,fields,pageSize,profileFields,routes,tokenStorage"||
   typeof m.brand!=="string"||!m.brand.trim()||m.brand.length>48||/[<>\x00-\x1f]/.test(m.brand)||
   !Array.isArray(m.routes)||m.routes.length!==roles.length||!m.routes.every(pagePath)||new Set(m.routes).size!==roles.length||
   !Array.isArray(m.fields)||m.fields.length!==4||!m.fields.every(validName)||new Set(m.fields).size!==4||
   !Array.isArray(m.profileFields)||m.profileFields.length!==3||!m.profileFields.every(validName)||new Set(m.profileFields).size!==3||
-  !validName(m.tokenStorage)||typeof m.debug!=="string"||!(m.debug===""||/^__[A-Za-z][A-Za-z0-9_]{0,63}__$/.test(m.debug)))fail("invalid explicit presentation bindings");
+  !Number.isInteger(m.pageSize)||m.pageSize<1||m.pageSize>50||!validName(m.tokenStorage)||typeof m.debug!=="string"||!(m.debug===""||/^__[A-Za-z][A-Za-z0-9_]{0,63}__$/.test(m.debug)))fail("invalid explicit presentation bindings");
  const routes=Object.fromEntries(roles.map((r,i)=>[r,m.routes[i]]));
  if(["login","register","settings","editor"].some(k=>routes[k].includes("{key}"))||
     ["edit","detail","profile","favorites","tag"].some(k=>!routes[k].includes("{key}"))||
@@ -50,7 +50,7 @@ export function publicationUiManifest(ir,api){
  if(!tag||!author||!favorited)fail("tag, author and membership filters required");
  const fields=account.fields.filter(f=>f.name!==account.publicIdentity).map(f=>({name:f.name,required:f.required,nullable:f.nullable}));
  const signupShape=api?accountSignUpShape(ir,register,api):null,settingsShape=api?accountSignUpShape(ir,settings,api):null;
- return {brand:m.brand,routes:{home:"/",...routes},tokenStorage:m.tokenStorage,debug:m.debug,scheme:account.account.scheme,loginField:account.account.login,
+ return {brand:m.brand,pageSize:m.pageSize,routes:{home:"/",...routes},tokenStorage:m.tokenStorage,debug:m.debug,scheme:account.account.scheme,loginField:account.account.login,
   accountFields:fields,signupFields:signupShape?.fields??[...fields.filter(f=>f.required).map(f=>f.name),register.password],
   settingsFields:settingsShape?.fields??[...fields.map(f=>f.name),settings.password],
   alias,title,summary,body,created,display,bio,avatar,author:related.name,following:related.principalField,profileEnvelope:projection.envelope,
