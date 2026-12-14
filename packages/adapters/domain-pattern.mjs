@@ -69,11 +69,14 @@ function bounds(pattern){
  if(i!==end||!atoms||hi<1||lo>255)throw Error('Portable pattern length');
  return {lo,hi};
 }
+// A reviewed, bounded ASCII mailbox syntax. The distinct dot and @ separators bound backtracking.
+const emailPattern="^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}([.][A-Za-z0-9-]{1,63}){1,8}$";
 export function supportsDomainPattern(field){
  if(!field||field.type!=='string'||!Number.isInteger(field.minLength)||!Number.isInteger(field.maxLength)||
     field.minLength<1||field.maxLength>255||field.minLength>field.maxLength)return false;
  // A calendar input must not silently become a syntactic two-digit month.
  if(field.uiControl==='month'&&field.pattern!=='^[0-9]{4}-(0[1-9]|1[0-2])$')return false;
+ if(field.pattern===emailPattern)return field.minLength>=5;
  try{
   const {lo,hi}=bounds(field.pattern);
   // The declared lengths may narrow a pattern that also admits shorter text.

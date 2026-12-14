@@ -323,7 +323,7 @@ export function compileOwnerScopes(ir){
     const create=operations.find(o=>o.behavior.kind==="create"),get=operations.find(o=>o.behavior.kind==="get");
     const listing=operations.find(o=>o.behavior.kind==="listPage");
     if((create&&(create.method!=="POST"||create.capability===get.capability||
-      ![201,401,403,409].every(s=>create.statuses.includes(s))||!(create.statuses.includes(400)||resourceAlias&&create.statuses.includes(422)))))||get.method!=="GET"||listing.method!=="GET"||
+      ![201,401,403,409].every(s=>create.statuses.includes(s))||!(create.statuses.includes(400)||resourceAlias&&create.statuses.includes(422))))||get.method!=="GET"||listing.method!=="GET"||
       get.capability!==listing.capability||
       // A public read has no 401/403 to declare (S26 shared reads).
       ![200,404,...(get.capability==="public"?[]:[401,403])].every(s=>get.statuses.includes(s))||

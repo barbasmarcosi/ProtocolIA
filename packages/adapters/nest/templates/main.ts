@@ -54,9 +54,9 @@ function verifyAccountToken(token:string):string{
      !Number.isSafeInteger(body.exp)||body.exp<=now||!Number.isSafeInteger(body.iat)||body.iat>now+30)throw Error("claims");
   return body.sub;
 }
-function accountPassword(value:unknown):string{
+function accountPassword(value:unknown,field?:string):string{
   const length=typeof value==="string"?[...value].length:0;
-  if(typeof value!=="string"||length<8||length>256||value.includes("\u0000"))throw new Problem(400,"Password must have 8 to 256 characters");
+  if(typeof value!=="string"||length<8||length>256||value.includes("\u0000"))throw new Problem(400,"Password must have 8 to 256 characters",field?[{field,code:"invalid_format",wireCode:value==null||value===""?"blank":"invalid_format"}]:undefined);
   return value;
 }
 
@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
+type Operation={accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1491,7 +1491,7 @@ class RuntimeService{
     if(create){
       if(!isRecord(body)||Object.keys(body).length!==1||!Object.hasOwn(body,p.body))throw new Problem(400,"Invalid child body");
       const v=body[p.body];
-      if(typeof v!=="string"||[...v].length<1||[...v].length>p.maxLength||v.includes("\u0000"))throw new Problem(400,"Invalid child text");
+      if(typeof v!=="string"||[...v].length<1||[...v].length>p.maxLength||v.includes("\u0000"))throw new Problem(400,"Invalid child text",op.errorBodies?.some(b=>b.messages?.length)?[{field:p.body,code:"invalid_format",wireCode:v==null||v===""?"blank":"invalid_format"}]:undefined);
       value=v;
     }else{
       if(!empty||typeof childKey!=="string"||!/^[0-9]+$/.test(childKey)||!Number.isSafeInteger(Number(childKey))||Number(childKey)<1||Number(childKey)>2147483647)throw new Problem(400,"Invalid child identity");
@@ -1513,7 +1513,7 @@ class RuntimeService{
       }else{
         if(this.entities.get(op.entity)?.resourceAlias?.ownerDenial==="forbidden"){
           const child=await client.query("SELECT author_id FROM "+table+" WHERE parent_id=$1 AND child_id=$2 FOR UPDATE",[parent,id]);
-          if(child.rowCount!==1)throw new Problem(404,"Not found");
+          if(child.rowCount!==1)throw new Problem(404,"Not found",op.errorBodies?.some(b=>b.status===404&&b.messages?.some(m=>m.key===p.single&&m.code==="missing_child"))?[{field:p.single,code:"missing_child"}]:undefined);
           if(child.rows[0].author_id!==subject)throw new Problem(403,"Forbidden");
         }
         const deleted=await client.query("DELETE FROM "+table+" WHERE parent_id=$1 AND child_id=$2 AND author_id=$3",[parent,id,subject]);
@@ -2769,6 +2769,12 @@ class RuntimeService{
         if(Object.keys(req.query??{}).length||!isRecord(body)||Object.keys(body).sort().join(",")!==[a.login,op.password].sort().join(","))
           throw new Problem(400,"Expected "+a.login+" and "+op.password);
         const login=body[a.login],password=body[op.password];
+        const loginField=accountEntity.fields.find(f=>f.name===a.login)!;
+        const typed=op.errorBodies?.some(b=>b.status===422&&b.messages?.length);
+        if(typed){
+          if(!checkString(login,loginField))throw invalidField(loginField,"invalid_format",login==null||typeof login==="string"&&!login.trim()?"blank":"invalid_format");
+          if(typeof password!=="string"||password.length===0||[...password].length>256)throw new Problem(400,"Invalid credentials format",[{field:op.password,code:"invalid_format",wireCode:password==null||password===""?"blank":"invalid_format"}]);
+        }
         if(typeof login!=="string"||typeof password!=="string"||!login||[...login].length>255||[...password].length>256)throw new Problem(400,"Invalid credentials format");
         const found=await this.sqlPool().query("SELECT a."+a.identityColumn+"::text AS id,c.password_hash AS hash FROM "+a.table+
           " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn+" WHERE a."+a.loginColumn+"=$1",[login]);
@@ -2783,7 +2789,7 @@ class RuntimeService{
         if(!a||!accountEntity||op.entity!==a.entity||op.capability!=="public")throw new Problem(403,"Invalid sign-up");
         if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Expected a JSON object");
         if(!op.signUpShape||Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k))||op.signUpShape.required.some(k=>!Object.hasOwn(req.body,k)))throw new Problem(400,"Invalid registration fields");
-        const password=accountPassword(req.body[op.password]);
+        const password=accountPassword(req.body[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined);
         const fields={...req.body};delete fields[op.password];
         if(a.identityMode==="generated")fields[accountEntity.publicIdentity]=randomUUID();
         const record=await this.create(accountEntity,op,fields,"",[...a.capabilities],undefined,undefined,await hashPassword(password));
@@ -2890,7 +2896,7 @@ class RuntimeService{
            Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k)))throw new Problem(400,"Invalid account update fields");
         const input={...req.body};
         for(const name of op.signUpShape.emptyToNull??[])if(input[name]==="")input[name]=null;
-        const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password])):undefined;
+        const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined)):undefined;
         if(op.password)delete input[op.password];
         const validated=validateInput(accountEntity,input,op.signUpShape.fields.filter(k=>k!==op.password),false);
         const cols=Object.keys(validated).map(k=>accountEntity.fields.find(f=>f.name===k)!);
@@ -3103,7 +3109,12 @@ class RuntimeService{
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
         sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"));
-      }else sendProblem(res,error,op.errorBodies,req.headers.authorization===undefined?"missing_token":"invalid_token");
+      }else{
+        const e=this.entities.get(op.entity),pg=error as {code?:string;constraint?:string};
+        const match=spec.account?.entity===op.entity&&pg?.code==="23505"&&e?.fields.find(f=>f.unique&&f.name!==e.publicIdentity&&e.table.length+f.column.length+5<=63&&pg.constraint===e.table+"_"+f.column+"_key"&&op.errorBodies?.some(b=>b.status===409&&b.messages?.some(m=>m.key===f.name&&m.code==="duplicate")));
+        const refusal=match?new Problem(409,"Duplicate unique value",[{field:match.name,code:"duplicate"}]):error;
+        sendProblem(res,refusal,op.errorBodies,req.headers.authorization===undefined?"missing_token":"invalid_token");
+      }
     }
   }
 }

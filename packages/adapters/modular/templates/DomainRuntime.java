@@ -182,6 +182,15 @@ public class DomainRuntime {
     return null;
   }
 
+  private static boolean hasWireMessages(Manifest.Op op,int status){return Manifest.ERROR_BODIES.getOrDefault(op.name(),List.of()).stream().anyMatch(b->b.status()==status&&!b.messages().isEmpty());}
+  private static InvalidInputField accountUniqueIssue(Manifest.Entity e,Manifest.Op op,Throwable ex){
+    if(Manifest.ACCOUNT==null||!Manifest.ACCOUNT.entity().equals(e.name())||!hasWireMessages(op,409))return null;
+    for(Throwable cause=ex;cause!=null;cause=cause.getCause())if(cause instanceof org.postgresql.util.PSQLException pg&&"23505".equals(pg.getSQLState())&&pg.getServerErrorMessage()!=null){
+      String constraint=pg.getServerErrorMessage().getConstraint();
+      for(var f:e.fields())if(f.unique()&&!f.name().equals(e.identity())&&e.table().length()+f.column().length()+5<=63&&(e.table()+"_"+f.column()+"_key").equals(constraint)&&Manifest.ERROR_BODIES.get(op.name()).stream().anyMatch(b->b.status()==409&&b.messages().stream().anyMatch(m->f.name().equals(m.key())&&"duplicate".equals(m.code()))))return new InvalidInputField(HttpStatus.CONFLICT,f.name(),"duplicate","duplicate");
+    }
+    return null;
+  }
   static Manifest.ErrorMessage errorDefault(Manifest.ErrorBody declared,HttpServletRequest request,int status){
     if(status==401){
       String code=request.getHeader("Authorization")==null?"missing_token":"invalid_token";
@@ -956,6 +965,14 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!query.isEmpty()||body==null||!new java.util.TreeSet<>(body.keySet()).equals(new java.util.TreeSet<>(List.of(a.login(),accountOp.password()))))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    var loginEntity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+    var loginField=loginEntity.fields().stream().filter(f->f.name().equals(a.login())).findFirst().orElseThrow();
+    boolean typed=hasWireMessages(op,422);
+    if(typed){
+      Object raw=body.get(a.login()),secret=body.get(accountOp.password());
+      if(!(raw instanceof String text)||text.isBlank()||loginField.minLength()!=null&&text.length()<loginField.minLength()||loginField.maxLength()!=null&&text.length()>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),text))throw new InvalidInputField(a.login(),"invalid_format",raw==null||raw instanceof String text&&text.isBlank()?"blank":"invalid_format");
+      if(!(secret instanceof String text)||text.isEmpty()||text.codePointCount(0,text.length())>256)throw new InvalidInputField(accountOp.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");
+    }
     if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
        !(body.get(accountOp.password()) instanceof String password)||password.length()>256)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -976,7 +993,10 @@ public class DomainRuntime {
     if(accountOp.signUpFields().isEmpty()||!accountOp.signUpFields().containsAll(body.keySet())||!body.keySet().containsAll(accountOp.signUpRequired()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid registration fields");
     String password=AccountTokens.password(body.get(accountOp.password()));
-    if(password==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have 8 to 256 characters");
+    if(password==null){
+      if(hasWireMessages(op,422))throw new InvalidInputField(accountOp.password(),"invalid_format",body.get(accountOp.password())==null||"".equals(body.get(accountOp.password()))?"blank":"invalid_format");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have 8 to 256 characters");
+    }
     var fields=new LinkedHashMap<String,Object>(body);
     fields.remove(accountOp.password());
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
@@ -998,8 +1018,9 @@ public class DomainRuntime {
     for(String name:shape.emptyToNull())if("".equals(fields.get(name)))fields.put(name,null);
     String hash=null;
     if(shape.password()!=null&&fields.containsKey(shape.password())){
-      String password=AccountTokens.password(fields.remove(shape.password()));
-      if(password==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password");
+      Object secret=fields.remove(shape.password());
+      String password=AccountTokens.password(secret);
+      if(password==null){if(hasWireMessages(op,422))throw new InvalidInputField(shape.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password");}
       hash=AccountTokens.hash(password);
     }
     validate(entity,fields,false,new java.util.HashSet<>(shape.signUpFields()));
@@ -1017,7 +1038,7 @@ public class DomainRuntime {
       if(hash!=null&&jdbc.update("UPDATE protocolia_account_credential SET password_hash=:hash WHERE account_id=:subject",new MapSqlParameterSource("subject",subject).addValue("hash",hash))!=1)
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     }catch(DataIntegrityViolationException error){
-      if(constraintSqlState(error,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value",error);
+      if(constraintSqlState(error,"23505")){var issue=accountUniqueIssue(entity,op,error);if(issue!=null)throw issue;throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value",error);}
       throw error;
     }
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(shape,withToken(shape,row(entity,subject),subject)));
@@ -1683,7 +1704,10 @@ public class DomainRuntime {
     }
     String value=null;int childId=0;
     if(create){
-      if(body==null||body.size()!=1||!(body.get(p.body()) instanceof String text)||text.codePointCount(0,text.length())<1||text.codePointCount(0,text.length())>p.maxLength()||text.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid child text");
+      if(body==null||body.size()!=1||!(body.get(p.body()) instanceof String text)||text.codePointCount(0,text.length())<1||text.codePointCount(0,text.length())>p.maxLength()||text.indexOf(0)>=0){
+        if(hasWireMessages(op,422))throw new InvalidInputField(p.body(),"invalid_format",body==null||body.get(p.body())==null||"".equals(body.get(p.body()))?"blank":"invalid_format");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid child text");
+      }
       value=text;
     }else{
       if(!op.kind().equals("resourceChildDelete")||childKey==null||!childKey.matches("[0-9]+"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -1697,7 +1721,10 @@ public class DomainRuntime {
       var aliasPlan=Manifest.RESOURCE_ALIASES.get(op.entity());
       if(aliasPlan!=null&&aliasPlan.forbiddenOwner()){
         var child=jdbc.queryForList("SELECT author_id FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child FOR UPDATE",Map.of("parent",parent,"child",childId),String.class);
-        if(child.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(child.size()!=1){
+          if(hasWireMessages(op,404))throw new InvalidInputField(HttpStatus.NOT_FOUND,p.single(),"missing_child","missing_child");
+          throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
         if(!subject.equals(child.get(0)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       }
       if(jdbc.update("DELETE FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child AND author_id=:subject",Map.of("parent",parent,"child",childId,"subject",subject))!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
@@ -2116,8 +2143,10 @@ public class DomainRuntime {
     } catch (DataIntegrityViolationException ex) {
       if (constraintSqlState(ex,"23503"))
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource does not exist");
-      if (constraintSqlState(ex,"23505"))
+      if (constraintSqlState(ex,"23505")){
+        var issue=accountUniqueIssue(e,op,ex);if(issue!=null)throw issue;
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value");
+      }
       if (constraintSqlState(ex,"23P01"))
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Overlapping interval");
       if (constraintSqlState(ex,"PZ409"))
