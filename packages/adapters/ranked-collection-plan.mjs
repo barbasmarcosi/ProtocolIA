@@ -335,7 +335,22 @@ export function rankedAuthoredCollectionPlan(ir,spec){
   }
   fail("unproven creation reference");
  };
+ // Read a proven role, never a caller-provided table/column or expression.
+ const stored=(role,name,phase,type)=>{
+  const r=phase==="detail"?collection.roles.find(x=>x.alias===role):undefined;
+  const root=role==="sequence"?{entity:sequence.entity,key:sequence.key,variable:sequence.rootVariable}:transaction.rootRoles.find(x=>x.alias===role);
+  if(r&&root)fail("ambiguous stored role");
+  const selected=r??root,e=selected&&entity(selected.entity),f=field(e,name);
+  if(!selected||!id(name)||!f||!f.required||f.nullable||f.reference||f.ownerManaged||f.readCapability||f.type!==type)fail("stored source");
+  return {f,sql:"(SELECT "+q(f.name)+" FROM "+q(e.name)+" WHERE "+q(selected.key)+" = "+selected.variable+")"};
+ };
+ const textBounds=(f)=>{if(!Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<0||f.maxLength<f.minLength||f.maxLength>500)fail("stored text bounds");return f;};
+ const textFits=(src,dst)=>{textBounds(src);textBounds(dst);if(src.minLength<dst.minLength||src.maxLength>dst.maxLength)fail("stored text destination");};
  const integerSource=(v,phase)=>{
+  if(shape(v,"field,kind,role")&&v.kind==="stored"){
+   const r=stored(v.role,v.field,phase,"int32");if(!int(r.f.min)||!int(r.f.max))fail("stored integer bounds");
+   return {min:r.f.min,max:r.f.max,sql:r.sql};
+  }
   if(shape(v,"kind")&&v.kind==="sequence")return {min:sequence.allocated.min,max:sequence.allocated.max,sql:sequence.allocated.variable};
   if(shape(v,"kind")&&v.kind==="ordinal"&&phase==="detail")return {min:1,max:collection.maxRows,sql:"v_ordinal"};
   if(shape(v,"kind")&&v.kind==="rowCount")return {min:collection.minRows,max:collection.maxRows,sql:"jsonb_array_length(p_input->"+lit(collection.rowsField)+")"};
@@ -382,6 +397,31 @@ export function rankedAuthoredCollectionPlan(ir,spec){
     if(f.type!=="string"||f.reference.onDelete!=="restrict"||f.reference.target!==r.entity||
        !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength>r.min||f.maxLength<r.max)fail("authored FK bounds");
     values.push(r.sql);
+   }else if(f.type==="string"&&!f.unique&&!f.reference){
+    if(shape(v,"field,kind,role")&&v.kind==="stored"){
+     const src=stored(v.role,v.field,item.phase,"string");textFits(src.f,f);values.push(src.sql);
+    }else if(shape(v,"fields,kind,parameter,role")&&v.kind==="indexedText"&&item.phase==="detail"){
+     const selector=transaction.rootParameters.find(p=>p.name===v.parameter&&p.type==="int32");
+     if(!selector||!Array.isArray(v.fields)||v.fields.length<1||v.fields.length>16||selector.max-selector.min+1!==v.fields.length||new Set(v.fields).size!==v.fields.length)fail("indexed text selector");
+     const sources=v.fields.map(name=>stored(v.role,name,item.phase,"string"));
+     for(const src of sources)textFits(src.f,f);
+     const expr="(CASE (p_input->>"+lit(selector.name)+")::integer "+sources.map((src,i)=>"WHEN "+(selector.min+i)+" THEN "+src.sql).join(" ")+" END)";
+     guards.push(requireSql("char_length("+expr+") BETWEEN "+f.minLength+" AND "+f.maxLength,"P0409","Indexed text invariant"));values.push(expr);
+    }else if(shape(v,"absent,kind,marker,present,sources")&&v.kind==="allContain"&&item.phase==="detail"){
+     if(typeof v.marker!=="string"||!/^[A-Za-z0-9 _-]{1,40}$/.test(v.marker)||!Array.isArray(v.sources)||v.sources.length<2||v.sources.length>4||
+        v.sources.some(s=>!shape(s,"field,role"))||new Set(v.sources.map(s=>s.role+"."+s.field)).size!==v.sources.length||
+        ![v.present,v.absent].every(x=>typeof x==="string"&&/^[A-Za-z0-9_-]{1,16}$/.test(x))||v.present===v.absent)fail("text marker descriptor");
+     textFits({minLength:Math.min(v.present.length,v.absent.length),maxLength:Math.max(v.present.length,v.absent.length)},f);
+     const sources=v.sources.map(s=>stored(s.role,s.field,item.phase,"string"));sources.forEach(s=>textBounds(s.f));
+     values.push("(CASE WHEN "+sources.map(s=>"position('"+v.marker+"' in "+s.sql+") > 0").join(" AND ")+" THEN '"+v.present+"' ELSE '"+v.absent+"' END)");
+    }else fail("unsupported authored text");
+   }else if(f.type==="decimal"&&!f.unique&&shape(v,"field,kind,role")&&v.kind==="stored"){
+    const src=stored(v.role,v.field,item.phase,"decimal");
+    try{assertDecimalField(src.f,v.role+"."+v.field);assertDecimalField(f,e.name+"."+f.name);}catch{fail("stored decimal metadata");}
+    const a=src.f.decimal,b=f.decimal;
+    if(a.min===undefined||a.max===undefined||b.min===undefined||b.max===undefined||a.scale!==b.scale||
+       exactMinorUnits(a.min,a.precision,a.scale)<exactMinorUnits(b.min,b.precision,b.scale)||exactMinorUnits(a.max,a.precision,a.scale)>exactMinorUnits(b.max,b.precision,b.scale))fail("stored decimal bounds");
+    values.push(src.sql);
    }else if(f.type==="int32"&&!f.unique){
     const n=integerSource(v,item.phase);
     if(!int(f.min)||!int(f.max)||n.min<f.min||n.max>f.max)fail("authored integer range");

@@ -304,3 +304,28 @@ test("command rejects authority bypass, schema drift and other unreviewed operat
   const f=commandFixture();mutate(f);assert.throws(()=>rankedAuthoredCollectionSql(f.ir,"submitDocument",f.api),/Unsupported/);
  }
 });
+
+test("stored values, indexed text and marker classification bind only checked role fields",()=>{
+ const {ir,spec}=totalFixture();
+ const f=(name,minLength,maxLength)=>({name,type:"string",required:true,nullable:false,minLength,maxLength});
+ const stock=ir.entities.find(e=>e.name==="Inventory"),product=ir.entities.find(e=>e.name==="Product"),detail=ir.entities.find(e=>e.name==="Detail");
+ stock.fields.push(f("data",1,50),...Array.from({length:10},(_,i)=>f("dist"+(i+1),24,24)));
+ product.fields.push(f("data",1,50));
+ detail.fields.push(f("distribution",24,24),f("brand",1,1),number("remaining",0,100));
+ spec.create[2].fields.push({field:"distribution",value:{kind:"indexedText",role:"stock",parameter:"partition",fields:Array.from({length:10},(_,i)=>"dist"+(i+1))}},
+ {field:"brand",value:{kind:"allContain",marker:"ORIGINAL",present:"B",absent:"G",sources:[{role:"stock",field:"data"},{role:"product",field:"data"}]}},
+ {field:"remaining",value:{kind:"stored",role:"stock",field:"quantity"}});
+ const p=rankedAuthoredCollectionPlan(ir,spec);
+ assert.match(p.perRowSql,/CASE \(p_input->>'partition'\)::integer WHEN 1 THEN/);
+ assert.match(p.perRowSql,/WHEN 10 THEN \(SELECT "dist10"/);
+ assert.match(p.perRowSql,/position\('ORIGINAL' in \(SELECT "data"/);
+ assert.match(p.perRowSql,/SELECT "quantity" FROM "inventory"/);
+ for(const mutate of [
+  x=>x[0].value.fields.pop(),x=>x[0].value.parameter="home",x=>x[0].value.fields[0]="data",
+  x=>x[1].value.marker="'unsafe",x=>x[1].value.sources[1].role="missing",x=>x[2].value.field="data"
+ ]){
+  const fields=spec.create[2].fields.slice(-3),before=JSON.parse(JSON.stringify(fields));mutate(fields);
+  assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
+  spec.create[2].fields.splice(-3,3,...before);
+ }
+});

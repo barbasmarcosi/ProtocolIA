@@ -59,6 +59,7 @@ def new_order_after(home, lines, stocks, prices, tax_basis_points, discount_basi
         raise ValueError("tax bounds")
     state = {key: dict(value) for key, value in stocks.items()}
     amounts = []
+    remaining = []
     for line in lines:
         item, supplier, quantity = line["item"], line["supplyingWarehouse"], line["quantity"]
         stock = state[supplier + "/" + item]
@@ -67,8 +68,9 @@ def new_order_after(home, lines, stocks, prices, tax_basis_points, discount_basi
         stock["orderCount"] += 1
         stock["remoteCount"] += int(supplier != home)
         amounts.append(prices[item] * quantity)
+        remaining.append(stock["quantity"])
     subtotal = sum(amounts)
     numerator = subtotal * (10000 - discount_basis_points) * (10000 + sum(tax_basis_points))
     total = (numerator + 50000000) // 100000000
-    return {"stocks": state, "amounts": amounts, "subtotal": subtotal, "total": total,
+    return {"stocks": state, "amounts": amounts, "remaining": remaining, "subtotal": subtotal, "total": total,
             "allLocal": int(all(line["supplyingWarehouse"] == home for line in lines))}

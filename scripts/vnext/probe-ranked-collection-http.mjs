@@ -73,13 +73,13 @@ try{
   await create('districts',{code:'D1',warehouse:'W1',districtNumber:1,nextOrder:1,ytd:'0.00',tax:'0.0500'});
   await create('districts',{code:'D2',warehouse:'W2',districtNumber:1,nextOrder:1,ytd:'0.00',tax:'0.0500'});
   for(const [code,district] of [['C1','D1'],['C2','D2']])await create('customers',{code,district,customerNumber:1,firstName:'ALICE',lastName:'SMITH',balance:'0.00',paid:'0.00',paymentCount:0,credit:'GC',data:'initial',discount:'0.1000'});
-  await create('items',{code:'I1',name:'Widget',price:'5.25'});
-  await create('items',{code:'I2',name:'Gear',price:'10.00'});
+  await create('items',{code:'I1',name:'Widget',price:'5.25',data:'ORIGINAL '+ 'x'.repeat(30)});
+  await create('items',{code:'I2',name:'Gear',price:'10.00',data:'generic '+ 'x'.repeat(30)});
   let state={};
   for(const [warehouse,code,quantity] of [['W1','I1',19],['W1','I2',20],['W2','I1',50],['W2','I2',30]]){
     const key=warehouse+'/'+code,stock={quantity,yearUnits:0,orderCount:0,remoteCount:0};
     state[key]=stock;
-    await create('stocks',{code:warehouse+'-'+code,warehouse,item:code,...stock});
+    await create('stocks',{code:warehouse+'-'+code,warehouse,item:code,...stock,data:(warehouse==='W1'?'ORIGINAL ':'generic ')+ 's'.repeat(30),...Object.fromEntries(Array.from({length:10},(_,i)=>['dist'+(i+1),(warehouse+'-'+code+'-D'+(i+1)).padEnd(24,'_')]))});
   }
   async function snapshot(){
     const resources={};
@@ -99,12 +99,17 @@ try{
   function checkOrder(r,lines,e,n){
     assert.equal(r.order.orderNumber,n);assert.equal(r.order.customer,'C1');assert.equal(r.order.district,'D1');
     assert.equal(r.order.lineCount,lines.length);assert.equal(r.order.allLocal,e.allLocal);
+    assert.deepEqual([r.order.customerLastName,r.order.customerCredit,r.order.customerDiscount,r.order.warehouseTax,r.order.districtTax],['SMITH','GC','0.1000','0.1000','0.0500']);
     assert.ok(!Object.hasOwn(r.order,'carrier'));assert.equal(r.lines.length,lines.length);
     assert.equal(cents(r.total),BigInt(e.total));
     for(let i=0;i<lines.length;i++){
       const x=r.lines[i],y=lines[i];
       assert.deepEqual([x.lineNumber,x.item,x.supplyingWarehouse,x.quantity,x.orderCode],[i+1,y.item,y.supplyingWarehouse,y.quantity,r.order.code]);
       assert.equal(cents(x.amount),BigInt(e.amounts[i]));assert.ok(!Object.hasOwn(x,'deliveryAt'));
+      assert.equal(x.distribution,(y.supplyingWarehouse+'-'+y.item+'-D1').padEnd(24,'_'));
+      assert.equal(x.brand,y.item==='I1'&&y.supplyingWarehouse==='W1'?'B':'G');
+      assert.equal(x.itemName,y.item==='I1'?'Widget':'Gear');assert.equal(cents(x.itemPrice),BigInt(prices[y.item]));
+      assert.equal(x.remainingStock,e.remaining[i]);
     }
   }
   const mixed=[item('I1','W1',10),item('I2','W1',10),item('I1','W2',3),item('I1','W1',2),item('I2','W2',1)];
