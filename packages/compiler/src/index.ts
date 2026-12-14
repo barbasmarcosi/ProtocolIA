@@ -945,10 +945,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
     }
     const rankedMeta=metadata(p,"rankedTransaction",op) as unknown as string[]|undefined;
-    const collectionMeta=metadata(p,"rankedCollectionTransaction",op) as unknown as string[]|undefined;
-    if(rankedMeta!==undefined&&kind!=="rankedTransaction"||collectionMeta!==undefined&&kind!=="rankedCollectionTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
+    const rankedCollectionMeta=metadata(p,"rankedCollectionTransaction",op) as unknown as string[]|undefined;
+    if(rankedMeta!==undefined&&kind!=="rankedTransaction"||rankedCollectionMeta!==undefined&&kind!=="rankedCollectionTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
     if(kind==="rankedTransaction"||kind==="rankedCollectionTransaction"){
-      const meta=kind==="rankedTransaction"?rankedMeta:collectionMeta;
+      const meta=kind==="rankedTransaction"?rankedMeta:rankedCollectionMeta;
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const input=http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;

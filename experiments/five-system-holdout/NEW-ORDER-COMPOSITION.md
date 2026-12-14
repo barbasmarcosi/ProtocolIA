@@ -82,3 +82,7 @@ The graph now binds checked stored scalar values, a bounded integer selector ove
 The disposable Compose probe now installs an AFTER INSERT trigger on order_line that increments a separate PostgreSQL sequence. In the invalid-final-item case, four detail inserts must have actually executed (nontransactional sequence last_value=4), while the complete HTTP snapshot must be unchanged. The trigger, function and sequence are removed immediately after the assertion; no test instrumentation enters generated production schemas. This is prepared, not yet observed. The Python oracle asserts the intermediate remaining stock per line as well as the final state.
 
 The new oracle and its unit test are now separate extension files; both original oracle files are restored byte-for-byte to main. The Integration step explicitly executes the extension unit test before building the candidate. This preserves the frozen baseline gate and avoids starting unrelated legacy Python jobs solely for the new isolated witness.
+
+## First native CI feedback
+
+PR #361 at 782edee5cdc7d46038b39204e0026921c838a977 failed before runtime in all three workflows. Quality job 151980730362 and Integration job 151980838273 report TS2451 (duplicate collectionMeta) and TS7053 (wrong inferred metadata union). Renamed only the new decorator metadata binding to rankedCollectionMeta; existing collection handling unchanged. Native validation still required. Credit jobs were skipped.
