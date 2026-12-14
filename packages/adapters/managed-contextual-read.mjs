@@ -1,4 +1,4 @@
-/** Bounded contextual read candidate. No adapter emission or HTTP binding yet.
+/** Bounded contextual read candidate, explicitly bound and emitted by both targets.
  * Explicit role grants AND restrictive identity FKs, evaluated in one DB
  * transaction. No arbitrary predicates, implicit admin override or client actor.
  */
@@ -17,14 +17,17 @@ export function bindManagedContextualRead(ir,spec){
  if(!identity||!shape(spec,"entity,fields,operation,rules")||!id(spec.entity)||!id(spec.operation))fail("descriptor and managed issuer");
  const e=ir.entities.find(x=>x.name===spec.entity),op=ir.operations.find(x=>x.name===spec.operation);
  if(!e||e.name===identity.entity||e.account||ir.entities.length!==2||!id(e.publicIdentity)||
+    Object.keys(e).some(k=>!["name","publicIdentity","fields"].includes(k))||
     !Array.isArray(e.fields)||e.fields.length>32||!e.fields.every(f=>id(f.name))||!unique(e.fields.map(f=>snake(f.name))))fail("single bounded resource");
+ const allowedFieldKeys=new Set(["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","choices","reference"]);
+ if(e.fields.some(f=>Object.keys(f).some(k=>!allowedFieldKeys.has(k))||!f.required||f.nullable||!["string","int32"].includes(f.type)))fail("closed resource fields");
  const field=n=>e.fields.find(f=>f.name===n),pk=field(e.publicIdentity);
  if(!uuidField(pk)||!pk.unique||pk.reference)fail("opaque resource identity");
  if(!op||op.entity!==e.name||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
     !shape(op.behavior,"kind")||op.behavior.kind!=="managedContextRead"||op.capability==="public"||op.capability===identity.administration||
     !Array.isArray(op.statuses)||[...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401,403,404"||
     op.password||op.issueToken||op.requestEnvelope||op.responseEnvelope||op.responseMapping||op.respondWith||
-    ir.operations.filter(o=>o.entity===e.name).length!==1||ir.operations.some(o=>o!==op&&o.path===op.path&&o.method===op.method))fail("closed protected operation; no generic resource bypass");
+    ir.operations.filter(o=>o.entity===e.name).length!==1||ir.operations.some(o=>o!==op&&o.method===op.method&&(o.path.toLowerCase()===op.path.toLowerCase()||o.path.split("/").length===op.path.split("/").length&&o.path.split("/").every((v,i)=>v.toLowerCase()===op.path.split("/")[i].toLowerCase()||v.startsWith("{")))))fail("closed protected operation; no generic resource bypass");
  const caps=new Set(identity.roles.flatMap(r=>r.capabilities));
  if(!caps.has(op.capability)||!Array.isArray(spec.rules)||!spec.rules.length||spec.rules.length>8||
     !spec.rules.every(r=>shape(r,"capability,reference")&&caps.has(r.capability)&&r.capability!==identity.administration&&id(r.reference))||
@@ -63,7 +66,7 @@ export function managedContextualReadSql(ir,spec){
  " RETURN jsonb_build_object('status',200,'record',payload);\nEND; $pia$;",
  "REVOKE ALL ON FUNCTION public."+name+"(text,text) FROM PUBLIC;"
  ];
- return {...p,schema,functionName:name,lockOrder:["identity","credential","session","resource"],pending:["TypeSpec-and-OpenAPI-binding","dual-target-dispatch","native-acceptance","resource-write-policy","source-audit-mapping"]};
+ return {...p,schema,functionName:name,lockOrder:["identity","credential","session","resource"],pending:["native-acceptance","resource-write-policy","source-audit-mapping"]};
 }
 
 export function bindManagedContextualReads(ir){

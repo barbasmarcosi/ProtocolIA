@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindManagedContextualRead,managedContextualReadSql} from "../../packages/adapters/managed-contextual-read.mjs";
+import {bindManagedContextualRead,managedContextualReadSql,bindManagedContextualReads,assertManagedContextualReadSchema} from "../../packages/adapters/managed-contextual-read.mjs";
 const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
 const uuid={minLength:36,maxLength:36};
 function fixture(){
@@ -41,4 +41,15 @@ test("reject context bypass, unbound roles, unsafe projection, and nonrestrictiv
  (i,s)=>s.rules[0].reference="subject;DROP TABLE",
  (i,s)=>i.operations[1].capability="public"
  ]){const {ir,spec}=fixture();mutate(ir,spec);assert.throws(()=>bindManagedContextualRead(ir,spec),/Unsupported/);}
+});
+
+test("contextual contract rejects alternate actor and output widening",()=>{
+ const {ir,spec}=fixture(),op=ir.operations[1];op.managedContextualRead=spec;
+ const obj=properties=>({type:"object",properties,required:Object.keys(properties)});
+ const api={paths:{[op.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:obj({target:{type:"string",minLength:36,maxLength:36,pattern:"^[0-9a-f-]+$"}})}}},responses:{"200":{content:{"application/json":{schema:obj({code:{type:"string",minLength:36,maxLength:36},summary:{type:"string",minLength:1,maxLength:80}})}}},"400":{},"401":{},"403":{},"404":{}}}}}};
+ assert.equal(bindManagedContextualReads(ir).length,1);
+ assert.deepEqual(assertManagedContextualReadSchema(ir,op.name,api).fields,["code","summary"]);
+ for(const mutate of [(i,a)=>delete i.operations[1].managedContextualRead,(i,a)=>i.operations[1].behavior.kind="get",(i,a)=>i.operations[1].managedContextualRead.operation="other",(i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.actor={type:"string"},(i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.properties.internalNote={type:"string"},(i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.properties.summary.maxLength=81,(i,a)=>delete a.paths[op.path].post.responses["404"],(i,a)=>i.entities[1].resourceAlias={field:"summary",source:"code"},(i,a)=>i.entities[1].fields[4].ownerManaged=true]){
+  const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualReadSchema(i,op.name,a),/Unsupported/);
+ }
 });
