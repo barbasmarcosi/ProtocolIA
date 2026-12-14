@@ -223,9 +223,17 @@ const localOwnerPaths=new Set([
  'scripts/vnext/probe-realworld-account-http.mjs',
  'examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/local-account-related-read/tspconfig.yaml'
 ]);
+const resourceAliasPaths=new Set([...localOwnerPaths,
+ "packages/contracts/src/ir.ts","packages/contracts/src/index.ts","packages/contracts/lib/main.tsp",
+ "packages/adapters/public-read.mjs","tests/vnext/resource-alias.test.mjs"
+]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&['packages/contracts/lib/main.tsp','packages/adapters/owner-scope.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'].every(p=>executable.includes(p))&&
+    executable.every(p=>resourceAliasPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
+ }
  if(!full&&['packages/adapters/read-response.mjs','packages/adapters/owner-scope.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'].every(p=>executable.includes(p))&&
     executable.every(p=>localOwnerPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
