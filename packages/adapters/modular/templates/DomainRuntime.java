@@ -1632,6 +1632,15 @@ public class DomainRuntime {
     if(slug.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Alias source requires at least one ASCII letter or digit");
     return slug;
   }
+  private static String resourceAliasValue(Object value,String id,int prefixMax){
+    String base=resourceSlug(value);
+    if(prefixMax==0)return base;
+    if(prefixMax<1||prefixMax>63||!id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))throw new IllegalStateException("Invalid digest alias plan");
+    try{
+      byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+      return base.substring(0,Math.min(base.length(),prefixMax)).replaceAll("-+$","")+"-"+java.util.HexFormat.of().formatHex(digest);
+    }catch(java.security.NoSuchAlgorithmException ex){throw new IllegalStateException(ex);}
+  }
   // dispatch() owns the transaction. Write and projection use the same
   // connection and the immutable UUID returned by the guarded write.
   private ResponseEntity<Object> resourceChildrenOperation(Manifest.Op op,String key,String childKey,Map<String,Object> body,Map<String,String> query,Authentication user,HttpServletRequest request){
@@ -1715,8 +1724,9 @@ public class DomainRuntime {
     try{
       if(create){
         var enriched=new LinkedHashMap<String,Object>(body);
-        enriched.put(e.identity(),java.util.UUID.randomUUID().toString());
-        enriched.put(a.field(),resourceSlug(body.get(a.source())));
+        String generatedId=java.util.UUID.randomUUID().toString();
+        enriched.put(e.identity(),generatedId);
+        enriched.put(a.field(),resourceAliasValue(body.get(a.source()),generatedId,a.digestPrefixMax()));
         enriched.put(e.ownerField(),subject);
         validate(e,enriched,true,e.fields().stream().map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet()));
         var params=new MapSqlParameterSource();
@@ -1748,7 +1758,7 @@ public class DomainRuntime {
           var f=e.fields().stream().filter(x->x.name().equals(n)).findFirst().orElseThrow();
           String p="v"+assignments.size();assignments.add(f.column()+"=:"+p);params.addValue(p,body.get(n));
         }
-        if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceSlug(body.get(a.source())));}
+        if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceAliasValue(body.get(a.source()),id,a.digestPrefixMax()));}
         if(tagsChanged)assignments.add("pia_tag_revision=pia_tag_revision+1");
         if(!assignments.isEmpty()&&jdbc.update("UPDATE "+e.table()+" SET "+String.join(",",assignments)+" WHERE "+e.identityColumn()+"=:id AND "+e.ownerColumn()+"=:owner",params)!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       }

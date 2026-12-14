@@ -262,6 +262,20 @@ test("explicit tag editing admits only the declared virtual collection and advan
   const x=structuredClone(ir);change(x);assert.throws(()=>compileOwnerScopes(x),/Invalid/);
  }
 });
+test("digest-suffixed aliases opt in only for projected writes and retain a checked length budget",()=>{
+ const ir=childrenCandidate(),e=ir.entities[1];
+ e.resourceAlias.mode="digestSuffix";e.fields.find(f=>f.name==="slug").maxLength=128;
+ const plan=compileOwnerScopes(ir).get("Entry").resourceAlias;
+ assert.equal(plan.digestPrefixMax,63);assert.equal(plan.digestIdentity,"id");
+ const ddl=resourceAliasConstraints(plan).join("\n");
+ assert.match(ddl,/rtrim\(left\(translate/);assert.match(ddl,/encode\(sha256\(convert_to\(id, 'UTF8'\)\), 'hex'\)/);
+ assert.match(ddl,/CHECK \(id ~/);
+ assert.equal(relatedReadPlans(ir).plans.get("patch").mutation,true);
+ const wrong=structuredClone(ir);wrong.entities[1].resourceAlias.mode="guess";
+ assert.throws(()=>compileOwnerScopes(wrong),/Invalid stable resource alias/);
+ const small=structuredClone(ir);small.entities[1].fields.find(f=>f.name==="slug").maxLength=65;
+ assert.throws(()=>compileOwnerScopes(small),/Invalid/);
+});
 test("child creation honors the declared successful HTTP status",()=>{
  const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");
  assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,201);

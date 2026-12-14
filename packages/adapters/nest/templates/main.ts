@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -1457,6 +1457,12 @@ class RuntimeService{
     if(!slug)throw new Problem(400,"Alias source requires at least one ASCII letter or digit");
     return slug;
   }
+  private resourceAliasValue(value:unknown,id:string,prefixMax?:number):string{
+    const base=this.resourceSlug(value);
+    if(prefixMax===undefined)return base;
+    if(!Number.isInteger(prefixMax)||prefixMax<1||prefixMax>63||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))throw new Error("Invalid digest alias plan");
+    return base.slice(0,prefixMax).replace(/-+$/g,"")+"-"+createHash("sha256").update(id,"utf8").digest("hex");
+  }
   // Closed local-resource profile. The row lock from the write remains held
   // while the checked GET projection selects its immutable UUID. No response
   // can accidentally refer to a concurrently renamed or reused alias.
@@ -1550,7 +1556,8 @@ class RuntimeService{
       await client.query("BEGIN");
       let id:string;
       if(create){
-        const enriched=validateInput(e,{...input,[e.publicIdentity]:randomUUID(),[a.field]:this.resourceSlug(input[a.source]),[owner.name]:subject},e.fields.map(f=>f.name),true);
+        const generatedId=randomUUID();
+        const enriched=validateInput(e,{...input,[e.publicIdentity]:generatedId,[a.field]:this.resourceAliasValue(input[a.source],generatedId,a.digestPrefixMax),[owner.name]:subject},e.fields.map(f=>f.name),true);
         const persisted=e.fields.filter(f=>!f.serverTimestamp),cols=persisted.map(f=>f.column);
         const inserted=await client.query("INSERT INTO "+e.table+" ("+cols.join(",")+") VALUES ("+cols.map((_,i)=>"$"+(i+1)).join(",")+") RETURNING "+e.identityColumn+" AS resource_id",persisted.map(f=>enriched[f.name]));
         id=inserted.rows[0].resource_id;
@@ -1578,7 +1585,7 @@ class RuntimeService{
         const fields=names.filter(n=>Object.hasOwn(input,n));
         const columns=fields.map(n=>e.fields.find(f=>f.name===n)!.column);
         const values=fields.map(n=>input[n]);
-        if(Object.hasOwn(input,a.source)){columns.push(a.column);values.push(this.resourceSlug(input[a.source]));}
+        if(Object.hasOwn(input,a.source)){columns.push(a.column);values.push(this.resourceAliasValue(input[a.source],id,a.digestPrefixMax));}
         const assignments=columns.map((c,i)=>c+"=$"+(i+1));
         if(tagsChanged)assignments.push("pia_tag_revision=pia_tag_revision+1");
         if(assignments.length){

@@ -44,9 +44,9 @@ namespace RealWorldComposed {
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 
  // Owner comes only from the verified account session; the FK is not writable.
- @entity @resourceAlias("slug","title") @resourceTags("tagList",10,40) @resourceMembership("Favorite","favorited","favoritesCount") @resourceChildren("Comment","comment","comments","id","body",500,"createdAt","updatedAt","author") model ArticleRecord {
+ @entity @resourceAlias("slug","title","digestSuffix") @resourceTags("tagList",10,40) @resourceMembership("Favorite","favorited","favoritesCount") @resourceChildren("Comment","comment","comments","id","body",500,"createdAt","updatedAt","author") model ArticleRecord {
   @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
-  @unique @minLength(1) @maxLength(80) slug:string;
+  @unique @minLength(1) @maxLength(128) slug:string;
   @minLength(1) @maxLength(80) title:string;
   @minLength(1) @maxLength(400) description:string;
   @minLength(1) @maxLength(10000) body:string;

@@ -470,11 +470,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const interval=metadata(p,"nonOverlapping",m);
     const cardinality=metadata(p,"maxCardinality",m);
     const versionedMeta=metadata(p,"versioned",m),versionedByMeta=metadata(p,"versionedBy",m);
-    const compound=metadata(p,"referenceTogether",m);
+    const compound=metadata(p,"referenceTogether",m),aliasMeta=metadata(p,"resourceAlias",m);
+    if(aliasMeta?.mode!==undefined&&aliasMeta.mode!=="digestSuffix")reject("invalid-resource-alias",m.name+" unknown resource alias mode",m);
     if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
-      ...(metadata(p,"resourceAlias",m)?{resourceAlias:{field:String(metadata(p,"resourceAlias",m)!.field),source:String(metadata(p,"resourceAlias",m)!.source)}}:{}),
+      ...(aliasMeta?{resourceAlias:{field:String(aliasMeta.field),source:String(aliasMeta.source),...(aliasMeta.mode==="digestSuffix"?{mode:"digestSuffix" as const}:{})}}:{}),
       ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
       ...(metadata(p,"resourceChildren",m)?{resourceChildren:{relation:String(metadata(p,"resourceChildren",m)!.relation),single:String(metadata(p,"resourceChildren",m)!.single),many:String(metadata(p,"resourceChildren",m)!.many),identity:String(metadata(p,"resourceChildren",m)!.identity),body:String(metadata(p,"resourceChildren",m)!.body),maxLength:Number(metadata(p,"resourceChildren",m)!.maxLength),created:String(metadata(p,"resourceChildren",m)!.created),updated:String(metadata(p,"resourceChildren",m)!.updated),author:String(metadata(p,"resourceChildren",m)!.author)}}:{}),

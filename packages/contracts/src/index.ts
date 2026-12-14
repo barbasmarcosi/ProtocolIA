@@ -107,8 +107,8 @@ function publicIdentity(context: DecoratorContext, target: ModelProperty): void 
   context.program.stateMap($lib.stateKeys.publicIdentity).set(target, {});
 }
 
-function resourceAlias(context: DecoratorContext,target: Model,field:string,source:string):void {
-  context.program.stateMap($lib.stateKeys.resourceAlias).set(target,{field,source});
+function resourceAlias(context: DecoratorContext,target: Model,field:string,source:string,mode?:string):void {
+  context.program.stateMap($lib.stateKeys.resourceAlias).set(target,{field,source,...(mode!==undefined?{mode}:{})});
 }
 
 function resourceMembership(context:DecoratorContext,target:Model,relation:string,member:string,count:string):void {
