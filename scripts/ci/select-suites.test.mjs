@@ -290,3 +290,12 @@ test('resource relational filter changes select the local account witnesses only
  assert.equal(selectExecution([...paths,'packages/adapters/nest/templates/main.ts']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).result.credit,'full');
 });
+
+ test('isolated local SPA evidence does not trigger unrelated integration suites',()=>{
+ const paths=["experiments/five-system-holdout/run-realworld-composed-browser.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,["realworld-composed","realworld-local-spa"]);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});

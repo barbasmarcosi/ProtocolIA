@@ -1319,17 +1319,23 @@ jobs:
           test -n "$hurl_bin"
           export PATH="$(dirname "$hurl_bin"):$PATH"
           node experiments/five-system-holdout/run-realworld-composed-http.mjs "$src" "${RUNNER_TEMP}/realworld-composed" "${RUNNER_TEMP}/coffee-report/realworld" ${{ matrix.target }}
-      - name: Replay original RealWorld browser acceptance in full-stack mode
-        if: ${{ contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-original-browser,') }}
+      - name: Replay RealWorld browser acceptance in selected mode
+        if: ${{ contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-original-browser,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-local-spa,') }}
         timeout-minutes: 30
         run: |
           set -euo pipefail
           src="${RUNNER_TEMP}/rw-original-source"
+          if [ ! -d "$src/.git" ]; then
+            git clone --no-checkout https://github.com/realworld-apps/realworld.git "$src"
+            git -C "$src" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
+          fi
           test "$(git -C "$src" rev-parse HEAD)" = 4248dbe042138a357578c15a655a38c12abba353
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
           npm install --prefix "$src/specs" --no-save --no-package-lock --ignore-scripts @playwright/test@1.56.1
           node "$src/specs/node_modules/@playwright/test/cli.js" install --with-deps chromium
-          node experiments/five-system-holdout/run-realworld-composed-browser.mjs "$src" "${RUNNER_TEMP}/realworld-composed" "${RUNNER_TEMP}/coffee-report/realworld-browser" ${{ matrix.target }}
+          mode=fullstack
+          if [[ ",${{ needs.scope.outputs.semantic_checks }}," == *,realworld-local-spa,* ]]; then mode=local-spa; fi
+          node experiments/five-system-holdout/run-realworld-composed-browser.mjs "$src" "${RUNNER_TEMP}/realworld-composed" "${RUNNER_TEMP}/coffee-report/realworld-browser" ${{ matrix.target }} "$mode"
       - name: Check the declared external error body on refusals
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',error-format,') }}
         run: |
@@ -1399,7 +1405,7 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness','composition'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","view","assigned-review"];
+          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa","view","assigned-review"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
           if (focus === 'composition' && (checks.join(',') !== 'coffee-common,wolf-composed' || results.scope.outputs.atomic !== 'smoke'))
             throw Error('Missing required composition witnesses');
