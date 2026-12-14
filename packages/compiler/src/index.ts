@@ -8,6 +8,7 @@ import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
+import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
@@ -28,7 +29,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -543,7 +544,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
     const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login"].includes(kind) && !signUp) {
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -838,6 +839,25 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // S26: sign in with the account's login field and password, and read the
     // signed-in account. Both answer with the account row (and a new token).
+    if(kind==="accountProfile"||kind==="accountRelate"||kind==="accountUnrelate"){
+      const meta=metadata(p,"accountProjection",op);
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const method=kind==="accountProfile"?"GET":kind==="accountRelate"?"POST":"DELETE";
+      const lookup=String(meta?.lookup??""),keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const fields=String(meta?.fields??"").split(",").map(x=>x.trim());
+      const param=op.parameters.properties.get(lookup);
+      if(!meta||diagnostics.length||entity.account?.identityMode!=="generated"||keys.length!==1||keys[0]!==lookup||
+         op.parameters.properties.size!==1||!param||param.optional||typeOfField(param)?.type!=="string"||
+         http.verb.toUpperCase()!==method||http.parameters.body!==undefined||
+         (kind==="accountProfile"?cap.name!=="public":!entity.account.capabilities.includes(cap.name))||
+         ![200,401,404].every(x=>statuses.includes(x))||!statuses.some(x=>x===400||x===422)){
+        reject("invalid-account-projection",op.name+" requires one unique public account alias and a declared directional relation projection",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method,path:http.path,behavior:{kind},capability:cap.name,statuses,
+        accountProjection:{relation:String(meta.relation),lookup,fields,membership:String(meta.membership),envelope:String(meta.envelope)}});continue;
+    }
+    if(metadata(p,"accountProjection",op)){reject("invalid-account-projection",op.name+" projection metadata requires an account projection operation",op);continue;}
     if(kind==="updateAccount"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
@@ -3282,6 +3302,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(res)o.responseEnvelope=String(res.name);
     }
   }
+  try{accountRelationshipPlans({entities,operations});}
+  catch(e){reject("invalid-account-projection",String(e),models[0]);}
   // Task menu entries (presentation only) for operations that have a UI form.
   const TASK_KINDS=new Set(["create","listPage","patchFields","patchTogether","transition","delete","reset","view","selectOne",
     "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement",

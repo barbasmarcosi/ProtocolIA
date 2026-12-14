@@ -1,5 +1,6 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
+import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -84,6 +85,7 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
+  const accountRelationships=accountRelationshipPlans(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
@@ -187,9 +189,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","reset","view","selectOne","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",reset:"POST",view:"GET",selectOne:"GET",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,reset:200,view:200,selectOne:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const accountEntity=ir.entities.find(e=>e.account);
   const inboxes=compileRecipientInboxes(ir);
@@ -230,14 +232,14 @@ export function generate(ir, openapi, outDir) {
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):
-        !requiresKey && relatedKey===undefined && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
+        accountRelationships.plans.has(op.name)?(placeholders.length!==1||placeholders[0]!==op.accountProjection.lookup):!requiresKey && relatedKey===undefined && placeholders.length!==0 && op.behavior.kind!=="ackNotification")
       throw Error("Unexpected route placeholders in " + op.name);
     const routeKey=op.method+" "+op.path;
     if(routes.has(routeKey))throw Error("Duplicate HTTP route: "+routeKey);
     routes.add(routeKey);
     // S26: account sign-up and sign-in are the only public writes.
     const accountOp=!!bound.account&&(op.behavior.kind==="login"||op.behavior.kind==="create"&&!!op.password);
-    if(op.capability==="public" && !["health","get","listPage"].includes(op.behavior.kind) && !accountOp) throw Error("Unsupported anonymous operation");
+    if(op.capability==="public" && !["health","get","listPage","accountProfile"].includes(op.behavior.kind) && !accountOp) throw Error("Unsupported anonymous operation");
     if(["currentAccount","updateAccount"].includes(op.behavior.kind)&&(!bound.account||!bound.account.capabilities.includes(op.capability)))throw Error("Current account requires an account grant "+op.name);
     if(op.behavior.kind==="queryPage"){buildQueryPlan(ir,op);assertQueryOpenApi(openapi,op);}
     if(op.behavior.kind==="auditPage"){
@@ -384,7 +386,7 @@ export function generate(ir, openapi, outDir) {
       if(["auditPage","reassignReference","inboxPage","ackNotification"].includes(op.behavior.kind))continue;
       // S26: sign-in is public; the signed-in account reads itself with an account grant.
       // S27: importing creates rows (the write grant); exporting reads them.
-      const expected=op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":["currentAccount","updateAccount"].includes(op.behavior.kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
+      const expected=op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:op.behavior.kind==="login"?"public":op.behavior.kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(op.behavior.kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
@@ -526,6 +528,8 @@ export function generate(ir, openapi, outDir) {
     "  public record Account(String entity,String login,String table,String identityColumn,String loginColumn,List<String> capabilities,String scheme,boolean generatedIdentity) {}",
     "  public static final Account ACCOUNT="+(accountEntity?"new Account("+[j(accountEntity.name),j(accountEntity.account.login),j(snake(accountEntity.name)),j(snake(accountEntity.publicIdentity)),
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme),String(accountEntity.account.identityMode==="generated")].join(",")+")":"null")+";",
+    "  public record AccountProjection(String table,String accountTable,String keyColumn,String lookupColumn,String lookup,String membership,String envelope,String select) {}",
+    "  public static final java.util.Map<String,AccountProjection> ACCOUNT_PROJECTIONS=java.util.Map.ofEntries("+[...accountRelationships.plans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new AccountProjection("+[p.table,p.accountTable,p.keyColumn,p.lookupColumn,p.lookup,p.membership,p.envelope,p.select].map(j).join(",")+"))").join(",")+");",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
     "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied) {}",
     "  public static final List<DeferredJob> DEFERRED=List.of("+deferredPlans(ir).map(d=>"new DeferredJob("+[j(d.entity),j(d.functionName),"List.of("+d.requiredWrites.map(j).join(",")+")","List.of("+d.clientDenied.map(j).join(",")+")"].join(",")+")").join(",")+");",
@@ -829,6 +833,7 @@ export function generate(ir, openapi, outDir) {
   for(const plan of deferredPlans(ir))sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
+  sql.push(...accountRelationships.schema);
   sql.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
   for(const e of entities)for(const f of e.fields){

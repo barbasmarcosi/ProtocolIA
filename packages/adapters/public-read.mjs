@@ -1,4 +1,5 @@
 import {assertReadResponseMappings,graphReferenceAllowed,ordinaryField,ordinaryReadOperation} from './read-response.mjs';
+import {accountRelationshipPlans} from './account-relationships.mjs';
 // Closed anonymous full-record or explicitly mapped read profile; no inferred public authority.
 // Public is an operation classification, never a grant in a user token.
 const kinds=new Set(['get','listPage']);
@@ -34,7 +35,9 @@ function overlap(a,b){
 export function assertPublicReadProfile(ir,api){
  const graph=assertReadResponseMappings(ir,api);
  // Account sign-up and sign-in (S26) are public by nature but are not reads.
- const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.password===undefined);
+ // Validate the separate closed account projection before excluding it from ordinary CRUD.
+ const contextual=accountRelationshipPlans(ir,api).plans;
+ const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.password===undefined&&!contextual.has(o.name));
  if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.

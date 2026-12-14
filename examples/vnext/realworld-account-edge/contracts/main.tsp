@@ -31,6 +31,15 @@ namespace RealWorldAccount {
  op currentUser():UserResponse|Unauthorized|Invalid;
  @route("/api/user") @put @behavior("updateAccount","Member") @requestEnvelope("user") @responseEnvelope("user") @issueToken("token") @capability("users.self")
  op updateUser(@body input:{user:Update}):UserResponse|Unauthorized|Conflict|Invalid;
+ model Profile {username:string;bio:string|null;image:string|null;following:boolean;}
+ model ProfileResponse {profile:Profile;}
+ @error model Missing {@statusCode _:404;}
+ @route("/api/profiles/{username}") @get @behavior("accountProfile","Member") @accountProjection("Follow","username","username,bio,image","following","profile") @capability("public")
+ op profile(@path username:string):ProfileResponse|Unauthorized|Missing|Invalid;
+ @route("/api/profiles/{username}/follow") @post @behavior("accountRelate","Member") @accountProjection("Follow","username","username,bio,image","following","profile") @capability("users.self")
+ op follow(@path username:string):ProfileResponse|Unauthorized|Missing|Invalid;
+ @route("/api/profiles/{username}/follow") @delete @behavior("accountUnrelate","Member") @accountProjection("Follow","username","username,bio,image","following","profile") @capability("users.self")
+ op unfollow(@path username:string):ProfileResponse|Unauthorized|Missing|Invalid;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 }
