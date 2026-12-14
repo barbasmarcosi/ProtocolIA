@@ -3,7 +3,9 @@
  * authority, remaining effects, result and durable job semantics.
  */
 import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
-import {bindRowDelete} from "./row-effect.mjs";
+import {bindRowDelete,bindRowAssignment} from "./row-effect.mjs";
+import {assertDecimalField} from "./exact-decimal.mjs";
+import {exactMinorUnits} from "./ranked-transaction-plan.mjs";
 const fail=m=>{throw Error("Unsupported partitioned pending plan: "+m);};
 const plain=x=>x&&Object.getPrototypeOf(x)===Object.prototype;
 const shape=(x,k)=>plain(x)&&Object.keys(x).sort().join(",")===k;
@@ -47,4 +49,67 @@ export function partitionedPendingPlan(ir,spec){
  return {profile:"partitioned-pending-candidate/v1",scope:{entity:scope.name,key:sk.name,parameter:{type:"string",minLength:sk.minLength,maxLength:sk.maxLength}},partition:{entity:partition.name,key:dk.name,min:dn.min,max:dn.max,maxRows:dn.max-dn.min+1},parent:{entity:parent.name,key:ok.name},pending:{entity:pending.name,key:pk.name},requiredReads:reads,declarations,partitionLoop,oldestSql,skipEmpty,deleteSql,deletion,loopEnd:"END LOOP;",
   transaction:{isolation:"serializable",retry:"entire-transaction",ordering:"partition-ascending-oldest-only",onFailure:"rollback-all"},
   pendingGates:["mutation-authority","related-row-update-and-aggregate","parent-and-account-effects","job-enqueue-and-worker","native-acceptance"]};
+}
+
+/** Complete internal effects for one selected parent and its bounded details.
+ * This is a lowering, NOT an authenticated command or deferred job. It must
+ * execute after oldestSql/skipEmpty within the caller's serializable unit.
+ */
+export function partitionedPendingEffects(ir,spec){
+ if(!shape(spec,"details,parent,recipient,selection")||
+    !shape(spec.details,"amount,entity,maxRows,minRows,ordinal,parent,timestamp")||
+    !shape(spec.parent,"assignment,recipient")||!shape(spec.parent.assignment,"field,max,min")||
+    !shape(spec.recipient,"amount,count,entity,partition"))fail("effect descriptor");
+ const selection=partitionedPendingPlan(ir,spec.selection);
+ const entity=n=>ir.entities.find(e=>e.name===n);
+ const parent=entity(selection.parent.entity),pending=entity(selection.pending.entity),partition=entity(selection.partition.entity),details=entity(spec.details.entity),recipient=entity(spec.recipient.entity);
+ if(![details,recipient].every(neutral)||new Set([parent,pending,partition,entity(selection.scope.entity),details,recipient].map(e=>q(e.name))).size!==6)fail("effect resource policy or overlap");
+ const dfk=fk(details,spec.details.parent,parent),recipientKey=key(recipient),rfk=fk(parent,spec.parent.recipient,recipient),rpartition=fk(recipient,spec.recipient.partition,partition);
+ const ordinal=field(details,spec.details.ordinal),stamp=field(details,spec.details.timestamp),assignment=field(parent,spec.parent.assignment.field),amount=field(details,spec.details.amount),balance=field(recipient,spec.recipient.amount),count=field(recipient,spec.recipient.count);
+ const min=spec.details.minRows,max=spec.details.maxRows;
+ const writable=f=>f&&!f.unique&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.serverTimestamp&&!f.initial&&!f.fixedInitial&&!f.pattern&&!f.choices;
+ const decimal=(f,e)=>{
+  if(!f||f.type!=="decimal"||!f.required||f.nullable||!writable(f)||f.decimal?.min===undefined||f.decimal?.max===undefined)fail("effect decimal field");
+  try{assertDecimalField(f,e.name+"."+f.name);}catch{fail("effect decimal metadata");}
+  const a=f.decimal;return {...a,lo:exactMinorUnits(a.min,a.precision,a.scale),hi:exactMinorUnits(a.max,a.precision,a.scale)};
+ };
+ if(!Number.isInteger(min)||!Number.isInteger(max)||min<1||max<min||max>100||!integer(ordinal)||ordinal.min!==1||ordinal.max!==max||!unique(details,[dfk.name,ordinal.name])||
+    !writable(stamp)||stamp.type!=="utcDateTime"||stamp.required||stamp.nullable||
+    !writable(assignment)||assignment.type!=="int32"||assignment.required||assignment.nullable||
+    !int(assignment.min)||!int(assignment.max)||spec.parent.assignment.min!==assignment.min||spec.parent.assignment.max!==assignment.max||
+    assignment.min>assignment.max||!integer(count)||!writable(count)||count.min<0||count.max<=count.min||
+    recipient.uniqueTogether?.some(n=>[count.name,balance?.name].includes(n))||
+    parent.uniqueTogether?.includes(assignment.name)||details.uniqueTogether?.includes(stamp.name))fail("bounded effect fields");
+ const a=decimal(amount,details),b=decimal(balance,recipient);
+ if(a.scale!==b.scale||a.lo<0n||a.hi*BigInt(max)>10n**24n||b.hi-b.lo<a.lo*BigInt(min))fail("effect amount range");
+ // These rows may only be mutated by explicitly checked commands. Reuse
+ // authored ownership evidence rather than granting a generic delete/patch.
+ const owners=ir.operations.filter(o=>o.behavior?.kind==="rankedCollectionTransaction"&&
+   [parent.name,pending.name,details.name].every(n=>o.behavior.spec?.create?.some(x=>x.entity===n)));
+ if(owners.length!==1||[parent,pending,details].some(e=>ir.operations.some(o=>o!==owners[0]&&o.entity===e.name&&!["get","listPage"].includes(o.behavior?.kind))))fail("server-owned effect graph");
+ const writers=ir.operations.filter(o=>o.entity===recipient.name&&o.behavior?.kind==="create");
+ if(writers.length!==1||writers[0].method!=="POST"||!shape(writers[0].behavior,"kind")||writers[0].responseMapping||
+    typeof writers[0].capability!=="string"||!/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(writers[0].capability)||writers[0].capability==="public"||/\.(tenant|checked)$/.test(writers[0].capability))fail("recipient write authority");
+ assertNeutralScope(ir,[details,recipient,parent,pending,partition]);
+ const reads=[...new Set([...selection.requiredReads,directReadGrant(ir,details,"pending details"),directReadGrant(ir,recipient,"pending recipient")])].sort();
+ if(reads.includes(writers[0].capability))fail("overlapping authority");
+ const table=q(details.name),amountCol=q(amount.name),timeCol=q(stamp.name),parentCol=q(dfk.name),parentTable=q(parent.name),recipientTable=q(recipient.name),balanceCol=q(balance.name),countCol=q(count.name);
+ // UPDATE RETURNING sums exactly the rows touched. Missing timestamps,
+ // partially delivered rows or cardinality violations abort the whole unit.
+ const sql=[
+  selection.deleteSql,
+  "UPDATE "+parentTable+" SET "+q(assignment.name)+" = v_assignment WHERE "+q(parent.publicIdentity)+" = v_parent_key AND "+q(assignment.name)+" IS NULL RETURNING "+q(rfk.name)+" INTO v_recipient_key;",
+  requireSql("FOUND AND v_recipient_key IS NOT NULL","Parent already processed"),
+  "WITH changed AS (UPDATE "+table+" SET "+timeCol+" = v_effect_time WHERE "+parentCol+" = v_parent_key AND "+timeCol+" IS NULL RETURNING "+amountCol+") SELECT count(*),sum("+amountCol+") INTO v_detail_count,v_detail_total FROM changed;",
+  requireSql("v_detail_count BETWEEN "+min+" AND "+max+" AND v_detail_count = (SELECT count(*) FROM "+table+" WHERE "+parentCol+" = v_parent_key) AND v_detail_total IS NOT NULL","Detail count or state"),
+  "UPDATE "+recipientTable+" SET "+balanceCol+" = "+balanceCol+" + v_detail_total, "+countCol+" = "+countCol+" + 1 WHERE "+q(recipientKey.name)+" = v_recipient_key AND "+q(rpartition.name)+" = v_partition_key AND "+balanceCol+" + v_detail_total BETWEEN "+b.min+" AND "+b.max+" AND "+countCol+" < "+count.max+";",
+  requireSql("FOUND","Recipient effect invariant")
+ ].join("\n");
+ return {profile:"partitioned-pending-effects-candidate/v1",selection,requiredReads:reads,requiredWrites:[writers[0].capability],serverOwnedEntities:[parent.name,pending.name,details.name],
+  assignment:{type:"int32",min:assignment.min,max:assignment.max},
+  declarations:[...selection.declarations,"v_recipient_key text","v_detail_count bigint","v_detail_total numeric"],
+  // The worker must bind v_scope_key, v_assignment and v_effect_time once.
+  effects:[selection.deletion,bindRowAssignment({resource:parent.name,fields:[assignment.name],source:"bound-values"}),bindRowAssignment({resource:recipient.name,fields:[balance.name,count.name],source:"bound-values"})],
+  perPartitionSql:sql,transaction:selection.transaction,
+  pendingGates:["command-specific-authority","durable-enqueue-and-worker","result-and-native-acceptance"]};
 }
