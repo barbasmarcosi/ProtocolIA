@@ -46,7 +46,7 @@ export function assertPublicReadProfile(ir,api){
  for(const op of publicOps){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
   const e=ir.entities.find(e=>e.name===op.entity);
-  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
+  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','resourceAlias',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
   // A relation junction (S25) may point at a public row: it only records the
   // subject's own relation and is read under its own private grant.
@@ -60,7 +60,7 @@ export function assertPublicReadProfile(ir,api){
   if(segments[0]!==''||segments[1]!=='api'||segments.length<3||segments[2].toLowerCase()==='_protocolia'||
      segments.slice(2).some(v=>!pathSegment.test(v)&&!placeholder.test(v))||
      segments.filter(v=>placeholder.test(v)).length!==(op.behavior.kind==='get'?1:0)||
-     (op.behavior.kind==='get'&&segments.at(-1)!=='{'+e.publicIdentity+'}'))fail('route');
+     (op.behavior.kind==='get'&&segments.at(-1)!=='{'+(e.resourceAlias?.field??e.publicIdentity)+'}'))fail('route');
   if(ir.operations.some(x=>x!==op&&x.method==='GET'&&overlap(op.path,x.path)))fail('overlapping route');
   if(api){
    const ep=api.paths?.[op.path]?.get;
@@ -69,7 +69,7 @@ export function assertPublicReadProfile(ir,api){
    if(!result)fail('missing response');
    const params=ep.parameters??[];
    if(op.behavior.kind==='get'){
-    if(params.length!==1||params[0].in!=='path'||params[0].name!==e.publicIdentity||params[0].required!==true)fail('identity parameter');
+    if(params.length!==1||params[0].in!=='path'||params[0].name!==(e.resourceAlias?.field??e.publicIdentity)||params[0].required!==true)fail('identity parameter');
     if(!op.responseMapping)record(api,result,e);
    }else{
     const allowed=['limit','offset',...(graph.plans.get(op.name)?.filters??[]).map(f=>f.parameter)];

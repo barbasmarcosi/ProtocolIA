@@ -236,3 +236,10 @@ test('local owner FK and nested public account read run only their real witnesse
  assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/owner-scope.mjs')).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+
+test('stable resource alias changes select existing account witnesses and preserve fallback',()=>{
+ const paths=['packages/contracts/src/ir.ts','packages/contracts/src/index.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','packages/adapters/public-read.mjs','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/cli/passport-bundle.mjs','scripts/research/project-passport.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','scripts/vnext/probe-realworld-account-http.mjs','tests/vnext/resource-alias.test.mjs','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs'];
+ const p=selectExecution(paths);assert.equal(p.focus,'witness');assert.deepEqual(p.checks,['account','local-account-related']);assert.equal(p.result.credit,'none');
+ for(const extra of ['unknown.mjs','package-lock.json','packages/adapters/auth-runtime.mjs','examples/vnext/credit-foundation/contracts/main.tsp'])assert.equal(selectExecution([...paths,extra]).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});

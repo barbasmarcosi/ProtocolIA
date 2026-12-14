@@ -1607,8 +1607,21 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.CONFLICT,"Document version exhausted");
   }
 
+  private static String resourceSlug(Object value){
+    if(!(value instanceof String source))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid alias source");
+    String slug=source.replaceAll("[^A-Za-z0-9]+","-").replaceAll("^-+|-+$","").toLowerCase(java.util.Locale.ROOT);
+    if(slug.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Alias source requires at least one ASCII letter or digit");
+    return slug;
+  }
   private Map<String,Object> create(Manifest.Entity e, Manifest.Op op, Map<String,Object> body,
       Authentication user,String ifMatch,boolean nested) {
+    var alias=Manifest.RESOURCE_ALIASES.get(e.name());
+    if(alias!=null){
+      if(body==null||body.containsKey(e.identity())||body.containsKey(alias.field()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Generated identity and alias are server-managed");
+      body=new LinkedHashMap<>(body);
+      body.put(e.identity(),java.util.UUID.randomUUID().toString());
+      body.put(alias.field(),resourceSlug(body.get(alias.source())));
+    }
     // A financial detail is immutable after its parent's atomic initial INSERT.
     // The nested header workflow is allowed; independent child POST is not.
     if(!nested&&Manifest.OPS.stream().anyMatch(x->x.createDetails()!=null&&
@@ -2156,6 +2169,19 @@ public class DomainRuntime {
       params.addValue("expected",body.get("expected"));
       guard+=" AND "+col+" IS NOT DISTINCT FROM :expected";
     }
+    var alias=Manifest.RESOURCE_ALIASES.get(e.name());
+    if(alias!=null){
+      if(e.ownerField()==null||subject==null||!alias.source().equals(op.field()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      params.addValue("slug",resourceSlug(body.get(op.input())));
+      try{
+        var ids=jdbc.queryForList("UPDATE "+e.table()+" SET "+col+"=:value,"+alias.column()+"=:slug WHERE "+alias.column()+"=:key AND "+e.ownerColumn()+"=:owner RETURNING "+e.identityColumn(),params,String.class);
+        if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        return row(e,ids.get(0),subject);
+      }catch(DataIntegrityViolationException ex){
+        if(constraintSqlState(ex,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Alias already exists",ex);
+        throw ex;
+      }
+    }
     int changed;
     try {
       // CAS arbitrates stale writers without read-before-write races.
@@ -2305,7 +2331,7 @@ public class DomainRuntime {
         // An owned row is deleted only by its owner (S26); others see 404.
         if(e.ownerField()!=null&&actor==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id)):
-          jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));
+          jdbc.update("DELETE FROM "+e.table()+" WHERE "+(Manifest.RESOURCE_ALIASES.containsKey(e.name())?Manifest.RESOURCE_ALIASES.get(e.name()).column():e.identityColumn())+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));
       }catch(DataIntegrityViolationException ex){
         if(constraintSqlState(ex,"23503"))
           throw new ResponseStatusException(HttpStatus.CONFLICT,"Referenced by another resource");

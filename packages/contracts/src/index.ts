@@ -7,6 +7,7 @@ export const $lib = createTypeSpecLibrary({
   state:{
     entity: {description:"ProtocolIA entity contract metadata"},
     publicIdentity: {description:"ProtocolIA publicIdentity contract metadata"},
+    resourceAlias: {description:"Server-generated UUID and mutable public slug derived from a declared source"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
     patchTogether: {description:"Atomic 2–4-field business-key update on a declared uniqueTogether entity"},
@@ -100,6 +101,10 @@ function entity(context: DecoratorContext, target: Model): void {
 
 function publicIdentity(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.publicIdentity).set(target, {});
+}
+
+function resourceAlias(context: DecoratorContext,target: Model,field:string,source:string):void {
+  context.program.stateMap($lib.stateKeys.resourceAlias).set(target,{field,source});
 }
 
 function unique(context: DecoratorContext, target: ModelProperty): void {
@@ -458,6 +463,7 @@ export const $decorators = {
   "ProtocolIA.Domain": {
     entity,
     publicIdentity,
+    resourceAlias,
     assignedReviewer,
     ownerIdentity,
     readCapability,

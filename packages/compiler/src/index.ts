@@ -474,6 +474,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(compound?.mode!==undefined&&compound.mode!=="derive")reject("invalid-reference-together",m.name+" unknown reference mode",m);
     entities.push({
       name:m.name,publicIdentity:identity.name,fields,
+      ...(metadata(p,"resourceAlias",m)?{resourceAlias:{field:String(metadata(p,"resourceAlias",m)!.field),source:String(metadata(p,"resourceAlias",m)!.source)}}:{}),
       ...(versionedMeta?{versioned:true as const}:{}),
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
       ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
@@ -3307,7 +3308,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{accountRelationshipPlans({entities,operations});}
   catch(e){reject("invalid-account-projection",String(e),models[0]);}
-  if(entities.some(e=>e.fields.some(f=>f.ownerManaged&&f.reference))){
+  for(const e of entities.filter(e=>e.resourceAlias)){
+    const create=operations.find(o=>o.entity===e.name&&o.behavior.kind==="create"),source=create&&sourceOperations.get(create.name);
+    const dto=source&&getHttpOperation(p,source)[0].parameters.body?.type;
+    const keys=dto?.kind==="Model"?dto.properties:undefined;
+    const sourceProp=keys?.get(e.resourceAlias!.source),sourceField=e.fields.find(f=>f.name===e.resourceAlias!.source),input=sourceProp?field(p,sourceProp):undefined;
+    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||create?.requestEnvelope)
+      reject("invalid-resource-alias-dto",e.name+" create must omit the generated identity and alias and include its source",source??models[0]);
+  }
+  if(entities.some(e=>e.resourceAlias||e.fields.some(f=>f.ownerManaged&&f.reference))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}
   }
