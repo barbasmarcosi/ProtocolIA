@@ -46,7 +46,7 @@ export function assertPublicReadProfile(ir,api){
  for(const op of publicOps){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
   const e=ir.entities.find(e=>e.name===op.entity);
-  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','resourceAlias','resourceTags',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
+  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','resourceAlias','resourceTags','resourceMembership',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
   // A relation junction (S25) may point at a public row: it only records the
   // subject's own relation and is read under its own private grant.
