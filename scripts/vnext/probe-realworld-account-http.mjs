@@ -128,6 +128,31 @@ try{
     assert.throws(()=>sql("INSERT INTO pia_tag_link_catalog_entry(resource_id,tag,position) VALUES ('"+code+"','alpha',10)"),/constraint/i);
     assert.throws(()=>sql("UPDATE catalog_entry SET slug='mismatch' WHERE slug='a-public-entry'"),/check constraint/i);
     await call('GET','/api/catalog/'+code,404);
+    const note=(slug,token,body,status=201)=>call('POST','/api/catalog/'+slug+'/notes',status,{note:body},token);
+    const notes=(slug,token,status=200)=>call('GET','/api/catalog/'+slug+'/notes',status,undefined,token);
+    const removeNote=(slug,id,token,status=204)=>call('DELETE','/api/catalog/'+slug+'/notes/'+id,status,undefined,token);
+    assert.deepEqual(await notes('a-public-entry'),{notes:[]});await notes('missing',undefined,404);
+    await note('a-public-entry',undefined,{body:'Anonymous'},401);
+    await note('missing',signed.token,{body:'Missing'},404);
+    for(const body of [{},{body:''},{body:'x'.repeat(501)},{body:'forged',authorKey},{body:'forged',id:1},{body:null}])await note('a-public-entry',signed.token,body,400);
+    const authored=(await note('a-public-entry',manager.token,{body:'First note'})).note;
+    const ownNote=(await note('a-public-entry',signed.token,{body:'Second note'})).note;
+    for(const n of [authored,ownNote]){assert.ok(Number.isInteger(n.id)&&n.id>0);clock(n.createdAt);assert.equal(n.createdAt,n.updatedAt);}
+    assert.notEqual(authored.id,ownNote.id);
+    assert.deepEqual(authored.author,author(false));
+    assert.deepEqual((await notes('a-public-entry',signed.token)).notes[0],{...authored,author:author(true)});
+    assert.deepEqual((await notes('a-public-entry')).notes.map(x=>x.id),[authored.id,ownNote.id]);
+    await removeNote('a-public-entry',authored.id,undefined,401);
+    await removeNote('a-public-entry',authored.id,signed.token,404);
+    assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),expected('a-public-entry','A public entry',description,false));
+    await removeNote('a-public-entry',ownNote.id,manager.token,404);
+    await removeNote('a-public-entry','invalid',signed.token,400);
+    await removeNote('a-public-entry',0,signed.token,400);
+    await removeNote('missing',ownNote.id,signed.token,404);
+    await removeNote('a-public-entry',ownNote.id,signed.token);
+    await removeNote('a-public-entry',ownNote.id,signed.token,404);
+    const retained=(await note('a-public-entry',signed.token,{body:'Keep until account deletion'})).note;
+    assert.deepEqual((await notes('a-public-entry')).notes.map(x=>x.id),[authored.id,retained.id]);
     const favorite=(method,slug,token,status=200,body)=>call(method,'/api/catalog/'+slug+'/favorite',status,body,token);
     await favorite('POST','a-public-entry',undefined,401);
     await favorite('POST','missing',signed.token,404);
@@ -159,6 +184,8 @@ try{
     await new Promise(r=>setTimeout(r,25));
     const other=await create('Reserved slug',signed.token,{tagList:['alpha','beta']});
     assert.deepEqual(other.entry.tagList,['alpha','beta']);
+    await removeNote('reserved-slug',retained.id,signed.token,404);
+    assert.deepEqual(await notes('reserved-slug'),{notes:[]});
     await favorite('POST','a-public-entry',signed.token);
     const list=(query,token)=>call('GET','/api/catalog?'+query,200,undefined,token);
     const slugs=p=>p.entries.map(x=>x.slug);
@@ -198,6 +225,8 @@ try{
     await call('GET','/api/catalog/a-public-entry',404);
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='renamed-entry'"),code);
     assert.deepEqual(await call('GET','/api/catalog/renamed-entry',200),expected('renamed-entry','Renamed entry','Both changed',false));
+    await notes('a-public-entry',undefined,404);
+    assert.deepEqual((await notes('renamed-entry')).notes.map(x=>x.id),[authored.id,retained.id]);
     const favoriteResponse=await favorite('POST','renamed-entry',signed.token);
     assert.deepEqual(favoriteResponse,expected('renamed-entry','Renamed entry','Both changed',true,true,1));
     assert.equal(sql("SELECT target_id FROM pia_membership_catalog_entry_favorite"),code);
@@ -214,6 +243,7 @@ try{
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
   if(contextual){
     assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
+    assert.equal(sql('SELECT count(*) FROM pia_child_catalog_entry_note'),'1');
     const result=await call('GET','/api/catalog/renamed-entry',200);assert.equal(result.entry.favoritesCount,0);assert.equal(result.entry.favorited,false);
     await call('POST','/api/catalog/renamed-entry/favorite',200,undefined,manager.token);
     assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'1');
@@ -224,6 +254,7 @@ try{
     assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE slug='renamed-entry'"),'1');
     await call('DELETE','/api/catalog/renamed-entry',204,undefined,manager.token);
     assert.equal(sql('SELECT count(*) FROM pia_tag_link_catalog_entry'),'0');
+    assert.equal(sql('SELECT count(*) FROM pia_child_catalog_entry_note'),'0');
     assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
     await call('GET','/api/catalog/renamed-entry',404);
   }

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans} from "../../packages/adapters/owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans} from "../../packages/adapters/owner-scope.mjs";
 import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
@@ -195,4 +195,48 @@ test("resource filters refuse private account selectors and undeclared membershi
   x=>x.operations.find(o=>o.name==="page").responseMapping.filters[2].path="tagList.private",
   x=>x.operations.find(o=>o.name==="page").responseMapping.filters[2].operator="contains"
  ]){const ir=filteredCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
+});
+
+function childrenCandidate(){
+ const ir=filteredCandidate(),e=ir.entities[1];
+ e.resourceChildren={relation:"Note",single:"note",many:"notes",identity:"id",body:"text",maxLength:500,created:"createdAt",updated:"updatedAt",author:"writer"};
+ ir.entities[0].account.capabilities.push("content.note.write");
+ for(const [kind,method,suffix,capability,status] of [["resourceChildCreate","POST","","content.note.write",201],["resourceChildList","GET","","public",200],["resourceChildDelete","DELETE","/{id}","content.note.write",204]])
+  ir.operations.push({name:kind,entity:"Entry",behavior:{kind},method,path:"/api/entries/{slug}/notes"+suffix,capability,statuses:[status,400,401,403,404],...(kind==="resourceChildCreate"?{requestEnvelope:"note"}:{})});
+ return ir;
+}
+test("dependent authored collection uses independent numeric identity and immutable parent/author keys",()=>{
+ const ir=childrenCandidate(),p=resourceChildrenPlans(ir),plans=relatedReadPlans(ir).plans;
+ assert.match(p.schema.join("\n"),/INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY/);
+ assert.match(p.schema.join("\n"),/parent_id VARCHAR\(36\) NOT NULL REFERENCES entry\(id\) ON DELETE CASCADE/);
+ assert.match(p.schema.join("\n"),/author_id VARCHAR\(36\) NOT NULL REFERENCES member\(id\) ON DELETE CASCADE/);
+ assert.match(plans.get("resourceChildList").nest,/c.parent_id=s\."id"/);
+ assert.match(plans.get("resourceChildList").nest,/WHERE s\."slug"=\$1/);
+ assert.match(plans.get("resourceChildList").nest,/jsonb_agg\(.* ORDER BY c.child_id\)/);
+ assert.match(plans.get("resourceChildCreate").nest,/WHERE c.parent_id=\$1 AND c.child_id=\$2/);
+ assert.match(plans.get("resourceChildCreate").nest,/CAST\(\$3 AS text\)/);
+ assert.match(plans.get("resourceChildList").nest,/'writer'/);
+ assert.doesNotMatch(plans.get("resourceChildList").nest,/'author_id'|'parent_id'/);
+});
+test("dependent resource rejects unpaired routes, public mutations, ambiguous names and forged DTO envelopes",()=>{
+ for(const mutate of [
+  x=>x.entities[1].resourceChildren.identity="slug",
+  x=>x.entities[1].resourceChildren.author="text",
+  x=>x.entities[1].resourceChildren.maxLength=0,
+  x=>x.operations.find(o=>o.name==="resourceChildCreate").capability="public",
+  x=>x.operations.find(o=>o.name==="resourceChildCreate").requestEnvelope="other",
+  x=>x.operations.find(o=>o.name==="resourceChildDelete").path="/api/entries/{slug}/other/{id}",
+  x=>x.operations.find(o=>o.name==="resourceChildDelete").capability="content.write",
+  x=>x.operations.pop(),
+  x=>delete x.entities[1].resourceChildren
+ ]){const ir=childrenCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
+});
+
+test("child creation honors the declared successful HTTP status",()=>{
+ const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");
+ assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,201);
+ o.statuses[0]=200;
+ assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,200);
+ o.statuses.push(201);
+ assert.throws(()=>relatedReadPlans(ir),/Invalid resource children/);
 });

@@ -6,7 +6,7 @@ import ts from "typescript";
 // Source-derived inventory, not runtime capability or acceptance evidence.
 // Explicit categories force review when the semantic surface changes.
 const families = {
-  resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether"],
+  resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether", "resourceChildCreate", "resourceChildList", "resourceChildDelete"],
   projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails"],
   lifecycle: ["reset", "transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],

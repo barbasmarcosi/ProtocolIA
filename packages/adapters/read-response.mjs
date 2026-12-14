@@ -2,7 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
-import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans} from "./owner-scope.mjs";
+import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -124,7 +124,7 @@ export function assertProjectedScalar(api,s,field){
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&(!f.ownerManaged||f.ownerScope==="writes")&&!f.readCapability&&
  (f.serverTimestamp===undefined||[true,"update"].includes(f.serverTimestamp)&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp",...(f.ownerScope==="writes"?["ownerManaged","ownerScope"]:[])].includes(k));
-const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias","resourceTags","resourceMembership"].includes(k))&&e.fields.every(ordinaryField);
+const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias","resourceTags","resourceMembership","resourceChildren"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
@@ -162,7 +162,7 @@ const checkedLocalAccountOperation=(ir,o)=>{
  if(o.behavior?.kind==="updateAccount")return !!e?.account&&e.account.identityMode==="generated"&&selfOnlyAccount(ir,e);
  return ["accountProfile","accountRelate","accountUnrelate"].includes(o.behavior?.kind)&&accountRelationshipPlans(ir).plans.has(o.name);
 };
-const accountOrOwnerEdit=(ir,o)=>["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+const accountOrOwnerEdit=(ir,o)=>["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior?.kind)&&resourceChildrenPlans(ir).plans.has(o.entity)||["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
  ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
@@ -262,9 +262,24 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
 }
 export function relatedReadPlans(ir){
  if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceTags!==undefined))compileOwnerScopes(ir);
- const tagPlans=resourceTagPlans(ir),memberships=resourceMembershipPlans(ir).plans;
+ const tagPlans=resourceTagPlans(ir),memberships=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  const accountPlans=accountRelationshipPlans(ir).plans;
+ // Child reads use the same declared account projection as the parent but
+ // select the child's author. One list statement distinguishes empty/missing.
+ for(const op of ir.operations.filter(o=>["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind))){
+  const e=ir.entities.find(x=>x.name===op.entity),c=children.get(e.name),r=c.related,account=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===r.reference).reference.target);
+  const profiles=ir.operations.filter(x=>x.entity===account.name&&x.behavior.kind==="accountProfile"&&x.accountProjection?.membership===r.principalField);
+  const profile=profiles.length===1?accountPlans.get(profiles[0].name):undefined;
+  if(!profile||r.fields.some(n=>!profile.fields.includes(n)))fail("resource children author");
+  const time=col=>"to_char(c."+col+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')";
+  const item=subject=>"jsonb_build_object("+[literal(c.identity),"c.child_id",literal(c.body),"c.body",literal(c.created),time("created_at"),literal(c.updated),time("updated_at"),literal(c.author),"("+objectSql(r.fields,"a",account)+" || jsonb_build_object("+literal(r.principalField)+",EXISTS (SELECT 1 FROM "+ident(profile.table)+" f WHERE f.source_id=CAST("+subject+" AS text) AND f.target_id=a."+ident(account.publicIdentity)+")))"].join(",")+")";
+  const join=" FROM "+ident(c.table)+" c JOIN "+ident(account.name)+" a ON c.author_id=a."+ident(account.publicIdentity);
+  const list=(key,subject)=>"SELECT jsonb_build_object("+literal(c.many)+",COALESCE((SELECT jsonb_agg("+item(subject)+" ORDER BY c.child_id)"+join+" WHERE c.parent_id=s."+ident(e.publicIdentity)+"),'[]'::jsonb))::text AS result FROM "+ident(e.name)+" s WHERE s."+ident(e.resourceAlias.field)+"="+key;
+  const detail=(key,id,subject)=>"SELECT jsonb_build_object("+literal(c.single)+","+item(subject)+")::text AS result"+join+" WHERE c.parent_id="+key+" AND c.child_id="+id;
+  const listing=op.behavior.kind==="resourceChildList";
+  plans.set(op.name,{nest:listing?list("$1","$2"):detail("$1","$2","$3"),spring:listing?list(":key",":principal"):detail(":key",":child",":principal"),principalIssuer:"local-account",children:c});
+ }
  for(const op of ir.operations){
   const m=op.responseMapping;
   if(!m||(!own(m,"sort")&&!own(m,"filters")))continue;
@@ -525,6 +540,30 @@ function assertResourceTagWire(api,s,t){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
+ for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.children)){
+  const c=graph.plans.get(op.name).children,e=ir.entities.find(x=>x.name===op.entity),r=c.related,listing=op.behavior.kind==="resourceChildList",creating=op.behavior.kind==="resourceChildCreate";
+  const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()],params=endpoint?.parameters??[];
+  const keys=creating||listing?[e.resourceAlias.field]:[e.resourceAlias.field,c.identity];
+  if(params.length!==keys.length||params.some(p=>p.in!=="path"||p.required!==true||!keys.includes(p.name))||new Set(params.map(p=>p.name)).size!==keys.length)fail("resource children path");
+  for(const p of params)scalar(api,p.schema,p.name===c.identity?"integer":"string");
+  if(creating){
+   const request=endpoint?.requestBody;
+   if(request?.required!==true)fail("resource children create body");
+   const outer=shape(api,request.content?.["application/json"]?.schema,[c.single]);
+   const body=resolve(api,shape(api,outer[c.single],[c.body])[c.body]);
+   if(body?.type!=="string"||body.minLength!==1||body.maxLength!==c.maxLength||Object.keys(body).some(k=>!["type","minLength","maxLength","description","title"].includes(k)))fail("resource children body bounds");
+  }else if(endpoint?.requestBody)fail("resource children unexpected body");
+  if(!creating&&!listing){if(endpoint?.responses?.["204"]?.content)fail("resource children delete body");continue;}
+  const result=endpoint?.responses?.[creating?String(c.createStatus):"200"]?.content?.["application/json"]?.schema,root=shape(api,result,[listing?c.many:c.single]);
+  const arr=listing?resolve(api,root[c.many]):undefined;
+  if(listing&&(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k))))fail("resource children list shape");
+  const item=shape(api,listing?arr.items:root[c.single],[c.identity,c.body,c.created,c.updated,c.author]);
+  scalar(api,item[c.identity],"integer");scalar(api,item[c.body],"string");
+  for(const n of [c.created,c.updated])assertProjectedScalar(api,item[n],{type:"utcDateTime",required:true,nullable:false,unique:false});
+  const account=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===r.reference).reference.target),author=shape(api,item[c.author],[...r.fields,r.principalField]);
+  for(const n of r.fields)leafWire(api,author[n],account.fields.find(f=>f.name===n));
+  scalar(api,author[r.principalField],"boolean");
+ }
  for(const op of ir.operations.filter(o=>clockPatchAllowed(ir,o))){
   const e=ir.entities.find(x=>x.name===op.entity),f=e.fields.find(x=>x.name===op.behavior.field);
   const ep=api?.paths?.[op.path]?.patch,body=ep?.requestBody;
@@ -572,7 +611,7 @@ export function assertReadResponseMappings(ir,api){
      op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
-     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership","resourceChildren",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");

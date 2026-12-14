@@ -43,7 +43,7 @@ function assignedPlan(ir,entity){
 function localAccountOwner(ir,entity,field){
   if(!field?.ownerManaged||!field.reference)return undefined;
   const account=ir.entities.find(e=>e.name===field.reference.target),key=account?.fields.find(f=>f.name===account.publicIdentity);
-  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate"].includes(o.behavior.kind));
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
   const reads=ops.filter(o=>["get","listPage"].includes(o.behavior.kind));
   const profiles=ir.operations.filter(o=>o.entity===account?.name&&o.behavior.kind==="accountProfile"&&o.capability==="public");
   if(field.ownerScope!=="writes"||account?.account?.identityMode!=="generated"||account===entity||
@@ -66,7 +66,7 @@ function resourceAliasPlan(entity,operations,localAccount){
   const plain=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&!f.choices&&f.initial===undefined&&!f.fixedInitial;
   const patches=operations.filter(o=>o.behavior.kind==="patchFields");
   if(!localAccount||!a||Object.keys(a).sort().join(",")!=="field,source"||!ident(a.field)||!ident(a.source)||
-    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership"].includes(k))||
+    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership","resourceChildren"].includes(k))||
     new Set([entity.publicIdentity,a.field,a.source]).size!==3||!plain(key)||!key.unique||key.minLength!==36||key.maxLength!==36||
     !plain(alias)||!alias.unique||alias.minLength!==1||!Number.isInteger(alias.maxLength)||alias.maxLength<1||alias.maxLength>128||
     !plain(source)||source.unique||source.minLength!==1||!Number.isInteger(source.maxLength)||source.maxLength<1||source.maxLength>alias.maxLength||
@@ -152,9 +152,44 @@ export function resourceMembershipPlans(ir){
   for(const o of ir.operations.filter(o=>kinds.includes(o.behavior.kind)))if(!plans.has(o.entity))throw Error("Unbound resource membership "+o.name);
   return {plans,schema};
 }
+// A declared dependent collection: independent numeric identity, immutable
+// parent/author FKs, closed creation DTO, no content-update route.
+export function resourceChildrenPlans(ir){
+  const plans=new Map(),schema=[],tables=new Set(ir.entities.map(e=>snake(e.name)));
+  for(const t of resourceTagPlans(ir).values()){tables.add(t.catalog);tables.add(t.link);}
+  for(const t of resourceMembershipPlans(ir).plans.values())tables.add(t.table);
+  const kinds=["resourceChildCreate","resourceChildList","resourceChildDelete"],validName=n=>ident(n)&&!["constructor","prototype"].includes(n);
+  for(const e of ir.entities.filter(e=>e.resourceChildren!==undefined)){
+    const c=e.resourceChildren,a=e.resourceAlias,owner=e.fields.find(f=>f.ownerManaged),account=owner&&localAccountOwner(ir,e,owner);
+    const ops=ir.operations.filter(o=>o.entity===e.name&&kinds.includes(o.behavior.kind)),get=ir.operations.find(o=>o.entity===e.name&&o.behavior.kind==="get");
+    const create=ops.find(o=>o.behavior.kind===kinds[0]),list=ops.find(o=>o.behavior.kind===kinds[1]),remove=ops.find(o=>o.behavior.kind===kinds[2]);
+    const names=[c?.relation,c?.single,c?.many,c?.identity,c?.body,c?.created,c?.updated,c?.author];
+    const related=get?.responseMapping?.related;
+    if(!c||Object.keys(c).sort().join(",")!=="author,body,created,identity,many,maxLength,relation,single,updated"||
+      !names.every(validName)||new Set([c.single,c.many]).size!==2||new Set([c.identity,c.body,c.created,c.updated,c.author]).size!==5||
+      !Number.isInteger(c.maxLength)||c.maxLength<1||c.maxLength>16000||!a||a.field===c.identity||!account||!get||!related?.principalField||
+      ops.length!==3||!create||!list||!remove||create.path!==list.path||!create.path.startsWith(get.path+"/")||! /^[A-Za-z0-9_-]+$/.test(create.path.slice(get.path.length+1))||remove.path!==list.path+"/{"+c.identity+"}"||
+      create.capability!==remove.capability||create.capability==="public"||!account.account.capabilities.includes(create.capability)||list.capability!=="public"||
+      ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.method!==({resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE"})[o.behavior.kind]||
+       ![400,401,404].every(n=>o.statuses?.includes(n))||(o===create?[200,201].filter(n=>o.statuses?.includes(n)).length!==1:!o.statuses?.includes(o===list?200:204))||
+       (o!==list&&!o.statuses.includes(403))||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||o.respondWith||
+       (o===create?o.requestEnvelope!==c.single:o.requestEnvelope!==undefined)||
+       ir.operations.some(x=>x!==o&&x.method===o.method&&x.path.split("/").length===o.path.split("/").length&&x.path.split("/").every((p,i)=>p.toLowerCase()===o.path.split("/")[i].toLowerCase()||p.startsWith("{")||o.path.split("/")[i].startsWith("{")))))
+      throw Error("Invalid resource children "+e.name);
+    const table="pia_child_"+snake(e.name)+"_"+snake(c.relation);
+    if(table.length>63||tables.has(table))throw Error("Resource children table collision "+e.name);
+    tables.add(table);
+    const resourceTable=snake(e.name),resourceKey=snake(e.publicIdentity),alias=snake(a.field),accountTable=snake(account.name),accountKey=snake(account.publicIdentity);
+    schema.push("CREATE TABLE "+table+" (child_id INTEGER GENERATED ALWAYS AS IDENTITY PRIMARY KEY CHECK (child_id > 0), parent_id VARCHAR(36) NOT NULL REFERENCES "+resourceTable+"("+resourceKey+") ON DELETE CASCADE, author_id VARCHAR(36) NOT NULL REFERENCES "+accountTable+"("+accountKey+") ON DELETE CASCADE, body VARCHAR("+c.maxLength+") NOT NULL CHECK (char_length(body) >= 1), created_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds',statement_timestamp()), updated_at TIMESTAMPTZ NOT NULL DEFAULT date_trunc('milliseconds',statement_timestamp()), CHECK (updated_at=created_at));",
+      "CREATE INDEX ON "+table+"(parent_id,child_id);","CREATE INDEX ON "+table+"(author_id);");
+    plans.set(e.name,{...c,table,resourceTable,resourceKey,alias,accountTable,accountKey,capability:create.capability,createStatus:create.statuses.includes(201)?201:200,related});
+  }
+  for(const o of ir.operations.filter(o=>kinds.includes(o.behavior.kind)))if(!plans.has(o.entity))throw Error("Unbound resource children "+o.name);
+  return {plans,schema};
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
-  const tagPlans=resourceTagPlans(ir),membership=resourceMembershipPlans(ir).plans;
+  const tagPlans=resourceTagPlans(ir),membership=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
   // S25: a relation junction's reference names the related row; it is not an
   // ownership chain (the junction stays private to its own owner).
   const relationField=(entity,f)=>ir.operations.some(o=>o.entity===entity.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
@@ -183,11 +218,11 @@ export function compileOwnerScopes(ir){
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
       if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined))throw Error("Resource edit fields require owner "+entity.name);
-      if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined||entity.resourceMembership!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
+      if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined||entity.resourceMembership!==undefined||entity.resourceChildren!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
-    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate"].includes(o.behavior.kind));
+    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
     if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);
@@ -253,7 +288,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(membership.has(entity.name)?{resourceMembership:membership.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(membership.has(entity.name)?{resourceMembership:membership.get(entity.name)}:{}),...(children.has(entity.name)?{resourceChildren:children.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }
