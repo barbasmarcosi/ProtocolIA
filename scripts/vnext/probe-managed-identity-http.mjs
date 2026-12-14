@@ -14,7 +14,8 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.equal(ir.namespace,'ManagedIdentityCandidate');
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate'].includes(ir.namespace));
+const adminLifecycle=ir.namespace==='ManagedAdministrationCandidate';
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
 const env={
@@ -112,6 +113,54 @@ try{
  docker('up','--detach','--force-recreate','app');await ready(base);
  assert.deepEqual((await me(p5.token)).capabilities,['identity.hcp','identity.session']);
  await request('logout',204,{token:p5.token});await me(p5.token,401);
+ if(adminLifecycle){
+   const current=await sign('admin_test',pass);
+   const call=(kind,body,status=200,token=current.token)=>request('identity-admin/'+kind,status,{body,token});
+   const page1=await call('list',{limit:1});assert.equal(page1.records.length,1);assert.match(page1.next,/^[0-9a-f-]{36}$/);
+   const page2=await call('list',{limit:1,after:page1.next});assert.equal(page2.records.length,1);assert.ok(!Object.hasOwn(page2,'next'));
+   const records=[...page1.records,...page2.records];assert.deepEqual(records.map(r=>r.mid).sort(),['admin_test','patient_test']);
+   for(const r of records)assert.deepEqual(Object.keys(r).sort(),['code','enabled','mid','role']);
+   const patient=records.find(r=>r.mid==='patient_test');
+   assert.deepEqual(await call('view',{target:patient.code}),patient);
+   const patientSession=await sign('patient_test',patientPassword);
+   const beforeAudit=Number(witnessSql("SELECT count(*) FROM public.protocolia_identity_event"));
+   await request('identity-admin/list',401,{body:{limit:1}});
+   for(const [kind,body] of [['list',{limit:1}],['view',{target:patient.code}],['update',{target:patient.code,role:'admin',enabled:1}],['delete',{target:patient.code}]]){
+     await call(kind,body,403,patientSession.token);
+   }
+   await call('list',{limit:101},400);
+   await call('list',{limit:1,after:null},400);
+   await call('view',{target:'patient_test'},400);
+   await call('view',{target:patient.code,password:'forbidden'},400);
+   await call('update',{target:patient.code,role:'unrecognized',enabled:1},400);
+   await call('delete',{target:admin},409);
+   await call('update',{target:admin,role:'patient',enabled:1},409);
+   assert.equal(Number(witnessSql("SELECT count(*) FROM public.protocolia_identity_event")),beforeAudit);
+   // Force an audit write to fail inside the same transaction: identity and
+   // its sessions must remain unchanged. No real credentials in this database.
+   witnessSql("CREATE FUNCTION public.pia_probe_audit_failure() RETURNS trigger LANGUAGE plpgsql AS $ BEGIN IF NEW.kind='updated' THEN RAISE EXCEPTION 'Synthetic audit rollback'; END IF; RETURN NEW; END; $; CREATE TRIGGER pia_probe_audit_failure BEFORE INSERT ON public.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_audit_failure()");
+   try{await call('update',{target:patient.code,role:'patient',enabled:0},500);}
+   finally{witnessSql("DROP TRIGGER pia_probe_audit_failure ON public.protocolia_identity_event; DROP FUNCTION public.pia_probe_audit_failure()");}
+   assert.deepEqual(await call('view',{target:patient.code}),patient);
+   assert.deepEqual((await me(patientSession.token)).capabilities,['identity.hcp','identity.session']);
+   await call('update',{target:patient.code,role:'patient',enabled:0},204);
+   await me(patientSession.token,401);
+   assert.equal((await call('view',{target:patient.code})).enabled,0);
+   await call('update',{target:patient.code,role:'patient',enabled:1},204);
+   const revived=await sign('patient_test',patientPassword);await me(patientSession.token,401);
+   assert.deepEqual((await me(revived.token)).capabilities,['identity.patient','identity.session']);
+   await call('delete',{target:patient.code},204);
+   await me(revived.token,401);
+   await call('view',{target:patient.code},404);
+   await call('delete',{target:patient.code},404);
+   assert.equal(witnessSql("SELECT count(*) FROM public.identity"),"1");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_account_credential"),"1");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_auth_session WHERE account_id<>'"+admin+"'"),"0");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_auth_attempt WHERE subject_kind='account' AND subject_key<>'"+admin+"'"),"0");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_identity_event WHERE kind='deleted' AND target_id='"+patient.code+"' AND actor_id='"+admin+"'"),"1");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_identity_event WHERE kind='updated' AND target_id='"+patient.code+"'"),"2");
+   console.log('MANAGED_ADMINISTRATION_HTTP_PASS '+target+' directory=pass authorization=pass rollback=pass role_revocation=pass deletion=pass audit=pass');
+ }
  console.log('MANAGED_IDENTITY_HTTP_PASS '+target+' administrator=pass role_revocation=pass idle=pass account_origin_lockout=pass durable_restart=pass');
 }finally{
  try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

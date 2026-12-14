@@ -92,5 +92,5 @@ export function managedAdministrationSql(ir,api){
  ];
  return {profile:"managed-administration-sql-candidate/v1",schema,readiness:"internal-only",directoryMax:100,
   functions:{view:"pia_managed_admin_view",list:"pia_managed_admin_list",update:"pia_managed_admin_update",delete:"pia_managed_admin_delete"},
-  pending:["explicit-contract-binding","dual-target-dispatch","native-transaction-witness","source-audit-code-mapping","clinical-reference-policy","admin-self-lifecycle-policy"]};
+  pending:["native-transaction-witness","source-audit-code-mapping","clinical-reference-policy","admin-self-lifecycle-policy"]};
 }

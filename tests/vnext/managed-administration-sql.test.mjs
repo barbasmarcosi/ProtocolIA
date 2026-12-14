@@ -34,10 +34,27 @@ test("explicit managed administration contract binds the complete closed four-op
  assert.equal(validateIr(ir),ir);
  const p=assertManagedIdentityLoginSchema(ir,api);
  assert.deepEqual(Object.keys(p.adminOperations).sort(),["managedAdminDelete","managedAdminList","managedAdminUpdate","managedAdminView"]);
- for(const mutate of [i=>i.operations.pop(),i=>i.operations.find(o=>o.behavior.kind==="managedAdminDelete").capability="identity.patient",i=>i.operations.find(o=>o.behavior.kind==="managedAdminView").path="/api/{mid}"]){
+ for(const mutate of [i=>i.operations=i.operations.filter(o=>o.behavior.kind!=="managedAdminList"),i=>i.operations.find(o=>o.behavior.kind==="managedAdminDelete").capability="identity.patient",i=>i.operations.find(o=>o.behavior.kind==="managedAdminView").path="/api/{mid}"]){
   const copy=JSON.parse(JSON.stringify(ir));
-  // Removing a lifecycle operation, not health, must be rejected.
-  if(mutate.toString().includes(".pop()"))copy.operations=copy.operations.filter(o=>o.behavior.kind!=="managedAdminList");else mutate(copy);
+  mutate(copy);
   assert.throws(()=>assertManagedIdentityLoginSchema(copy,api),/Unsupported/);
  }
+});
+
+test("both targets emit the managed administration candidate with explicit SQL and no public CRUD",async()=>{
+ const program=await compile(NodeHost,resolve("examples/vnext/managed-administration-candidate/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);assert.ok(ir,program.diagnostics.map(d=>d.code+" "+d.message).join("\n"));
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});const api=JSON.parse(JSON.stringify(out.document));
+ const {generate:nest}=await import("../../packages/adapters/nest/generate.mjs");
+ const {generate:spring}=await import("../../packages/adapters/modular/generate.mjs");
+ const {mkdtempSync,readFileSync,rmSync}=await import("node:fs");const {tmpdir}=await import("node:os");const {join}=await import("node:path");
+ const dir=mkdtempSync(join(tmpdir(),"pia-managed-admin-"));
+ try{
+   nest(ir,api,join(dir,"nest"));spring(ir,api,join(dir,"spring"));
+   for(const file of ["nest/src/schema.sql","spring/src/main/resources/db/migration/V1__contract_baseline.sql"]){
+     const ddl=readFileSync(join(dir,file),"utf8");
+     for(const kind of ["view","list","update","delete"])assert.match(ddl,new RegExp("CREATE FUNCTION public.pia_managed_admin_"+kind));
+   }
+   assert.ok(!ir.operations.some(o=>["create","get","listPage","delete"].includes(o.behavior.kind)));
+ }finally{rmSync(dir,{recursive:true,force:true});}
 });
