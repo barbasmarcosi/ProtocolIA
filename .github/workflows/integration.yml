@@ -1302,6 +1302,23 @@ jobs:
         run: |
           output="${RUNNER_TEMP}/realworld-composed"
           npm run app:build -- examples/vnext/realworld-composed --target ${{ matrix.target }} --out "$output" --passport
+      - name: Replay original RealWorld HTTP acceptance and retain diagnostic evidence
+        if: ${{ contains(format(',{0},', needs.scope.outputs.semantic_checks), ',realworld-original-http,') }}
+        timeout-minutes: 15
+        run: |
+          set -euo pipefail
+          src="${RUNNER_TEMP}/rw-original-source"
+          git clone --no-checkout https://github.com/realworld-apps/realworld.git "$src"
+          git -C "$src" checkout --detach 4248dbe042138a357578c15a655a38c12abba353
+          hurl_dir="${RUNNER_TEMP}/rw-hurl"
+          mkdir -p "$hurl_dir"
+          curl -fL --retry 2 --connect-timeout 15 --max-time 120 "https://github.com/Orange-OpenSource/hurl/releases/download/7.1.0/hurl-7.1.0-x86_64-unknown-linux-gnu.tar.gz" -o "$hurl_dir/hurl.tar.gz"
+          echo "bed802fea307d330d899935e76614ae1d9bdd1b3139e5cf77cb717033260880c  $hurl_dir/hurl.tar.gz" | sha256sum --check
+          tar -xzf "$hurl_dir/hurl.tar.gz" -C "$hurl_dir"
+          hurl_bin="$(find "$hurl_dir" -type f -name hurl -print -quit)"
+          test -n "$hurl_bin"
+          export PATH="$(dirname "$hurl_bin"):$PATH"
+          node experiments/five-system-holdout/run-realworld-composed-http.mjs "$src" "${RUNNER_TEMP}/realworld-composed" "${RUNNER_TEMP}/coffee-report/realworld" ${{ matrix.target }}
       - name: Check the declared external error body on refusals
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',error-format,') }}
         run: |
@@ -1371,7 +1388,7 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness','composition'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","view","assigned-review"];
+          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","view","assigned-review"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
           if (focus === 'composition' && (checks.join(',') !== 'coffee-common,wolf-composed' || results.scope.outputs.atomic !== 'smoke'))
             throw Error('Missing required composition witnesses');
