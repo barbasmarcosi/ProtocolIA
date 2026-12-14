@@ -237,6 +237,7 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&windowAnchors.every(p=>executable.includes(p))&&executable.every(p=>windowAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['protected-collection','selected-read','protocol-selection','realworld-composed','realworld-original-http']};
  }
+
  // Reviewed active tag catalog + composed candidate: the exact paths below
  // exercise both backends; unknown/shared unrelated changes retain fallback.
  const originalHttp='experiments/five-system-holdout/run-realworld-composed-http.mjs';
@@ -259,6 +260,21 @@ export function selectExecution(paths,{full=false}={}){
  const externalErrorAnchors=["examples/vnext/realworld-composed/contracts/main.tsp","packages/adapters/account-profile.mjs","packages/adapters/domain-pattern.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/pom.xml","packages/adapters/nest/templates/main.ts","packages/adapters/owner-scope.mjs","packages/adapters/read-response.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","tests/vnext/account-profile.test.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/error-format.test.mjs"];
  if(!full&&externalErrorAnchors.every(p=>executable.includes(p))&&executable.every(p=>externalErrorAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:["account","error-format","local-account-related","realworld-account","realworld-composed","realworld-original-http"]};
+ }
+ // Publication-only UI boot and failure handling, with both original and adapted campaigns.
+ const spaUiAnchors=["packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs"];
+ if(!full&&spaUiAnchors.every(p=>executable.includes(p))&&executable.every(p=>spaUiAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:"witness",checks:["realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]};
+ }
+ // Only the local SPA acceptance harness and its routing changed. No engine
+ // changes: reuse the two-target semantic matrix without unrelated witnesses.
+ if(!full&&executable.includes("experiments/five-system-holdout/run-realworld-composed-browser.mjs")&&executable.every(p=>p==="experiments/five-system-holdout/run-realworld-composed-browser.mjs"||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:["realworld-composed","realworld-local-spa"]};
+ }
+ // Opt-in publication graph and shared renderer, with original HTTP plus browser oracle.
+ const publicationAnchors=["examples/vnext/realworld-composed/contracts/main.tsp","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","packages/compiler/src/index.ts","packages/adapters/publication-ui.mjs","packages/adapters/publication-ui.d.mts","packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","packages/adapters/modular/templates/web/src/Publication.css","packages/adapters/modular/templates/web/src/default-avatar.svg","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs"];
+ if(!full&&publicationAnchors.every(p=>executable.includes(p))&&executable.every(p=>publicationAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:["account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser"]};
  }
  const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
  if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){

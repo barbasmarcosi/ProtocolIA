@@ -8,6 +8,7 @@ import { getHttpOperation } from "@typespec/http";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
+import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
@@ -3542,6 +3543,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
     }
   }
+  for(const o of operations){
+    const source=sourceOperations.get(o.name),meta=source?metadata(p,"uiPublication",source):undefined;
+    if(meta){const csv=(v:unknown)=>String(v??"").split(",").map(s=>s.trim());o.uiPublication={brand:String(meta.brand??""),routes:csv(meta.routes),fields:csv(meta.fields),profileFields:csv(meta.profileFields),tokenStorage:String(meta.tokenStorage??""),debug:String(meta.debug??""),pageSize:Number(meta.pageSize)};}
+  }
+  try{publicationUiManifest({entities,operations});}catch(e){reject("invalid-ui-publication",String(e),models[0]);}
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

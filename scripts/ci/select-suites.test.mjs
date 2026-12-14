@@ -252,6 +252,13 @@ test('original RealWorld acceptance runner selects only its generated candidate 
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+test('publication pages retain prior backend witnesses and run the original browser oracle',()=>{
+ const paths=["examples/vnext/realworld-composed/contracts/main.tsp","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","packages/compiler/src/index.ts","packages/adapters/publication-ui.mjs","packages/adapters/publication-ui.d.mts","packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","packages/adapters/modular/templates/web/src/Publication.css","packages/adapters/modular/templates/web/src/default-avatar.svg","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,["account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser"]);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+});
 test('explicit external error and account normalization scope retains earlier HTTP witnesses',()=>{
  const paths=["examples/vnext/realworld-composed/contracts/main.tsp","packages/adapters/account-profile.mjs","packages/adapters/domain-pattern.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/pom.xml","packages/adapters/nest/templates/main.ts","packages/adapters/owner-scope.mjs","packages/adapters/read-response.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","tests/vnext/account-profile.test.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/error-format.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs"];
  const plan=selectExecution(paths);
@@ -282,6 +289,20 @@ test('resource relational filter changes select the local account witnesses only
  assert.equal(plan.result.semantic,'smoke');assert.equal(plan.result.credit,'none');
  assert.equal(selectExecution([...paths,'packages/adapters/nest/templates/main.ts']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).result.credit,'full');
+});
+
+ test('isolated local SPA evidence does not trigger unrelated integration suites',()=>{
+ const paths=["experiments/five-system-holdout/run-realworld-composed-browser.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,["realworld-composed","realworld-local-spa"]);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});
+
+test("publication failure handling retains both browser modes and HTTP acceptance",()=>{
+ const paths=["packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const p=selectExecution(paths);assert.deepEqual(p.checks,["realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=="none"),[["semantic","smoke"]]);assert.equal(selectExecution([...paths,"package-lock.json"]).focus,"default");
 });
 
 test('windowed aggregate exact composition retains protected read and HTTP regressions',()=>{
