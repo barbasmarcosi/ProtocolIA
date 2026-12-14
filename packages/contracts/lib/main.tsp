@@ -25,6 +25,7 @@ namespace ProtocolIA.Domain {
   // S25: after the operation, answer with the named GET of the same key
   // (for relate/unrelate: the related row as the signed-in subject sees it).
   extern dec respondWith(target: Operation, operation: valueof string);
+  extern dec editFields(target: Operation, fields: valueof string);
   // S28: rows of this entity are persisted requests to run `operation` (a
   // reset) for the row named by `key`, processed asynchronously with up to
   // `maxAttempts` attempts (default 3). `state` (queued/done/failed, initially

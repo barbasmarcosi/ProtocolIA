@@ -76,6 +76,17 @@ function resourceAliasPlan(entity,operations,localAccount){
       o.path.includes("{"))||
     operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>!o.responseMapping?.fields.includes(a.field)||o.responseMapping.fields.includes(entity.publicIdentity)))
     throw Error("Invalid stable resource alias "+entity.name);
+  const edit=patches[0].editFields;
+  if(edit!==undefined&&(!Array.isArray(edit)||edit.length<2||edit.length>8||new Set(edit).size!==edit.length||!edit.includes(a.source)||!patches[0].respondWith||edit.some(n=>{
+    const f=entity.fields.find(x=>x.name===n);return !ident(n)||!plain(f)||f.unique||n===entity.publicIdentity||n===a.field||!Number.isInteger(f.minLength)||f.minLength<1||!Number.isInteger(f.maxLength)||f.maxLength<f.minLength;
+  })))throw Error("Invalid resource edit fields "+entity.name);
+  for(const o of operations.filter(o=>o.respondWith!==undefined||o.editFields!==undefined||o.requestEnvelope!==undefined)){
+    const get=operations.find(x=>x.name===o.respondWith);
+    if(!["create","patchFields"].includes(o.behavior.kind)||!get||get.behavior.kind!=="get"||get.capability!=="public"||!get.responseMapping?.related||o.responseEnvelope!==undefined||o.precondition!==undefined||o.password!==undefined||o.issueToken!==undefined||
+      entity.fields.some(f=>f.ownerManaged?f.name===entity.publicIdentity:!plain(f)||f.serverTimestamp!==undefined)||
+      entity.fields.some(f=>!f.ownerManaged&&f.name!==entity.publicIdentity&&f.name!==a.field&&f.unique)||
+      (o.editFields!==undefined&&o!==patches[0]))throw Error("Invalid projected resource mutation "+o.name);
+  }
   return {field:a.field,column:snake(a.field),source:a.source};
 }
 // Both generators emit the same DB invariant as their ASCII slug normalizer.
@@ -115,6 +126,7 @@ export function compileOwnerScopes(ir){
     const review=assignedPlan(ir,entity);
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
+      if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined))throw Error("Resource edit fields require owner "+entity.name);
       if(entity.resourceAlias!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
@@ -122,6 +134,7 @@ export function compileOwnerScopes(ir){
     const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
+    if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);
     const guarded=entity.fields.filter(f=>f.readCapability!==undefined),caps=new Set(operations.map(o=>o.capability));
     if(guarded.length>2||new Set(guarded.map(f=>f.readCapability)).size!==guarded.length||
       guarded.some(f=>!ident(f.name)||f.name===entity.publicIdentity||f.ownerManaged||

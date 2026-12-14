@@ -26,7 +26,8 @@ export const $lib = createTypeSpecLibrary({
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
-    respondWith: {description:"Answer with a named GET of the same key (S25)"},
+    respondWith: {description:"Answer with a named GET of the same key (S25/S26c)"},
+    editFields: {description:"Atomic optional-subset edit of explicitly authorized resource fields"},
     deferred: {description:"Persisted asynchronous job entity (S28)"},
     textRecords: {description:"Delimited text record format for import (S27)"},
     textExport: {description:"Repeatable section of a delimited text export (S27)"},
@@ -257,6 +258,9 @@ function deferred(context: DecoratorContext, target: Model, operation: string, k
 }
 function respondWith(context: DecoratorContext, target: Operation, operation: string): void {
   context.program.stateMap($lib.stateKeys.respondWith).set(target,{operation});
+}
+function editFields(context: DecoratorContext,target: Operation,fields:string):void {
+  context.program.stateMap($lib.stateKeys.editFields).set(target,{fields});
 }
 function requestEnvelope(context: DecoratorContext, target: Operation, name: string): void {
   context.program.stateMap($lib.stateKeys.requestEnvelope).set(target,{name});
@@ -534,6 +538,7 @@ export const $decorators = {
     accountProjection,
     issueToken,
     respondWith,
+    editFields,
     deferred,
     textRecords,
     textExport,

@@ -462,6 +462,15 @@ export function relatedReadPlans(ir){
   const n=op.behavior.kind==="get"?2:3+(plan.filters?.length??0);
   plans.set(op.name,{...plan,nest:plan.nest.replaceAll("__PIA_VERIFIED_PRINCIPAL__","$"+n),spring:plan.spring.replaceAll("__PIA_VERIFIED_PRINCIPAL__",":principal"),principalIssuer:issuer});
  }
+ // Reuse the independently validated public GET projection, but select by the
+ // immutable identity of the row returned by INSERT/UPDATE, not by its alias.
+ for(const op of ir.operations.filter(o=>o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)||o.editFields!==undefined)){
+  const e=ir.entities.find(x=>x.name===op.entity),target=ir.operations.find(o=>o.name===op.respondWith),plan=plans.get(target?.name);
+  if(!e?.resourceAlias||!["create","patchFields"].includes(op.behavior.kind)||target?.entity!==e.name||target.behavior.kind!=="get"||target.capability!=="public"||plan?.principalIssuer!=="local-account"||target.responseMapping?.through||target.responseMapping?.collection||target.responseMapping?.countRelation||target.responseMapping?.principalMembership)fail("projected resource mutation");
+  const from=" WHERE s."+ident(e.resourceAlias.field)+" = ",to=" WHERE s."+ident(e.publicIdentity)+" = ";
+  if(!plan.nest.endsWith(from+"$1")||!plan.spring.endsWith(from+":key"))fail("mutation identity selector");
+  plans.set(op.name,{nest:plan.nest.slice(0,-(from+"$1").length)+to+"$1",spring:plan.spring.slice(0,-(from+":key").length)+to+":key",principalIssuer:"local-account",mutation:true});
+ }
  return {plans,edges,boundedChildren};
 }
 export function graphReferenceAllowed(graph,source,field,target){
@@ -676,6 +685,24 @@ export function assertReadResponseMappings(ir,api){
     for(const n of c.fields)scalar(api,item[n],target.fields.find(f=>f.name===n).type==="int32"?"integer":"string");
    }
   }
+ }
+ for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.mutation)){
+  const e=ir.entities.find(x=>x.name===op.entity),target=ir.operations.find(o=>o.name===op.respondWith),m=target.responseMapping;
+  const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()];
+  const response=endpoint?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema;
+  const root=shape(api,response,[m.envelope]);
+  const props=shape(api,root[m.envelope],[...m.fields,m.related.name]);
+  for(const n of m.fields)assertProjectedScalar(api,props[n],e.fields.find(f=>f.name===n));
+  const account=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
+  const nested=shape(api,props[m.related.name],[...m.related.fields,m.related.principalField]);
+  for(const n of m.related.fields)leafWire(api,nested[n],account.fields.find(f=>f.name===n));
+  scalar(api,nested[m.related.principalField],"boolean");
+  let body=endpoint?.requestBody?.content?.["application/json"]?.schema;
+  if(endpoint?.requestBody?.required!==true)fail("mutation body required");
+  if(op.requestEnvelope)body=shape(api,body,[op.requestEnvelope])[op.requestEnvelope];
+  const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):op.editFields??[op.behavior.field];
+  const input=shape(api,body,names,op.editFields??[]);
+  for(const n of names){const f=e.fields.find(x=>x.name===n),v=resolve(api,input[n]);if(v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||v.nullable||v.anyOf||v.oneOf||v.allOf||v.pattern||v.enum)fail("mutation input bounds");}
  }
  return graph;
 }
