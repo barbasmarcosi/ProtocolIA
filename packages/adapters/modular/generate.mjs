@@ -3,6 +3,7 @@ import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs"
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
+import {partitionedPendingJobSql} from "../partitioned-pending-job.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {protectedWindowRuntimePlans} from "../windowed-distinct-aggregate.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -107,12 +108,15 @@ export function generate(ir, openapi, outDir) {
   const derivedReferences=derivedReferencePlans(ir,openapi);
   const atomic=atomicCommandComposition(ir,openapi);
   const rankedCommands=new Map(ir.operations.filter(o=>["rankedTransaction","rankedCollectionTransaction"].includes(o.behavior.kind)).map(o=>[o.name,o.behavior.kind==="rankedTransaction"?rankedCommandSql(ir,o.name,openapi):rankedAuthoredCollectionSql(ir,o.name,openapi)]));
-  if(new Set([...rankedCommands.values()].map(p=>p.functionName)).size!==rankedCommands.size)throw Error("Duplicate ranked function");
+  const pendingJobs=ir.operations.filter(o=>o.behavior.kind==="partitionedPendingJob").map(o=>[o.name,partitionedPendingJobSql(ir,o.name,openapi)]);
+  for(const [name,p] of pendingJobs)rankedCommands.set(name,{...p,functionName:p.enqueueFunctionName,coveredEntities:[p.entity],ddl:p.enqueueSql});
+  const allDeferred=[...deferredPlans(ir),...pendingJobs.map(([,p])=>({...p,schema:p.schema.filter(x=>x!==p.enqueueSql)}))];
+  if(new Set([...rankedCommands.values()].map(p=>p.functionName)).size!==rankedCommands.size||new Set(allDeferred.map(p=>p.functionName)).size!==allDeferred.length)throw Error("Duplicate ranked or worker function");
   const exactTables=compileExactTableOperations(ir,openapi);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,openapi);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
-  if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
+  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1))throw Error("Eleven resources require checked normalized composition");
   const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
   const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
   const durationReports=compileCompletedOrderDuration(procurement,openapi);
@@ -123,7 +127,7 @@ export function generate(ir, openapi, outDir) {
   // checked graph and the checked companion commands cover every resource.
   // Arbitrary extra tables and the existing >9 limit remain unsupported.
   const rankedCoverage=new Set([...rankedCommands.values()].flatMap(p=>[...(p.coveredEntities??[]),...(p.serverOwnedEntity?[p.serverOwnedEntity]:[])]));
-  const coveredRankedCollection=ir.entities.length===9&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
+  const coveredRankedCollection=(ir.entities.length===9||ir.entities.length===10&&pendingJobs.length===1)&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection)throw Error("Nine resources require reviewed hierarchical receipt composition");
   const entities=ir.entities;
   const entityMap=new Map();
@@ -201,9 +205,9 @@ export function generate(ir, openapi, outDir) {
        (f.maxLength??255)<(pk.maxLength??255))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
-  const supported = new Set(["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
-  const methods = {importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",rankedTransaction:"POST",rankedCollectionTransaction:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const success = {importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,rankedTransaction:200,rankedCollectionTransaction:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+  const supported = new Set(["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
+  const methods = {importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",rankedTransaction:"POST",rankedCollectionTransaction:"POST",partitionedPendingJob:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+  const success = {importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,rankedTransaction:200,rankedCollectionTransaction:200,partitionedPendingJob:202,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const ops = ir.operations;
   const accountEntity=ir.entities.find(e=>e.account);
   const inboxes=compileRecipientInboxes(ir);
@@ -553,8 +557,8 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,ResourceTags> RESOURCE_TAGS=java.util.Map.ofEntries("+[...resourceTagPlans(ir)].map(([name,t])=>"java.util.Map.entry("+j(name)+",new ResourceTags("+[j(t.name),t.maximum,t.maxLength,j(t.catalog),j(t.link)].join(",")+"))").join(",")+");",
     "  public static final java.util.Set<String> LOCAL_ACCOUNT_OWNERS=java.util.Set.of("+[...ownerScopes].filter(([,s])=>s.localAccount).map(([name])=>j(name)).join(",")+");",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
-    "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied) {}",
-    "  public static final List<DeferredJob> DEFERRED=List.of("+deferredPlans(ir).map(d=>"new DeferredJob("+[j(d.entity),j(d.functionName),"List.of("+d.requiredWrites.map(j).join(",")+")","List.of("+d.clientDenied.map(j).join(",")+")"].join(",")+")").join(",")+");",
+    "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied,boolean serializable) {}",
+    "  public static final List<DeferredJob> DEFERRED=List.of("+allDeferred.map(d=>"new DeferredJob("+[j(d.entity),j(d.functionName),"List.of("+d.requiredWrites.map(j).join(",")+")","List.of("+d.clientDenied.map(j).join(",")+")",String(d.isolation==="serializable")].join(",")+")").join(",")+");",
     "  public record TextField(String name,String codec) {}",
     "  public record TextImport(String createOp,List<TextField> fields,String tailField,String tailEquals,List<String> identityFrom,String list,String skipped,String request) {}",
     "  public static final java.util.Map<String,TextImport> TEXT_IMPORTS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="importRecords").map(o=>{
@@ -816,7 +820,7 @@ export function generate(ir, openapi, outDir) {
         checks.push("CHECK ("+col+" = '"+f.initial+"')");
       }else if(f.initial!==undefined){
         // S28: a job's state values are its declared choices (moved by the processor).
-        const values=new Set([f.initial,...(e.deferred?.state===f.name?(f.choices??[]).map(c=>c.value):[]),...ops.filter(op=>
+        const values=new Set([f.initial,...((e.deferred?.state===f.name||pendingJobs.some(([,p])=>p.entity===e.name&&p.stateField===f.name))?(f.choices??[]).map(c=>c.value):[]),...ops.filter(op=>
           op.entity===e.name&&op.behavior.kind==="transition"&&op.behavior.field===f.name)
           .flatMap(op=>[op.behavior.from,op.behavior.to])]);
         if(values.size<2||[...values].some(x=>typeof x!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(x)))
@@ -867,7 +871,7 @@ export function generate(ir, openapi, outDir) {
   }
   sql.push(...clockUpdateSql(ir),...[...resourceTagPlans(ir).values()].flatMap(t=>t.ddl),...resourceMembershipPlans(ir).schema,...resourceChildrenPlans(ir).schema);
   // S28: job processors (one PostgreSQL function per deferred entity).
-  for(const plan of deferredPlans(ir))sql.push(...plan.schema);
+  for(const plan of allDeferred)sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
   sql.push(...accountRelationships.schema);

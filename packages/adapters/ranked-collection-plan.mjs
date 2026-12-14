@@ -312,7 +312,7 @@ export function rankedAuthoredCollectionPlan(ir,spec){
  // Reuse the bounded neutral operation vocabulary of the existing ranked
  // command. A future public binder must additionally check the actual
  // command capability and complete response schema.
- const allowed=new Set(["create","get","listPage","selectOne","windowedDistinctAggregate","health","rankedTransaction"]);
+ const allowed=new Set(["create","get","listPage","selectOne","windowedDistinctAggregate","health","rankedTransaction","partitionedPendingJob"]);
  if(ir.operations.some(o=>!allowed.has(o.behavior?.kind)||o.behavior.kind==="create"&&!shape(o.behavior,"kind")))fail("unreviewed authored graph operation");
  const sourceIdentity=(e,sql)=>{
   const f=field(e,e.publicIdentity);

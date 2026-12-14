@@ -1,0 +1,182 @@
+// Bounded TPC-C 2.7 HTTP acceptance, both generated backends. Real DB only.
+// Original Payment and read regression remains a separate witness.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+import { fileURLToPath } from 'node:url';
+
+if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-partitioned-pending-http.mjs GENERATED_APP TARGET');
+const root=resolve(process.argv[2]),target=process.argv[3];
+const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
+assert.equal(metadata.target,target);
+const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
+assert.equal(ir.namespace,'TpccDeliveryComposed');
+const project='pia_delivery_'+randomBytes(8).toString('hex');
+const scratch=mkdtempSync(join(tmpdir(),'pia-delivery-'));
+const env={
+  PROTOCOLIA_JOB_WORKER:'off',PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_ALLOW_DEMO_AUTH:'true',
+  PROTOCOLIA_MANAGER_USERNAME:'protocol_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_READER_USERNAME:'protocol_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_SCOPED_USERNAME:'protocol_scoped',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),
+  // Has the delivery command and read grants, but lacks customers.write.
+  PROTOCOLIA_SCOPED_CAPABILITIES:'delivery.command,customers.read,districts.read,warehouses.read,orders.read,order-lines.read,new-orders.read,delivery-jobs.read'
+};
+const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')).map(([,v])=>v);
+const redact=t=>secrets().reduce((s,v)=>s.replaceAll(v,'[redacted]'),t);
+const compose=(...args)=>['compose','--project-name',project,'--env-file',join(scratch,'env'),...args];
+function docker(...args){
+  const r=spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
+  if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+redact((r.stderr||r.error?.message||'').slice(-1800)));
+}
+// Only the random disposable Compose database is instrumented. Sequence
+// increments deliberately survive rollback, unlike the business writes.
+function witnessSql(sql){
+ const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',sql),
+   {cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+ if(r.error||r.status!==0)throw Error('Rollback witness SQL failed: '+redact(r.stderr||r.error?.message||''));
+ return r.stdout.trim();
+}
+const writeEnv=()=>writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+const freePort=()=>new Promise((ok,ko)=>{const s=createServer();s.once('error',ko);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?ko(e):ok(p));});});
+async function ready(base){
+  for(let i=0;i<180;i++){
+    const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+    try{if((await fetch(base+'/health',{signal:abort.signal})).status===200)return;}catch{}finally{clearTimeout(timer);}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  throw Error('Generated app not healthy');
+}
+const basic=role=>'Basic '+Buffer.from(env['PROTOCOLIA_'+role+'_USERNAME']+':'+env['PROTOCOLIA_'+role+'_PASSWORD']).toString('base64');
+const cents=v=>{assert.match(v,/^-?[0-9]+\.[0-9]{2}$/);const [i,f]=v.replace('-','').split('.');return (v.startsWith('-')?-1n:1n)*(BigInt(i)*100n+BigInt(f));};
+let started=false;
+try{
+  env.PROTOCOLIA_HOST_PORT=String(await freePort());writeEnv();
+  started=true;docker('up','--detach','--build');
+  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;await ready(base);
+  async function request(role,path,status,body,method){
+    const r=await fetch(base+'/api/'+path,{method:method??(body?'POST':'GET'),
+      headers:{...(role?{Authorization:basic(role)}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    const text=await r.text();
+    assert.equal(r.status,status,path+' '+JSON.stringify(body??'')+' '+text.slice(0,300));
+    return r.ok?JSON.parse(text):text;
+  }
+  const create=(path,data)=>request('MANAGER',path,201,data);
+  const get=path=>request('MANAGER',path,200);
+  const submit=(lines,status=200,role='MANAGER',extra={})=>request(role,'new-order',status,{warehouse:'W1',district:1,customer:1,lines,...extra});
+  const tax=[1000,500],discount=1000,prices={I1:525,I2:1000};
+  const oraclePath=fileURLToPath(new URL('../../experiments/five-system-holdout/',import.meta.url));
+  function expected(stocks,lines){
+    const r=spawnSync('python3',['-c','import json,sys; from tpcc_new_order_oracle import new_order_after; a=json.load(sys.stdin); print(json.dumps(new_order_after(**a)))'],{
+      cwd:oraclePath,input:JSON.stringify({home:'W1',lines,stocks,prices,tax_basis_points:tax,discount_basis_points:discount}),encoding:'utf8',timeout:10000});
+    assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+  }
+  const item=(item,supplyingWarehouse,quantity)=>({item,supplyingWarehouse,quantity});
+  await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
+  await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
+  await create('districts',{code:'D1',warehouse:'W1',districtNumber:1,nextOrder:1,ytd:'0.00',tax:'0.0500'});
+  await create('districts',{code:'D2',warehouse:'W2',districtNumber:1,nextOrder:1,ytd:'0.00',tax:'0.0500'});
+  for(const [code,district] of [['C1','D1'],['C2','D2']])await create('customers',{code,district,customerNumber:1,firstName:'ALICE',lastName:'SMITH',balance:'0.00',paid:'0.00',paymentCount:0,credit:'GC',data:'initial',discount:'0.1000',deliveryCount:0});
+  await create('items',{code:'I1',name:'Widget',price:'5.25',data:'ORIGINAL '+ 'x'.repeat(30)});
+  await create('items',{code:'I2',name:'Gear',price:'10.00',data:'generic '+ 'x'.repeat(30)});
+  let state={};
+  for(const [warehouse,code,quantity] of [['W1','I1',19],['W1','I2',20],['W2','I1',50],['W2','I2',30]]){
+    const key=warehouse+'/'+code,stock={quantity,yearUnits:0,orderCount:0,remoteCount:0};
+    state[key]=stock;
+    await create('stocks',{code:warehouse+'-'+code,warehouse,item:code,...stock,data:(warehouse==='W1'?'ORIGINAL ':'generic ')+ 's'.repeat(30),...Object.fromEntries(Array.from({length:10},(_,i)=>['dist'+(i+1),(warehouse+'-'+code+'-D'+(i+1)).padEnd(24,'_')]))});
+  }
+
+  // All ten home districts are present. District 1 has two pending orders,
+  // district 2 one, and the remaining eight are intentionally empty.
+  for(let n=2;n<=10;n++){
+    await create('districts',{code:'W1D'+n,warehouse:'W1',districtNumber:n,nextOrder:1,ytd:'0.00',tax:'0.0500'});
+    if(n===2)await create('customers',{code:'C3',district:'W1D2',customerNumber:1,firstName:'BOB',lastName:'SMITH',balance:'0.00',paid:'0.00',paymentCount:0,credit:'GC',data:'initial',discount:'0.1000',deliveryCount:0});
+  }
+  const linesA=Array.from({length:5},()=>item('I1','W1',1));
+  const linesB=Array.from({length:5},()=>item('I2','W1',2));
+  const a=await submit(linesA),b=await submit(linesB),d=await submit(linesA,200,'MANAGER',{district:2});
+  const foreign=await submit(linesA.map(x=>({...x,supplyingWarehouse:'W2'})),200,'MANAGER',{warehouse:'W2'});
+  const sum=r=>r.lines.reduce((n,x)=>n+cents(x.amount),0n);
+  const delivery=(carrier=3,warehouse='W1',role='MANAGER',status=202,extra={})=>request(role,'delivery',status,{warehouse,carrier,...extra});
+  const readJob=id=>get('delivery-jobs/'+id);
+  async function pending(){
+    const p=await get('new-orders?limit=50&offset=0');return p.items.map(x=>x.orderCode).sort();
+  }
+  async function snapshot(){
+    const result={};
+    for(const route of ['orders','order-lines','new-orders','customers']){
+      const p=await get(route+'?limit=50&offset=0');assert.equal(p.items.length,p.total);result[route]=p.items.sort((a,b)=>a.code.localeCompare(b.code));
+    }
+    return result;
+  }
+  const initial=await snapshot();
+  const firstReceipt=await delivery();assert.match(firstReceipt.job,/^[0-9a-f-]{36}$/);
+  // The first receipt is obtained from the job list while the worker is off.
+  const page=await get('delivery-jobs?limit=50&offset=0');assert.equal(page.total,1);
+  const first=page.items[0];assert.equal(first.state,'queued');
+  assert.equal(first.code,firstReceipt.job);
+  await delivery(3,'W1','READER',403);
+  await delivery(3,'W1','SCOPED',403);
+  await delivery(0,'W1','MANAGER',400);
+  await delivery(3,'W1','MANAGER',400,{state:'done'});
+  await delivery(3,'UNKNOWN','MANAGER',409);
+  assert.deepEqual(await snapshot(),initial);
+  assert.equal((await get('delivery-jobs?limit=50&offset=0')).total,1);
+  // Restart the generated app, retaining the PostgreSQL volume, and enable worker.
+  env.PROTOCOLIA_JOB_WORKER='on';writeEnv();docker('up','--detach','--force-recreate','app');await ready(base);
+  async function settled(id,want='done'){
+    for(let n=0;n<150;n++){
+      const j=await readJob(id);
+      if(j.state===want)return j;
+      if(j.state==='failed'&&want!=='failed')throw Error('Unexpected failed job '+JSON.stringify(j));
+      await new Promise(r=>setTimeout(r,200));
+    }
+    throw Error('Job did not settle '+id);
+  }
+  const done=await settled(first.code);assert.equal(done.attempts,1);
+  const outcome=JSON.parse(done.outcome);
+  assert.equal(outcome.length,10);
+  assert.deepEqual(outcome.filter(x=>!x.skipped).map(x=>[x.partition,x.orderKey]),[[1,a.order.code],[2,d.order.code]]);
+  assert.deepEqual(await pending(),[b.order.code,foreign.order.code].sort());
+  async function checkDelivered(r,carrier){
+    const row=await get('orders/'+r.order.code);assert.equal(row.carrier,carrier);
+    for(const line of r.lines){const l=await get('order-lines/'+line.code);assert.ok(l.deliveryAt);assert.equal(l.amount,line.amount);}
+  }
+  await checkDelivered(a,3);await checkDelivered(d,3);
+  assert.equal(cents((await get('customers/C1')).balance),sum(a));
+  assert.equal((await get('customers/C1')).deliveryCount,1);
+  assert.equal(cents((await get('customers/C3')).balance),sum(d));
+  assert.equal((await get('customers/C3')).deliveryCount,1);
+  // Two concurrent requests, only one remaining home order. No double delivery.
+  const receipts=await Promise.all([delivery(4),delivery(5)]);
+  assert.notEqual(receipts[0].job,receipts[1].job);
+  const jobs=await Promise.all(receipts.map(r=>settled(r.job)));
+  const processed=jobs.flatMap(j=>JSON.parse(j.outcome).filter(x=>!x.skipped));
+  assert.deepEqual(processed.map(x=>x.orderKey),[b.order.code]);
+  const picked=jobs.find(j=>JSON.parse(j.outcome).some(x=>x.orderKey===b.order.code));
+  await checkDelivered(b,picked.carrier);
+  assert.equal(cents((await get('customers/C1')).balance),sum(a)+sum(b));
+  assert.equal((await get('customers/C1')).deliveryCount,2);
+  assert.deepEqual(await pending(),[foreign.order.code]);
+  // Inject a failure on the second district after the first has been processed.
+  const e=await submit(linesA),f=await submit(linesA,200,'MANAGER',{district:2});
+  const before=await snapshot();
+  witnessSql("CREATE FUNCTION public.pia_test_delivery_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN IF NEW.code='C3' THEN RAISE EXCEPTION 'injected'; END IF; RETURN NEW; END $$; CREATE TRIGGER pia_test_delivery_fail BEFORE UPDATE ON public.customer FOR EACH ROW EXECUTE FUNCTION public.pia_test_delivery_fail()");
+  try{
+    const receipt=await delivery(6);
+    const failed=await settled(receipt.job,'failed');assert.equal(failed.attempts,3);
+    assert.deepEqual(await snapshot(),before);
+  }finally{witnessSql("DROP TRIGGER pia_test_delivery_fail ON public.customer; DROP FUNCTION public.pia_test_delivery_fail()");}
+  const recovered=await settled((await delivery(7)).job);assert.equal(recovered.attempts,1);
+  await checkDelivered(e,7);await checkDelivered(f,7);
+  assert.equal((await get('customers/C1')).deliveryCount,3);
+  assert.equal((await get('customers/C3')).deliveryCount,2);
+  assert.deepEqual(await pending(),[foreign.order.code]);
+  console.log('PARTITIONED_DELIVERY_HTTP_PASS '+target+' persisted_restart=pass concurrent_jobs=2 rollback=pass failed_attempts=3');
+}finally{
+  try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
+}
