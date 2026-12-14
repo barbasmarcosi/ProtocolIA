@@ -33,6 +33,14 @@ function docker(...args){
   const r=spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
   if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+redact((r.stderr||r.error?.message||'').slice(-1800)));
 }
+// Only the random disposable Compose database is instrumented. Sequence
+// increments deliberately survive rollback, unlike the business writes.
+function witnessSql(sql){
+ const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',sql),
+   {cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+ if(r.error||r.status!==0)throw Error('Rollback witness SQL failed: '+redact(r.stderr||r.error?.message||''));
+ return r.stdout.trim();
+}
 const writeEnv=()=>writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
 const freePort=()=>new Promise((ok,ko)=>{const s=createServer();s.once('error',ko);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?ko(e):ok(p));});});
 async function ready(base){
@@ -128,11 +136,23 @@ try{
   assert.equal(status.order.code,r.order.code);assert.equal(cents(status.total),BigInt(e.subtotal));
   const level=await request('READER','stock-level',200,{warehouse:'W1',district:1,threshold:20});
   assert.equal(level.lowStock,1);
-  // Prescribed late failure, after the valid prefix. Snapshot checks rollback;
-  // a separate DB execution witness is still required to observe prior writes.
+  // Observe four successful detail INSERTs even when the transaction aborts.
+  // A sequence is nontransactional by PostgreSQL design; no instrumentation
+  // appears in generated source or production schemas.
   const rollbackBefore=await snapshot();
-  await submit([...mixed.slice(0,4),item('MISSING','W1',1)],409);
-  assert.deepEqual(await snapshot(),rollbackBefore);
+  witnessSql(`CREATE SEQUENCE public.pia_test_late_detail START WITH 1;
+    CREATE FUNCTION public.pia_test_observe_detail() RETURNS trigger LANGUAGE plpgsql AS $w$
+    BEGIN PERFORM nextval('public.pia_test_late_detail'); RETURN NEW; END; $w$;
+    CREATE TRIGGER pia_test_observe_detail AFTER INSERT ON public.order_line FOR EACH ROW EXECUTE FUNCTION public.pia_test_observe_detail();`);
+  try{
+    assert.equal(witnessSql('SELECT is_called FROM public.pia_test_late_detail'),'f');
+    await submit([...mixed.slice(0,4),item('MISSING','W1',1)],409);
+    assert.equal(witnessSql('SELECT last_value FROM public.pia_test_late_detail'),'4');
+    assert.equal(witnessSql('SELECT is_called FROM public.pia_test_late_detail'),'t');
+    assert.deepEqual(await snapshot(),rollbackBefore);
+  }finally{
+    witnessSql('DROP TRIGGER pia_test_observe_detail ON public.order_line; DROP FUNCTION public.pia_test_observe_detail(); DROP SEQUENCE public.pia_test_late_detail;');
+  }
   // Maximum cardinality and repeated resource identity.
   const max=Array.from({length:15},()=>item('I1','W1',1));
   e=expected(state,max);r=await submit(max);checkOrder(r,max,e,2);state=e.stocks;
@@ -151,7 +171,7 @@ try{
   // Existing Payment remains callable on the same generated schema.
   const payment=await request('MANAGER','payment',200,{payingWarehouse:'W1',payingDistrict:1,customer:{warehouse:'W1',district:1,customerNumber:1},amount:'10.00'});
   assert.equal(payment.customer.balance,'-10.00');assert.equal(payment.history.amount,'10.00');
-  console.log('RANKED_NEW_ORDER_HTTP_PASS '+target+' committed_orders=5 concurrent_commits=3 rollback_snapshot=pass');
+  console.log('RANKED_NEW_ORDER_HTTP_PASS '+target+' committed_orders=5 concurrent_commits=3 rollback_snapshot=pass observed_rolled_back_details=4');
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
 }

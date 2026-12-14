@@ -37,5 +37,6 @@ class TpcWitnesses(unittest.TestCase):
         self.assertEqual(result["stocks"]["W1/I1"], {"quantity": 97, "yearUnits": 13, "orderCount": 3, "remoteCount": 0})
         self.assertEqual(result["stocks"]["W2/I1"], {"quantity": 46, "yearUnits": 4, "orderCount": 2, "remoteCount": 2})
         self.assertEqual((result["subtotal"], result["total"], result["allLocal"]), (8925, 9237, 0))
+        self.assertEqual(result["remaining"], [100, 98, 47, 97, 46])
         self.assertEqual(stocks["W1/I1"]["quantity"], 19)
 if __name__=='__main__':unittest.main()

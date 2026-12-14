@@ -76,3 +76,7 @@ The existing Integration matrix now has a focused New-Order step on both targets
 ## Stored display and district-indexed data
 
 The graph now binds checked stored scalar values, a bounded integer selector over a finite list of text columns, and an all-sources marker classification. The composed contract carries the district distribution, item name/price, post-update stock, B/G classification and customer/warehouse/district display snapshots. These are explicitly declared logical snapshots, not a claim of the source physical TPC-C layout. Order-Status retains its prior projected wire via separate DTOs. The independent oracle now observes per-line remaining stock. Native verification still pending.
+
+## Late rollback execution witness
+
+The disposable Compose probe now installs an AFTER INSERT trigger on order_line that increments a separate PostgreSQL sequence. In the invalid-final-item case, four detail inserts must have actually executed (nontransactional sequence last_value=4), while the complete HTTP snapshot must be unchanged. The trigger, function and sequence are removed immediately after the assertion; no test instrumentation enters generated production schemas. This is prepared, not yet observed. The Python oracle asserts the intermediate remaining stock per line as well as the final state.

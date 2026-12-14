@@ -364,3 +364,5 @@ Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del p
 **Ruta de aceptación:** se añade un paso en la matriz Integration existente para el contrato compuesto, con selección por diff exacto que mantiene testigos previos y atomic smoke; sin workflow nuevo ni lanzamiento. JHipster declara bloqueo explícito para el nuevo kind. Pendiente ejecución nativa.
 
 **New-Order, datos de línea:** valores persistidos por rol, selección de texto por distrito y marca derivada de dos fuentes; respuesta incluye datos de terminal y cantidad remanente. El contrato sigue siendo candidato lógico, sin certificación física TPC-C.
+
+**New-Order, rollback tardío:** testigo preparado con secuencia no transaccional y trigger exclusivamente en la BD descartable; exige cuatro INSERT de detalle ejecutados antes del fallo final, junto con snapshot íntegramente restaurado. Pendiente ejecución nativa.

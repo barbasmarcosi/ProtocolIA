@@ -3,7 +3,7 @@ import "@protocolia/domain";
 using TypeSpec.Http;
 using ProtocolIA.Domain;
 // Composed bounded logical candidate; original holdout and Payment diagnostic stay frozen.
-// New-Order core only: source brand/distribution and terminal semantics remain open.
+// Bounded New-Order logical snapshots; physical layout and terminal workload conformance remain open.
 @service(#{title:"TPC-C 5.11 — ordered New-Order composition candidate"})
 namespace TpccOrderComposed {
  @error model Invalid {@statusCode _:400;message:string;}
