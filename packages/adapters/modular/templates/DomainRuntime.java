@@ -519,7 +519,7 @@ public class DomainRuntime {
     }
     var ranked=Manifest.RANKED_TRANSACTIONS.get(authorized.name());
     if(ranked!=null){
-      if(!authorized.kind().equals("rankedTransaction")||user==null||Manifest.ATOMIC_COMMAND!=null||
+      if(!Set.of("rankedTransaction","rankedCollectionTransaction").contains(authorized.kind())||user==null||Manifest.ATOMIC_COMMAND!=null||
          !System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()||
          ranked.requiredCapabilities().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
