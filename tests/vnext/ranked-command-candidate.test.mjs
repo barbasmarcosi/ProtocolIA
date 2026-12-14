@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {bindRankedCommand} from "../../packages/adapters/ranked-command-candidate.mjs";
 import {executeRankedCommand} from "../../packages/adapters/ranked-transaction-runtime.mjs";
+import {bindRankedCommandWire,normalizeRankedWire} from "../../packages/adapters/ranked-command-wire.mjs";
 import {fixture} from "./ranked-transaction-plan.test.mjs";
 function command(){
  const {ir,spec}=fixture();
@@ -91,4 +92,25 @@ test("late write rejection and ambiguous COMMIT never replay a command",async()=
   if(mode==="guard")assert.ok(!calls.includes(p.create.nest));
   else assert.equal(discarded,true);
  }
+});
+
+test("original nested request mapping, closed input and exact response projection",()=>{
+ const ir=command(),op=ir.operations.at(-1);
+ op.behavior.spec.wire={roles:{payingDistrict:{warehouse:["payingWarehouse"],district:["payingDistrict"]},customer:{warehouse:["customer","warehouse"],district:["customer","district"],number:["customer","customerNumber"],last:["customer","lastName"]}},amounts:{amount:["amount"]}};
+ op.behavior.spec.result.fields=["code","district","number","first","last","balance"];
+ const str={type:"string"},int={type:"integer",format:"int32"},dec={type:"string",format:"decimal"},date={type:"string",format:"date-time"};
+ const object=(properties,required=Object.keys(properties))=>({type:"object",properties,required});
+ const body=object({payingWarehouse:str,payingDistrict:int,customer:object({warehouse:str,district:int,customerNumber:int,lastName:str},["warehouse","district"]),amount:dec});
+ const result=object({customer:object({code:str,district:str,number:int,first:str,last:str,balance:dec}),history:object({code:str,customer:str,district:str,at:date,amount:dec})});
+ const api={paths:{"/api/payment":{post:{requestBody:{required:true,content:{"application/json":{schema:body}}},responses:Object.fromEntries(op.statuses.map(n=>[n,n===200?{content:{"application/json":{schema:result}}}:{}]))}}}};
+ const w=bindRankedCommandWire(ir,"payment",api);
+ assert.deepEqual(normalizeRankedWire(w,{payingWarehouse:"W1",payingDistrict:1,customer:{warehouse:"W2",district:2,lastName:"SMITH"},amount:"1.00"}),{roles:{payingDistrict:{warehouse:"W1",district:1},customer:{warehouse:"W2",district:2,last:"SMITH"}},amounts:{amount:"1.00"}});
+ assert.doesNotMatch(w.plan.result.nest,/'paid'|'count'/);
+ assert.throws(()=>normalizeRankedWire(w,{payingWarehouse:"W1",payingDistrict:1,customer:{warehouse:"W2",district:2,lastName:"SMITH",extra:true},amount:"1.00"}),/unknown input/);
+ const bad=JSON.parse(JSON.stringify(api));bad.paths["/api/payment"].post.requestBody.content["application/json"].schema.properties.amount={type:"number"};
+ assert.throws(()=>bindRankedCommandWire(ir,"payment",bad),/scalar type/);
+ const wrong=JSON.parse(JSON.stringify(api));wrong.paths["/api/payment"].post.responses[200].content["application/json"].schema.properties.customer.properties.paid=dec;
+ assert.throws(()=>bindRankedCommandWire(ir,"payment",wrong),/object shape/);
+ op.behavior.spec.wire.roles.customer.last=["payingWarehouse"];
+ assert.throws(()=>bindRankedCommandWire(ir,"payment",api),/path collision/);
 });

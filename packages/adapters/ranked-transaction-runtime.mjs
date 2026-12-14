@@ -4,6 +4,7 @@
  */
 import {bindRankedCommand} from "./ranked-command-candidate.mjs";
 import {exactMinorUnits} from "./ranked-transaction-plan.mjs";
+import {bindRankedCommandWire,normalizeRankedWire} from "./ranked-command-wire.mjs";
 export class RankedCommandProblem extends Error{
  constructor(status,message){super(message);this.status=status;}
 }
@@ -79,4 +80,14 @@ export async function executeRankedCommand(pool,ir,name,input,principal){
   }finally{client.release(discard?true:undefined);}
   if(!retry||attempt===3)problem(409,"Transaction contention");
  }
+}
+
+// Source DTO binding is separate from the transaction executor. Only the
+// generated/validated OpenAPI contract can establish the mapping.
+export async function executeRankedWire(pool,ir,name,api,input,principal){
+ const w=bindRankedCommandWire(ir,name,api);
+ if(!principal)problem(401,"Authentication required");
+ if(!(principal.grants instanceof Set)||w.plan.requiredCapabilities.some(g=>!principal.grants.has(g)))problem(403,"Missing command authority");
+ let normalized;try{normalized=normalizeRankedWire(w,input);}catch{problem(400,"Invalid command input");}
+ return executeRankedCommand(pool,ir,name,normalized,principal);
 }

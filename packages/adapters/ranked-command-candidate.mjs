@@ -13,9 +13,10 @@ const grant=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(x)&&x
 const ordinary=e=>e&&!e.versioned&&!e.versionedBy&&!e.view&&!e.referenceTogether&&!e.uniqueWhen&&!e.nonOverlapping&&!e.maxCardinality;
 const plain=f=>f&&f.required===true&&!f.nullable&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.ownerManaged&&!f.readCapability&&!f.assignedReviewer;
 const wire=f=>f.type==="decimal"?q(f.name)+"::text":f.type==="utcDateTime"?"to_char("+q(f.name)+" AT TIME ZONE 'UTC','YYYY-MM-DD\"T\"HH24:MI:SS.MS\"Z\"')":q(f.name);
-function projection(e){
+function projection(e,names=e.fields.map(f=>f.name)){
  if(!ordinary(e)||!e.fields.length||e.fields.length>32||e.fields.some(f=>!plain(f)||!id(f.name)||!["string","int32","decimal","utcDateTime"].includes(f.type)))fail("response projection");
- return "jsonb_build_object("+e.fields.flatMap(f=>["'"+f.name+"'",wire(f)]).join(",")+") AS result";
+ if(!Array.isArray(names)||!names.length||new Set(names).size!==names.length||names.some(n=>!e.fields.some(f=>f.name===n)))fail("response fields");
+ return "jsonb_build_object("+names.map(n=>e.fields.find(f=>f.name===n)).flatMap(f=>["'"+f.name+"'",wire(f)]).join(",")+") AS result";
 }
 export function bindRankedCommand(ir,name){
  const ops=ir.operations.filter(o=>o.name===name);
@@ -25,7 +26,7 @@ export function bindRankedCommand(ir,name){
  !grant(op.capability)||!exact(b,"kind,spec")||b.kind!=="rankedTransaction"||
  ![200,400,401,403,404,409].every(s=>op.statuses?.includes(s)))fail("command operation");
  const spec=b.spec;
- if(!exact(spec,"create,result,selection")||!exact(spec.create,"entity,fields")||!exact(spec.result,"createdKey,role,roleKey")||
+ if(!exact(spec,Object.hasOwn(spec??{},"wire")?"create,result,selection,wire":"create,result,selection")||!exact(spec.create,"entity,fields")||!exact(spec.result,Object.hasOwn(spec.result??{},"fields")?"createdKey,fields,role,roleKey":"createdKey,role,roleKey")||
  !id(spec.result.createdKey)||!id(spec.result.roleKey)||spec.result.createdKey===spec.result.roleKey)fail("command descriptor");
  const plan=rankedTransactionPlan(ir,spec.selection),entity=n=>ir.entities.find(e=>e.name===n);
  const resultRole=plan.roles.find(r=>r.alias===spec.result.role);
@@ -87,6 +88,6 @@ export function bindRankedCommand(ir,name){
   requiredReads:[...reads].sort(),requiredWrites:[...writes].sort(),
   requiredCapabilities:[...new Set([op.capability,...reads,...writes])].sort(),
   create:{entity:created.name,bindings,effect,nest:sql},
-  result:{...spec.result,nest:"SELECT "+projection(resultEntity)+" FROM "+q(resultEntity.name)+" WHERE "+q(resultRole.key)+" = $1"},
+  result:{...spec.result,fields:spec.result.fields??resultEntity.fields.map(f=>f.name),nest:"SELECT "+projection(resultEntity,spec.result.fields)+" FROM "+q(resultEntity.name)+" WHERE "+q(resultRole.key)+" = $1"},
   pending:["wire-binding","generated-runtimes","real-database-acceptance"]};
 }
