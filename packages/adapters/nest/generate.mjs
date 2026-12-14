@@ -629,7 +629,9 @@ export function generate(ir,spec,out){
     const versioned=ir.operations.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
     // Persist the maker identity server-side, never exposed as a TypeSpec field.
     // The only permitted writer is the guarded submit transition.
-    const checked=auditedTransitionAuthority(ir,e,
+    // Managed identity is independently bound and has no generic read or
+    // transition route; do not invent a maker-checker authority for it.
+    const checked=managed?.entity===e.name?false:auditedTransitionAuthority(ir,e,
       (of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,of("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     schema.push("CREATE TABLE "+snake(e.name)+" (\n"+[...fields,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
