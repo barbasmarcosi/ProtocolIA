@@ -68,3 +68,30 @@ test("conditional bounded text effects use locked immutable operands and exact a
   const bad=structuredClone(spec);mutate(bad.textEffects[0]);assert.throws(()=>rankedTransactionPlan(ir,bad),/Unsupported/);
  }
 });
+
+test("opt-in conditional integer decrement preserves guard and parameter binding",()=>{
+ const {ir,spec}=fixture(),customer=ir.entities.find(e=>e.name==="Customer");
+ customer.fields.push(int("quantity",0,100));
+ spec.parameters.push({name:"units",precision:2,scale:0,min:"1",max:"10"});
+ const adjustment={role:"customer",field:"quantity",direction:"sub",amount:{parameter:"units"},whenBelow:{minimum:10,add:91}};
+ spec.effects.push(adjustment);
+ const p=rankedTransactionPlan(ir,spec),u=p.updates.find(x=>x.role==="customer");
+ const f=u.fields.find(x=>x.field==="quantity");
+ assert.deepEqual(f.effect.invariant,{min:"0",max:"100"});
+ assert.deepEqual(f.effect.result,{min:"-10",max:"190"});
+ assert.match(u.nest,/CASE WHEN/);
+ assert.match(u.nest,/\$5::numeric/);
+ assert.match(u.nest,/BETWEEN 0 AND 100/);
+ assert.match(u.spring,/:delta4::numeric/);
+ assert.match(u.nest,/91::numeric/);
+ for(const mutate of [
+  e=>e.direction="add",e=>e.whenBelow.minimum=101,e=>e.whenBelow.add=0,
+  e=>e.whenBelow.add=1.5,e=>e.whenBelow.add="91",e=>e.whenBelow.sql="unsafe",
+  e=>e.amount={parameter:"amount"},e=>e.field="balance",e=>e.whenBelow=null
+ ]){
+  const bad=structuredClone(spec);mutate(bad.effects.at(-1));
+  assert.throws(()=>rankedTransactionPlan(ir,bad),/Unsupported/);
+ }
+ // Original descriptor still compiles to the original non-conditional SQL.
+ const original=fixture();assert.doesNotMatch(rankedTransactionPlan(original.ir,original.spec).updates.find(x=>x.role==="customer").nest,/CASE WHEN/);
+});

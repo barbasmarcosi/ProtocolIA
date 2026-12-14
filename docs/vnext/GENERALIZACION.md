@@ -331,3 +331,12 @@ La primera campaña de navegador usa los 12 specs originales en modo upstream `f
 
 
 **TPC-C — núcleo transaccional integrado.** #359 fusionado en `6b256bb`; Quality 49369055082, Research 49369055094 e Integration 49369055337 aprobadas. La campaña anterior confirma los tres pagos concurrentes en ambos destinos, rollback tardío, selección por mediana y pago remoto, sin alterar las lecturas ni los testigos RealWorld. No confundir con aceptación completa de la cláusula 2.5 ni certificación TPC-C. Historial exclusivo y datos BC son candidatos adicionales en `feat/ranked-server-owned-history`; New-Order y Delivery siguen abiertos. Ver [evidencia](../../experiments/five-system-holdout/PAYMENT-RELATIONAL-COMPOSITION.md).
+
+
+### TPC-C — historial y efectos condicionales de Payment integrados
+
+#360 integrado en `2a185f1`: [Quality 49372074121](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074121), [Research 49372074294](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074294) e [Integration 49372074226](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49372074226) aprobadas; ambos HTTP reportan RANKED_PAYMENT_HISTORY_CREDIT_PASS y RANKED_PAYMENT_HTTP_PASS con tres commits concurrentes. Alcance funcional acotado, no aprobación completa de 2.5, tablas físicas, terminales ni certificación. New-Order y Delivery siguen sin vincular. S31 permanece abierto.
+
+### New-Order — primer incremento reutilizable (candidato)
+
+Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del plan ranked, reutilizando el núcleo de expresión exacta y el guard transaccional final; no cambia efectos existentes. No es una implementación de la colección de New-Order: faltan selección por elemento, secuencia del padre, múltiples altas relacionadas, datos derivados y rollback tardío conforme a 2.4.2.3. Ver [contraste y gates](../../experiments/five-system-holdout/NEW-ORDER-COMPOSITION.md). Pruebas focalizadas preparadas; sin ejecución nativa ni CI nueva. No aumentar cobertura aprobada.

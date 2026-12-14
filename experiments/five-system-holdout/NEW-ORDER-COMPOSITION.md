@@ -1,0 +1,28 @@
+# New-Order: bounded collection transaction composition
+
+Source: pinned TPC-C 5.11, clauses 2.4.1–2.4.3 (pp. 28–32), especially 2.4.2.2–2.4.2.3. See sources.json. Base engine 2a185f1f3dc676668ed5dfda05831fc51433308c. Original tpcc-holdout contract remains unchanged.
+
+## Gap inventory (static review, no frozen build attempted here)
+
+- The existing ranked command supports a fixed graph of selected roles, one authored row and scalar effect parameters. New-Order requires 5–15 ordered input lines, per-line item and stock lookup, district counter allocation, two header rows plus dependent lines and a derived response.
+- Stock quantity uses an exact threshold-dependent decrement. Reuse integer-expression's closed conditional and checked assignment instead of embedding a domain-specific SQL snippet.
+- The source requires all valid items to be processed before a deliberately invalid last item triggers rollback. Prevalidating every item before starting writes is not equivalent to that scenario. Structural request validation is distinct from database existence checks.
+- Existing candidate lacks district tax, customer discount, stock counters and district-specific distribution text, item/stock brand data, order local/count fields and NewOrder pending row. Source response contains more than the initial logical OrderResult. Preserve the historical candidate and report divergences; do not weaken it to match the engine.
+- Same-stock repeated inputs, if admitted, require ordered cumulative effects, not independent updates computed from a shared initial quantity. Remote stock must be keyed by the supplying warehouse, not the home warehouse.
+
+## Implemented bounded primitive
+
+The ranked planner now optionally accepts an int32 subtraction effect with `whenBelow: {minimum, add}`. Let r be the current value minus the bound amount; select r if r >= minimum, otherwise r + add. Both branches reuse compileIntegerConditional and conservative exact BigInt ranges. The resulting expression remains subject to the destination invariant in the UPDATE predicate; zero updated rows still rejects the entire transaction. Unknown properties, non-int32 destinations, wrong scales and unsafe literals fail closed. Existing non-opt-in effects retain their SQL shape. This is a scalar building block; no collection or TypeSpec/native runtime acceptance is asserted.
+
+Independent transfer examples: a cyclic inventory reserve and a replenished bounded token pool. These are design examples, not executed witnesses. Do not add benchmark names to the engine.
+
+## Next implementation gates
+
+1. Bind a closed, bounded ordered array of scalar request objects with the existing wire and authority mechanisms. Keep request structural validation separate from transactional existence checks.
+2. Bind root and per-element selection with proven composite uniqueness and required grants. Establish lock order and retry semantics with repeated resource identities; do not skip prior valid item effects for the prescribed late rollback.
+3. Allocate sequence from the locked root, insert server-owned parent and pending row, author each detail from resolved roles and current state. Derive count and locality; no supplied IDs, totals or timestamps.
+4. Reuse integer adjustment for stock quantity, add YTD/order/remote counters, exact line amount and tax/discount arithmetic; distinguish rounding and source constraints.
+5. Run both generated HTTP targets with an independent oracle: 5/15 lines, branch boundary, remote stock, mixed/repeated keys, unauthorized command, last item missing with unchanged committed state and an execution witness of prior effects, overflow, concurrent orders with unique sequence and rollback. Verify prior Payment/Order-Status/Stock-Level.
+6. Only then record bounded 2.4 acceptance; terminal/workload/ACID and full common SHA remain separate.
+
+No new workflow, no CI dispatched, no live database proof. Full generation, compiler contract and runtime integration still pending.

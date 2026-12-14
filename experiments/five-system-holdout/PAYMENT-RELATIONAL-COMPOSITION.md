@@ -69,3 +69,8 @@ Credit now uses the existing TypeSpec string-enum profile (`GC`/`BC`); the condi
 ## First extension campaign
 
 Quality 49371349237: 604 PASS, 1 FAIL. The existing string enum profile only permits lowercase portable enum values; the source GC/BC strings were correctly rejected by the compiler. Preserve uppercase source values via the existing portable pattern `^(GC|BC)$` and explicit length 2, with database constraints and ordinary wire validation. The text condition binder verifies membership for finite literal patterns without evaluating arbitrary regular expressions from IR. The negative invalid-credit HTTP assertion is retained. Native rerun required; no relaxation of enum semantics.
+
+
+## Extension integrated
+
+PR #360 merged at 2a185f1f3dc676668ed5dfda05831fc51433308c after Quality 49372074121, Research 49372074294 and Integration 49372074226 succeeded. Both HTTP jobs reported RANKED_PAYMENT_HISTORY_CREDIT_PASS and RANKED_PAYMENT_HTTP_PASS concurrent_commits=3. The bounded candidate is integrated; full source compliance (including terminal output and physical layouts) is not established. New-Order and Delivery remain open.
