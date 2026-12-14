@@ -1,5 +1,9 @@
 import React from "react";
 import {createRoot} from "react-dom/client";
+import {flushSync} from "react-dom";
 import PublicationApp from "./PublicationApp.jsx";
+import publication from "./publication-plan.json";
+// The same reviewed public presentation plan is emitted into the client bundle.
+// Mount before load completes so initial session/debug state is available on reload.
 const root=createRoot(document.getElementById("root"));
-fetch("/protocolia-ui.json",{cache:"no-store"}).then(async r=>{if(!r.ok)throw Error("Manifest unavailable");const m=await r.json();if(!m.publication)throw Error("Publication not declared");root.render(<PublicationApp plan={m.publication}/>);}).catch(e=>root.render(<main role="alert">Unable to load application: {e.message}</main>));
+flushSync(()=>root.render(<PublicationApp plan={publication}/>));

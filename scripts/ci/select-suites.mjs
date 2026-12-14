@@ -254,6 +254,11 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&externalErrorAnchors.every(p=>executable.includes(p))&&executable.every(p=>externalErrorAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:["account","error-format","local-account-related","realworld-account","realworld-composed","realworld-original-http"]};
  }
+ // Publication-only UI boot and failure handling, with both original and adapted campaigns.
+ const spaUiAnchors=["packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs"];
+ if(!full&&spaUiAnchors.every(p=>executable.includes(p))&&executable.every(p=>spaUiAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:"witness",checks:["realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]};
+ }
  // Only the local SPA acceptance harness and its routing changed. No engine
  // changes: reuse the two-target semantic matrix without unrelated witnesses.
  if(!full&&executable.includes("experiments/five-system-holdout/run-realworld-composed-browser.mjs")&&executable.every(p=>p==="experiments/five-system-holdout/run-realworld-composed-browser.mjs"||routing.has(p))){

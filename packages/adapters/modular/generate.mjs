@@ -767,6 +767,7 @@ export function generate(ir, openapi, outDir) {
     "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"
   ]) copy("web/"+file,"web/"+(publication&&file==="src/main.jsx"?"src/PublicationMain.jsx":file));
   if(publication){
+    write("web/src/publication-plan.json",JSON.stringify(publication,null,2)+"\n");
     for(const f of ["PublicationApp.jsx","Publication.css"])copy("web/src/"+f,"web/src/"+f);
     copy("src/main/resources/static/assets/default-avatar.svg","web/src/default-avatar.svg");
     write(base+"PublicationPages.java",["package dev.protocolia.modular;","import org.springframework.stereotype.Controller;","import org.springframework.web.bind.annotation.GetMapping;","@Controller public class PublicationPages {"," @GetMapping({"+publicationPagePaths(publication).map(j).join(",")+"}) public String page(){return \"forward:/index.html\";}","}"].join("\n")+"\n");
