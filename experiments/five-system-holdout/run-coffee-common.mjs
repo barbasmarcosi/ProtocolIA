@@ -4,9 +4,10 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { join, resolve, relative, isAbsolute } from 'node:path';
 import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
 
 const [outputArg, targetArg, ...extra] = process.argv.slice(2);
 assert.ok(outputArg && !extra.length && (!targetArg || ['nestjs','modular-spring'].includes(targetArg)), 'Usage: node experiments/five-system-holdout/run-coffee-common.mjs NEW_EXTERNAL_DIRECTORY [nestjs|modular-spring]');
@@ -92,8 +93,10 @@ function run(cmd, args, log, opts = {}) {
 }
 for (const target of targets) {
   clean();
-  const work = join(root, target), app = root + '-app-' + target, shots = join(work, 'screenshots');
-  assert.ok(!existsSync(app), 'Use a new application directory');
+  const work = join(root, target), shots = join(work, 'screenshots');
+  // Keep compiled application/dependencies out of the evidence artifact.
+  const scratch = mkdtempSync(join(tmpdir(), 'pia-coffee-common-'));
+  const app = join(scratch, 'app');
   mkdirSync(shots, { recursive: true });
   const report = results.targets[target] = {
     criteria: criteria.map(c => ({ ...c, status: 'NOT_RUN' })), fullSystem: 'NOT_APPROVED'
@@ -148,6 +151,7 @@ for (const target of targets) {
   } finally {
     report.counts = Object.fromEntries(['PASS','FAIL','NOT_RUN','BLOCKED_BUILD'].map(s => [s, report.criteria.filter(c => c.status === s).length]));
     save();
+    rmSync(scratch, {recursive:true, force:true});
     console.log('COFFEE_COMMON_TARGET ' + JSON.stringify({target, counts: report.counts, fullSystem: report.fullSystem, blocker: report.blocker}));
   }
 }
