@@ -1,0 +1,21 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {compile,NodeHost} from "@typespec/compiler";
+import {compileDomain} from "../../packages/compiler/dist/index.js";
+import {windowedDistinctAggregatePlans} from "../../packages/adapters/windowed-distinct-aggregate.mjs";
+import {resolve} from "node:path";
+test("Stock-Level composes with Order-Status in the candidate semantic IR",async()=>{
+ const program=await compile(NodeHost,resolve("examples/vnext/tpcc-stock-level/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);
+ assert.ok(ir,JSON.stringify(program.diagnostics.map(d=>d.message)));
+ const op=ir.operations.find(o=>o.name==="stockLevel");
+ assert.equal(op.behavior.kind,"windowedDistinctAggregate");
+ assert.ok(ir.operations.some(o=>o.name==="orderStatus"&&o.behavior.kind==="selectOne"));
+ const p=windowedDistinctAggregatePlans(ir).get("stockLevel");
+ assert.deepEqual(p.parameters.map(x=>x.name),["warehouse","district","threshold"]);
+ assert.deepEqual(p.requiredReads,["items.read","order-lines.read","orders.read","stocks.read","warehouses.read"]);
+ assert.match(p.nest,/SELECT DISTINCT/);
+ const bad=structuredClone(ir);
+ bad.operations.find(o=>o.name==="stockLevel").behavior.windowedDistinctAggregate.spec.window=0;
+ assert.throws(()=>windowedDistinctAggregatePlans(bad),/Unsupported windowed distinct aggregate/);
+});

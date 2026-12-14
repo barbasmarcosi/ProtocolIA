@@ -1,4 +1,4 @@
-// Candidate planner only: not yet bound to TypeSpec, OpenAPI or HTTP runtimes.
+// Candidate planner and IR binding. HTTP adapters still refuse this new operation kind.
 // All names, paths, threshold and window originate in a reviewed finite IR.
 import {assertNeutralScope,directReadGrant} from './protected-collection.mjs';
 function build(ir,op,spec,assertNeutralScope,directReadGrant){
@@ -62,3 +62,19 @@ function build(ir,op,spec,assertNeutralScope,directReadGrant){
   missingRootStatus:404,missingLookupStatus:409};
 }
 export function windowedDistinctAggregatePlan(ir,op,spec){return build(ir,op,spec,assertNeutralScope,directReadGrant);}
+
+export function windowedDistinctAggregatePlans(ir){
+ const plans=new Map();
+ for(const op of ir.operations){
+  if(op.behavior?.kind!=="windowedDistinctAggregate"){
+   if(op.behavior?.windowedDistinctAggregate!==undefined)throw Error("Orphan windowed aggregate descriptor");
+   continue;
+  }
+  const descriptor=op.behavior.windowedDistinctAggregate;
+  if(!descriptor||Object.keys(descriptor).sort().join(",")!=="profile,spec"||descriptor.profile!=="windowed-distinct-aggregate/v1"||
+     Object.keys(op.behavior).sort().join(",")!=="kind,windowedDistinctAggregate"||op.responseMapping!==undefined||plans.has(op.name))
+   throw Error("Invalid windowed aggregate IR binding");
+  plans.set(op.name,windowedDistinctAggregatePlan(ir,op,descriptor.spec));
+ }
+ return plans;
+}
