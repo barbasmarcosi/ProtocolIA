@@ -88,8 +88,11 @@ export function select(paths,{full=false}={}){
     mark('semantic');mark('security','full');continue;
   }
   // S29b account entry screens and runner import/export/relate tasks in a browser.
+  // App.jsx is intentionally not listed: ci-semantic-scope pins it as a
+  // smoke-only shared consumer, and every S29b change also touches a path
+  // below or one of the account-notes/wolf-files contracts.
   if(p==='scripts/vnext/probe-account-ui-browser.mjs'||p==='tests/vnext/account-ui.test.mjs'||
-     p==='packages/adapters/account-ui.mjs'||p==='packages/adapters/modular/templates/web/src/App.jsx'){
+     p==='packages/adapters/account-ui.mjs'){
     mark('semantic');mark('security','full');continue;
   }
   if(/^examples\/vnext\/assigned-(appointment|procurement)\//.test(p)||p==='scripts/vnext/probe-assigned-review-http.mjs'||
