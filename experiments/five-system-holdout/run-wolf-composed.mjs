@@ -87,21 +87,29 @@ try{
  const report=existsSync(resultPath)?json(resultPath):null;
  const rows=report?.criteria??rubric.map(c=>({...c,status:'NOT_RUN'}));
  assert.deepEqual(rows.map(c=>c.id),rubric.map(c=>c.id));
- const counts=Object.fromEntries(['PASS','FAIL','NOT_RUN','BLOCKED_BUILD'].map(status=>[status,rows.filter(c=>c.status===status).length]));
+ const apiCounts=Object.fromEntries(['PASS','FAIL','NOT_RUN','BLOCKED_BUILD'].map(status=>[status,rows.filter(c=>c.status===status).length]));
  const composition=run.status===0&&logs.split(/\r?\n/).filter(l=>l==='WOLF_COMPOSITION_PASS').length===1;
  let browser=null;
  if(existsSync(join(app,'protocolia-build.json'))){
   const browserRun=spawnSync(process.execPath,['scripts/vnext/probe-task-menu-browser.mjs',app,target],{encoding:'utf8',timeout:360000,maxBuffer:16*1024*1024});
   const browserLog=(browserRun.stdout??'')+'\n'+(browserRun.stderr??'')+(browserRun.error?'\n'+String(browserRun.error):'');
   writeFileSync(join(root,'browser.log'),browserLog);process.stdout.write(browserLog);
-  browser={exit:browserRun.status,passed:browserRun.status===0&&browserLog.includes('TASK_MENU_PASS '),scope:'composed menu, file picker and download, clock display; not full frozen browser rubric'};
+  const expected=['UC2.ui','UC3.ui','UC4.ui','UC5.ui','UC6.ui','UC7.ui','UC8.ui','UC9.ui'].sort();
+  const markers=browserLog.split(/\r?\n/).filter(l=>l.startsWith('WOLF_BROWSER_CRITERION ')).map(l=>l.slice('WOLF_BROWSER_CRITERION '.length)).sort();
+  const complete=browserRun.status===0&&browserLog.includes('TASK_MENU_PASS ')&&JSON.stringify(markers)===JSON.stringify(expected);
+  browser={exit:browserRun.status,passed:complete,markers,scope:'eight original browser interaction groups; native file startup/save failure remain ungraded'};
+  if(complete)for(const row of rows)if(row.channel==='browser'&&expected.includes(row.id)&&row.status==='NOT_RUN'){
+   row.status='PASS';row.reason='Same generated candidate browser witness '+row.id;
+  }
  }
+ const counts=Object.fromEntries(['PASS','FAIL','NOT_RUN','BLOCKED_BUILD'].map(status=>[status,rows.filter(c=>c.status===status).length]));
  const ir=join(app,'protocolia-contract-ir.json');
  const result={engine,target,candidate,inputs:Object.fromEntries([sourcePath,rubricPath,candidate+'/contracts/main.tsp',candidate+'/tspconfig.yaml'].map(p=>[p,sha(p)])),irSha256:existsSync(ir)?sha(ir):null,counts,criteria:rows,build:report?.build??null,composition,browser,runnerExit:run.status,fullSystem:'NOT_APPROVED'};
  writeFileSync(join(root,'wolf-composed.json'),JSON.stringify(result,null,2)+'\n');
  console.log('WOLF_COMPOSED '+JSON.stringify({engine,target,counts,composition,runnerExit:run.status,failures:rows.filter(c=>c.status==='FAIL').map(c=>({id:c.id,reason:c.reason}))}));
  assert.equal(run.status,0,'Harness did not complete');
- assert.deepEqual(counts,{PASS:18,FAIL:0,NOT_RUN:10,BLOCKED_BUILD:0},'Original API criteria must pass; browser criteria remain ungraded');
+ assert.deepEqual(apiCounts,{PASS:18,FAIL:0,NOT_RUN:10,BLOCKED_BUILD:0},'Original API criteria must pass');
  assert.ok(composition,'Composition witness did not complete');
  assert.ok(browser?.passed,'Composed browser witness did not complete');
+ assert.deepEqual(counts,{PASS:26,FAIL:0,NOT_RUN:2,BLOCKED_BUILD:0},'Eight browser groups required; file startup/save failure remain pending');
 }finally{rmSync(scratch,{recursive:true,force:true});}

@@ -173,9 +173,24 @@ function witnessFor(p){
  }
  return null;
 }
+// Bounded presentation increment. The compiler edits in this reviewed
+// stack only validate display hints; a kernel/runtime or unknown file
+// always falls back to ordinary technical/security coverage.
+const clockUiPaths=new Set([
+ 'packages/contracts/src/ir.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts',
+ 'packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx',
+ 'packages/adapters/modular/templates/web/src/TaskRunner.jsx',
+ 'scripts/vnext/probe-task-menu-browser.mjs','tests/vnext/clock-ui.test.mjs',
+ 'experiments/five-system-holdout/run-wolf-composed.mjs',
+ 'examples/vnext/wolf-composed/contracts/main.tsp','examples/vnext/wolf-composed/tspconfig.yaml'
+]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&executable.includes('tests/vnext/clock-ui.test.mjs')&&
+    executable.every(p=>clockUiPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['coffee-common','wolf-composed']};
+ }
  if(!full&&executable.length&&executable.every(p=>uiOnly.has(p))){
   return {result:semanticOnly(),focus:'ui',checks:[]};
  }

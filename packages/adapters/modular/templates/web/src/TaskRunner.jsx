@@ -142,7 +142,9 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
     const list=source?.operations?.listPage;
     return input&&source&&list?{input,source,list}:null;
   },[inputs,resources]);
-  const pending=useRef(false),firstInput=useRef(null);
+  const pending=useRef(false),firstInput=useRef(null),fileEpoch=useRef(0);
+  const [fileReading,setFileReading]=useState(false);
+  useEffect(()=>()=>{fileEpoch.current++;},[]);
   useEffect(()=>{
     if(!suggestion)return;
     let live=true;
@@ -190,16 +192,23 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
   function readImportFile(event){
     const file=event.target.files?.[0];
     if(!file)return;
-    if(file.size>1024*1024){setMessage({text:"El archivo supera 1 MB.",ok:false});event.target.value="";return;}
-    const reader=new FileReader();
-    reader.onload=()=>{setText(String(reader.result??""));setMessage({text:"",ok:false});};
-    reader.onerror=()=>setMessage({text:"No se pudo leer el archivo.",ok:false});
-    reader.readAsText(file);
+    const epoch=++fileEpoch.current;
     event.target.value="";
+    setText("");setFileReading(false);setMessage({text:"",ok:false});
+    if(file.size>1024*1024){setMessage({text:"El archivo supera 1 MB. Elegí otro archivo.",ok:false});return;}
+    setFileReading(true);
+    const reader=new FileReader();
+    const failed=()=>{
+      if(fileEpoch.current!==epoch)return;
+      setFileReading(false);setMessage({text:"No se pudo leer el archivo. Elegí otro archivo o cancelá.",ok:false});
+    };
+    reader.onload=()=>{if(fileEpoch.current===epoch){setText(String(reader.result??""));setFileReading(false);setMessage({text:"",ok:false});}};
+    reader.onerror=failed;reader.onabort=failed;
+    try{reader.readAsText(file);}catch{failed();}
   }
   async function submit(event){
     event.preventDefault();
-    if(pending.current||done)return;
+    if(pending.current||done||fileReading)return;
     if(importing&&!String(text).trim()){
       setMessage({text:"Pegá los registros o elegí un archivo de texto.",ok:false});
       requestAnimationFrame(()=>document.querySelector('[data-testid="task-import"]')?.focus());
@@ -308,7 +317,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
             <label htmlFor={"task-"+task.name+"-text"} className="field"><span>Registros (una línea por registro)</span>
               <textarea id={"task-"+task.name+"-text"} data-testid="task-import" ref={inputs.length?undefined:firstInput}
                 rows={8} value={text} disabled={review||busy} spellCheck={false}
-                onChange={e=>{setText(e.target.value);setMessage({text:"",ok:false});}}/></label>
+                onChange={e=>{fileEpoch.current++;setFileReading(false);setText(e.target.value);setMessage({text:"",ok:false});}}/></label>
             <label htmlFor={"task-"+task.name+"-file"} className="field"><span>O elegí un archivo de texto</span>
               <input id={"task-"+task.name+"-file"} data-testid="task-import-file" type="file"
                 accept="text/plain,.txt,.csv" disabled={review||busy} onChange={readImportFile}/></label>
@@ -327,7 +336,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
           <div className="modal-actions">
             <button type="button" className="ghost" disabled={busy} onClick={close}>{done?"Cerrar":"Cancelar"}</button>
             {review&&!done&&<button type="button" className="ghost" disabled={busy} onClick={()=>setReview(false)}>Volver</button>}
-            {!done&&!exporting&&<button type="submit" data-testid="task-submit" disabled={busy}>
+            {!done&&!exporting&&<button type="submit" data-testid="task-submit" disabled={busy||fileReading}>
               {busy?"Procesando…":review?"Confirmar":read?"Consultar":"Revisar"}</button>}
             {!done&&exporting&&<button type="submit" data-testid="task-submit" disabled={busy}>
               {busy?"Procesando…":"Descargar"}</button>}
