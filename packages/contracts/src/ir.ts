@@ -66,7 +66,7 @@ export interface IrEntity {
   /** Maximum committed rows in the entity or in each referenced scope. */
   maxCardinality?: {maximum:number;scope?:string};
   /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
-  nonOverlapping?: {partition:string[];start:string;endExclusive:string;group?:string;members?:string};
+  nonOverlapping?: {partition:string[];start:string;endExclusive:string;group?:string;members?:string;absentMember?:string};
   /** Identity-anchored tuple must match one referenced row. */
   referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
   publicIdentity: string;
