@@ -145,6 +145,13 @@ export interface IrOperation {
   responseMapping?: {envelope:string;fields:string[];root?:string;omitWhenNull?:string[];count?:string;sort?:{field:string;direction:"asc"|"desc"};filters?:{parameter:string;path:string;operator:"eq";minLength:number;maxLength:number}[];related?:{name:string;reference:string;fields:string[];principalField?:string};collection?:{name:string;child:string;reference:string;fields:string[]};collections?:{name:string;child:string;reference:string;fields:string[];order:{field:string;direction:"asc"|"desc"};mode?:"all";requiredRead?:string;relatedReads?:string[]}[];nested?:{name:string;child:string;reference:string;fields:string[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last";aggregates?:{name:string;function:"count"|"countDistinct"|"sum"|"sumDistinct";child:string;reference:string;field?:string;requiredReads?:string[]}[];collections?:{name:string;child:string;reference:string;fields:string[];order:{field:string;direction:"asc"|"desc"};mode?:"all";requiredRead?:string;relatedReads?:string[]}[];requiredRead?:string;relatedReads?:string[]}[];aggregates?:{name:string;function:"count"|"countDistinct"|"sum"|"sumDistinct";child:string;reference:string;field?:string;requiredReads?:string[]}[];through?:{name:string;link:string;sourceReference:string;targetReference:string;fields:string[];mode?:"scalar"|"scalarAll"};countRelation?:{name:string;link:string;sourceReference:string;targetReference:string};principalMembership?:{name:string;issuer:string}};
   /** Effective direct CREATE int32 refinements relative to persisted fields. */
   createIntegerBounds?: {field:string;min:number;max:number}[];
+  /**
+   * S27c: external error bodies. Each declared error response whose body is one
+   * object property holding a map of string arrays is answered exactly as
+   * `{"<envelope>":{"<field>":["<message>"]}}` with the declared status; the
+   * runtime never invents another error shape for these operations.
+   */
+  errorBodies?: {status:number;envelope:string}[];
   statuses: number[];
 }
 export interface IrDocument {

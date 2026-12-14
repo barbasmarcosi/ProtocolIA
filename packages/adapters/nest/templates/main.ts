@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number};
+type Operation={textRecords?:{fields:{name:string;codec?:"hhmm"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;password?:string;issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:{status:number;envelope:string}[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[]}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -104,11 +104,31 @@ type FieldIssue={field:string;code:string};
 class Problem extends Error{
   constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number){super(message);}
 }
+// S27c: an external contract may declare the exact error body
+// ({"errors":{"field":["message"]}}) and status of its refusals.
+type DeclaredErrorBody={status:number;envelope:string};
+function declaredErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem):DeclaredErrorBody|undefined{
+  if(!declared?.length)return undefined;
+  const exact=declared.find(b=>b.status===error.status);
+  // A validation refusal is 400 internally; the contract may publish it as 422.
+  if(exact)return exact;
+  if(error.status===400)return declared.find(b=>b.status===422);
+  return undefined;
+}
 function invalidField(field:Field,code:string):Problem{
   return new Problem(400,"Validation failed",[{field:field.name,code}]);
 }
-function sendProblem(res:any,error:unknown):void{
+function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[]):void{
   if(error instanceof Problem){
+    const external=declaredErrorBody(declared,error);
+    if(external){
+      // Each field name maps to its messages, exactly as the contract declares.
+      const grouped:Record<string,string[]>={};
+      for(const issue of error.issues??[])(grouped[issue.field]??=[]).push(issue.code);
+      if(!error.issues?.length)(grouped.base??=[]).push(error.message);
+      res.status(external.status).json({[external.envelope]:grouped});
+      return;
+    }
     res.status(error.status).json({statusCode:error.status,message:error.message,
       ...(error.issues?{issues:error.issues}:{}),...(error.refund!==undefined?{refund:error.refund}:{})});
     return;
@@ -2527,7 +2547,7 @@ class RuntimeService{
     // Strong If-Match only; an absent header reaches PostgreSQL as '' (428).
     const header=req.headers?.["if-match"];
     const expected=header===undefined?"":typeof header==="string"&&/^"[1-9][0-9]{0,9}"$/.test(header)&&Number(header.slice(1,-1))<=2147483647?header.slice(1,-1):null;
-    if(expected===null){sendProblem(res,new Problem(400,"Expected a strong If-Match document revision"));return;}
+    if(expected===null){sendProblem(res,new Problem(400,"Expected a strong If-Match document revision"),op.errorBodies);return;}
     const context:{expected:string;revision?:string}={expected};
     // The document revision reached by this write, once it is known.
     const send=res.writeHead.bind(res);
@@ -2788,7 +2808,7 @@ class RuntimeService{
     }catch(error){
       if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
         sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"));
-      }else sendProblem(res,error);
+      }else sendProblem(res,error,op.errorBodies);
     }
   }
 }

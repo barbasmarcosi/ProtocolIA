@@ -3290,6 +3290,34 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-related-decrement",String(e),models[0]);}
   try{ownedCollectionPlans({entities,operations});}
   catch(e){reject("invalid-owned-collection",String(e),models[0]);}
+  // S27c: an operation may declare an external error body: one object property
+  // holding a map of string arrays, answered exactly as declared. Only the
+  // statuses the runtime already raises are accepted, and each status once.
+  {
+    const EXTERNAL_ERROR_STATUS=new Set([400,404,409,422]);
+    const stringArray=(t:Type|undefined):boolean=>t?.kind==="Model"&&t.name==="Array"&&
+      t.indexer?.value?.kind==="Scalar"&&t.indexer.value.name==="string";
+    for(const o of operations){
+      const source=sourceOperations.get(o.name);
+      if(!source)continue;
+      const [http]=getHttpOperation(p,source);
+      const bodies:{status:number;envelope:string}[]=[];
+      for(const response of http.responses){
+        const status=response.statusCodes;
+        if(typeof status!=="number"||!EXTERNAL_ERROR_STATUS.has(status)||!o.statuses.includes(status))continue;
+        const body=response.responses[0]?.body?.type;
+        if(body?.kind!=="Model"||body.indexer||body.properties.size!==1)continue;
+        const [envelope,property]=[...body.properties.entries()][0];
+        const map=property.type;
+        if(!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(envelope)||map.kind!=="Model"||!map.indexer||
+           map.indexer.key?.kind!=="Scalar"||map.indexer.key.name!=="string"||!stringArray(map.indexer.value))
+          continue;
+        if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
+        bodies.push({status,envelope});
+      }
+      if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
+    }
+  }
   if (invalid) return undefined;
   return {
     irVersion:"vnext-a0.1",

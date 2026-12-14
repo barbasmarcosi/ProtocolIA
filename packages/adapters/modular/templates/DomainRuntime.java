@@ -158,8 +158,31 @@ public class DomainRuntime {
     throw ex;
   }
 
+  // S27c: an external contract may declare the exact error body
+  // ({"errors":{"field":["code"]}}) and status of its refusals.
+  private static Manifest.ErrorBody declaredErrorBody(HttpServletRequest request,int status){
+    Manifest.Op matched=null;
+    for(var op:Manifest.OPS){
+      if(!op.method().equals(request.getMethod()))continue;
+      String pattern=op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)");
+      if(Pattern.compile("^"+pattern+"$").matcher(request.getRequestURI()).matches())matched=op;
+    }
+    if(matched==null)return null;
+    var bodies=Manifest.ERROR_BODIES.get(matched.name());
+    if(bodies==null)return null;
+    for(var body:bodies)if(body.status()==status)return body;
+    // A validation refusal is 400 internally; the contract may publish it as 422.
+    if(status==400)for(var body:bodies)if(body.status()==422)return body;
+    return null;
+  }
+
   @ExceptionHandler(InvalidInputField.class)
-  public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error) {
+  public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
+    var declared=declaredErrorBody(request,HttpStatus.BAD_REQUEST.value());
+    if(declared!=null){
+      return ResponseEntity.status(declared.status()).body(Map.of(
+        declared.envelope(),Map.of(error.field,List.of(error.code))));
+    }
     return ResponseEntity.status(HttpStatus.BAD_REQUEST).body(Map.of(
       "statusCode",400,"message","Validation failed",
       "issues",List.of(Map.of("field",error.field,"code",error.code))));

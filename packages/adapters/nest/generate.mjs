@@ -512,6 +512,8 @@ export function generate(ir,spec,out){
         const bounds=createIntegerBounds(spec,op,e);
         if(bounds.length)item.createIntegerBounds=bounds;
       }
+      // S27c: the declared external error body (status + envelope) of this operation.
+      if(op.errorBodies)item.errorBodies=op.errorBodies;
       compiled.push(item);
     }
   }
