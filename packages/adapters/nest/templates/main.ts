@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -1468,7 +1468,15 @@ class RuntimeService{
     const create=op.kind==="create";
     if(!create&&op.kind!=="patchFields")throw new Error("Invalid projected operation");
     const names=create?e.fields.filter(f=>f!==owner&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==a.field).map(f=>f.name):op.editFields??[];
-    const input=validateInput(e,body,names,false);
+    const tagPlan=create?e.resourceTags:undefined;
+    let tags:string[]=[];
+    let scalarBody=body;
+    if(tagPlan&&Object.hasOwn(body,tagPlan.name)){
+      const v=body[tagPlan.name];
+      if(!Array.isArray(v)||v.length>tagPlan.maximum||v.some(t=>typeof t!=="string"||!t.trim()||[...t].length>tagPlan.maxLength||t.includes("\u0000"))||new Set(v).size!==v.length)throw new Problem(400,"Invalid resource tags");
+      tags=v;scalarBody={...body};delete scalarBody[tagPlan.name];
+    }
+    const input=validateInput(e,scalarBody,names,false);
     if(!create&&!Object.keys(input).length)throw new Problem(400,"At least one editable field is required");
     const client=await this.sqlPool().connect();
     try{
@@ -1479,6 +1487,11 @@ class RuntimeService{
         const persisted=e.fields.filter(f=>!f.serverTimestamp),cols=persisted.map(f=>f.column);
         const inserted=await client.query("INSERT INTO "+e.table+" ("+cols.join(",")+") VALUES ("+cols.map((_,i)=>"$"+(i+1)).join(",")+") RETURNING "+e.identityColumn+" AS resource_id",persisted.map(f=>enriched[f.name]));
         id=inserted.rows[0].resource_id;
+        if(tagPlan){
+          const catalog=safeIdentifier(tagPlan.catalog),link=safeIdentifier(tagPlan.link);
+          for(const tag of [...tags].sort())await client.query("INSERT INTO "+catalog+" (tag) VALUES ($1) ON CONFLICT (tag) DO NOTHING",[tag]);
+          for(const [position,tag] of tags.entries())await client.query("INSERT INTO "+link+" (resource_id,tag,position) VALUES ($1,$2,$3)",[id,tag,position]);
+        }
       }else{
         if(typeof key!=="string"||!key)throw new Problem(404,"Not found");
         const fields=names.filter(n=>Object.hasOwn(input,n));

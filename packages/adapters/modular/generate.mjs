@@ -34,7 +34,7 @@ import {compileRelatedSums} from "../related-sum.mjs";
 import {compileDetailSums} from "../detail-sum.mjs";
 import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
-import {compileOwnerScopes,resourceAliasConstraints} from "../owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
 import {portableTimestampFields,serverTimestampDefault,clockUpdateSql,clockPatchAllowed} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
@@ -532,6 +532,8 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,AccountProjection> ACCOUNT_PROJECTIONS=java.util.Map.ofEntries("+[...accountRelationships.plans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new AccountProjection("+[p.table,p.accountTable,p.keyColumn,p.lookupColumn,p.lookup,p.membership,p.envelope,p.select].map(j).join(",")+"))").join(",")+");",
     "  public record ResourceAlias(String field,String column,String source) {}",
     "  public static final java.util.Map<String,ResourceAlias> RESOURCE_ALIASES=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.resourceAlias).map(([name,{resourceAlias:a}])=>"java.util.Map.entry("+j(name)+",new ResourceAlias("+[a.field,a.column,a.source].map(j).join(",")+"))").join(",")+");",
+    "  public record ResourceTags(String name,int maximum,int maxLength,String catalog,String link) {}",
+    "  public static final java.util.Map<String,ResourceTags> RESOURCE_TAGS=java.util.Map.ofEntries("+[...resourceTagPlans(ir)].map(([name,t])=>"java.util.Map.entry("+j(name)+",new ResourceTags("+[j(t.name),t.maximum,t.maxLength,j(t.catalog),j(t.link)].join(",")+"))").join(",")+");",
     "  public static final java.util.Set<String> LOCAL_ACCOUNT_OWNERS=java.util.Set.of("+[...ownerScopes].filter(([,s])=>s.localAccount).map(([name])=>j(name)).join(",")+");",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
     "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied) {}",
@@ -832,7 +834,7 @@ export function generate(ir, openapi, outDir) {
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))sql.push(...checkedMakerGuardDdl(ir,e));
     sql.push(...tenantStateSchemaDdl(ir,e));
   }
-  sql.push(...clockUpdateSql(ir));
+  sql.push(...clockUpdateSql(ir),...[...resourceTagPlans(ir).values()].flatMap(t=>t.ddl));
   // S28: job processors (one PostgreSQL function per deferred entity).
   for(const plan of deferredPlans(ir))sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+

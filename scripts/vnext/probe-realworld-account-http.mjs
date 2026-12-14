@@ -107,8 +107,8 @@ try{
     const create=(title,token=manager.token,extra={},status=201,desc=description)=>call('POST','/api/catalog',status,{entry:{title,description:desc,...extra}},token);
     const edit=(slug,entry,token=manager.token,status=200)=>call('PUT','/api/catalog/'+slug,status,{entry},token);
     const author=following=>({username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following});
-    let createdAt,updatedAt;
-    const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,createdAt,updatedAt,author:author(following)}});
+    let createdAt,updatedAt;const tagList=['zeta','alpha'];
+    const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,createdAt,updatedAt,tagList,author:author(following)}});
     const clock=value=>{assert.match(value,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);assert.ok(Number.isFinite(Date.parse(value)));};
     await call('POST','/api/catalog',401,{entry:{title:'A public entry',description}},basic,'Basic');
     await create('A public entry',signed.token,{authorKey},400);
@@ -118,19 +118,25 @@ try{
     await call('POST','/api/catalog',400,{title:'Unwrapped',description},manager.token);
     await call('POST','/api/catalog',400,{entry:{title:'Missing description'}},manager.token);
     await create('A public entry',manager.token,{createdAt:'2020-01-01T00:00:00Z'},400);
-    const made=await create('A public entry');({createdAt,updatedAt}=made.entry);clock(createdAt);assert.equal(createdAt,updatedAt);
+    for(const invalid of [null,'tag',[''],['  '],['x','x'],['x'.repeat(41)],Array.from({length:11},(_,i)=>String(i))])await create('Invalid tags',manager.token,{tagList:invalid},400);
+    assert.equal(sql('SELECT count(*) FROM pia_tags_catalog_entry'),'0');
+    const made=await create('A public entry',manager.token,{tagList});({createdAt,updatedAt}=made.entry);clock(createdAt);assert.equal(createdAt,updatedAt);
     assert.deepEqual(made,expected('a-public-entry','A public entry',description,false));
     const code=sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'");assert.match(code,/^[0-9a-f-]{36}$/);
     assert.equal(sql("SELECT author_key FROM catalog_entry WHERE slug='a-public-entry'"),authorKey);
+    assert.equal(sql("SELECT string_agg(tag,',' ORDER BY position) FROM pia_tag_link_catalog_entry WHERE resource_id='"+code+"'"),'zeta,alpha');
+    assert.throws(()=>sql("INSERT INTO pia_tag_link_catalog_entry(resource_id,tag,position) VALUES ('"+code+"','alpha',10)"),/constraint/i);
     assert.throws(()=>sql("UPDATE catalog_entry SET slug='mismatch' WHERE slug='a-public-entry'"),/check constraint/i);
     await call('GET','/api/catalog/'+code,404);
-    await create('A PUBLIC entry',signed.token,{},409);
+    await create('A PUBLIC entry',signed.token,{tagList:['must-not-exist']},409);
+    assert.equal(sql("SELECT count(*) FROM pia_tags_catalog_entry WHERE tag='must-not-exist'"),'0');
     await edit('a-public-entry',{title:'Not yours',description:'Not yours'},signed.token,404);
     await call('DELETE','/api/catalog/a-public-entry',404,undefined,signed.token);
     await edit('a-public-entry',{},manager.token,400);
     await edit('a-public-entry',{description:null},manager.token,400);
     await edit('a-public-entry',{authorKey},manager.token,400);
     await edit('a-public-entry',{slug:'forged'},manager.token,400);
+    await edit('a-public-entry',{tagList:['spoof']},manager.token,400);
     await edit('a-public-entry',{updatedAt:'2020-01-01T00:00:00Z'},manager.token,400);
     await edit('a-public-entry',{title:'New title',description:'x'.repeat(401)},manager.token,400);
     assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),expected('a-public-entry','A public entry',description,false));
@@ -138,7 +144,11 @@ try{
     assert.deepEqual(await call('GET','/api/catalog?limit=1&offset=0',200,undefined,signed.token),{entries:[expected('a-public-entry','A public entry',description,true).entry],entryCount:1});
     await call('GET','/api/catalog/a-public-entry',401,undefined,basic,'Basic');
     await call('GET','/api/catalog/a-public-entry',401,undefined,'invalid.token.value');
-    await create('Reserved slug',signed.token);
+    const other=await create('Reserved slug',signed.token,{tagList:['alpha','beta']});
+    assert.deepEqual(other.entry.tagList,['alpha','beta']);
+    assert.equal(sql("SELECT count(*) FROM pia_tags_catalog_entry WHERE tag='alpha'"),'1');
+    assert.equal((await create('No tags',signed.token)).entry.tagList.length,0);
+    await call('DELETE','/api/catalog/no-tags',204,undefined,signed.token);
     await edit('a-public-entry',{title:'Reserved slug',description:'Must roll back'},manager.token,409);
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'"),code);
     assert.equal(sql("SELECT description FROM catalog_entry WHERE slug='a-public-entry'"),description);
@@ -172,6 +182,7 @@ try{
   if(contextual){
     assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE slug='renamed-entry'"),'1');
     await call('DELETE','/api/catalog/renamed-entry',204,undefined,manager.token);
+    assert.equal(sql('SELECT count(*) FROM pia_tag_link_catalog_entry'),'0');
     await call('GET','/api/catalog/renamed-entry',404);
   }
   console.log((contextual?'LOCAL_ACCOUNT_RELATED_READ_PASS ':'REALWORLD_ACCOUNT_EDGE_PASS ')+target);

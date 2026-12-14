@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compileOwnerScopes,resourceAliasConstraints} from "../../packages/adapters/owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans} from "../../packages/adapters/owner-scope.mjs";
 import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
@@ -103,4 +103,26 @@ test("owned clocks reject mutable or partially published clocks",()=>{
  x=>x.operations.find(o=>o.name==="page").responseMapping.fields.pop(),
  x=>delete x.operations.find(o=>o.name==="create").respondWith
  ]){const ir=clockedCandidate();change(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unsupported read response mapping/);}
+});
+
+function taggedCandidate(){
+ const ir=clockedCandidate();ir.entities[1].resourceTags={name:"tagList",maximum:10,maxLength:40};return ir;
+}
+test("ordered resource tags share vocabulary and stay linked to immutable resource identity",()=>{
+ const ir=taggedCandidate(),p=resourceTagPlans(ir).get("Entry"),plans=relatedReadPlans(ir).plans;
+ assert.match(p.ddl.join("\n"),/REFERENCES entry\(id\) ON DELETE CASCADE/);
+ assert.match(p.ddl.join("\n"),/PRIMARY KEY\(resource_id,tag\), UNIQUE\(resource_id,position\)/);
+ assert.match(p.ddl.join("\n"),/position < 10/);
+ assert.match(plans.get("create").nest,/jsonb_agg\(j.tag ORDER BY j.position\)/);
+ assert.match(plans.get("create").nest,/j.resource_id=s\."id"/);
+});
+test("resource tags reject unsafe names, limits and unsupported publication",()=>{
+ for(const mutate of [
+  x=>x.entities[1].resourceTags.name="title",
+  x=>x.entities[1].resourceTags.maximum=51,
+  x=>x.entities[1].resourceTags.maxLength=0,
+  x=>x.entities[1].resourceTags.name="author",
+  x=>delete x.operations.find(o=>o.name==="create").respondWith,
+  x=>x.entities.push({...x.entities[1],name:"PiaTagsEntry",resourceTags:undefined})
+ ]){const ir=taggedCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|collision|Unsupported/);}
 });

@@ -32,7 +32,7 @@ import {compileRelatedSums} from "../related-sum.mjs";
 import {compileDetailSums} from "../detail-sum.mjs";
 import {compileExactDebits,compileExactReversals} from "../exact-debit.mjs";
 import {compileExactReconciliations,exactAdjustmentJournalSql} from "../exact-reconciliation.mjs";
-import {compileOwnerScopes,resourceAliasConstraints} from "../owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans} from "../owner-scope.mjs";
 import {assertPublicReadProfile} from "../public-read.mjs";
 import {portableTimestampFields,serverTimestampDefault,clockUpdateSql,clockPatchAllowed} from "../read-response.mjs";
 import {uniqueTogetherSql} from "../composite-uniqueness.mjs";
@@ -610,7 +610,7 @@ export function generate(ir,spec,out){
     if(!atomic&&(!priced||![priced.doc.name,priced.line.name,priced.receipt?.entity.name].includes(e.name))&&(!placement||![placement.order.name,placement.line.name,placement.receipt?.entity.name].includes(e.name)))schema.push(...checkedMakerGuardDdl(ir,e));
     schema.push(...tenantStateSchemaDdl(ir,e));
   }
-  schema.push(...clockUpdateSql(ir));
+  schema.push(...clockUpdateSql(ir),...[...resourceTagPlans(ir).values()].flatMap(t=>t.ddl));
   schema.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
@@ -653,6 +653,7 @@ export function generate(ir,spec,out){
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
     ...(ownerScopes.get(e.name)?.resourceAlias?{resourceAlias:ownerScopes.get(e.name).resourceAlias}:{}),
+    ...(ownerScopes.get(e.name)?.resourceTags?{resourceTags:Object.fromEntries(Object.entries(ownerScopes.get(e.name).resourceTags).filter(([k])=>k!=="ddl"))}:{}),
     ...(ownerScopes.get(e.name)?.review?{review:ownerScopes.get(e.name).review}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     ...(e.versioned?{versioned:true}:{}),
