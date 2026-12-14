@@ -1,6 +1,6 @@
 /** Internal candidate: authored-row creation and authority binding.
- * Not registered in the compiler or HTTP generators. Only a declared
- * candidate operation with explicit read AND write grants is admitted.
+ * Registered as a bounded rankedTransaction profile. Only a declared
+ * operation with explicit read AND write grants is admitted.
  */
 import {rankedTransactionPlan,exactMinorUnits} from "./ranked-transaction-plan.mjs";
 import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
@@ -40,7 +40,7 @@ export function bindRankedCommand(ir,name){
   // Only the checked ranked command may author this entity. Reject any
   // ordinary endpoint or unreviewed indirect mutation family, not just POST.
   const allowed=new Set(["create","get","listPage","selectOne","windowedDistinctAggregate","health","rankedTransaction"]);
-  if(ir.operations.some(o=>!allowed.has(o.behavior?.kind)||o.entity===created.name&&!["get","listPage"].includes(o.behavior?.kind)||
+  if(ir.operations.some(o=>!allowed.has(o.behavior?.kind)||o.behavior?.kind==="create"&&!exact(o.behavior,"kind")||o.entity===created.name&&!["get","listPage"].includes(o.behavior?.kind)||
     o!==op&&o.behavior?.kind==="rankedTransaction"&&(o.behavior.spec?.create?.entity===created.name||o.behavior.spec?.selection?.roles?.some(r=>r.entity===created.name))))fail("server-owned history authority");
  }
  const reads=new Set([...plan.requiredReads,directReadGrant(ir,created,"authored row")]);

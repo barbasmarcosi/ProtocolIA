@@ -141,6 +141,7 @@ test("server-authored rows have no standalone or indirect mutation path",()=>{
  for(const o of [
   {entity:"History",method:"DELETE",behavior:{kind:"delete"},capability:"history.write"},
   {entity:"Customer",method:"POST",behavior:{kind:"ownedCollectionReplace"},capability:"customer.write"},
+  {entity:"Warehouse",method:"POST",behavior:{kind:"create",createDetails:{childEntity:"History"}},capability:"warehouse.write"},
   {entity:"History",method:"PATCH",behavior:{kind:"patchFields"},capability:"history.write"}
  ]){
   ir.operations.push(o);assert.throws(()=>bindRankedCommand(ir,"payment"),/server-owned history authority/);ir.operations.pop();

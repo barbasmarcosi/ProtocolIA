@@ -206,16 +206,31 @@ try{
       assert.deepEqual(await state('W1','D2','C6'),oracle([...r0,1025n]));
       assert.deepEqual(await get('warehouses/W2'),home);
       assert.deepEqual(await get('districts/D3'),homeDistrict);
+      const creditOracle=(credit,prior,amount)=>{
+        const r=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import payment_data_after; print(json.dumps(payment_data_after(*json.load(sys.stdin))))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify([credit,prior,2,1,'W2',2,'W1',amount]),encoding:'utf8',timeout:10000});
+        assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+      };
       const badCredit=await get('customers/C6');
-      assert.equal(badCredit.data,('2 1 W2 2 W1 10.25 | '+'X'.repeat(500)).slice(0,500));
+      assert.equal(badCredit.data,creditOracle('BC','X'.repeat(500),1025));
       assert.equal(badCredit.credit,'BC');
+      const second0=await state('W1','D2','C6');
+      const second=await pay({...remote,amount:'1.01'});checkResult(second,'C6','D2','1.01');
+      assert.deepEqual(await state('W1','D2','C6'),oracle([...second0,101n]));
+      const secondCustomer=await get('customers/C6');
+      assert.equal(secondCustomer.data,creditOracle('BC',badCredit.data,101));
+      assert.equal(secondCustomer.data.length,500);
+      assert.equal((await history()).total,h0+3);
+      assert.deepEqual(await get('history/'+second.history.code),second.history);
+      assert.deepEqual(await get('warehouses/W2'),home);
+      assert.deepEqual(await get('districts/D3'),homeDistrict);
       // Force the last paying-warehouse update to overflow, after prior
       // assignments have executed. Neither customer nor district nor history may change.
       await create('warehouses',{code:'W3',name:'Limit',tax:'0.1000',ytd:'9999999999.99'});
       await create('districts',{code:'D4',warehouse:'W3',districtNumber:1,nextOrder:1,ytd:'0.00'});
-      const limit0=await state('W3','D4',median),h1=(await history()).total;
-      await pay({...local,payingWarehouse:'W3',amount:'1.00'},409);
-      assert.deepEqual(await state('W3','D4',median),limit0);assert.equal((await history()).total,h1);
+      const limit0=await state('W3','D4','C6'),h1=(await history()).total;
+      await pay({...remote,payingWarehouse:'W3',payingDistrict:1,amount:'1.00'},409);
+      assert.deepEqual(await state('W3','D4','C6'),limit0);assert.equal((await history()).total,h1);
+      assert.deepEqual(await get('customers/C6'),secondCustomer);
       // Concurrent requests must serialize or return a declared conflict,
       // not lose updates. Retry rejected commands only when the server has
       // explicitly reported 409, never on a network/unknown COMMIT result.
@@ -232,6 +247,8 @@ try{
       assert.deepEqual(await state('W1','D1',median),expected);
       assert.deepEqual(await get('customers/C2'),untouched);
       assert.equal((await history()).total,h2+applied);
+      assert.equal((await get('customers/'+median)).data,'unchanged');
+      console.log('RANKED_PAYMENT_HISTORY_CREDIT_PASS '+target);
       console.log('RANKED_PAYMENT_HTTP_PASS '+target+' concurrent_commits='+applied);
     }
   }

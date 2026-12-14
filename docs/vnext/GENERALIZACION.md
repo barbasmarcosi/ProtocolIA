@@ -1,8 +1,8 @@
 # ProtocolIA · Roadmap de generalización
 
-**Corte del 14 de diciembre de 2026 · [main ec6c84a](https://github.com/barbasmarcosi/ProtocolIA/commit/ec6c84a0f39bbdf2d0d0377eef1fa864fdc77361) como base del motor · 2 de 5 sistemas con aceptación automatizada individual completa · S31 pendiente.**
+**Corte del 14 de diciembre de 2026 · [main 6b256bb](https://github.com/barbasmarcosi/ProtocolIA/commit/6b256bbfa57fc9ccf22f875a6194a3403996e7c6) · 3 de 5 sistemas con aceptación funcional individual (RealWorld con adaptación de origen SPA documentada) · S31 pendiente.**
 
-**Continuación activa:** RealWorld. El tablero y el punto de continuación distinguen código integrado, evidencia funcional de ramas y trabajo todavía sin ejecutar. Las descripciones históricas de S21–S29 conservan su alcance original.
+**Continuación activa:** TPC-C: cerrar Payment, después New-Order y Delivery. El tablero y el punto de continuación distinguen código integrado, evidencia funcional de ramas y trabajo todavía sin ejecutar. Las descripciones históricas de S21–S29 conservan su alcance original.
 
 **S21 verificado localmente — colección protegida por clave.** Lectura de una raíz con su colección hija ordenada y acotada, bajo el permiso de la raíz y el derivado del hijo, en una sola sentencia de PostgreSQL. Ver [S21](../../experiments/five-system-holdout/S21.md). **S22 verificado localmente — selección relacional.** Elige una fila por criterios, orden y posición (primera, última, mediana inferior o única) en una sola instantánea y se compone con S21; ver [S22](../../experiments/five-system-holdout/S22.md).
 
@@ -90,9 +90,9 @@ Reproducción por hito: los comandos están en cada `S2x.md`; cada probador cons
 | WolfScheduler | [28 grupos](../../experiments/five-system-holdout/wolf-acceptance.json), 18 API y 10 navegador | **28/28 automatizados en ambos destinos**, integrado #339 ([evidencia conjunta](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49211816870)); revisión nativa de archivos y S31 pendientes |
 | RealWorld | 19 rutas originales; API Hurl 13/13 (157 solicitudes por destino), integrada #355. Frontend candidato #356 | Fullstack original 75 PASS, 0 FAIL, 65 SKIP por destino (#356 integrado). SPA local adaptada 125 PASS, 15 FAIL, 0 SKIP por destino (#357); corregir y verificar. |
 | iTrust2 | Registro parcial de 7 operaciones. El ejemplo de turnos original se rechaza. La variante explícita genera 5 operaciones | Inventariar y verificar UC1–UC14, requisitos globales y pruebas originales. Resolver restricciones de identidad, privacidad y plataforma |
-| TPC-C | 9 entidades lógicas. Order-Status (2.6) y Stock-Level (2.8) verificadas juntas en `tpcc-stock-level` (PR #358, pendiente Quality); 3 transacciones sin vincular. Stock condicional y pago local son pruebas separadas | Modelo íntegro, selección y efectos de las cinco transacciones, terminales, atomicidad, aislamiento, durabilidad, carga y demás cláusulas aplicables |
+| TPC-C | Order-Status y Stock-Level verificadas juntas; Payment monetario local/remoto, selección y concurrencia verificados en la misma aplicación en #359, integrado. Historial exclusivo y datos BC pendientes de aceptación en la nueva rama. New-Order parcial y Delivery pendiente | Modelo íntegro, selección y efectos de las cinco transacciones, terminales, atomicidad, aislamiento, durabilidad, carga y demás cláusulas aplicables |
 
-El registro histórico de 24 operaciones sin vincular se conserva abajo como línea de base, no como contador vigente. En RealWorld el nuevo candidato implementa 7 de las 19 rutas, con 4 verificadas funcionalmente mediante probes propios (3 integradas) y 3 aún sin validar. En TPC-C quedan 4 transacciones sin vincular; iTrust2 no tiene denominador completo de operaciones. No sumar estos números como porcentaje de aceptación.
+El registro histórico de 24 operaciones sin vincular se conserva abajo como línea de base, no como contador vigente. RealWorld tiene aceptación individual HTTP y SPA con adaptación de origen documentada en #357. TPC-C tiene dos transacciones verificadas y Payment monetario verificado en composición; quedan sus ampliaciones y New-Order/Delivery. iTrust2 no tiene denominador completo de operaciones. No sumar estos números como porcentaje de aceptación.
 
 ## 4. S21 · Primera entrega ejecutable
 
@@ -328,3 +328,6 @@ La primera campaña de navegador usa los 12 specs originales en modo upstream `f
 
 
 **TPC-C — evidencia de composición de lecturas.** Integration [49348535741](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49348535741), candidato `0b76b1a`, merge de prueba `f53e52f`: `WINDOWED_DISTINCT_HTTP_PASS` y `PROTOCOL_SELECTION_PASS` en NestJS y Spring; witness independiente de tickets y regresión HTTP original RealWorld también PASS. Research [49348535509](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49348535509) PASS. Quality 49348535563 falló únicamente por inventario semántico sin el nuevo kind; se clasifica como proyección y se conserva el control. No se declara TPC-C completo, segundo dominio de ventana, rendimiento ni aprobación S31. Próximo núcleo: selección relacional en comandos transaccionales y composición de efectos de Payment.
+
+
+**TPC-C — núcleo transaccional integrado.** #359 fusionado en `6b256bb`; Quality 49369055082, Research 49369055094 e Integration 49369055337 aprobadas. La campaña anterior confirma los tres pagos concurrentes en ambos destinos, rollback tardío, selección por mediana y pago remoto, sin alterar las lecturas ni los testigos RealWorld. No confundir con aceptación completa de la cláusula 2.5 ni certificación TPC-C. Historial exclusivo y datos BC son candidatos adicionales en `feat/ranked-server-owned-history`; New-Order y Delivery siguen abiertos. Ver [evidencia](../../experiments/five-system-holdout/PAYMENT-RELATIONAL-COMPOSITION.md).
