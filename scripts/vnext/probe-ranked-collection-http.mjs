@@ -71,7 +71,7 @@ try{
   const tax=[1000,500],discount=1000,prices={I1:525,I2:1000};
   const oraclePath=fileURLToPath(new URL('../../experiments/five-system-holdout/',import.meta.url));
   function expected(stocks,lines){
-    const r=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import new_order_after; a=json.load(sys.stdin); print(json.dumps(new_order_after(**a)))'],{
+    const r=spawnSync('python3',['-c','import json,sys; from tpcc_new_order_oracle import new_order_after; a=json.load(sys.stdin); print(json.dumps(new_order_after(**a)))'],{
       cwd:oraclePath,input:JSON.stringify({home:'W1',lines,stocks,prices,tax_basis_points:tax,discount_basis_points:discount}),encoding:'utf8',timeout:10000});
     assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
   }

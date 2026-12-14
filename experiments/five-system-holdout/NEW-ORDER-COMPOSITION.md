@@ -80,3 +80,5 @@ The graph now binds checked stored scalar values, a bounded integer selector ove
 ## Late rollback execution witness
 
 The disposable Compose probe now installs an AFTER INSERT trigger on order_line that increments a separate PostgreSQL sequence. In the invalid-final-item case, four detail inserts must have actually executed (nontransactional sequence last_value=4), while the complete HTTP snapshot must be unchanged. The trigger, function and sequence are removed immediately after the assertion; no test instrumentation enters generated production schemas. This is prepared, not yet observed. The Python oracle asserts the intermediate remaining stock per line as well as the final state.
+
+The new oracle and its unit test are now separate extension files; both original oracle files are restored byte-for-byte to main. The Integration step explicitly executes the extension unit test before building the candidate. This preserves the frozen baseline gate and avoids starting unrelated legacy Python jobs solely for the new isolated witness.

@@ -366,3 +366,5 @@ Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del p
 **New-Order, datos de línea:** valores persistidos por rol, selección de texto por distrito y marca derivada de dos fuentes; respuesta incluye datos de terminal y cantidad remanente. El contrato sigue siendo candidato lógico, sin certificación física TPC-C.
 
 **New-Order, rollback tardío:** testigo preparado con secuencia no transaccional y trigger exclusivamente en la BD descartable; exige cuatro INSERT de detalle ejecutados antes del fallo final, junto con snapshot íntegramente restaurado. Pendiente ejecución nativa.
+
+**Preservación del baseline:** oráculo New-Order independiente en archivos nuevos, originales restaurados a main; se ejecuta el test del oráculo dentro del paso de integración ya previsto.
