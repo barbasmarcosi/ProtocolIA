@@ -25,10 +25,20 @@ participants as in the original grouped witness.
 - Compile the candidate and run on both actual backends before merging.
 - Check real PostgreSQL races, deletion/reset of absent and timed participants,
   file import failures, grant denials and view projection.
-- Existing `hhmm` codec represents the numeric minute without conversion.
-  Source CSV end times are inclusive; the internal interval is half-open.
-  Explicit inclusive-end conversion is not yet implemented, so original file
-  and boundary semantics are not fully bound.
+- Implemented `hhmmInclusiveEnd`, an explicit codec on ordered bounded integer endpoints, with +1 at import and -1 at export (including 2359 ↔ 1440). The original `hhmm` codec is unchanged. Runtime validation remains pending.
 - Replay the unchanged original acceptance criteria and browser/file flows.
   The candidate is not approved. No original rubric or historical result
   has been modified; this branch has not launched full regression.
+
+## Focused validation
+
+`run-wolf-composed.mjs` rebinds the historical 17 API scenarios byte-for-byte
+except for the target, canonical reference input and final response envelope
+at the transport boundary. Adds the previously unexecuted UC10 exact export
+assertion and a separate PostgreSQL composition witness: empty occupancy after
+reset, absence and deletion, inclusive midnight edge, invalid import, concurrent
+cross-entity conflict, reader denial and reuse. Ten original browser groups remain
+NOT_RUN. The existing dual-target semantic integration job runs the candidate
+only when relevant or in full regression. Shared kernel changes retain existing
+technical baseline; no new workflow or credit family dispatch. Do not claim
+approval until the original browser groups are verified as well.
