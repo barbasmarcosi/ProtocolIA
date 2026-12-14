@@ -439,6 +439,7 @@ public class SecurityConfig {
               var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
               context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(subject,null,authorities));
               org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+              request.setAttribute("protocolia.verifiedLocalAccount",subject);
             }
           }
           chain.doFilter(request,response);

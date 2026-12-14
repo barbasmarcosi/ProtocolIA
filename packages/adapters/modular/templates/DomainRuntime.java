@@ -398,6 +398,8 @@ public class DomainRuntime {
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     Manifest.Op authorized = matched;
+    if(authorized.kind().equals("currentAccount")&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if (!authorized.capability().equals("public") &&
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);

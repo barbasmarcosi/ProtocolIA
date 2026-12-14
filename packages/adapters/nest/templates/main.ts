@@ -915,7 +915,7 @@ class RuntimeService{
     return spec.operations.some(op=>op.entity===e.name&&op.kind==="create"&&
       op.capability===e.name.toLowerCase()+".write.tenant");
   }
-  async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string}>{
+  async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string;localAccount?:true}>{
     const authorization=req.headers.authorization;
     if(spec.account&&typeof authorization==="string"&&authorization.startsWith(spec.account.scheme+" ")){
       const token=authorization.slice(spec.account.scheme.length+1);
@@ -929,7 +929,7 @@ class RuntimeService{
         // A deleted account's tokens stop working at once.
         const found=await this.sqlPool().query("SELECT 1 FROM "+a.table+" WHERE "+a.identityColumn+"=$1",[subject]);
         if(found.rowCount!==1)throw new Problem(401,"Invalid account token");
-        return {username:subject,capabilities:[...a.capabilities]};
+        return {username:subject,capabilities:[...a.capabilities],localAccount:true};
       }
     }
     if(this.jwtConfig){
@@ -2630,6 +2630,7 @@ class RuntimeService{
         res.status(200).json(this.readResponse(op,data));return;
       }
       const session=await this.login(req);
+      if(op.kind==='currentAccount'&&!session.localAccount)throw new Problem(401,'Account token required');
       if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
       if(op.reset){
         if(op.reset.requiredWrites.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Insufficient reset authority");
