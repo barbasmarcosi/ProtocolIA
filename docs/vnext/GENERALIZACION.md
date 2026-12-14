@@ -52,12 +52,12 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 
 ### Punto de continuación (13 de diciembre de 2026, actualizado)
 
-Integrados S21–S25, S23b, S24b, S22b y S29 (primera entrega); S27 (primera entrega) en revisión. Cada hito tiene su evidencia en `experiments/five-system-holdout/S2x.md`. Siguen 0 de 5 sistemas aprobados. Los candidatos `coffee-task-menu` y `wolf-task-menu` recorren en navegador las tareas que el motor ya vincula; no reemplazan la aceptación congelada. Próximas tareas, en orden:
+Integrados S21–S25, S23b, S24b, S22b y S29 (primera entrega); S27 (primera entrega) en revisión. Cada hito tiene su evidencia en `experiments/five-system-holdout/S2x.md`. CoffeeMaker tiene aprobación individual previa a S31 (30/30 en ambos destinos sobre el mismo SHA de motor); quedan cuatro sistemas sin aprobación individual y falta el cierre S31 sobre un único SHA para los cinco. Los candidatos WolfScheduler todavía no sustituyen su aceptación congelada. Próximas tareas, en orden:
 
 1. **S27 — resto.** Envoltorios y errores exactos de RealWorld; importación y exportación de archivos de WolfScheduler (UC1 y UC10). TPC-C 2.6 ya está vinculada (S27, primera entrega). El cuerpo exacto de las negativas queda publicado por contrato (S27c); la redacción externa de los mensajes y los conflictos siguen abiertos.
 2. **S26 — identidad y políticas** para RealWorld e iTrust2.
 3. **S25 restante** — selección de conjuntos y actualizaciones masivas (entrega de TPC-C, seguir/favoritos de RealWorld).
-4. **CoffeeMaker** — repetir los 23 grupos de API y los 7 de navegador sobre un SHA común con el candidato de S29, como paso previo a S31.
+4. **CoffeeMaker — completado como paso previo a S31.** Los 23 grupos de API congelados y los 7 de navegador (incluyendo selección de ingredientes, cantidades, error y conflicto de UC4) pasaron 30/30 en NestJS y 30/30 en Spring en el [run 49203624118](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49203624118), SHA probado `588a78b443607d128927abef0dc7745c49d0050f`, PR #336. Mantener pendiente la repetición sobre el SHA final S31.
 
 Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas. Los jobs de seguridad del CI corren `tests/research/*.test.mjs`, que `check:vnext` no incluye; correrlos localmente. Si la etiqueta `ci:full` no llega al evento de apertura del PR, despachar `integration.yml` con `full: true` sobre el SHA exacto.
 
@@ -65,7 +65,7 @@ Reproducción por hito: los comandos están en cada `S2x.md`; cada probador cons
 
 | Sistema | Contrato de referencia | Qué falta para aprobar |
 |---|---|---|
-| CoffeeMaker | 14 operaciones vinculadas. [30 grupos](../../experiments/five-system-holdout/coffee-acceptance.json), 23 API y 7 navegador | S29 recorre UC1–UC7 completos desde el menú en ambos destinos (prueba nueva, no la calificación congelada S9). Falta repetir los 23 de API y los 7 de navegador sobre un SHA común |
+| CoffeeMaker | 14 operaciones vinculadas. [30 grupos](../../experiments/five-system-holdout/coffee-acceptance.json), 23 API y 7 navegador | Aprobación individual 30/30 en ambos destinos sobre `588a78b4` ([evidencia](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49203624118)), con API congelada y pruebas de navegador S29 reforzadas según la rúbrica; no sustituye el cierre colectivo S31 |
 | WolfScheduler | 15 operaciones generan solo al aislar 4 pendientes. [28 grupos](../../experiments/five-system-holdout/wolf-acceptance.json), 18 API y 10 navegador | Catálogo, validación de formatos, horarios y conflictos, altas y bajas, reinicio, vista final, exportación y flujos UC1–UC10 |
 | RealWorld | 19 rutas. 15 sin vincular. Las otras 4 todavía fallan juntas por el formato de respuesta en ambos adaptadores | Autenticación, perfiles, artículos, comentarios, relaciones, respuestas y errores exactos. Ejecutar las pruebas externas fijadas y las de navegador |
 | iTrust2 | Registro parcial de 7 operaciones. El ejemplo de turnos original se rechaza. La variante explícita genera 5 operaciones | Inventariar y verificar UC1–UC14, requisitos globales y pruebas originales. Resolver restricciones de identidad, privacidad y plataforma |
