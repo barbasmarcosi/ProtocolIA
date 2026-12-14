@@ -107,7 +107,7 @@ export interface IrOperation {
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};
@@ -117,6 +117,8 @@ export interface IrOperation {
     reset?: {scopes:{child:string;reference:string}[];assignments:{field:string;value:string}[]};
     select?: {criteria:{parameter:string;field:string}[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last"|"lowerMedian"|"only";source?:"body"};
     // S27: two to four alternative criteria sets, chosen by the parameters present.
+    /** Bounded window count; validated by the technology-neutral graph planner. */
+    windowedDistinctAggregate?: {profile:"windowed-distinct-aggregate/v1";spec:unknown};
     alternatives?: {criteria:{parameter:string;field:string}[];order:{field:string;direction:"asc"|"desc"};position:"first"|"last"|"lowerMedian"|"only";source?:"body"}[];
     from?: string;
     to?: string;

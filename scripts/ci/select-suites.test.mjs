@@ -304,3 +304,12 @@ test("publication failure handling retains both browser modes and HTTP acceptanc
  const paths=["packages/adapters/nest/generate.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/web/src/PublicationApp.jsx","packages/adapters/modular/templates/web/src/PublicationMain.jsx","tests/vnext/publication-ui.test.mjs","experiments/five-system-holdout/run-realworld-composed-browser.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
  const p=selectExecution(paths);assert.deepEqual(p.checks,["realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=="none"),[["semantic","smoke"]]);assert.equal(selectExecution([...paths,"package-lock.json"]).focus,"default");
 });
+
+test('windowed aggregate exact composition retains protected read and HTTP regressions',()=>{
+ const paths=["examples/vnext/tpcc-stock-level/contracts/main.tsp","examples/vnext/tpcc-stock-level/tspconfig.yaml","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/protected-collection.mjs","packages/adapters/windowed-distinct-aggregate.d.mts","packages/adapters/windowed-distinct-aggregate.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","tests/vnext/windowed-distinct-aggregate.test.mjs","tests/vnext/windowed-distinct-contract.test.mjs","scripts/vnext/probe-protocol-selection-http.mjs","packages/cli/passport-bundle.mjs","packages/adapters/jhipster/src/index.ts","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const p=selectExecution(paths);
+ assert.deepEqual(p.checks,['protected-collection','selected-read','protocol-selection','realworld-composed','realworld-original-http']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});
