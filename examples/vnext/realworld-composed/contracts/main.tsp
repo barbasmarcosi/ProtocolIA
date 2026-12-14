@@ -6,7 +6,7 @@ using ProtocolIA.Domain;
 // No app-specific generator code or replacement of the original acceptance contract.
 @service(#{title:"RealWorld Conduit — composed candidate"})
 namespace RealWorldComposed {
- @entity @account("email","users.self,articles.write,articles.edit,articles.favorite,articles.comment","Token","generated")
+ @entity @account("email","users.self,articles.write,articles.edit,articles.favorite,articles.comment,articles.feed","Token","generated")
  model Member {
   @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
   @unique @minLength(1) @maxLength(40) username:string;
@@ -88,6 +88,8 @@ namespace RealWorldComposed {
  op unfavorite(@path slug:string):ArticleResponse|Missing|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/articles/{slug}") @get @behavior("get","ArticleRecord") @readResponse("article","slug,title,description,body,createdAt,updatedAt") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op article(@path slug:string):ArticleResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
+ @route("/api/articles/feed") @get @behavior("resourceFeed","ArticleRecord","articles") @capability("articles.feed")
+ op feed(@query @minValue(1) @maxValue(50) limit?:int32=20,@query @minValue(0) @maxValue(1000000) offset?:int32=0):ArticlesResponse|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/articles") @get @behavior("listPage","ArticleRecord") @queryOrder("createdAt","desc") @readResponse("articles","slug,title,description,createdAt,updatedAt","articlesCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op articles(@query @minValue(1) @maxValue(50) limit?:int32=20,@query @minValue(0) @maxValue(1000000) offset?:int32=0,
   @query @queryFilter("tagList","eq") @minLength(1) @maxLength(40) tag?:string,

@@ -369,6 +369,8 @@ public class SecurityConfig {
                 "/api/_protocolia/provider/sandbox/receipt-candidate",
                 "/api/_protocolia/provider/sandbox/lifecycle-observation").permitAll()
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
+              request.getMethod().equals("GET")&&Manifest.OPS.stream().anyMatch(op->op.kind().equals("resourceFeed")&&request.getRequestURI().equals(op.path()))).authenticated()
+            .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
               request.getMethod().equals("GET")&&Manifest.OPS.stream().anyMatch(op->
                 op.method().equals("GET")&&op.capability().equals("public")&&
                 Set.of("get","listPage","accountProfile","resourceChildList","resourceTagList").contains(op.kind())&&

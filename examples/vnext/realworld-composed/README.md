@@ -2,7 +2,7 @@
 
 Base engine: 5359082a7f58672bea704ec41e2ebae74732bc04. Pinned external source: [OpenAPI 4248dbe](https://github.com/realworld-apps/realworld/blob/4248dbe042138a357578c15a655a38c12abba353/specs/api/openapi.yml). Original 19-route holdout and external Hurl/Playwright remain unchanged.
 
-This is a separate source candidate, composing the integrated account edge and the independent resource diagnostic from PR #349. It declares 18 of the 19 API routes (7 account/profile, 5 article CRUD/list, 3 comment, 2 favorite, 1 active tag catalog); /health is infrastructure only. The list summary omits body as in the pinned OpenAPI; single/mutation article responses include body. The default page size is 20. The active tag catalog derives distinct labels from live links; no feed endpoint is declared until the generic planner supports it. All 19 remain mandatory in the original holdout.
+This is a separate source candidate, composing the integrated account edge and the independent resource diagnostic from PR #349. It declares 19 of the 19 API routes (7 account/profile, 5 article CRUD/list, 3 comment, 2 favorite, 1 active tag catalog, 1 authenticated feed); /health is infrastructure only. The list summary omits body as in the pinned OpenAPI; single/mutation article responses include body. The default page size is 20. The active tag catalog derives distinct labels from live links; the authenticated feed reuses the public page projection and applies the verified account's follow predicate to both the page and count. Its literal route segment is reserved by a generated database constraint. All 19 remain mandatory in the original holdout.
 
 ## Known deviations (not accepted)
 
@@ -13,4 +13,6 @@ This is a separate source candidate, composing the integrated account edge and t
 
 ## Next execution
 
-Compile this contract and generate both targets with the existing app:build command, keeping the original source and test assertions immutable. Inspect the first actual error and fix only a generic missing capability. Next implement contextual authenticated feed, transactional tag editing and exact error transport; then run the original Hurl/Playwright acceptance with unchanged assertions. Track the external denominator as 19, not 18. No credit run or new workflow.
+Compile this contract and generate both targets with the existing app:build command, keeping the original source and test assertions immutable. Inspect the first actual error and fix only a generic missing capability. Next implement transactional tag editing and exact error transport; then run the original Hurl/Playwright acceptance with unchanged assertions. Track the external denominator as 19. No credit run or new workflow.
+
+The feed is implemented on the stacked branch but has not been compiled or executed. The 18-route parent generated both targets and passed the independent tag HTTP diagnostic (49305140632, both runtime jobs); integration gate failed only on the new witness name and was corrected by e774005. The full 19-route candidate still needs real HTTP and original acceptance, exact error transport and transactional tag edits. Reserving the feed alias changes collision behavior and requires explicit evolution/migration review for existing databases.

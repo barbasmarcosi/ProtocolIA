@@ -43,7 +43,7 @@ function assignedPlan(ir,entity){
 function localAccountOwner(ir,entity,field){
   if(!field?.ownerManaged||!field.reference)return undefined;
   const account=ir.entities.find(e=>e.name===field.reference.target),key=account?.fields.find(f=>f.name===account.publicIdentity);
-  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind));
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind));
   const reads=ops.filter(o=>["get","listPage"].includes(o.behavior.kind));
   const profiles=ir.operations.filter(o=>o.entity===account?.name&&o.behavior.kind==="accountProfile"&&o.capability==="public");
   if(field.ownerScope!=="writes"||account?.account?.identityMode!=="generated"||account===entity||
@@ -102,7 +102,8 @@ export function resourceAliasConstraints(plan){
   if(!plan)return [];
   const col=snake(plan.field),source=snake(plan.source);
   if(!ident(col)||!ident(source))throw Error("Invalid resource alias SQL identifiers");
-  return ["  CHECK ("+col+" = translate(btrim(regexp_replace("+source+" COLLATE \"C\", '[^A-Za-z0-9]+', '-', 'g'), '-'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))"];
+  if(plan.reserved!==undefined&&!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(plan.reserved))throw Error("Invalid reserved alias");
+  return ["  CHECK ("+col+" = translate(btrim(regexp_replace("+source+" COLLATE \"C\", '[^A-Za-z0-9]+', '-', 'g'), '-'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))",...(plan.reserved?["  CHECK ("+col+" <> '"+plan.reserved+"')"]:[])];
 }
 // Per-resource-type tag vocabulary and ordered many-to-many relation.
 export function resourceTagPlans(ir){
@@ -203,8 +204,30 @@ export function resourceTagListPlans(ir){
   }
   return plans;
 }
+// A private feed is exactly a public page projected through the verified
+// local actor's directional relationship to each resource author.
+export function resourceFeedPlans(ir){
+  const plans=new Map(),seen=new Set();
+  for(const op of ir.operations.filter(o=>o.behavior.kind==="resourceFeed")){
+    const e=ir.entities.find(x=>x.name===op.entity),owner=e?.fields.find(f=>f.ownerManaged),account=e&&owner&&localAccountOwner(ir,e,owner);
+    const source=ir.operations.find(x=>x.name===op.behavior.field),get=ir.operations.find(x=>x.entity===e?.name&&x.behavior.kind==="get");
+    const m=source?.responseMapping,alias=e?.resourceAlias?.field,base=source?.path,segment=typeof op.path==="string"?op.path.split("/").at(-1):undefined;
+    const validSegment=typeof segment==="string"&&/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(segment)&&segment.length<=128;
+    const overlap=x=>x!==op&&x!==get&&x.method==="GET"&&typeof x.path==="string"&&x.path.split("/").length===op.path.split("/").length&&x.path.split("/").every((v,i)=>v.startsWith("{")||v.toLowerCase()===op.path.split("/")[i].toLowerCase());
+    if(!e||!alias||!account||!source||source.entity!==e.name||source.behavior.kind!=="listPage"||source.capability!=="public"||source.method!=="GET"||
+       !m?.related?.principalField||m.related.reference!==owner.name||!m.sort||m.through||m.collection||m.countRelation||m.principalMembership||
+       !get||get.path!==base+"/{"+alias+"}"||!validSegment||op.path!==base+"/"+segment||segment.length>(e.fields.find(f=>f.name===alias)?.maxLength??0)||seen.has(e.name)||ir.operations.some(overlap)||
+       Object.keys(op.behavior).sort().join(",")!=="field,kind"||op.method!=="GET"||op.capability==="public"||!account.account.capabilities.includes(op.capability)||
+       ir.operations.some(x=>x!==op&&x.capability===op.capability)||!op.statuses||![200,400,401,403].every(n=>op.statuses.includes(n))||
+       op.request!==undefined||op.responseMapping||op.requestEnvelope||op.responseEnvelope||op.password||op.issueToken||op.respondWith||op.editFields||op.precondition)
+      throw Error("Invalid contextual resource feed "+op.name);
+    seen.add(e.name);plans.set(op.name,{source:source.name,entity:e.name,segment,capability:op.capability});
+  }
+  return plans;
+}
 export function compileOwnerScopes(ir){
   resourceTagListPlans(ir);
+  const feeds=resourceFeedPlans(ir);
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
   const tagPlans=resourceTagPlans(ir),membership=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
   // S25: a relation junction's reference names the related row; it is not an
@@ -239,9 +262,11 @@ export function compileOwnerScopes(ir){
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
-    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind));
+    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
+    const feed=[...feeds.values()].find(p=>p.entity===entity.name);
+    if(feed&&resourceAlias)resourceAlias.reserved=feed.segment;
     if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);
     const guarded=entity.fields.filter(f=>f.readCapability!==undefined),caps=new Set(operations.map(o=>o.capability));
     if(guarded.length>2||new Set(guarded.map(f=>f.readCapability)).size!==guarded.length||

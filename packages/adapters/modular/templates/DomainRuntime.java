@@ -560,9 +560,10 @@ public class DomainRuntime {
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
     }
     if(Manifest.RESOURCE_CHILDREN.containsKey(authorized.name()))return resourceChildrenOperation(authorized,publicKey,adjustmentKey,body,query,user,request);
-    if(authorized.capability().equals("public")){
+    if(authorized.capability().equals("public")||authorized.kind().equals("resourceFeed")){
       String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());
-      if(!Set.of("get","listPage").contains(authorized.kind())||privateOwner(entity)||
+      if(authorized.kind().equals("resourceFeed")&&(authorized.capability().equals("public")||relatedSql==null||!"local-account".equals(Manifest.PRINCIPAL_READ_ISSUERS.get(authorized.name()))||user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+      if(!Set.of("get","listPage","resourceFeed").contains(authorized.kind())||privateOwner(entity)||
           entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||
           entity.fields().stream().anyMatch(f->f.readCapability()!=null||(f.referenceTarget()!=null&&relatedSql==null)))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans} from "../../packages/adapters/owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans,resourceFeedPlans} from "../../packages/adapters/owner-scope.mjs";
 import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
@@ -237,6 +237,16 @@ test("active tags derive distinct ordered vocabulary from live associations and 
  const ir=candidate(),p=resourceTagListPlans(ir).get("activeLabels"),sql=relatedReadPlans(ir).plans.get("activeLabels");
  assert.equal(p.field,"labels");assert.match(sql.nest,/SELECT DISTINCT tag FROM "pia_tag_link_entry"/);assert.match(sql.nest,/jsonb_agg\(v.tag ORDER BY v.tag COLLATE "C"\)/);assert.equal(sql.nest,sql.spring);
  for(const mutate of [o=>o.capability="content.write",o=>o.method="POST",o=>o.path="/api/entries/overlap",o=>o.behavior.field="constructor",o=>o.request="Fake",o=>o.behavior.input="spoof"]){const x=candidate();mutate(x.operations.at(-1));assert.throws(()=>resourceTagListPlans(x),/Invalid active tag catalog/);}
+});
+test("contextual feed uses one verified actor and reserves only its declared literal alias",()=>{
+ const ir=childrenCandidate(),listing=ir.operations.find(o=>o.behavior.kind==="listPage");
+ ir.entities[0].account.capabilities.push("content.feed");
+ ir.operations.push({name:"stream",entity:"Entry",method:"GET",path:listing.path+"/stream",behavior:{kind:"resourceFeed",field:listing.name},capability:"content.feed",statuses:[200,400,401,403]});
+ const p=resourceFeedPlans(ir).get("stream"),sql=relatedReadPlans(ir).plans.get("stream");
+ assert.equal(p.segment,"stream");assert.equal(sql.principalIssuer,"local-account");assert.match(sql.nest,/q.source_id=CAST\(\$3 AS text\)/);
+ assert.equal((sql.nest.match(/q.source_id=CAST\(\$3 AS text\)/g)||[]).length,2);
+ assert.equal(compileOwnerScopes(ir).get("Entry").resourceAlias.reserved,"stream");
+ for(const change of [o=>o.capability="public",o=>o.behavior.field="missing",o=>o.path=listing.path+"/{slug}"]){const x=structuredClone(ir);change(x.operations.at(-1));assert.throws(()=>resourceFeedPlans(x),/Invalid contextual resource feed/);}
 });
 test("child creation honors the declared successful HTTP status",()=>{
  const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");

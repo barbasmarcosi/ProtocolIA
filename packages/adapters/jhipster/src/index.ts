@@ -90,6 +90,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       resourceChildCreate: "Authored dependent resource requires checked ProtocolIA child runtime",
       resourceChildList: "Authored dependent resource requires checked ProtocolIA child runtime",
       resourceTagList: "Active tag vocabulary requires checked ProtocolIA tag runtime",
+      resourceFeed: "Contextual resource feed requires checked ProtocolIA relation runtime",
       resourceChildDelete: "Authored dependent resource requires checked ProtocolIA child runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",

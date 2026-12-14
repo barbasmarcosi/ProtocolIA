@@ -2,7 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
-import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans} from "./owner-scope.mjs";
+import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans,resourceFeedPlans} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -162,7 +162,7 @@ const checkedLocalAccountOperation=(ir,o)=>{
  if(o.behavior?.kind==="updateAccount")return !!e?.account&&e.account.identityMode==="generated"&&selfOnlyAccount(ir,e);
  return ["accountProfile","accountRelate","accountUnrelate"].includes(o.behavior?.kind)&&accountRelationshipPlans(ir).plans.has(o.name);
 };
-const accountOrOwnerEdit=(ir,o)=>o.behavior?.kind==="resourceTagList"&&resourceTagListPlans(ir).has(o.name)||["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior?.kind)&&resourceChildrenPlans(ir).plans.has(o.entity)||["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+const accountOrOwnerEdit=(ir,o)=>o.behavior?.kind==="resourceFeed"&&resourceFeedPlans(ir).has(o.name)||o.behavior?.kind==="resourceTagList"&&resourceTagListPlans(ir).has(o.name)||["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior?.kind)&&resourceChildrenPlans(ir).plans.has(o.entity)||["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
  ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
@@ -239,7 +239,7 @@ function filterPlan(m,root,target,relation={},collection,forward,resource){
  }
  return result;
 }
-function pagePlan(m,projection,from,key,filters,child,reference,through){
+function pagePlan(m,projection,from,key,filters,child,reference,through,fixedPredicate){
  const predicates=param=>filters.map((f,i)=>{
   const bind="CAST("+param(i)+" AS text)",eq=(alias)=>alias+"."+ident(f.field)+" = "+bind;
   const match=f.tagLink?"EXISTS (SELECT 1 FROM "+ident(f.tagLink)+" j WHERE j.resource_id = s."+key+" AND j.tag = "+bind+")":f.memberLink?"EXISTS (SELECT 1 FROM "+ident(f.memberLink)+" j JOIN "+ident(f.accountTable)+" a ON j.source_id = a."+ident(f.accountKey)+" WHERE j.target_id = s."+key+" AND a."+ident(f.accountLookup)+" = "+bind+")":f.nested?(f.collection?(through?
@@ -253,7 +253,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  const order=sort?"s."+ident(sort.field)+dir+", ":"";
  const aggregate=sort?"sort_value"+dir+", ":"";
  const sql=(limit,offset,param)=>{
-  const conditions=predicates(param),where=conditions.length?" WHERE "+conditions.join(" AND "):"";
+  const conditions=[...predicates(param),...(fixedPredicate?[fixedPredicate]:[])],where=conditions.length?" WHERE "+conditions.join(" AND "):"";
   // A single statement gives a shared snapshot; only the selected page builds
   // nested JSON. Count uses the same predicates, never the page cardinality.
   return "WITH page AS (SELECT s."+key+" AS identity"+extra+","+projection+" AS item"+from+where+" ORDER BY "+order+"s."+key+" LIMIT "+limit+" OFFSET "+offset+") SELECT jsonb_build_object("+literal(m.envelope)+",COALESCE((SELECT jsonb_agg(item ORDER BY "+aggregate+"identity) FROM page),'[]'::jsonb),"+literal(m.count)+",(SELECT count(*)::integer"+from+where+"))::text AS result";
@@ -264,7 +264,7 @@ export function relatedReadPlans(ir){
  if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceTags!==undefined))compileOwnerScopes(ir);
  const tagPlans=resourceTagPlans(ir),memberships=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
- const accountPlans=accountRelationshipPlans(ir).plans;
+ const accountPlans=accountRelationshipPlans(ir).plans,feeds=resourceFeedPlans(ir);
  for(const [name,t] of resourceTagListPlans(ir)){
   const sql="SELECT jsonb_build_object("+literal(t.field)+",COALESCE(jsonb_agg(v.tag ORDER BY v.tag COLLATE \"C\"),'[]'::jsonb))::text AS result FROM (SELECT DISTINCT tag FROM "+ident(t.link)+") v";
   plans.set(name,{nest:sql,spring:sql,tagCatalog:t});
@@ -394,6 +394,12 @@ export function relatedReadPlans(ir){
    const resource=local&&e.resourceAlias?{tags:tagPlans.get(e.name),membership:memberships.get(e.name),accountLookup:local.lookup}:undefined;
    const filters=filterPlan(m,e,target,r,false,undefined,resource);
    plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,join,key,filters));
+   for(const [name,feed] of feeds)if(feed.source===op.name){
+    if(!local||!e.resourceAlias||op.behavior.kind!=="listPage")fail("feed projection");
+    const predicate="EXISTS (SELECT 1 FROM "+ident(local.table)+" q WHERE q.source_id=CAST(__PIA_VERIFIED_PRINCIPAL__ AS text) AND q.target_id=t."+ident(target.publicIdentity)+")";
+    const plan=pagePlan(m,projection,join,key,[],undefined,undefined,undefined,predicate);
+    plans.set(name,{...plan,nest:plan.nest.replaceAll("__PIA_VERIFIED_PRINCIPAL__","$3"),spring:plan.spring.replaceAll("__PIA_VERIFIED_PRINCIPAL__",":principal"),principalIssuer:"local-account",feed});
+   }
   }
   edges.push({source:e.name,field:fk.name,target:target.name});
  }
@@ -488,6 +494,7 @@ export function relatedReadPlans(ir){
   const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+from+" WHERE s."+key+" = ";
   plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,from,key,filterPlan(m,e)));
  }
+ for(const name of feeds.keys())if(!plans.get(name)?.feed)fail("unbound contextual feed");
  // A cardinality exception is admitted only for a checked collection child.
  for(const op of ir.operations.filter(o=>o.responseMapping)){
   const e=ir.entities.find(x=>x.name===op.entity);
@@ -544,6 +551,16 @@ function assertResourceTagWire(api,s,t){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
+ for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.feed)){
+  const feed=graph.plans.get(op.name).feed,source=ir.operations.find(x=>x.name===feed.source);
+  const ep=api?.paths?.[op.path]?.get,original=api?.paths?.[source.path]?.get,params=ep?.parameters??[];
+  const response=x=>resolve(api,x?.responses?.["200"]?.content?.["application/json"]?.schema);
+  if(!ep||ep.requestBody||!response(ep)||JSON.stringify(response(ep))!==JSON.stringify(response(original))||params.length!==2||new Set(params.map(p=>p.name)).size!==2)fail("feed wire binding");
+  for(const [name,min,max] of [["limit",1,50],["offset",0,1000000]]){
+   const p=params.find(x=>x.name===name),s=resolve(api,p?.schema);
+   if(!p||p.in!=="query"||p.required===true||s?.type!=="integer"||s.minimum!==min||s.maximum!==max||!Number.isInteger(s.default)||s.default<min||s.default>max)fail("feed page bounds");
+  }
+ }
  for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.tagCatalog)){
   const t=graph.plans.get(op.name).tagCatalog,ep=api?.paths?.[op.path]?.get;
   if(!ep||ep.requestBody||(ep.parameters??[]).length)fail("active tag catalog HTTP binding");
