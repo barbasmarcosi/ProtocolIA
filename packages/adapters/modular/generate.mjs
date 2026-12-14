@@ -432,7 +432,10 @@ export function generate(ir, openapi, outDir) {
       }else if(!reviewedAdjustment&&op.capability!==expected)throw Error("Inconsistent capability on "+op.name);
     }
   }
-  if(managed)for(const cap of accountEntity.account.capabilities)if(!readCaps.includes(cap))readCaps.push(cap);
+  // Managed role grants supplement the declared capability inventory, not its
+  // CRUD classification. The administrative write grant is already declared.
+  if(managed)for(const cap of accountEntity.account.capabilities)
+    if(!readCaps.includes(cap)&&!writeCaps.includes(cap)&&!auditCaps.includes(cap)&&!assignmentCaps.includes(cap))readCaps.push(cap);
   readCaps.push(...new Set(inboxes.map(r=>r.readCapability)));
   assignmentCaps.push(...new Set(inboxes.map(r=>r.ackCapability)));
   if(readCaps.some(x=>writeCaps.includes(x))||auditCaps.some(x=>readCaps.includes(x)||writeCaps.includes(x))||assignmentCaps.some(x=>readCaps.includes(x)||writeCaps.includes(x)||auditCaps.includes(x)))throw Error("Read/write/audit authorities cannot overlap");
