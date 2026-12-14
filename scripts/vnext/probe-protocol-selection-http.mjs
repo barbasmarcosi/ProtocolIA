@@ -172,12 +172,21 @@ try{
         const [wh,di,cu]=await Promise.all([get('warehouses/'+w),get('districts/'+d),get('customers/'+c)]);
         return [cents(wh.ytd),cents(di.ytd),cents(cu.balance),cents(cu.paid),BigInt(cu.paymentCount)];
       };
-      const before=await state('W1','D1','C2');
+      // The earlier Order-Status witness inserted AARON (C7), so the
+      // lower median among four matching customers is ALICE (C1).
+      // Derive it independently rather than reusing the old three-row answer.
+      const matching=(await get('customers?limit=50')).items.filter(c=>c.district==='D1')
+        .map(c=>({id:c.code,first:c.firstName,last:c.lastName}));
+      const selected=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import customer_by_last_name; print(customer_by_last_name(json.load(sys.stdin),"BARBARBAR"))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify(matching),encoding:'utf8',timeout:10000});
+      assert.equal(selected.status,0,selected.stderr);
+      const median=selected.stdout.trim();assert.equal(median,'C1');
+      const before=await state('W1','D1',median);
+      const untouched=await get('customers/C2');
       const h0=(await history()).total;
       await pay(local,401,null);await pay(local,403,'READER');await pay(local,403,'SCOPED');
       for(const bad of [{...local,amount:25.5},{...local,amount:'0.99'},{...local,amount:'5000.01'},{...local,amount:'1.001'},{...local,extra:1},{...local,customer:{warehouse:'W1',district:1}},{...local,customer:{...local.customer,customerNumber:2}}])await pay(bad,400);
       await pay({...local,customer:{warehouse:'W1',district:1,customerNumber:3000}},404);
-      assert.deepEqual(await state('W1','D1','C2'),before);
+      assert.deepEqual(await state('W1','D1',median),before);
       assert.equal((await history()).total,h0);
       const checkResult=(r,c,d,amount)=>{
         assert.deepEqual(keys(r),['customer','history']);
@@ -186,8 +195,8 @@ try{
         assert.equal(cents(r.history.amount),cents(amount));assert.match(r.history.code,/^[0-9a-f-]{36}$/);
         assert.ok(Number.isFinite(Date.parse(r.history.at)));
       };
-      checkResult(await pay(local),'C2','D1','25.50');
-      assert.deepEqual(await state('W1','D1','C2'),oracle([...before,2550n]));
+      checkResult(await pay(local),median,'D1','25.50');
+      assert.deepEqual(await state('W1','D1',median),oracle([...before,2550n]));
       const r0=await state('W1','D2','C6'),home=await get('warehouses/W2'),homeDistrict=await get('districts/D3');
       checkResult(await pay(remote),'C6','D2','10.25');
       assert.deepEqual(await state('W1','D2','C6'),oracle([...r0,1025n]));
@@ -197,23 +206,24 @@ try{
       // assignments have executed. Neither customer nor district nor history may change.
       await create('warehouses',{code:'W3',name:'Limit',tax:'0.1000',ytd:'9999999999.99'});
       await create('districts',{code:'D4',warehouse:'W3',districtNumber:1,nextOrder:1,ytd:'0.00'});
-      const limit0=await state('W3','D4','C2'),h1=(await history()).total;
+      const limit0=await state('W3','D4',median),h1=(await history()).total;
       await pay({...local,payingWarehouse:'W3',amount:'1.00'},409);
-      assert.deepEqual(await state('W3','D4','C2'),limit0);assert.equal((await history()).total,h1);
+      assert.deepEqual(await state('W3','D4',median),limit0);assert.equal((await history()).total,h1);
       // Concurrent requests must serialize or return a declared conflict,
       // not lose updates. Retry rejected commands only when the server has
       // explicitly reported 409, never on a network/unknown COMMIT result.
-      const parallel0=await state('W1','D1','C2'),h2=(await history()).total;
+      const parallel0=await state('W1','D1',median),h2=(await history()).total;
       const payload={...local,amount:'1.00'};
       const concurrent=()=>fetch(base+'/api/payment',{method:'POST',headers:{Authorization:basic('MANAGER'),'Content-Type':'application/json'},body:JSON.stringify(payload)});
       let applied=0;
       for(const response of await Promise.all([concurrent(),concurrent(),concurrent()])){
-        if(response.status===200){checkResult(await response.json(),'C2','D1','1.00');applied++;}
+        if(response.status===200){checkResult(await response.json(),median,'D1','1.00');applied++;}
         else{assert.equal(response.status,409,await response.text());}
       }
       assert.ok(applied>=1);let expected=parallel0;
       for(let i=0;i<applied;i++)expected=oracle([...expected,100n]);
-      assert.deepEqual(await state('W1','D1','C2'),expected);
+      assert.deepEqual(await state('W1','D1',median),expected);
+      assert.deepEqual(await get('customers/C2'),untouched);
       assert.equal((await history()).total,h2+applied);
       console.log('RANKED_PAYMENT_HTTP_PASS '+target+' concurrent_commits='+applied);
     }

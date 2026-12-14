@@ -20,14 +20,16 @@ test("three TPC-C operations compose in the candidate IR, with original nested p
  const op=ir.operations.find(o=>o.name==="payment");
  assert.deepEqual([op.method,op.path,op.request,op.behavior.kind],["POST","/api/payment","PaymentInput","rankedTransaction"]);
  const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
- const w=bindRankedCommandWire(ir,"payment",out.document);
+ // Match the CLI boundary: emitted JSON, not the emitter\u0027s internal objects.
+ const api=JSON.parse(JSON.stringify(out.document));
+ const w=bindRankedCommandWire(ir,"payment",api);
  assert.equal(w.plan.updates.length,3);
  assert.equal(w.plan.create.entity,"History");
  assert.deepEqual(w.plan.result.fields,["code","district","customerNumber","firstName","lastName","balance"]);
  const root=mkdtempSync(join(tmpdir(),"pia-ranked-"));
  try{
   for(const [target,gen,path] of [["nest",nest,"src/schema.sql"],["spring",spring,"src/main/resources/db/migration/V1__contract_baseline.sql"]]){
-   const dir=join(root,target);gen(structuredClone(ir),structuredClone(out.document),dir);
+   const dir=join(root,target);gen(structuredClone(ir),structuredClone(api),dir);
    const ddl=readFileSync(join(dir,path),"utf8");assert.match(ddl,/CREATE FUNCTION public\."pia_ranked_payment"/);
    assert.match(ddl,/SECURITY INVOKER/);
   }
