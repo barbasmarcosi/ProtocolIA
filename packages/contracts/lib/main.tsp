@@ -195,6 +195,8 @@ namespace ProtocolIA.Domain {
   extern dec selectOne(target: Operation, criteria: valueof string, orderField: valueof string, direction: valueof string, position: valueof string);
   // Explicit bounded relational count; the JSON contains identifiers and bounds, never SQL.
   extern dec windowedDistinctAggregate(target: Operation, spec: valueof string);
+  // Candidate ranked transaction: closed roles, effects and source wire paths.
+  extern dec rankedTransaction(target: Operation, spec: valueof string);
   // S27: publish the nested read `name` as the response root: its leaves under
   // `name`, its collections and aggregates as siblings; 404 when it is absent.
   extern dec readRoot(target: Operation, name: valueof string);

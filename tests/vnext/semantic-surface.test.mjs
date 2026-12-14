@@ -12,7 +12,7 @@ const families = {
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   identity: ["login", "currentAccount", "updateAccount", "accountProfile", "accountRelate", "accountUnrelate", "relate", "unrelate", "resourceRelate", "resourceUnrelate"],
   transport: ["importRecords", "exportRecords"],
-  compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview"],
+  compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview", "rankedTransaction"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",
     "receiveFrozenOrder", "commitPricedDocument", "lookupExactAdjustment", "adjustExact", "reconcileExact"],
 };

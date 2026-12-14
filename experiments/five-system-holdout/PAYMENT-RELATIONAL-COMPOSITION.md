@@ -26,3 +26,7 @@ Additional executor guards: an unknown COMMIT outcome discards the connection an
 ## Source-wire binding
 
 Added explicit path mappings from the original flat paying warehouse/district plus nested customer selector and decimal amount to the internal role/amount structure. The mapper refuses missing or unknown properties and path collisions; the executor still selects exactly one alternative and validates all values. The OpenAPI binder checks closed request/response shapes, required properties, scalar types and local schema references. Result projection can return a declared subset without exposing additional persisted state. The wrapper authenticates before normalizing input. No generated runtime binding or source TypeSpec compilation claimed.
+
+## Compiler candidate and composed source
+
+The new rankedTransaction behavior and decorator are checked by the compiler against the declared model shapes and by Passport against the closed graph/wire binding. The candidate `tpcc-payment-composed` preserves Order-Status and Stock-Level and adds Payment with its original nested request and response shape; added accounting fields are excluded from the original Payment customer projection. Existing HTTP generators intentionally do not support the new kind yet. The source contract and compiler test are committed but not natively compiled. History ordinary creation is a diagnostic authority, not the final server-owned policy; bad-credit text behavior, portable runtime and database acceptance remain open.

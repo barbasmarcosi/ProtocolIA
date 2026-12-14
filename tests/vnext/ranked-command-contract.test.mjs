@@ -1,0 +1,23 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {compile,NodeHost} from "@typespec/compiler";
+import {getOpenAPI3} from "@typespec/openapi3";
+import {compileDomain} from "../../packages/compiler/dist/index.js";
+import {bindRankedCommandWire} from "../../packages/adapters/ranked-command-wire.mjs";
+import {validateIr} from "../../scripts/research/project-passport.mjs";
+import {resolve} from "node:path";
+test("three TPC-C operations compose in the candidate IR, with original nested payment wire",async()=>{
+ const program=await compile(NodeHost,resolve("examples/vnext/tpcc-payment-composed/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);
+ assert.ok(ir,program.diagnostics.map(d=>d.code+" "+d.message).join("\n"));
+ assert.equal(validateIr(ir),ir);
+ assert.ok(ir.operations.some(o=>o.name==="orderStatus"&&o.behavior.kind==="selectOne"));
+ assert.ok(ir.operations.some(o=>o.name==="stockLevel"&&o.behavior.kind==="windowedDistinctAggregate"));
+ const op=ir.operations.find(o=>o.name==="payment");
+ assert.deepEqual([op.method,op.path,op.request,op.behavior.kind],["POST","/api/payment","PaymentInput","rankedTransaction"]);
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
+ const w=bindRankedCommandWire(ir,"payment",out.document);
+ assert.equal(w.plan.updates.length,3);
+ assert.equal(w.plan.create.entity,"History");
+ assert.deepEqual(w.plan.result.fields,["code","district","customerNumber","firstName","lastName","balance"]);
+});

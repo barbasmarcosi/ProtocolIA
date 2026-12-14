@@ -76,6 +76,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       view: "Keyed protected projection requires ProtocolIA read runtime",
       selectOne: "Snapshot-consistent selected read requires ProtocolIA read runtime",
       windowedDistinctAggregate: "Protected relational window count requires ProtocolIA read runtime",
+      rankedTransaction: "Ranked multi-resource transaction requires checked ProtocolIA transaction runtime",
       importRecords: "Text record import requires the ProtocolIA text runtime",
       exportRecords: "Text record export requires the ProtocolIA text runtime",
       relate: "Subject relation requires the ProtocolIA relation runtime",
