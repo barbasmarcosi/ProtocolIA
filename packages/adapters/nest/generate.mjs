@@ -3,6 +3,7 @@ import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs"
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
+import {partitionedPendingJobSql} from "../partitioned-pending-job.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {protectedWindowRuntimePlans} from "../windowed-distinct-aggregate.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -97,12 +98,15 @@ export function generate(ir,spec,out){
   const derivedReferences=derivedReferencePlans(ir,spec);
   const atomic=atomicCommandComposition(ir,spec);
   const rankedCommands=new Map(ir.operations.filter(o=>["rankedTransaction","rankedCollectionTransaction"].includes(o.behavior.kind)).map(o=>[o.name,o.behavior.kind==="rankedTransaction"?rankedCommandSql(ir,o.name,spec):rankedAuthoredCollectionSql(ir,o.name,spec)]));
-  if(new Set([...rankedCommands.values()].map(p=>p.functionName)).size!==rankedCommands.size)throw Error("Duplicate ranked function");
+  const pendingJobs=ir.operations.filter(o=>o.behavior.kind==="partitionedPendingJob").map(o=>[o.name,partitionedPendingJobSql(ir,o.name,spec)]);
+  for(const [name,p] of pendingJobs)rankedCommands.set(name,{...p,functionName:p.enqueueFunctionName,coveredEntities:[p.entity],ddl:p.enqueueSql});
+  const allDeferred=[...deferredPlans(ir),...pendingJobs.map(([,p])=>({...p,schema:p.schema.filter(x=>x!==p.enqueueSql)}))];
+  if(new Set([...rankedCommands.values()].map(p=>p.functionName)).size!==rankedCommands.size||new Set(allDeferred.map(p=>p.functionName)).size!==allDeferred.length)throw Error("Duplicate ranked or worker function");
   const exactTables=compileExactTableOperations(ir,spec);
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,spec);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
-  if(ir.entities.length>9&&!normalized)throw Error("Eleven resources require checked normalized composition");
+  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1))throw Error("Eleven resources require checked normalized composition");
   const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
   const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
   const durationReports=compileCompletedOrderDuration(procurement,spec);
@@ -113,7 +117,7 @@ export function generate(ir,spec,out){
   // checked graph and the checked companion commands cover every resource.
   // Arbitrary extra tables and the existing >9 limit remain unsupported.
   const rankedCoverage=new Set([...rankedCommands.values()].flatMap(p=>[...(p.coveredEntities??[]),...(p.serverOwnedEntity?[p.serverOwnedEntity]:[])]));
-  const coveredRankedCollection=ir.entities.length===9&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
+  const coveredRankedCollection=(ir.entities.length===9||ir.entities.length===10&&pendingJobs.length===1)&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
   if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
@@ -208,9 +212,9 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
-  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",rankedTransaction:"POST",rankedCollectionTransaction:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
+  const methods={importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",rankedTransaction:"POST",rankedCollectionTransaction:"POST",partitionedPendingJob:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
     atomicIncrement:"PATCH",atomicBatchIncrement:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
-  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,rankedTransaction:200,rankedCollectionTransaction:200,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
+  const ok={importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,rankedTransaction:200,rankedCollectionTransaction:200,partitionedPendingJob:202,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
     atomicIncrement:200,atomicBatchIncrement:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
@@ -667,9 +671,9 @@ export function generate(ir,spec,out){
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
   schema.push(...accountRelationships.schema);
   // S28: job processors (one PostgreSQL function per deferred entity).
-  const deferred=deferredPlans(ir);
+  const deferred=allDeferred;
   for(const plan of deferred)schema.push(...plan.schema);
-  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied})=>({entity,functionName,requiredWrites,clientDenied}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied,isolation})=>({entity,functionName,requiredWrites,clientDenied,...(isolation?{isolation}:{})}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
