@@ -870,7 +870,9 @@ export function generate(ir, openapi, outDir) {
         col+" IS NULL OR "+col+" > "+source+")";
     });
     const versioned=ops.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
-    const checked=auditedTransitionAuthority(ir,e,
+    // Managed identity is independently bound and has no generic read or
+    // transition route; do not invent a maker-checker authority for it.
+    const checked=managed?.entity===e.name?false:auditedTransitionAuthority(ir,e,
       (byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability,byKind("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     sql.push("CREATE TABLE "+table+" (\n"+[...columns,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
