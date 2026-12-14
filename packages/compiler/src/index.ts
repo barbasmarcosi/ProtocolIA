@@ -3020,7 +3020,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const request=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
       if(edit){
         const valid=!!entity.resourceAlias&&request?.kind==="Model"&&request.properties.size===edit.length&&edit.every(n=>{
-          const expected=entity.fields.find(x=>x.name===n),p0=request.properties.get(n),actual=p0?field(p,p0):undefined;
+          const p0=request.properties.get(n),tags=entity.resourceTags;
+          if(tags&&n===tags.name)return !!p0?.optional&&p0.type.kind==="Model"&&p0.type.name==="Array"&&p0.type.indexer?.value?.kind==="Scalar"&&p0.type.indexer.value.name==="string"&&getMaxItems(p,p0)===tags.maximum&&(getMinItems(p,p0)??0)===0;
+          const expected=entity.fields.find(x=>x.name===n),actual=p0?field(p,p0):undefined;
           return !!expected&&!!actual&&!!p0?.optional&&actual.type==="string"&&!actual.nullable&&actual.minLength===expected.minLength&&actual.maxLength===expected.maxLength&&!actual.pattern&&!actual.choices;
         });
         if(!valid)reject("owner-edit-dto",patch.name+" must declare exactly the optional editable fields with identical constraints",patch);

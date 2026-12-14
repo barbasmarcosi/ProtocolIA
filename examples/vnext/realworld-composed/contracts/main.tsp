@@ -55,7 +55,7 @@ namespace RealWorldComposed {
   @ownerIdentity("writes") @reference("Member","restrict") @minLength(1) @maxLength(128) authorKey:string;
  }
  model ArticleInput {@minLength(1) @maxLength(80) title:string; @minLength(1) @maxLength(400) description:string; @minLength(1) @maxLength(10000) body:string; @maxItems(10) tagList?:string[];}
- model ArticleEdit {@minLength(1) @maxLength(80) title?:string; @minLength(1) @maxLength(400) description?:string; @minLength(1) @maxLength(10000) body?:string;}
+ model ArticleEdit {@minLength(1) @maxLength(80) title?:string; @minLength(1) @maxLength(400) description?:string; @minLength(1) @maxLength(10000) body?:string; @maxItems(10) tagList?:string[];}
  model CommentInput {@minLength(1) @maxLength(500) body:string;}
  model Comment {id:int32;body:string;createdAt:utcDateTime;updatedAt:utcDateTime;author:Profile;}
  model CommentResponse {comment:Comment;}
@@ -74,7 +74,7 @@ namespace RealWorldComposed {
  op createArticle(@body input:{article:ArticleInput}):{@statusCode _:201;@body result:ArticleResponse;}|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/articles/{slug}") @delete @behavior("delete","ArticleRecord") @capability("articles.write")
  op deleteArticle(@path slug:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
- @route("/api/articles/{slug}") @put @behavior("patchFields","ArticleRecord","title","title") @editFields("title,description,body") @requestEnvelope("article") @respondWith("article") @capability("articles.edit")
+ @route("/api/articles/{slug}") @put @behavior("patchFields","ArticleRecord","title","title") @editFields("title,description,body,tagList") @requestEnvelope("article") @respondWith("article") @capability("articles.edit")
  op updateArticle(@path slug:string,@body input:{article:ArticleEdit}):ArticleResponse|Missing|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/articles/{slug}/comments") @post @behavior("resourceChildCreate","ArticleRecord") @requestEnvelope("comment") @capability("articles.comment")
  op createComment(@path slug:string,@body input:{comment:CommentInput}):{@statusCode _:201;@body result:CommentResponse;}|Missing|GeneralInvalid|Unauthorized|Forbidden;

@@ -180,7 +180,8 @@ export function clockUpdateSql(ir){
   if(!patch)fail("unbound update clock");
   const create=e.fields.find(f=>f.serverTimestamp===true);
   const name="pia_clock_update_"+i,col=ident(field.name),immutable=ident(create.name);
-  const changes=(owned?patch.editFields??[patch.behavior.field]:[patch.behavior.field]).map(n=>{const c=ident(n);return "NEW."+c+" IS DISTINCT FROM OLD."+c;}).join(" OR ");
+  const names=(owned?patch.editFields??[patch.behavior.field]:[patch.behavior.field]).filter(n=>!(owned?.tagEdits&&n===e.resourceTags.name));
+  const changes=[...names.map(n=>{const c=ident(n);return "NEW."+c+" IS DISTINCT FROM OLD."+c;}),...(owned?.tagEdits?["NEW.pia_tag_revision IS DISTINCT FROM OLD.pia_tag_revision"]:[])].join(" OR ");
   result.push("CREATE FUNCTION public."+name+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN "+
    "NEW."+immutable+" := OLD."+immutable+"; "+
    "IF "+changes+" THEN NEW."+col+" := GREATEST(OLD."+col+",date_trunc('milliseconds',clock_timestamp())); "+
@@ -802,8 +803,8 @@ export function assertReadResponseMappings(ir,api){
   let body=endpoint?.requestBody?.content?.["application/json"]?.schema;
   if(endpoint?.requestBody?.required!==true)fail("mutation body required");
   if(op.requestEnvelope)body=shape(api,body,[op.requestEnvelope])[op.requestEnvelope];
-  const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):op.editFields??[op.behavior.field];
-  const tags=op.behavior.kind==="create"?e.resourceTags:undefined;
+  const tags=op.behavior.kind==="create"||e.resourceTags&&op.editFields?.includes(e.resourceTags.name)?e.resourceTags:undefined;
+  const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):(op.editFields??[op.behavior.field]).filter(n=>n!==tags?.name);
   const input=shape(api,body,[...names,...(tags?[tags.name]:[])],op.editFields??(tags?[tags.name]:[]));
   if(tags)assertResourceTagWire(api,input[tags.name],tags);
   for(const n of names){const f=e.fields.find(x=>x.name===n),v=resolve(api,input[n]);if(v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||v.nullable||v.anyOf||v.oneOf||v.allOf||v.pattern||v.enum)fail("mutation input bounds");}
