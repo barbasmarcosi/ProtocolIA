@@ -1,0 +1,25 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {compile,NodeHost} from "@typespec/compiler";
+import {getOpenAPI3} from "@typespec/openapi3";
+import {compileDomain} from "../../packages/compiler/dist/index.js";
+import {managedAdministrationSql} from "../../packages/adapters/managed-administration-sql.mjs";
+import {resolve} from "node:path";
+test("admin lifecycle SQL is bound to declared roles and never publishes credentials",async()=>{
+ const program=await compile(NodeHost,resolve("examples/vnext/managed-identity-candidate/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);assert.ok(ir);
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
+ const api=JSON.parse(JSON.stringify(out.document));
+ const p=managedAdministrationSql(ir,api),ddl=p.schema.join("\n");
+ assert.equal(p.readiness,"internal-only");
+ assert.equal(p.directoryMax,100);
+ assert.equal((ddl.match(/decision:=public\.pia_managed_access/g)||[]).length,4);
+ assert.equal((ddl.match(/\? 'accounts\.manage'/g)||[]).length,4);
+ assert.match(ddl,/jsonb_build_object\('code',i\."code",'mid',i\."mid",'role',i\."role",'enabled',i\."enabled"\)/);
+ assert.doesNotMatch(ddl,/password_hash|SELECT \*|SECURITY DEFINER/);
+ assert.match(ddl,/ORDER BY i\."code" LIMIT p_limit\+1/);
+ assert.match(ddl,/pg_advisory_xact_lock\(137173,427\)/);
+ assert.match(ddl,/DELETE FROM public\.protocolia_auth_attempt WHERE subject_kind='account'/);
+ assert.match(ddl,/REVOKE ALL ON FUNCTION public\.pia_managed_admin_view/);
+ assert.throws(()=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedProvision"&&o.behavior.kind!=="managedLogout");managedAdministrationSql(ir,api);},/provision\/logout pair/);
+});
