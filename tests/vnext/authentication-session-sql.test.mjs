@@ -1,0 +1,41 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {authenticationSessionSql} from "../../packages/adapters/authentication-session-sql.mjs";
+const spec={idleSeconds:600,absoluteSeconds:86400,attempt:{accountFailures:3,originFailures:6,lockSeconds:3600,lockoutsToBan:3,banWindowSeconds:86400}};
+test("session settlement commits attempt decision and audit before issuing an opaque session",()=>{
+ const p=authenticationSessionSql(spec),ddl=p.schema.join("\n");
+ const login=p.schema.find(x=>x.includes("CREATE FUNCTION public.pia_auth_login_settle"));
+ assert.match(ddl,/token_digest text PRIMARY KEY/);
+ assert.match(ddl,/REFERENCES public.protocolia_account_credential\(account_id\) ON DELETE CASCADE/);
+ assert.match(login,/auth_epoch INTO current_epoch.*FOR UPDATE/);
+ assert.match(login,/current_epoch<>p_epoch/);
+ assert.ok(login.indexOf("pia_auth_attempt_decide")<login.indexOf("INSERT INTO public.protocolia_auth_event"));
+ assert.ok(login.indexOf("INSERT INTO public.protocolia_auth_event")<login.indexOf("INSERT INTO public.protocolia_auth_session"));
+ assert.match(login,/IF \(decision->>'admitted'\)::boolean THEN/);
+ assert.match(login,/RETURN decision/);
+ assert.ok(p.callerObligations.includes("commit-before-denial-or-bearer-publication"));
+ assert.doesNotMatch(ddl,/SECURITY DEFINER/);
+});
+test("idle and absolute expiration, logout and credential rotation are durable and serialized",()=>{
+ const p=authenticationSessionSql(spec),ddl=p.schema.join("\n");
+ const access=p.schema.find(x=>x.includes("CREATE FUNCTION public.pia_auth_session_access"));
+ assert.match(ddl,/NEW.auth_epoch:=OLD.auth_epoch\+1/);
+ assert.match(ddl,/absolute_until=issued_at\+86400/);
+ assert.ok(access.indexOf("FOR SHARE")<access.indexOf("FOR UPDATE"));
+ assert.match(access,/v_epoch<>s.credential_epoch/);
+ assert.match(access,/now_s>=s.absolute_until/);
+ assert.match(access,/now_s-s.last_seen>=600/);
+ assert.match(access,/WHEN p_logout THEN 'logout'/);
+ assert.match(access,/SET revoked_at=now_s,revoke_reason=reason/);
+ assert.match(access,/SET last_seen=now_s/);
+ assert.match(access,/s.revoked_at IS NOT NULL/);
+ assert.match(ddl,/REVOKE ALL ON FUNCTION public\.pia_auth_credential_epoch/);
+});
+test("session descriptor fails closed and keeps non-domain policy choices explicit",()=>{
+ assert.throws(()=>authenticationSessionSql({...spec,idleSeconds:59}),/Unsupported/);
+ assert.throws(()=>authenticationSessionSql({...spec,absoluteSeconds:599}),/Unsupported/);
+ assert.throws(()=>authenticationSessionSql({...spec,extra:true}),/Unsupported/);
+ const p=authenticationSessionSql({...spec,idleSeconds:1200,absoluteSeconds:7200});
+ assert.match(p.schema.join("\n"),/now_s-s.last_seen>=1200/);
+ assert.match(p.schema.join("\n"),/absolute_until=issued_at\+7200/);
+});

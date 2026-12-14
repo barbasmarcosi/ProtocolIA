@@ -356,6 +356,17 @@ test('ranked history and text composition retains exact scoped runtime witnesses
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
  });
 
+test('managed identity composition selects both targets without unrelated credit families',()=>{
+ const paths=["examples/vnext/managed-identity-candidate/contracts/main.tsp","examples/vnext/managed-identity-candidate/tspconfig.yaml","packages/adapters/authentication-attempt-policy.mjs","packages/adapters/authentication-attempt-sql.mjs","packages/adapters/authentication-session-sql.mjs","packages/adapters/domain-pattern.mjs","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-identity-plan.d.mts","packages/adapters/managed-identity-plan.mjs","packages/adapters/managed-identity-sql.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/AccountTokens.java","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/application.properties","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-authentication-session-sql.mjs","scripts/vnext/probe-managed-identity-http.mjs","tests/vnext/authentication-attempt-policy.test.mjs","tests/vnext/authentication-attempt-sql.test.mjs","tests/vnext/authentication-session-sql.test.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/managed-identity-contract.test.mjs","tests/vnext/managed-identity-plan.test.mjs","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'managed-identity');
+ assert.deepEqual(result.checks,["managed-identity","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-managed-identity-http.mjs')).focus,'default');
+});
+
+
 test('mixed TPC-C probe only selects the existing dual-target witness',()=>{
  const paths=['scripts/vnext/probe-partitioned-pending-http.mjs','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml'];
  for(const selected of [[paths[0]],paths,[...paths,'experiments/five-system-holdout/TPC-C-MIXED-WITNESS.md']]){

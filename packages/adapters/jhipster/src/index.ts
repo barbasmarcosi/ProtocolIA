@@ -58,6 +58,7 @@ export function emitJdl(ir: IrDocument): string {
  */
 export function planJhipster(ir: IrDocument): AdapterDecision {
   const blockers: AdapterDecision["blockers"] = [];
+  if(ir.entities.some(e=>e.managedIdentity!==undefined))blockers.push({code:"MANAGED_IDENTITY_UNSUPPORTED",detail:"Managed identity requires the checked persistent session and role runtime"});
   for (const entity of ir.entities) {
     for(const field of entity.fields.filter(f=>f.serverTimestamp))blockers.push({code:"SERVER_TIMESTAMP_UNSUPPORTED",detail:entity.name+"."+field.name+" requires database clock assignment"});
     for(const field of entity.fields.filter(f=>f.required&&f.nullable))blockers.push({code:"REQUIRED_NULLABLE_FIELD_UNSUPPORTED",detail:entity.name+"."+field.name+" cannot be represented faithfully in JDL"});
@@ -84,6 +85,8 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       relate: "Subject relation requires the ProtocolIA relation runtime",
       unrelate: "Subject relation requires the ProtocolIA relation runtime",
       login: "Local account sign-in requires the ProtocolIA account runtime",
+      managedProvision: "Managed identity provisioning requires checked administrator session",
+      managedLogout: "Managed session revocation requires the persistent runtime",
       currentAccount: "Local account session requires the ProtocolIA account runtime",
       updateAccount: "Atomic self-profile and credential update requires the ProtocolIA account runtime",
       accountProfile: "Contextual account projection requires verified local subject",

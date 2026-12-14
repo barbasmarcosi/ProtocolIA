@@ -252,7 +252,8 @@ public class SecurityConfig {
   }
   @Bean
   UserDetailsService users() {
-    if(mode().equals("jwt"))return new InMemoryUserDetailsManager();
+    // Managed identities never populate or enable the legacy demo user store.
+    if(Manifest.MANAGED_IDENTITY||mode().equals("jwt"))return new InMemoryUserDetailsManager();
     if (!"true".equals(System.getenv("PROTOCOLIA_ALLOW_DEMO_AUTH")))
       throw new IllegalStateException("Demo Basic authentication requires explicit isolated profile opt-in");
     if(required("PROTOCOLIA_READER_USERNAME").equalsIgnoreCase(required("PROTOCOLIA_MANAGER_USERNAME")))
@@ -346,6 +347,7 @@ public class SecurityConfig {
       ObjectProvider<org.springframework.jdbc.core.JdbcTemplate> jdbc) throws Exception {
     String selected=mode();
     if(Manifest.ACCOUNT!=null)AccountTokens.secret();
+    if(Manifest.MANAGED_IDENTITY&&(!selected.equals("demo")||"true".equals(System.getenv("PROTOCOLIA_ALLOW_DEMO_AUTH"))||bffEnabled()||!System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()))throw new IllegalStateException("Managed identity requires exclusive local authentication and ordinary SQL routing");
     if(Manifest.PRINCIPAL_READ_ISSUERS.values().stream().anyMatch(v->bffEnabled()||("local-account".equals(v)?Manifest.ACCOUNT==null||!Manifest.ACCOUNT.generatedIdentity():!selected.equals("jwt")||!v.equals(System.getenv("PROTOCOLIA_JWT_ISSUER")))))
       throw new IllegalStateException("Contextual read requires its declared principal namespace and no BFF");
     if(!System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()&&Manifest.OPS.stream().anyMatch(op->op.capability().equals("public")&&!op.kind().equals("health")))
@@ -422,7 +424,7 @@ public class SecurityConfig {
           }
         },BearerTokenAuthenticationFilter.class);
       }
-    }else http.httpBasic(Customizer.withDefaults());
+    }else if(!Manifest.MANAGED_IDENTITY)http.httpBasic(Customizer.withDefaults());
     if(Manifest.ACCOUNT!=null){
       // S26: an account token ("<scheme> <token>", HS256) authenticates as the
       // account with its declared grants; a removed account is refused at once.
@@ -436,6 +438,22 @@ public class SecurityConfig {
           if(header==null&&localRequired&&declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){
             response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");
             new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Authentication required"));return;
+          }
+          if(Manifest.MANAGED_IDENTITY){
+            if(header!=null){
+              if(!header.matches("Bearer [A-Za-z0-9_-]{43}")){response.sendError(401,"Invalid account token");return;}
+              String json=jdbc.getObject().queryForObject("SELECT public.pia_managed_access(?,false)::text",String.class,AccountTokens.digest(header.substring(7)));
+              var decision=new ObjectMapper().readValue(json,Map.class);
+              if(!Boolean.TRUE.equals(decision.get("admitted"))||!(decision.get("account") instanceof String subject)||!(decision.get("capabilities") instanceof List<?> grants)||grants.stream().anyMatch(c->!(c instanceof String)||!Manifest.ACCOUNT.capabilities().contains(c))){
+                response.sendError(401,"Invalid account token");return;
+              }
+              var authorities=grants.stream().map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority((String)c)).toList();
+              var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
+              context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(subject,null,authorities));
+              org.springframework.security.core.context.SecurityContextHolder.setContext(context);
+              request.setAttribute("protocolia.verifiedLocalAccount",subject);
+            }
+            chain.doFilter(request,response);return;
           }
           if(header!=null&&header.startsWith(prefix)){
             String token=header.substring(prefix.length());
@@ -485,6 +503,7 @@ public class SecurityConfig {
       http.addFilterBefore(store.bffFilter(),BearerTokenAuthenticationFilter.class);
       http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
     }
+    if(Manifest.MANAGED_IDENTITY)http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
     return http.build();
   }
 }

@@ -430,7 +430,8 @@ public class DomainRuntime {
     // One-property request envelope ({"user":{...}}): the operation sees its content.
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
-    if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query);
+    if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
+    if(Set.of("managedProvision","managedLogout").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
@@ -979,7 +980,7 @@ public class DomainRuntime {
     return wrapEnvelope(envelope,payload);
   }
   /** S26: sign in with the login field and the password. */
-  private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
+  private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query,HttpServletRequest request){
     var a=Manifest.ACCOUNT;
     if(a==null||accountOp==null||accountOp.password()==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -996,6 +997,28 @@ public class DomainRuntime {
     if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
        !(body.get(accountOp.password()) instanceof String password)||password.length()>256)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(Manifest.MANAGED_IDENTITY){
+      int len=login.codePointCount(0,login.length()),plen=password.codePointCount(0,password.length());
+      if(loginField.minLength()!=null&&len<loginField.minLength()||loginField.maxLength()!=null&&len>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),login)||plen<Manifest.MANAGED_PASSWORD_MIN||plen>Manifest.MANAGED_PASSWORD_MAX||password.indexOf(0)>=0)
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      String peer=request.getRemoteAddr();
+      if(peer==null||peer.length()>80)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+      String canonical=jdbc.getJdbcTemplate().queryForObject("SELECT host(CASE WHEN ip <<= '::ffff:0:0/96'::inet THEN '0.0.0.0'::inet + (ip - '::ffff:0:0'::inet) ELSE ip END) FROM (SELECT CAST(? AS inet) AS ip) p",String.class,peer);
+      String origin=AccountTokens.originDigest(canonical);
+      var known=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash,c.auth_epoch AS epoch FROM "+a.table()+" a JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",new MapSqlParameterSource("login",login));
+      var row=known.isEmpty()?null:known.get(0);
+      boolean match=AccountTokens.verify(password,row==null?null:(String)row.get("hash"));
+      String token=match?AccountTokens.opaqueToken():null;
+      String json;
+      try{json=jdbc.queryForObject("SELECT public.pia_managed_login(:id,:origin,:match,CAST(:epoch AS bigint),:digest)::text",
+        new MapSqlParameterSource("id",row==null?null:row.get("id")).addValue("origin",origin).addValue("match",match).addValue("epoch",row==null?null:row.get("epoch")).addValue("digest",token==null?null:AccountTokens.digest(token)),String.class);}
+      catch(DataAccessException error){if(constraintSqlState(error,"P0409"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid credentials");throw error;}
+      var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+      // Return rather than throw: dispatch's transaction must commit denials.
+      if(!Boolean.TRUE.equals(decision.get("admitted"))||token==null)
+        return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid credentials"));
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of(accountOp.issueToken(),token));
+    }
     var rows=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash FROM "+a.table()+
       " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",
       new MapSqlParameterSource("login",login));
@@ -1004,6 +1027,39 @@ public class DomainRuntime {
     String id=(String)rows.get(0).get("id");
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
+  }
+  private ResponseEntity<Object> managedMutation(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
+    var a=Manifest.ACCOUNT;
+    if(!Manifest.MANAGED_IDENTITY||a==null||!a.entity().equals(op.entity()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    String header=request.getHeader("Authorization");
+    if(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))||header==null||!header.matches("Bearer [A-Za-z0-9_-]{43}"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(user.getAuthorities().stream().noneMatch(g->g.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    String digest=AccountTokens.digest(header.substring(7));
+    if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(op.kind().equals("managedLogout")){
+      if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      String json=jdbc.getJdbcTemplate().queryForObject("SELECT public.pia_managed_access(?,true)::text",String.class,digest);
+      var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+      if(!Boolean.TRUE.equals(decision.get("loggedOut")))return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid account token"));
+    }else{
+      if(body==null||!body.keySet().equals(Set.of(a.login(),Manifest.MANAGED_ROLE_FIELD,Manifest.MANAGED_ENABLED_FIELD,"password","confirmPassword")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+      var loginField=entity.fields().stream().filter(f->f.name().equals(a.login())).findFirst().orElseThrow();
+      if(!(body.get(a.login()) instanceof String mid)||mid.codePointCount(0,mid.length())<loginField.minLength()||mid.codePointCount(0,mid.length())>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),mid)||
+        !(body.get(Manifest.MANAGED_ROLE_FIELD) instanceof String role)||!(body.get(Manifest.MANAGED_ENABLED_FIELD) instanceof Integer enabled)||enabled<0||enabled>1||
+        !(body.get("password") instanceof String password)||password.codePointCount(0,password.length())<Manifest.MANAGED_PASSWORD_MIN||password.codePointCount(0,password.length())>Manifest.MANAGED_PASSWORD_MAX||password.indexOf(0)>=0||!password.equals(body.get("confirmPassword")))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      try{
+        String json=jdbc.getJdbcTemplate().queryForObject("SELECT public.pia_managed_provision(?,?,?,?,?)::text",String.class,digest,mid,role,enabled,AccountTokens.hash(password));
+        var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+        if(!Boolean.TRUE.equals(decision.get("admitted")))return ResponseEntity.status(403).header("Cache-Control","no-store").body(Map.of("message","Insufficient account authority"));
+      }catch(DataAccessException error){
+        if(constraintSqlState(error,"23505")||constraintSqlState(error,"P0409"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Identity conflict");
+        if(constraintSqlState(error,"P0400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid identity input");
+        throw error;
+      }
+    }
+    return ResponseEntity.status(204).header("Cache-Control","no-store").build();
   }
   /** S26: public sign-up creates the account and its credential in one transaction. */
   private ResponseEntity<Object> accountSignUp(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
