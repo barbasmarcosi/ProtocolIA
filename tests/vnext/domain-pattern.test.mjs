@@ -29,3 +29,11 @@ test('reviewed bounded ASCII mailbox pattern is portable and not a generic regex
  for(const bad of ['','not-an-email','a@','x@y','x@y..z'])assert.doesNotMatch(bad,new RegExp(p));
  assert.equal(supportsDomainPattern(f(p.replace('{1,8}','+'),5,120)),false);
 });
+
+test('portable identity class admits literal underscore without admitting cross-class ranges',()=>{
+ const login=f('^[A-Za-z_-]+$',6,20);
+ assert.ok(supportsDomainPattern(login));
+ assert.match('synthetic_user',new RegExp(login.pattern));
+ assert.match(domainPatternSql('mid',login),/COLLATE/);
+ assert.equal(supportsDomainPattern(f('^[A-_]+$',1,20)),false);
+});

@@ -71,6 +71,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/authentication-session-sql.mjs",name:"authentication-session-sql.mjs",direct:false,edges:[
       ['import {authenticationAttemptSql} from "./authentication-attempt-sql.mjs";',"authentication-attempt-sql.mjs"]
     ]},
+    {from:"../../packages/adapters/domain-pattern.mjs",name:"domain-pattern.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/managed-identity-plan.mjs",name:"managed-identity-plan.mjs",direct:true,edges:[
       ['import {authenticationSessionSql} from "./authentication-session-sql.mjs";',"authentication-session-sql.mjs"],
       ['import {supportsDomainPattern} from "./domain-pattern.mjs";',"domain-pattern.mjs"]
