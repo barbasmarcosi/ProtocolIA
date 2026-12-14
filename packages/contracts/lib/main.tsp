@@ -31,6 +31,8 @@ namespace ProtocolIA.Domain {
   // `tailWhen` ("field=value"), the trailing optional fields are absent
   // exactly when that field has that value. For importRecords the identity is
   // `identityFrom` fields joined by "-".
+  // hhmmInclusiveEnd converts a source inclusive minute to its internal
+  // exclusive bound (+1 on import, -1 on export); hhmm is unchanged.
   extern dec textRecords(target: Operation, fields: valueof string, tailWhen?: valueof string, identityFrom?: valueof string);
   // S27: one section of a text export: rows of `child` whose `reference` is
   // the exported row, written as `fields` (paths may read "ref.field").
@@ -68,7 +70,7 @@ namespace ProtocolIA.Domain {
   // Partitioned, nonempty half-open int32 intervals; no overlapping rows.
   extern dec nonOverlapping(target: Model, partition: valueof string,
     start: valueof string, endExclusive: valueof string,
-    group?: valueof string, members?: valueof string);
+    group?: valueof string, members?: valueof string, absentMember?: valueof string);
   // Required tuple refers to the same target row as its identity reference.
   extern dec referenceTogether(target: Model, local: valueof string,
     entity: valueof string, remote: valueof string, mode?: valueof string);

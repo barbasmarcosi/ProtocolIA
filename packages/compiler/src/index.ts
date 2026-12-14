@@ -471,7 +471,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
       ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
       ...(compound?{referenceTogether:{local:String(compound.local).split(",").map(v=>v.trim()),target:String(compound.entity),remote:String(compound.remote).split(",").map(v=>v.trim()),...(compound.mode===undefined?{}:{mode:compound.mode as "derive"})}}:{}),
-      ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive),...(interval.group===undefined?{}:{group:String(interval.group)}),...(interval.members===undefined?{}:{members:String(interval.members)})}}:{}),
+      ...(interval?{nonOverlapping:{partition:String(interval.partition).split(",").map(v=>v.trim()),start:String(interval.start),endExclusive:String(interval.endExclusive),...(interval.group===undefined?{}:{group:String(interval.group)}),...(interval.members===undefined?{}:{members:String(interval.members)}),...(interval.absentMember===undefined?{}:{absentMember:String(interval.absentMember)})}}:{}),
       ...(uniqueTogether?{uniqueTogether}:{}),
       ...(uniqueWhen?{uniqueWhen}:{}),
       ...(metadata(p,"recipientIdentity",m)?{recipientIdentity:true}:{}),
@@ -755,7 +755,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const okName=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
       const fail=(why:string)=>{reject("invalid-text-records",op.name+" "+why,op);};
-      const codecOf=(spec:string,field?:IrField)=>{const [n,c]=spec.split(":");return {name:n,codec:c,ok:okName(n)&&(c===undefined||c==="hhmm"&&field?.type==="int32")};};
+      // A source inclusive end minute maps to an exclusive internal bound.
+      // Only a declared, ordered integer endpoint in the one-day range
+      // can use this conversion. The original hhmm codec is unchanged.
+      const validCodec=(codec:string|undefined,f?:IrField)=>codec===undefined||
+        (codec==="hhmm"&&f?.type==="int32")||
+        (codec==="hhmmInclusiveEnd"&&f?.type==="int32"&&!!f.greaterThanField&&
+          Number.isInteger(f.min)&&Number.isInteger(f.max)&&f.min!>=1&&f.max!<=1440);
+      const codecOf=(spec:string,field?:IrField)=>{const parts=spec.split(":"),[n,c]=parts;return {name:n,codec:c,ok:parts.length<=2&&okName(n)&&validCodec(c,field)};};
       if(diagnostics.length||cap.name==="public"){fail("requires a protected operation");continue;}
       if(kind==="importRecords"){
         const meta=metadata(p,"textRecords",op);
@@ -782,7 +789,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           (tail!==undefined&&(tail.length!==2||firstTail===fields.length||!fields.slice(0,firstTail).some(f=>f.name===tail[0])||byName(tail[0])?.type!=="string"));
         if(bad){fail("requires a POST of one text property answered by the created rows and a skipped count, @textRecords naming every required field once (the identity directly or through identityFrom), optional trailing fields only, and one create of the entity");continue;}
         operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,
-          textRecords:{fields:fields.map(f=>({name:f.name,...(f.codec?{codec:"hhmm" as const}:{})})),...(tail?{tailWhen:{field:tail[0],equals:tail[1]}}:{}),
+          textRecords:{fields:fields.map(f=>({name:f.name,...(f.codec?{codec:f.codec as "hhmm"|"hhmmInclusiveEnd"}:{})})),...(tail?{tailWhen:{field:tail[0],equals:tail[1]}}:{}),
             ...(idFrom?{identityFrom:idFrom}:{}),list:list.name,skipped:count.name,request:bodyProps[0].name}});continue;
       }
       const sections=(metadata(p,"textExport",op) as unknown as Record<string,string>[]|undefined)??[];
@@ -791,10 +798,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const parsed=sections.map(sec=>{
         const child=entities.find(e=>e.name===sec.child),fk=child?.fields.find(f=>f.name===sec.reference);
         const fields=String(sec.fields).split(",").map(x=>x.trim()).map(spec=>{
-          const [path,codec]=spec.split(":"),parts=path.split(".");
+          const segments=spec.split(":"),[path,codec]=segments,parts=path.split(".");
           const ref=parts.length===2?child?.fields.find(f=>f.name===parts[0]&&f.reference):undefined;
           const leaf=parts.length===1?child?.fields.find(f=>f.name===parts[0]):entities.find(e=>e.name===ref?.reference?.target)?.fields.find(f=>f.name===parts[1]);
-          return {path,codec,ok:parts.length<=2&&parts.every(okName)&&!!leaf&&!leaf.ownerManaged&&!leaf.readCapability&&(codec===undefined||codec==="hhmm"&&leaf.type==="int32")};
+          return {path,codec,ok:segments.length<=2&&parts.length<=2&&parts.every(okName)&&!!leaf&&!leaf.ownerManaged&&!leaf.readCapability&&validCodec(codec,leaf)};
         });
         return {child,fk,fields,sec};
       });
@@ -803,7 +810,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         parsed.some(x=>!x.child||!x.fk||x.fk.reference?.target!==entity.name||!x.fk.required||x.fk.nullable||x.fields.length<1||x.fields.length>16||x.fields.some(f=>!f.ok));
       if(bad){fail("requires a GET by the row's identity answering text, with 1–4 @textExport sections of children referencing it");continue;}
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind},capability:cap.name,statuses,
-        textExport:parsed.reverse().map(x=>({child:x.child!.name,reference:x.fk!.name,fields:x.fields.map(f=>({path:f.path,...(f.codec?{codec:"hhmm" as const}:{})}))}))});continue;
+        textExport:parsed.reverse().map(x=>({child:x.child!.name,reference:x.fk!.name,fields:x.fields.map(f=>({path:f.path,...(f.codec?{codec:f.codec as "hhmm"|"hhmmInclusiveEnd"}:{})}))}))});continue;
     }
     // S25: relate/unrelate the signed-in subject to the row named in the path:
     // an idempotent insert or delete of the subject's junction row.

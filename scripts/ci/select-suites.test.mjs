@@ -177,3 +177,15 @@ test('CoffeeMaker common candidate runs as a single two-target witness with its 
  assert.equal(selectExecution([...paths,'packages/compiler/src/index.ts']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('composed interval changes retain ordinary technical consumers and add their real witness',()=>{
+ const fixture='examples/vnext/wolf-composed/contracts/main.tsp',runner='experiments/five-system-holdout/run-wolf-composed.mjs';
+ const focused=selectExecution([fixture,runner]);
+ assert.equal(focused.focus,'witness');assert.deepEqual(focused.checks,['wolf-composed']);
+ const kernel=[fixture,runner,'packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs','packages/compiler/src/index.ts','tests/vnext/shared-interval.test.mjs'];
+ const p=selectExecution(kernel);assert.equal(p.focus,'default');assert.deepEqual(p.checks,['wolf-composed']);
+ assert.equal(p.result.semantic,'smoke');assert.equal(p.result.atomic,'smoke');assert.equal(p.result.credit,'none');
+ assert.equal(selectExecution([...kernel,'unknown.mjs']).result.credit,'full');
+ assert.deepEqual(selectExecution(kernel,{full:true}).checks,[]);
+ assert.ok(Object.values(selectExecution(kernel,{full:true}).result).every(x=>x==='full'));
+});

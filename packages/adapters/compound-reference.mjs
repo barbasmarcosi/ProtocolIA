@@ -24,8 +24,8 @@ export function compoundReferenceSql(ir){
  const ops=ir.operations??[],names=new Map(entities.map(e=>[e.name,e]));
  if(names.size!==entities.length||new Set(entities.map(e=>snake(e.name))).size!==entities.length||
     entities.some(e=>e.recipientIdentity||e.overdueAlert||e.uniqueWhen||e.fields.some(f=>f.ownerManaged||f.readCapability))||
-    ops.some(o=>!["create","get","listPage","delete","health","patchFields"].includes(o.behavior?.kind)||
-     Object.keys(o.behavior).some(k=>!(o.behavior.kind==="patchFields"?["kind","field","input"]:["kind"]).includes(k))||
+    ops.some(o=>!["create","get","listPage","delete","health","patchFields","view","reset","importRecords","exportRecords"].includes(o.behavior?.kind)||
+     Object.keys(o.behavior).some(k=>!(o.behavior.kind==="patchFields"?["kind","field","input"]:o.behavior.kind==="reset"?["kind","reset"]:["kind"]).includes(k))||
      typeof o.capability!=="string"||(o.behavior.kind!=="health"&&o.capability==="public")||
      o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")))
   throw Error("Unsupported mixed compound reference write/authorization profile");
@@ -50,7 +50,7 @@ export function compoundReferenceSql(ir){
    throw Error("Invalid compound reference fields or target");
   const a=r.local.map(n=>child.fields.find(f=>f.name===n));
   const b=r.remote.map(n=>target.fields.find(f=>f.name===n));
-  if(a.some((f,i)=>!plain(f)||!plain(b[i])||f.unique!==false||
+  if(a.some((f,i)=>!plain(f&&{...f,pattern:undefined})||!plain(b[i]&&{...b[i],pattern:undefined})||f.pattern!==b[i].pattern||f.unique!==false||
        f.minLength!==b[i].minLength||f.maxLength!==b[i].maxLength)||
      a[0].reference?.target!==target.name||a[0].reference.onDelete!=="restrict"||
      b[0].unique!==true||b.some(f=>f.reference)||
@@ -76,6 +76,10 @@ export function compoundReferenceSql(ir){
  }
  if(ops.some(o=>o.behavior.kind==="patchFields"&&(!id(o.behavior.field)||!id(o.behavior.input)||locked.get(o.entity)?.has(o.behavior.field))))
   throw Error("Compound reference fields are immutable through the initial profile");
+ for(const op of ops){
+  if(op.behavior.kind==="reset"&&(!Array.isArray(op.behavior.reset?.assignments)||op.behavior.reset.assignments.some(a=>locked.get(op.entity)?.has(a.field))))throw Error("Reset cannot modify compound reference fields");
+  if(op.behavior.kind==="importRecords"&&(rules.some(e=>e.name===op.entity)||!ops.some(o=>o.entity===op.entity&&o.behavior.kind==="create"&&o.capability===op.capability)))throw Error("Import requires ordinary source create authority");
+ }
  return [...uniques.values(),...fks];
 }
 

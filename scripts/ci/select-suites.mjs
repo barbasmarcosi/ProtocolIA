@@ -29,7 +29,8 @@ export function select(paths,{full=false}={}){
  const narrowExpression=expressionAnchor&&executable.every(p=>collection.test(p)||collectionTests.test(p)||p==='packages/adapters/integer-expression.mjs'||p==='packages/adapters/atomic-command.mjs'||p==='packages/cli/passport-bundle.mjs'||routing.has(p));
  if(narrowInput||narrowRelation||narrowExpression){mark('semantic');if(narrowExpression)mark('atomic');return result;}
  for(const p of executable){
-  if(routing.has(p)||p==='experiments/five-system-holdout/run-coffee-common.mjs'){mark('semantic');continue;}
+  if(routing.has(p)||p==='experiments/five-system-holdout/run-coffee-common.mjs'||wolfCandidate(p)){mark('semantic');continue;}
+  if(/^tests\/vnext\/(shared-interval|compound-reference|interval-exclusion)\.test\.mjs$/.test(p)){mark('semantic');mark('atomic');continue;}
   if(p==='scripts/vnext/probe-credit-repayment-native.mjs'){mark('replay');continue;}
   const publicRead=publicReadCases.find(c=>matchesCase(p,c));
   if(publicRead){mark('semantic');if(publicRead.id!=='s10-public-read')mark('security','full');continue;}
@@ -142,7 +143,10 @@ const uiOnly=new Set([
 ]);
 // Only existing acceptance fixtures, their isolated test files and probes.
 // A backend/compiler source change or a mixed unknown file cannot enter this profile.
+const wolfCandidate=p=>p==='experiments/five-system-holdout/run-wolf-composed.mjs'||p==='examples/vnext/wolf-composed/tspconfig.yaml'||(/^examples\/vnext\/wolf-composed\/contracts\/.+\.tsp$/).test(p);
+const wolfKernel=new Set(['packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs']);
 const witnessGroups = {
+ 'wolf-composed': ['wolf-composed'],
  'coffee-common': ['coffee-task-menu'],
  'related-query': ['query-event','query-orderline'],
  'protected-collection': ['protected-collection-order-lines','protected-collection-schedule-events'],
@@ -158,6 +162,7 @@ const witnessGroups = {
  'assigned-review': ['assigned-appointment','assigned-procurement']
 };
 function witnessFor(p){
+ if(wolfCandidate(p))return 'wolf-composed';
  if(p==='experiments/five-system-holdout/run-coffee-common.mjs')return 'coffee-common';
  for(const [id,fixtures] of Object.entries(witnessGroups)){
   if(p==='scripts/vnext/probe-'+id+'-http.mjs' || p==='tests/vnext/'+id+'.test.mjs')return id;
@@ -181,7 +186,11 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&executable.length&&(executable.every(p=>witnessFor(p))||coffeeRouting)){
   return {result:semanticOnly(),focus:'witness',checks:[...new Set(executable.map(witnessFor).filter(Boolean))].sort()};
  }
- return {result:select(paths,{full}),focus:'default',checks:[]};
+ const result=select(paths,{full});
+ // Core changes retain the ordinary technical witnesses and additionally
+ // run the composed candidate when its invariants or contract are touched.
+ const wolf= !full&&executable.some(p=>wolfCandidate(p)||wolfKernel.has(p));
+ return {result,focus:'default',checks:wolf?['wolf-composed']:[]};
 }
 // Only known vNext-only files may skip the unchanged legacy Python family.
 // Unknown or mixed legacy changes, dependency manifests, workflow changes,

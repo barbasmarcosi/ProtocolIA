@@ -1323,6 +1323,10 @@ jobs:
             npm run app:build -- "examples/vnext/assigned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-assigned-review-http.mjs "$output" ${{ matrix.target }}
           done
+      - name: Replay composed WolfScheduler API and PostgreSQL invariants
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',wolf-composed,') }}
+        timeout-minutes: 10
+        run: node experiments/five-system-holdout/run-wolf-composed.mjs "${RUNNER_TEMP}/coffee-report/wolf" ${{ matrix.target }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -1347,8 +1351,8 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
-          if (checks.some(c=>!known.includes(c)) || (focus === 'witness') !== (checks.length > 0)) throw Error('Invalid witness selection');
+          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
+          if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
           if (focus !== 'default' && (results.scope.outputs.semantic !== 'smoke' ||
               ['credit','workshop','security','provider','cocome','external','details','atomic','exact','replay'].some(g=>results.scope.outputs[g]!=='none')))
             throw Error('Inconsistent focused semantic selection');
