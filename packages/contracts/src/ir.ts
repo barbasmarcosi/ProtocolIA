@@ -69,6 +69,8 @@ export interface IrEntity {
   nonOverlapping?: {partition:string[];start:string;endExclusive:string;group?:string;members?:string;absentMember?:string};
   /** Identity-anchored tuple must match one referenced row. */
   referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
+  /** S26c: server-generated stable UUID and a mutable, source-derived route alias. */
+  resourceAlias?: {field:string;source:string};
   publicIdentity: string;
   fields: IrField[];
   view?: string;

@@ -221,7 +221,7 @@ export function generate(ir, openapi, outDir) {
          ![400,404,409].every(status=>op.statuses.includes(status)))
         throw Error("Unsafe compound-key PATCH "+op.name);
     }
-    const key=bound.publicIdentity;
+    const key=bound.resourceAlias?.field??bound.publicIdentity;
     const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]);
     const requiresKey=["exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(op.behavior.kind);
     // S25: relate/unrelate name the related row (the reference's target) in the path.
@@ -530,6 +530,8 @@ export function generate(ir, openapi, outDir) {
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme),String(accountEntity.account.identityMode==="generated")].join(",")+")":"null")+";",
     "  public record AccountProjection(String table,String accountTable,String keyColumn,String lookupColumn,String lookup,String membership,String envelope,String select) {}",
     "  public static final java.util.Map<String,AccountProjection> ACCOUNT_PROJECTIONS=java.util.Map.ofEntries("+[...accountRelationships.plans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new AccountProjection("+[p.table,p.accountTable,p.keyColumn,p.lookupColumn,p.lookup,p.membership,p.envelope,p.select].map(j).join(",")+"))").join(",")+");",
+    "  public record ResourceAlias(String field,String column,String source) {}",
+    "  public static final java.util.Map<String,ResourceAlias> RESOURCE_ALIASES=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.resourceAlias).map(([name,{resourceAlias:a}])=>"java.util.Map.entry("+j(name)+",new ResourceAlias("+[a.field,a.column,a.source].map(j).join(",")+"))").join(",")+");",
     "  public static final java.util.Set<String> LOCAL_ACCOUNT_OWNERS=java.util.Set.of("+[...ownerScopes].filter(([,s])=>s.localAccount).map(([name])=>j(name)).join(",")+");",
     "  public static final java.util.Set<String> OWNER_SHARED_READS=java.util.Set.of("+ir.entities.filter(e=>e.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes")).map(e=>j(e.name)).join(",")+");",
     "  public record DeferredJob(String entity,String functionName,List<String> requiredWrites,List<String> clientDenied) {}",

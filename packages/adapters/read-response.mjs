@@ -123,7 +123,7 @@ export function assertProjectedScalar(api,s,field){
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&(!f.ownerManaged||f.ownerScope==="writes")&&!f.readCapability&&
  (f.serverTimestamp===undefined||[true,"update"].includes(f.serverTimestamp)&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp",...(f.ownerScope==="writes"?["ownerManaged","ownerScope"]:[])].includes(k));
-const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality"].includes(k))&&e.fields.every(ordinaryField);
+const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
@@ -345,7 +345,7 @@ export function relatedReadPlans(ir){
   }else if(reads(ir,e).some(o=>o.responseMapping.related?.principalField!==undefined))fail("related principal pair");
   const projection=baseProjection(op)+" || jsonb_build_object("+literal(r.name)+","+nested+")";
   const join=" FROM "+source+" s JOIN "+destination+" t ON s."+ident(fk.name)+" = t."+ident(target.publicIdentity);
-  const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+key+" = ";
+  const detail="SELECT jsonb_build_object("+literal(m.envelope)+","+projection+")::text AS result"+join+" WHERE s."+ident(e.resourceAlias?.field??e.publicIdentity)+" = ";
   if(m.filters!==undefined&&op.behavior.kind!=="listPage")fail("filters on keyed read");
   if(m.through!==undefined){
    if(m.collection!==undefined||m.through?.name===r.name||e.maxCardinality!==undefined)fail("mixed projection shape");
@@ -535,7 +535,7 @@ export function assertReadResponseMappings(ir,api){
      op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
-     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
@@ -564,7 +564,7 @@ export function assertReadResponseMappings(ir,api){
       params.some(p=>p.in!=="query"||p.required!==selected.shared.includes(p.name)&&!(p.required===undefined&&!selected.shared.includes(p.name))||!names.includes(p.name)))fail("selection parameters");
    for(const p of params)assertSelectionParameter(api,p.schema,pathField(ir,e,criteria.find(c=>c.parameter===p.name)?.field));
   }else if(page?(params.length!==allowed.length||params.some(p=>p.in!=="query"||!allowed.includes(p.name))||new Set(params.map(p=>p.name)).size!==allowed.length):
-      (params.length!==1||params[0].in!=="path"||params[0].name!==e.publicIdentity||params[0].required!==true))fail("parameters");
+      (params.length!==1||params[0].in!=="path"||params[0].name!==(e.resourceAlias?.field??e.publicIdentity)||params[0].required!==true))fail("parameters");
   for(const f of filters)assertProjectedFilterParameter(api,params.find(p=>p.name===f.parameter),f);
   const omitKeys=prefix=>(m.omitWhenNull??[]).filter(k=>k.startsWith(prefix)&&!k.slice(prefix.length).includes(".")).map(k=>k.slice(prefix.length));
   if(m.root!==undefined){

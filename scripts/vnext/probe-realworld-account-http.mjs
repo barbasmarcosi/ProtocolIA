@@ -103,25 +103,39 @@ try{
   if(contextual){
     const authorKey=sql("SELECT id FROM member WHERE username='acct_manager'");
     assert.match(authorKey,/^[0-9a-f-]{36}$/);
-    await call('POST','/api/catalog',401,{code:'entry-1',title:'A public entry'},basic,'Basic');
-    await call('POST','/api/catalog',400,{code:'entry-1',title:'A public entry',authorKey},signed.token);
-    await call('POST','/api/catalog',201,{code:'entry-1',title:'A public entry'},manager.token);
-    assert.equal(sql("SELECT author_key FROM catalog_entry WHERE code='entry-1'"),authorKey);
-    await call('PATCH','/api/catalog/entry-1/title',404,{title:'Not yours'},signed.token);
-    await call('DELETE','/api/catalog/entry-1',404,undefined,signed.token);
-    await call('PATCH','/api/catalog/entry-1/title',200,{title:'A public entry'},manager.token);
-    const expected=following=>({title:'A public entry',author:{username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following}});
-    assert.deepEqual(await call('GET','/api/catalog/entry-1',200),{entry:expected(false)});
-    assert.deepEqual(await call('GET','/api/catalog/entry-1',200,undefined,signed.token),{entry:expected(true)});
+    await call('POST','/api/catalog',401,{title:'A public entry'},basic,'Basic');
+    await call('POST','/api/catalog',400,{title:'A public entry',authorKey},signed.token);
+    await call('POST','/api/catalog',400,{title:'A public entry',code:authorKey},signed.token);
+    await call('POST','/api/catalog',400,{title:'A public entry',slug:'spoof'},signed.token);
+    await call('POST','/api/catalog',400,{title:'!!!'},manager.token);
+    const entry=await call('POST','/api/catalog',201,{title:'A public entry'},manager.token);
+    const code=sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'");assert.match(code,/^[0-9a-f-]{36}$/);
+    assert.equal(sql("SELECT author_key FROM catalog_entry WHERE slug='a-public-entry'"),authorKey);
+    await call('GET','/api/catalog/'+code,404);
+    await call('POST','/api/catalog',409,{title:'A PUBLIC entry'},signed.token);
+    await call('PATCH','/api/catalog/a-public-entry/title',404,{title:'Not yours'},signed.token);
+    await call('DELETE','/api/catalog/a-public-entry',404,undefined,signed.token);
+    await call('PATCH','/api/catalog/a-public-entry/title',200,{title:'A public entry'},manager.token);
+    const expected=following=>({slug:'a-public-entry',title:'A public entry',author:{username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following}});
+    assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),{entry:expected(false)});
+    assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200,undefined,signed.token),{entry:expected(true)});
     assert.deepEqual(await call('GET','/api/catalog?limit=1&offset=0',200,undefined,signed.token),{entries:[expected(true)],entryCount:1});
-    await call('GET','/api/catalog/entry-1',401,undefined,basic,'Basic');
-    await call('GET','/api/catalog/entry-1',401,undefined,'invalid.token.value');
+    await call('GET','/api/catalog/a-public-entry',401,undefined,basic,'Basic');
+    await call('GET','/api/catalog/a-public-entry',401,undefined,'invalid.token.value');
+    await call('POST','/api/catalog',201,{title:'Reserved slug'},signed.token);
+    await call('PATCH','/api/catalog/a-public-entry/title',409,{title:'Reserved slug'},manager.token);
+    assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'"),code);
+    await call('DELETE','/api/catalog/reserved-slug',204,undefined,signed.token);
+    await call('PATCH','/api/catalog/a-public-entry/title',200,{title:'Renamed entry'},manager.token);
+    await call('GET','/api/catalog/a-public-entry',404);
+    assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='renamed-entry'"),code);
+    assert.equal((await call('GET','/api/catalog/renamed-entry',200)).entry.slug,'renamed-entry');
   }
   const renamed=(await update({username:'renamed-target'},200,manager.token)).user;
   assert.equal(renamed.username,'renamed-target');
   await call('GET','/api/profiles/'+env.PROTOCOLIA_MANAGER_USERNAME,404);
   assert.equal((await profile('renamed-target',signed.token)).following,true);
-  if(contextual){const result=await call('GET','/api/catalog/entry-1',200,undefined,signed.token);assert.deepEqual(result.entry.author,{username:'renamed-target',bio:null,image:null,following:true});}
+  if(contextual){const result=await call('GET','/api/catalog/renamed-entry',200,undefined,signed.token);assert.deepEqual(result.entry.author,{username:'renamed-target',bio:null,image:null,following:true});}
   for(let i=0;i<2;i++)assert.equal((await call('DELETE','/api/profiles/renamed-target/follow',200,undefined,signed.token)).profile.following,false);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
   await call('POST','/api/profiles/renamed-target/follow',200,undefined,signed.token);
@@ -130,9 +144,9 @@ try{
   await call('GET','/api/user',401,undefined,signed.token);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
   if(contextual){
-    assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE code='entry-1'"),'1');
-    await call('DELETE','/api/catalog/entry-1',204,undefined,manager.token);
-    await call('GET','/api/catalog/entry-1',404);
+    assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE slug='renamed-entry'"),'1');
+    await call('DELETE','/api/catalog/renamed-entry',204,undefined,manager.token);
+    await call('GET','/api/catalog/renamed-entry',404);
   }
   console.log((contextual?'LOCAL_ACCOUNT_RELATED_READ_PASS ':'REALWORLD_ACCOUNT_EDGE_PASS ')+target);
 }finally{

@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -1451,7 +1451,18 @@ class RuntimeService{
         [actor,e.name,key,op.name,field,old==null?null:String(old),next==null?null:String(next)]);
     }
   }
+  private resourceSlug(value:unknown):string{
+    if(typeof value!=="string")throw new Problem(400,"Invalid alias source");
+    const slug=value.replace(/[^A-Za-z0-9]+/g,"-").replace(/^-+|-+$/g,"").toLowerCase();
+    if(!slug)throw new Problem(400,"Alias source requires at least one ASCII letter or digit");
+    return slug;
+  }
   private async create(e:Entity,op:Operation,body:unknown,actor:string,capabilities:string[],ifMatch?:unknown,tenant?:string,credential?:string):Promise<Record<string,unknown>>{
+    if(e.resourceAlias){
+      const a=e.resourceAlias;
+      if(!isRecord(body)||Object.hasOwn(body,e.publicIdentity)||Object.hasOwn(body,a.field))throw new Problem(400,"Generated identity and alias are server-managed");
+      body={...body,[e.publicIdentity]:randomUUID(),[a.field]:this.resourceSlug(body[a.source])};
+    }
     // Financial detail rows may only be inserted atomically by their header.
     // A separate child POST would alter the amount after payment initialization.
     if(spec.operations.some(x=>x.createDetails?.childEntity===e.name&&
@@ -1913,6 +1924,14 @@ class RuntimeService{
       finally{client.release();}
       return this.row(e,key,subject);
     }
+    if(e.resourceAlias){
+      const a=e.resourceAlias;
+      if(!owner||!subject||field.name!==a.source)throw new Problem(403,"Invalid alias mutation");
+      const slug=this.resourceSlug(input[op.input!]);
+      const changed=await this.sqlPool().query("UPDATE "+e.table+" SET "+field.column+"=$1,"+a.column+"=$2 WHERE "+a.column+"=$3 AND "+owner.column+"=$4 RETURNING "+this.columns(e),[input[op.input!],slug,key,subject]);
+      if(!changed.rowCount)throw new Problem(404,"Not found");
+      return changed.rows[0];
+    }
     // Read the trigger-produced clocks from our own write, even under contention.
     const clocked=e.fields.some(f=>f.serverTimestamp==="update");
     const changed=await this.sqlPool().query("UPDATE "+e.table+" SET "+field.column+
@@ -2363,7 +2382,7 @@ class RuntimeService{
         const owner=e.fields.find(f=>f.ownerManaged);
         if(owner&&!actor)throw new Problem(403,"Owner identity is required");
         const deleted=await this.sqlPool().query("DELETE FROM "+e.table+
-          " WHERE "+e.identityColumn+"=$1"+(owner?" AND "+owner.column+"=$2":"")+" RETURNING "+e.identityColumn,owner?[key,actor]:[key]);
+          " WHERE "+(e.resourceAlias?.column??e.identityColumn)+"=$1"+(owner?" AND "+owner.column+"=$2":"")+" RETURNING "+e.identityColumn,owner?[key,actor]:[key]);
         if(!deleted.rowCount)throw new Problem(404,"Not found");
       }catch(error){
         if((error as {code?:string}).code==="23503")
@@ -2644,7 +2663,7 @@ class RuntimeService{
         if(op.relatedReadSql){
           const query=req.query??{};
           let args:unknown[];
-          if(op.kind==="get")args=[req.params?.[e.publicIdentity]];
+          if(op.kind==="get")args=[req.params?.[e.resourceAlias?.field??e.publicIdentity]];
           else{
             const filters=op.relatedReadFilters??[],allowed=["limit","offset",...filters.map(f=>f.parameter)];
             if(Object.keys(query).some(k=>!allowed.includes(k)))throw new Problem(400,"Unknown query");
@@ -2791,7 +2810,7 @@ class RuntimeService{
       const reviewer=!!entity.review&&session.capabilities.includes(entity.review.decide);
       if(entity.review&&op.kind==="transition"&&(!reviewer||!session.capabilities.includes(entity.review.read)))
         throw new Problem(403,"Decision requires read and review authority");
-      const identity=req.params?.[entity.publicIdentity];
+      const identity=req.params?.[entity.resourceAlias?.field??entity.publicIdentity];
       await this.withTenantSql(session.tenant,async()=>{
       let data:unknown;
       switch(op.kind){

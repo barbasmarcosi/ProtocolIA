@@ -295,7 +295,7 @@ export function generate(ir,spec,out){
       if(kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           ["relate","unrelate"].includes(kind)?(tokens.length!==1||tokens[0]!==ir.entities.find(x=>x.name===e.fields.find(f=>f.name===b.field)?.reference?.target)?.publicIdentity):
-          keyed?(tokens.length!==1||tokens[0]!==e.publicIdentity):accountRelationships.plans.has(op.name)?(tokens.length!==1||tokens[0]!==op.accountProjection.lookup):tokens.length>0&&kind!=="ackNotification")
+          keyed?(tokens.length!==1||tokens[0]!==(e.resourceAlias?.field??e.publicIdentity)):accountRelationships.plans.has(op.name)?(tokens.length!==1||tokens[0]!==op.accountProjection.lookup):tokens.length>0&&kind!=="ackNotification")
         throw Error("Public identity mismatch "+op.name);
       if(kind==="queryPage"){buildQueryPlan(ir,op);assertQueryOpenApi(spec,op);}
       if(kind==="auditPage"&&(b.audit||b.reserve||b.release||b.field||b.input||
@@ -652,6 +652,7 @@ export function generate(ir,spec,out){
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
+    ...(ownerScopes.get(e.name)?.resourceAlias?{resourceAlias:ownerScopes.get(e.name).resourceAlias}:{}),
     ...(ownerScopes.get(e.name)?.review?{review:ownerScopes.get(e.name).review}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     ...(e.versioned?{versioned:true}:{}),

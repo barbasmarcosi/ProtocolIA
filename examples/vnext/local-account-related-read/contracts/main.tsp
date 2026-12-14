@@ -43,14 +43,15 @@ namespace LocalAccountRelatedRead {
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 
  // Owner comes only from the verified account session; the FK is not writable.
- @entity model CatalogEntry {
-  @publicIdentity @unique @minLength(1) @maxLength(40) code:string;
+ @entity @resourceAlias("slug","title") model CatalogEntry {
+  @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
+  @unique @minLength(1) @maxLength(80) slug:string;
   @minLength(1) @maxLength(80) title:string;
   @ownerIdentity("writes") @reference("Member","restrict") @minLength(1) @maxLength(128) authorKey:string;
  }
- model CatalogEntryInput {@minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string;}
+ model CatalogEntryInput {@minLength(1) @maxLength(80) title:string;}
  model TitleInput {@minLength(1) @maxLength(80) title:string;}
- model EntrySummary {title:string;author:Profile;}
+ model EntrySummary {slug:string;title:string;author:Profile;}
  model EntryResponse {entry:EntrySummary;}
  model EntryPage {entries:EntrySummary[];entryCount:int32;}
  @error model GeneralInvalid {@statusCode _:400;message:string;}
@@ -58,12 +59,12 @@ namespace LocalAccountRelatedRead {
  @error model Forbidden {@statusCode _:403;message:string;}
  @route("/api/catalog") @post @behavior("create","CatalogEntry") @capability("catalog.write")
  op createCatalogEntry(@body input:CatalogEntryInput):{@statusCode _:201;@body result:CatalogEntry;}|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
- @route("/api/catalog/{code}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write")
- op deleteCatalogEntry(@path code:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
- @route("/api/catalog/{code}/title") @patch @behavior("patchFields","CatalogEntry","title","title") @capability("catalog.title.write")
- op updateCatalogTitle(@path code:string,@body input:TitleInput):CatalogEntry|Missing|GeneralInvalid|Unauthorized|Forbidden;
- @route("/api/catalog/{code}") @get @behavior("get","CatalogEntry") @readResponse("entry","title") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
- op getCatalogEntry(@path code:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
- @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @readResponse("entries","title","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
+ @route("/api/catalog/{slug}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write")
+ op deleteCatalogEntry(@path slug:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
+ @route("/api/catalog/{slug}/title") @patch @behavior("patchFields","CatalogEntry","title","title") @capability("catalog.title.write")
+ op updateCatalogTitle(@path slug:string,@body input:TitleInput):CatalogEntry|Missing|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
+ @route("/api/catalog/{slug}") @get @behavior("get","CatalogEntry") @readResponse("entry","slug,title") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
+ op getCatalogEntry(@path slug:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
+ @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @readResponse("entries","slug,title","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op listCatalogEntry(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):EntryPage|GeneralInvalid|Unauthorized|Forbidden;
 }

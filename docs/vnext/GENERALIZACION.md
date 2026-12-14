@@ -227,3 +227,7 @@ done
 | Continuación | Primera tarea que todavía puede cambiar la conclusión y su criterio de cierre |
 
 Antes de comenzar una nueva sesión, revisar main, ramas y PR abiertos. Si hubo avances, actualizar primero el tablero y continuar desde el primer requisito sin evidencia suficiente. No reiniciar hitos cerrados por el solo hecho de que cambió el contexto de la conversación.
+
+### S26c — identidad de recurso y alias público
+
+#343 integrado en `60086d6`: Integration 49218414931, Quality 49218414841, Research 49218414807 verdes, los dos runtimes ejecutaron AccountNotes y el diagnóstico local (25/29 jobs Integration omitidos). Nueva rama: `@resourceAlias(field, source)` compone UUID generado por servidor, slug ASCII derivado de un campo string, lookup por alias y modificación atómica de fuente+alias bajo el guard de propietario. Colisión explícita 409; fuente sin carácter ASCII alfanumérico 400. El UUID sigue siendo la PK/FK y se excluye de la lectura pública. Se amplió el diagnóstico con renombre, colisiones, rechazo de ID/slug impuesto y estabilidad de UUID. Pendiente de compilación y ejecución dual-target; todavía no es una ruta RealWorld ni una respuesta de mutación anidada.

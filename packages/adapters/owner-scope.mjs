@@ -58,6 +58,25 @@ function localAccountOwner(ir,entity,field){
     throw Error("Invalid local account owner reference "+entity.name+"."+field.name);
   return account;
 }
+// The alias is not the FK target. It is a unique mutable route selector;
+// only the source field may change it and the UUID is generated on create.
+function resourceAliasPlan(entity,operations,localAccount){
+  const a=entity.resourceAlias;if(a===undefined)return undefined;
+  const key=entity.fields.find(f=>f.name===entity.publicIdentity),alias=entity.fields.find(f=>f.name===a?.field),source=entity.fields.find(f=>f.name===a?.source);
+  const plain=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&!f.choices&&f.initial===undefined&&!f.fixedInitial;
+  const patches=operations.filter(o=>o.behavior.kind==="patchFields");
+  if(!localAccount||!a||Object.keys(a).sort().join(",")!=="field,source"||!ident(a.field)||!ident(a.source)||
+    new Set([entity.publicIdentity,a.field,a.source]).size!==3||!plain(key)||!key.unique||key.minLength!==36||key.maxLength!==36||
+    !plain(alias)||!alias.unique||alias.minLength!==1||!Number.isInteger(alias.maxLength)||alias.maxLength>128||
+    !plain(source)||source.unique||source.minLength!==1||!Number.isInteger(source.maxLength)||source.maxLength>alias.maxLength||
+    patches.length!==1||patches[0].behavior.field!==a.source||patches[0].behavior.input!==a.source||!patches[0].statuses.includes(409)||
+    operations.some(o=>["get","patchFields","delete"].includes(o.behavior.kind)?
+      [...o.path.matchAll(/\{([^}]+)\}/g)].map(m=>m[1]).join(",")!==a.field:
+      o.path.includes("{"))||
+    operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>!o.responseMapping?.fields.includes(a.field)||o.responseMapping.fields.includes(entity.publicIdentity)))
+    throw Error("Invalid stable resource alias "+entity.name);
+  return {field:a.field,column:snake(a.field),source:a.source};
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
   // S25: a relation junction's reference names the related row; it is not an
@@ -87,11 +106,13 @@ export function compileOwnerScopes(ir){
     const review=assignedPlan(ir,entity);
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
+      if(entity.resourceAlias!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
     const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
     const localAccount=localAccountOwner(ir,entity,field);
+    const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
     const guarded=entity.fields.filter(f=>f.readCapability!==undefined),caps=new Set(operations.map(o=>o.capability));
     if(guarded.length>2||new Set(guarded.map(f=>f.readCapability)).size!==guarded.length||
       guarded.some(f=>!ident(f.name)||f.name===entity.publicIdentity||f.ownerManaged||
@@ -154,7 +175,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }
