@@ -186,6 +186,14 @@ try{
     await new Promise(r=>setTimeout(r,25));
     const other=await create('Reserved slug',signed.token,{tagList:['alpha','beta']});
     assert.deepEqual(other.entry.tagList,['alpha','beta']);
+    const stream=(token,status=200,query='')=>call('GET','/api/catalog/stream'+query,status,undefined,token);
+    await stream(undefined,401);await call('GET','/api/catalog/stream',401,undefined,basic,'Basic');
+    assert.deepEqual(await stream(manager.token),{entries:[],entryCount:0});
+    const followed=await stream(signed.token);assert.deepEqual(followed.entries.map(x=>x.slug),['a-public-entry']);assert.equal(followed.entryCount,1);
+    assert.equal((await stream(signed.token)).entries[0].author.following,true);
+    assert.deepEqual(await stream(signed.token,200,'?limit=1&offset=1'),{entries:[],entryCount:1});
+    await stream(signed.token,400,'?author=ana-new');
+    await create('Stream',manager.token,{},400);
     assert.deepEqual(await call('GET','/api/catalog-tags',200),{labels:['alpha','beta','zeta']});
     await removeNote('reserved-slug',retained.id,signed.token,404);
     assert.deepEqual(await notes('reserved-slug'),{notes:[]});

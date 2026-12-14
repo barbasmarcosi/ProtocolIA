@@ -2790,9 +2790,13 @@ class RuntimeService{
         const result=await this.sqlPool().query(op.relatedReadSql,[]);
         res.setHeader("Cache-Control","no-store");res.status(200).json(JSON.parse(result.rows[0].result));return;
       }
-      if(op.capability==="public"){
-        if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
+      if(op.capability==="public"||op.kind==="resourceFeed"){
+        if(!["get","listPage","resourceFeed"].includes(op.kind))throw new Problem(403,"Invalid public operation");
         const publicSession=req.headers.authorization!==undefined?await this.login(req):null;
+        if(op.kind==="resourceFeed"){
+          if(!publicSession?.localAccount)throw new Problem(401,"Account token required");
+          if(!publicSession.capabilities.includes(op.capability)||op.capability==="public"||op.principalIssuer!=="local-account"||!op.relatedReadSql)throw new Problem(403,"Invalid contextual feed");
+        }
         const e=this.entities.get(op.entity);
         if(!e||e.fields.some(f=>(f.ownerManaged&&f.ownerScope!=="writes")||f.readCapability||(f.reference&&!op.relatedReadSql))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
           throw new Problem(403,"Invalid public entity");

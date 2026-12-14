@@ -5,7 +5,7 @@ using ProtocolIA.Domain;
 // Independent diagnostic, not an addition to the pinned RealWorld protocol.
 @service(#{title:"Local account nested public projection — diagnostic"})
 namespace LocalAccountRelatedRead {
- @entity @account("email","users.self,catalog.write,catalog.title.write,catalog.favorite,catalog.note.write","Token","generated")
+ @entity @account("email","users.self,catalog.write,catalog.title.write,catalog.favorite,catalog.note.write,catalog.feed","Token","generated")
  model Member {
   @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
   @unique @minLength(1) @maxLength(40) username:string;
@@ -85,6 +85,8 @@ namespace LocalAccountRelatedRead {
  op unfavorite(@path slug:string):EntryResponse|Missing|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @get @behavior("get","CatalogEntry") @readResponse("entry","slug,title,description,createdAt,updatedAt") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op getCatalogEntry(@path slug:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
+ @route("/api/catalog/stream") @get @behavior("resourceFeed","CatalogEntry","listCatalogEntry") @capability("catalog.feed")
+ op stream(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):EntryPage|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @queryOrder("createdAt","desc") @readResponse("entries","slug,title,description,createdAt,updatedAt","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op listCatalogEntry(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0,
   @query @queryFilter("tagList","eq") @minLength(1) @maxLength(40) tag?:string,
