@@ -551,6 +551,14 @@ public class DomainRuntime {
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
     }
+    if(authorized.kind().equals("resourceTagList")){
+      String sql=Manifest.RELATED_READ_SQL.get(authorized.name());
+      if(!authorized.capability().equals("public")||sql==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(!query.isEmpty()||body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      var rows=jdbc.queryForList(sql,new MapSqlParameterSource());
+      var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+    }
     if(Manifest.RESOURCE_CHILDREN.containsKey(authorized.name()))return resourceChildrenOperation(authorized,publicKey,adjustmentKey,body,query,user,request);
     if(authorized.capability().equals("public")){
       String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());

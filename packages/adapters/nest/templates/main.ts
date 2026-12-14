@@ -2784,6 +2784,12 @@ class RuntimeService{
         if(!record)throw new Problem(404,"Not found");
         res.setHeader("Cache-Control","no-store");res.setHeader("Vary","Authorization");res.status(200).json({[p.envelope]:record});return;
       }
+      if(op.kind==="resourceTagList"){
+        if(op.capability!=="public"||!op.relatedReadSql)throw new Problem(403,"Invalid active tag catalog");
+        if(Object.keys(req.query??{}).length||isRecord(req.body)&&Object.keys(req.body).length)throw new Problem(400,"Unexpected input");
+        const result=await this.sqlPool().query(op.relatedReadSql,[]);
+        res.setHeader("Cache-Control","no-store");res.status(200).json(JSON.parse(result.rows[0].result));return;
+      }
       if(op.capability==="public"){
         if(!["get","listPage"].includes(op.kind))throw new Problem(403,"Invalid public operation");
         const publicSession=req.headers.authorization!==undefined?await this.login(req):null;

@@ -2,7 +2,7 @@
 
 Base engine: 5359082a7f58672bea704ec41e2ebae74732bc04. Pinned external source: [OpenAPI 4248dbe](https://github.com/realworld-apps/realworld/blob/4248dbe042138a357578c15a655a38c12abba353/specs/api/openapi.yml). Original 19-route holdout and external Hurl/Playwright remain unchanged.
 
-This is a separate source candidate, composing the integrated account edge and the independent resource diagnostic from PR #349. It declares 17 of the 19 API routes (7 account/profile, 5 article CRUD/list, 3 comment, 2 favorite); /health is infrastructure only. The list summary omits body as in the pinned OpenAPI; single/mutation article responses include body. The default page size is 20. No feed or tags endpoint is declared until the generic plans can generate them; these are still mandatory in the original holdout.
+This is a separate source candidate, composing the integrated account edge and the independent resource diagnostic from PR #349. It declares 18 of the 19 API routes (7 account/profile, 5 article CRUD/list, 3 comment, 2 favorite, 1 active tag catalog); /health is infrastructure only. The list summary omits body as in the pinned OpenAPI; single/mutation article responses include body. The default page size is 20. The active tag catalog derives distinct labels from live links; no feed endpoint is declared until the generic planner supports it. All 19 remain mandatory in the original holdout.
 
 ## Known deviations (not accepted)
 
@@ -13,4 +13,4 @@ This is a separate source candidate, composing the integrated account edge and t
 
 ## Next execution
 
-Compile this contract and generate both targets with the existing app:build command, keeping the original source and test assertions immutable. Inspect the first actual error and fix only a generic missing capability. Next implement contextual authenticated feed, active tag vocabulary, transactional tag editing and exact error transport; then run the original Hurl/Playwright acceptance with unchanged assertions. Track the external denominator as 19, not 17. No credit run or new workflow.
+Compile this contract and generate both targets with the existing app:build command, keeping the original source and test assertions immutable. Inspect the first actual error and fix only a generic missing capability. Next implement contextual authenticated feed, transactional tag editing and exact error transport; then run the original Hurl/Playwright acceptance with unchanged assertions. Track the external denominator as 19, not 18. No credit run or new workflow.

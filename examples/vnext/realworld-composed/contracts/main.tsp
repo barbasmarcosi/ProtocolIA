@@ -60,6 +60,9 @@ namespace RealWorldComposed {
  model Comment {id:int32;body:string;createdAt:utcDateTime;updatedAt:utcDateTime;author:Profile;}
  model CommentResponse {comment:Comment;}
  model CommentsResponse {comments:Comment[];}
+ model TagsResponse {tags:string[];}
+ @route("/api/tags") @get @behavior("resourceTagList","ArticleRecord","tags") @capability("public")
+ op tags():TagsResponse|Invalid;
  model ArticleSummary {slug:string;title:string;description:string;createdAt:utcDateTime;updatedAt:utcDateTime;@maxItems(10) tagList:string[];favorited:boolean;favoritesCount:int32;author:Profile;}
  model Article {slug:string;title:string;description:string;body:string;createdAt:utcDateTime;updatedAt:utcDateTime;@maxItems(10) tagList:string[];favorited:boolean;favoritesCount:int32;author:Profile;}
  model ArticleResponse {article:Article;}

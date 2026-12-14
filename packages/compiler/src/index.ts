@@ -29,7 +29,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -551,7 +551,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
     const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile","resourceChildList"].includes(kind) && !signUp) {
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile","resourceChildList","resourceTagList"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -846,6 +846,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // S26: sign in with the account's login field and password, and read the
     // signed-in account. Both answer with the account row (and a new token).
+    if(kind==="resourceTagList"){
+      const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const field=behavior.field;
+      if(diagnostics.length||!entity.resourceTags||typeof field!=="string"||! /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)||behavior.input!==undefined||cap.name!=="public"||http.verb!=="get"||http.parameters.body!==undefined||op.parameters.properties.size!==0||!statuses.includes(200)||!(statuses.includes(400)||statuses.includes(422))){
+        reject("invalid-resource-tag-list",op.name+" requires a bodyless public GET of an explicitly named active tag envelope",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind,field},capability:cap.name,statuses});continue;
+    }
     if(kind==="resourceChildCreate"||kind==="resourceChildList"||kind==="resourceChildDelete"){
       const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const cfg=entity.resourceChildren,alias=entity.resourceAlias?.field,creating=kind==="resourceChildCreate",listing=kind==="resourceChildList",deleting=kind==="resourceChildDelete";
@@ -2967,7 +2975,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   // S1a: isolated ownership must cover every exposed operation, not just GET.
   for(const entity of entities.filter(e=>e.fields.some(f=>f.ownerManaged))){
     const owner=entity.fields.find(f=>f.ownerManaged)!;
-    const entityOps=operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
+    const entityOps=operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind));
     const scopedRead=entity.fields.filter(f=>f.readCapability);
     if(scopedRead.some(f=>entityOps.some(o=>o.capability===f.readCapability)||
       entityOps.some(o=>o.behavior.field===f.name)))
@@ -3376,7 +3384,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
     reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH or PUT",sourceOperations.get(o.name)??models[0]);
-  if(entities.some(e=>e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.fields.some(f=>f.ownerManaged&&f.reference))||operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind))){
+  if(entities.some(e=>e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.fields.some(f=>f.ownerManaged&&f.reference))||operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}
   }

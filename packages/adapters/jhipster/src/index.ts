@@ -89,6 +89,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       resourceUnrelate: "Stable resource membership requires the checked ProtocolIA local-account runtime",
       resourceChildCreate: "Authored dependent resource requires checked ProtocolIA child runtime",
       resourceChildList: "Authored dependent resource requires checked ProtocolIA child runtime",
+      resourceTagList: "Active tag vocabulary requires checked ProtocolIA tag runtime",
       resourceChildDelete: "Authored dependent resource requires checked ProtocolIA child runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
