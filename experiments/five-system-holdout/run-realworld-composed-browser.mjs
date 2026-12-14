@@ -1,13 +1,15 @@
-// Unmodified upstream browser tests, same generated app, fresh database.
-// Fullstack is an upstream-supported mode; SPA-only tests remain explicitly skipped.
+// Two independent campaigns: unmodified fullstack and origin-adapted local SPA.
+// Neither modifies the pinned upstream source or counts skipped tests as passed.
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
-import {readFileSync,writeFileSync,readdirSync,mkdirSync,mkdtempSync,rmSync,existsSync} from "node:fs";
+import {readFileSync,writeFileSync,readdirSync,mkdirSync,mkdtempSync,rmSync,existsSync,cpSync} from "node:fs";
 import {createHash,randomBytes} from "node:crypto";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
-const [srcArg,appArg,reportArg,target]=process.argv.slice(2);
+const [srcArg,appArg,reportArg,target,mode="fullstack"]=process.argv.slice(2);
+assert.ok(["fullstack","local-spa"].includes(mode),"Unknown acceptance mode");
+const localSpa=mode==="local-spa";
 assert.ok(srcArg&&appArg&&reportArg&&["nestjs","modular-spring"].includes(target));
 const src=resolve(srcArg),app=resolve(appArg),reports=resolve(reportArg);
 mkdirSync(reports,{recursive:true});
@@ -32,21 +34,54 @@ const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString("hex"),PROTOCOLIA_ACC
 const envFile=join(scratch,"env");writeFileSync(envFile,Object.entries(env).map(([k,v])=>k+"="+v).join("\n"),{mode:0o600});
 const docker=(...args)=>run("docker",["compose","--project-name",project,"--env-file",envFile,...args],{cwd:app,env:{...process.env,...env},timeout:600000});
 const config=join(src,"specs","protocolia-playwright.config.ts");
+const copy=join(src,"specs","protocolia-local-spa-"+randomBytes(8).toString("hex"));
+assert.equal(existsSync(copy),false);
 assert.equal(existsSync(config),false);
 const output=join(scratch,"playwright.json");
-const report={campaign:"S26d-realworld-composed-original-browser",target,engine:git(process.cwd(),"rev-parse","HEAD"),revision,sourceFiles,irSha256:hash(irPath),buildSha256:hash(buildPath),playwrightVersion:version.stdout.trim(),mode:"fullstack",retries:0,originalFiles:files.length,browser:"NOT_RUN",fullSystem:"NOT_APPROVED"};
-const save=()=>writeFileSync(join(reports,"original-browser-summary.json"),JSON.stringify(report,null,2)+"\n");
+const report={campaign:localSpa?"S26d-realworld-local-spa-adapted":"S26d-realworld-composed-original-browser",target,engine:git(process.cwd(),"rev-parse","HEAD"),revision,sourceFiles,irSha256:hash(irPath),buildSha256:hash(buildPath),playwrightVersion:version.stdout.trim(),mode,adaptations:[],retries:0,originalFiles:files.length,browser:"NOT_RUN",fullSystem:"NOT_APPROVED"};
+const prefix=localSpa?"local-spa":"original";
+const save=()=>writeFileSync(join(reports,prefix+"-browser-summary.json"),JSON.stringify(report,null,2)+"\n");
 let started=false,infra=false;save();
 try{
  started=true;
  const up=docker("up","--detach","--build");if(up.status!==0||up.error)throw Error("Compose startup failed");
  let ready=false;for(let i=0;i<120;i++){try{const r=await fetch(base+"/health",{signal:AbortSignal.timeout(2000)});await r.text();if(r.ok){ready=true;break;}}catch{}await new Promise(r=>setTimeout(r,1000));}
  if(!ready)throw Error("Generated health endpoint unavailable");
- // Upstream base config, only address, reporter, retries, and artifact destination adapted.
- writeFileSync(config,`import {defineConfig} from "@playwright/test";\nimport {baseConfig} from "./e2e/playwright.base";\nexport default defineConfig({...baseConfig,use:{...baseConfig.use,baseURL:${JSON.stringify(base)}},retries:0,reporter:[["json",{outputFile:${JSON.stringify(output)}}],["list"]],outputDir:${JSON.stringify(join(scratch,"test-results"))}});\n`);
- const result=run(process.execPath,[cli,"test","--config",config],{cwd:join(src,"specs"),env:{...process.env,CI:"true",TEST_MODE:"fullstack",API_BASE:base+"/api"},timeout:1200000});
+ // A copied suite receives ONLY the known demo API origin substitution.
+ // Keep original source hashes and record both copies' hashes and exact replacement counts.
+ let configImport="./e2e/playwright.base",testDir;
+ if(localSpa){
+  cpSync(join(src,"specs","e2e"),copy,{recursive:true});
+  const expected=new Map([["error-handling.spec.ts",1],["user-fetch-errors.spec.ts",1],["health.spec.ts",1],["helpers/config.ts",1]]);
+  for(const {path,sha256} of sourceFiles){
+   const relative=path.slice("specs/e2e/".length),dest=join(copy,relative);
+   const before=readFileSync(dest,"utf8"),from="https://api.realworld.show/api",count=before.split(from).length-1;
+   if(count!==0||expected.has(relative)){
+    assert.equal(count,expected.get(relative),"Unexpected origin binding in "+relative);
+    writeFileSync(dest,before.replaceAll(from,base+"/api"));
+    report.adaptations.push({path,kind:"api-origin-only",count,before:sha256,after:hash(dest)});
+   }else assert.equal(hash(dest),sha256);
+  }
+  assert.equal(report.adaptations.length,expected.size);
+  configImport="./"+copy.split("/").at(-1)+"/playwright.base";
+  testDir=copy;
+  // Upstream SPA tests assume an existing demo author and article. Provision
+  // a deterministic synthetic identity through the real local API, not SQL.
+  const post=async(path,body,token)=>{
+   const response=await fetch(base+"/api"+path,{method:"POST",headers:{"Content-Type":"application/json",...(token?{Authorization:"Token "+token}:{})},body:JSON.stringify(body),signal:AbortSignal.timeout(10000)});
+   assert.equal(response.status,201,"Local fixture POST "+path);
+   return response.json();
+  };
+  const account=await post("/users",{user:{username:"johndoe",email:"johndoe@example.test",password:randomBytes(18).toString("hex")}});
+  assert.ok(typeof account.user?.token==="string"&&account.user.token.length>0);
+  await post("/articles",{article:{title:"Local demo article",description:"Local fixture",body:"Local fixture content",tagList:["demo"]}},account.user.token);
+  report.fixture={kind:"local API",username:"johndoe",articles:1};
+ }
+ // Use the upstream base config; only target, suite directory, reporting and retries are adapted.
+ writeFileSync(config,`import {defineConfig} from "@playwright/test";\nimport {baseConfig} from ${JSON.stringify(configImport)};\nexport default defineConfig({...baseConfig,${testDir?"testDir:"+JSON.stringify(testDir)+",":""}use:{...baseConfig.use,baseURL:${JSON.stringify(base)}},retries:0,reporter:[["json",{outputFile:${JSON.stringify(output)}}],["list"]],outputDir:${JSON.stringify(join(scratch,"test-results"))}});\n`);
+ const result=run(process.execPath,[cli,"test","--config",config],{cwd:join(src,"specs"),env:{...process.env,CI:"true",TEST_MODE:localSpa?"spa":"fullstack",API_BASE:base+"/api"},timeout:1200000});
  const log=(result.stdout??"")+"\n"+(result.stderr??"")+(result.error?"\n"+String(result.error):"");
- writeFileSync(join(reports,"original-playwright.log"),log);
+ writeFileSync(join(reports,prefix+"-playwright.log"),log);
  report.suiteExit=result.status;
  if(result.error||result.signal!==null||result.status===null||!existsSync(output))throw Error("Incomplete Playwright execution");
  const raw=JSON.parse(readFileSync(output,"utf8"));
@@ -56,18 +91,19 @@ try{
  report.stats=raw.stats;report.files=observed;
  const stats=raw.stats;
  assert.ok(stats&&Number.isInteger(stats.expected)&&Number.isInteger(stats.unexpected)&&Number.isInteger(stats.skipped)&&Number.isInteger(stats.flaky)&&stats.expected+stats.unexpected+stats.flaky>0);
- report.browser=stats.unexpected||stats.flaky||result.status!==0?"FAIL":stats.skipped?"PASS_FULLSTACK_WITH_SKIPS":"PASS_FULLSTACK";
+ report.browser=stats.unexpected||stats.flaky||result.status!==0?"FAIL":localSpa?(stats.skipped?"PASS_LOCAL_SPA_WITH_SKIPS":"PASS_LOCAL_SPA_ADAPTED"):(stats.skipped?"PASS_FULLSTACK_WITH_SKIPS":"PASS_FULLSTACK");
  if(raw.errors?.length){report.browser="INFRA_ERROR";infra=true;}
  // Preserve original machine report and stdout, not traces with transient credentials.
- writeFileSync(join(reports,"original-playwright.json"),JSON.stringify(raw,null,2)+"\n");
- if(report.browser!=="PASS_FULLSTACK")console.log("::warning::Original browser baseline: "+report.browser+"; skipped cases are not counted as passed.");
+ writeFileSync(join(reports,prefix+"-playwright.json"),JSON.stringify(raw,null,2)+"\n");
+ if(!["PASS_FULLSTACK","PASS_LOCAL_SPA_ADAPTED"].includes(report.browser))console.log("::warning::Browser campaign: "+report.browser+"; skipped cases are not counted as passed.");
 }catch(e){infra=true;report.browser="INFRA_ERROR";report.error=String(e.message).slice(0,300);}
 finally{
  rmSync(config,{force:true});
+ rmSync(copy,{recursive:true,force:true});
  if(started){const down=docker("down","--volumes","--remove-orphans");if(down.status!==0){infra=true;report.browser="INFRA_ERROR";report.cleanup="INFRA_ERROR";}else report.cleanup="PASS";}
  rmSync(scratch,{recursive:true,force:true});save();
 }
 for(const x of sourceFiles)assert.equal(hash(join(src,x.path)),x.sha256);
 assert.equal(git(src,"status","--porcelain","--untracked-files=no"),"");
 assert.equal(hash(irPath),report.irSha256);assert.equal(hash(buildPath),report.buildSha256);
-console.log("REALWORLD_COMPOSED_ORIGINAL_BROWSER "+JSON.stringify(report));assert.equal(infra,false,"Browser evidence incomplete");assert.ok(["PASS_FULLSTACK","PASS_FULLSTACK_WITH_SKIPS"].includes(report.browser),"Original browser acceptance failed; see preserved report");
+console.log((localSpa?"REALWORLD_COMPOSED_LOCAL_SPA ":"REALWORLD_COMPOSED_ORIGINAL_BROWSER ")+JSON.stringify(report));assert.equal(infra,false,"Browser evidence incomplete");assert.ok((localSpa?["PASS_LOCAL_SPA_ADAPTED","PASS_LOCAL_SPA_WITH_SKIPS"]:["PASS_FULLSTACK","PASS_FULLSTACK_WITH_SKIPS"]).includes(report.browser),"Browser acceptance failed; see preserved report");

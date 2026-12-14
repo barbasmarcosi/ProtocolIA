@@ -702,6 +702,7 @@ export function generate(ir,spec,out){
   for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"])
     copy("web/"+f,join(uiRoot,publication&&f==="src/main.jsx"?"src/PublicationMain.jsx":f));
   if(publication){
+    write("web/src/publication-plan.json",JSON.stringify(publication,null,2)+"\n");
     for(const f of ["PublicationApp.jsx","Publication.css"])copy("web/src/"+f,join(uiRoot,"src",f));
     copy("dist/static/assets/default-avatar.svg",join(uiRoot,"src","default-avatar.svg"));
   }

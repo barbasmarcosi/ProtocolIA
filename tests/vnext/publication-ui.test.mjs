@@ -33,6 +33,7 @@ test("public publication plan is opt-in, binds reviewed fields and rejects unsaf
    const root=join(dir,target);generate(structuredClone(ir),structuredClone(api),root);
    const emitted=JSON.parse(readFileSync(join(root,manifest),"utf8"));
    assert.deepEqual(emitted.publication,p);
+   assert.deepEqual(JSON.parse(readFileSync(join(root,"web/src/publication-plan.json"),"utf8")),p);
    assert.match(readFileSync(join(root,"web/src/main.jsx"),"utf8"),/PublicationApp/);
    assert.ok(readFileSync(join(root,"web/src/PublicationApp.jsx"),"utf8").includes("p.operations"));
   }
