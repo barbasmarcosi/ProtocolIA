@@ -1,0 +1,63 @@
+/** A fail-closed managed identity candidate. It deliberately does not reuse
+ * the legacy self-registration / uniform-capability account runtime.
+ */
+import {authenticationSessionSql} from "./authentication-session-sql.mjs";
+const fail=m=>{throw Error("Unsupported managed identity: "+m);};
+const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
+const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);
+const grant=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(x)&&x!=="public"&&!/\.(tenant|checked)$/.test(x);
+const roleName=x=>typeof x==="string"&&/^[a-z][a-z0-9_-]{0,39}$/.test(x);
+const unique=x=>new Set(x).size===x.length;
+const q=x=>{if(!id(x))fail("identifier");return '"'+x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
+const lit=x=>"'"+x.replaceAll("'","''")+"'";
+const clean=f=>f&&!f.nullable&&f.required&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.initial&&!f.fixedInitial&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
+export function bindManagedIdentity(ir){
+ const managed=ir.entities.filter(e=>e.managedIdentity!==undefined);
+ if(!managed.length)return null;
+ if(managed.length!==1||ir.entities.filter(e=>e.account).length!==1)fail("one managed local account");
+ const e=managed[0],a=e.account,s=e.managedIdentity;
+ if(!a||a.identityMode!=="generated"||a.scheme!=="Bearer"||!Array.isArray(a.capabilities)||!a.capabilities.length||!unique(a.capabilities)||!a.capabilities.every(grant)||
+    !shape(s,"administration,enabledField,roleField,roles,session")||!id(e.name)||!id(e.publicIdentity)||!id(a.login)||!id(s.roleField)||!id(s.enabledField)||
+    !unique([e.publicIdentity,a.login,s.roleField,s.enabledField])||!grant(s.administration)||!a.capabilities.includes(s.administration))fail("descriptor");
+ if(e.fields.length!==4||e.deferred||e.versioned||e.referenceTogether||e.uniqueTogether||e.uniqueWhen||e.nonOverlapping||e.maxCardinality||
+    e.fields.some(f=>!clean(f)||!id(f.name))||!unique(e.fields.map(f=>q(f.name))))fail("identity fields");
+ const f=n=>e.fields.find(f=>f.name===n),pk=f(e.publicIdentity),login=f(a.login),role=f(s.roleField),enabled=f(s.enabledField);
+ if(!pk||pk.type!=="string"||!pk.unique||pk.minLength!==36||pk.maxLength!==36||pk.pattern||pk.choices||
+    !login||login.type!=="string"||!login.unique||!Number.isInteger(login.minLength)||!Number.isInteger(login.maxLength)||login.minLength<1||login.maxLength>120||login.maxLength<login.minLength||login.choices||
+    !role||role.type!=="string"||role.unique||role.pattern||!Array.isArray(role.choices)||!role.choices.length||!role.choices.every(x=>roleName(x.value))||!unique(role.choices.map(x=>x.value))||
+    !enabled||enabled.type!=="int32"||enabled.min!==0||enabled.max!==1||enabled.unique||enabled.pattern||enabled.choices)fail("closed identity field types");
+ if(!Array.isArray(s.roles)||!s.roles.length||s.roles.length>20||s.roles.some(r=>!shape(r,"capabilities,role")||!roleName(r.role)||!Array.isArray(r.capabilities)||!r.capabilities.length||!unique(r.capabilities)||!r.capabilities.every(x=>grant(x)&&a.capabilities.includes(x)))||
+    !unique(s.roles.map(r=>r.role))||s.roles.map(r=>r.role).sort().join(",")!==role.choices.map(r=>r.value).sort().join(",")||
+    s.roles.filter(r=>r.capabilities.includes(s.administration)).length!==1||
+    [...new Set(s.roles.flatMap(r=>r.capabilities))].sort().join(",")!==[...a.capabilities].sort().join(","))fail("role coverage and separate administrator authority");
+ const ops=ir.operations.filter(o=>o.entity===e.name),signIn=ops.filter(o=>o.behavior?.kind==="login");
+ // Only authentication and health at this stage. No anonymous signup,
+ // generic identity directory, token-issuing currentAccount or patch path.
+ if(signIn.length!==1||ops.some(o=>!["login","health"].includes(o.behavior?.kind)))fail("identity operation bypass");
+ const op=signIn[0];
+ if(op.method!=="POST"||op.capability!=="public"||typeof op.path!=="string"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||!id(op.password)||!id(op.issueToken)||
+    op.password===a.login||[e.publicIdentity,a.login,s.roleField,s.enabledField].includes(op.issueToken)||op.responseMapping||op.requestEnvelope||op.responseEnvelope||
+    !Array.isArray(op.statuses)||[...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401"||!shape(op.behavior,"kind"))fail("closed login operation");
+ // No other issuer or mutation profile can coexist before contextual
+ // policy binding is implemented. Fail closed rather than granting union.
+ if(ir.operations.some(o=>o.entity!==e.name&&o.capability!=="public"&&!a.capabilities.includes(o.capability)))fail("undeclared application grant");
+ const session=authenticationSessionSql(s.session);
+ const roles=s.roles.map(r=>({role:r.role,capabilities:[...r.capabilities].sort()})).sort((a,b)=>a.role.localeCompare(b.role));
+ return {profile:"managed-identity-candidate/v1",entity:e.name,identity:e.publicIdentity,login:a.login,roleField:s.roleField,enabledField:s.enabledField,
+  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,
+  readiness:"candidate-only",pending:["administrative-provisioning","runtime-credential-verification","trusted-origin","session-dispatch","source-audit","native-acceptance"]};
+}
+export function assertManagedIdentityLoginSchema(ir,api){
+ const plan=bindManagedIdentity(ir);if(!plan)return null;
+ const op=ir.operations.find(o=>o.name===plan.loginOperation),entity=ir.entities.find(e=>e.name===plan.entity),ep=api.paths?.[op.path]?.post;
+ const resolve=v=>{if(!v?.$ref)return v;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(v.$ref);if(!m||!shape(v,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
+ const object=(v,keys)=>{const x=resolve(v);if(x?.type!=="object"||Object.keys(x.properties??{}).sort().join(",")!==[...keys].sort().join(",")||!Array.isArray(x.required)||[...x.required].sort().join(",")!==[...keys].sort().join(",")||x.additionalProperties!==undefined&&x.additionalProperties!==false)fail("closed wire object");return x.properties;};
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401")fail("login HTTP schema");
+ const input=object(ep.requestBody.content?.["application/json"]?.schema,[plan.login,op.password]);
+ const output=object(ep.responses["200"]?.content?.["application/json"]?.schema,[plan.tokenField]);
+ const lf=entity.fields.find(f=>f.name===plan.login),ls=resolve(input[plan.login]),ps=resolve(input[op.password]),ts=resolve(output[plan.tokenField]);
+ if(ls?.type!=="string"||ls.minLength!==lf.minLength||ls.maxLength!==lf.maxLength||ls.pattern!==lf.pattern||
+    ps?.type!=="string"||!Number.isInteger(ps.minLength)||!Number.isInteger(ps.maxLength)||ps.minLength<6||ps.maxLength>256||ps.maxLength<ps.minLength||
+    ts?.type!=="string"||ts.minLength!==43||ts.maxLength!==43)fail("login field bounds");
+ return {...plan,passwordBounds:{min:ps.minLength,max:ps.maxLength}};
+}
