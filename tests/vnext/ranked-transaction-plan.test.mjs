@@ -6,7 +6,7 @@ const ref=(name,target)=>text(name,{reference:{target,onDelete:"restrict"}});
 const int=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
 const decimal=(name,min="0.00",max="999999.99")=>({name,type:"decimal",required:true,nullable:false,decimal:{precision:8,scale:2,min,max}});
 const entity=(name,fields,uniqueTogether)=>({name,publicIdentity:"code",fields:[text("code"),...fields],...(uniqueTogether?{uniqueTogether}:{})});
-function fixture(){
+export function fixture(){
  const entities=[entity("Warehouse",[decimal("ytd")]),entity("District",[ref("warehouse","Warehouse"),int("number",1,10),decimal("ytd")],["warehouse","number"]),
  entity("Customer",[ref("district","District"),int("number",1,3000),text("first"),text("last"),decimal("balance","-999999.99"),decimal("paid"),int("count",0,2147483647)],["district","number"])];
  const ir={entities,operations:entities.map(e=>({entity:e.name,method:"GET",behavior:{kind:"get"},capability:e.name.toLowerCase()+".read"}))};
