@@ -14,6 +14,12 @@ const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["cons
 const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===keys;
 const snake=x=>x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const q=x=>{if(!id(x))fail("identifier");return '"'+snake(x)+'"';};
+// Conditions on patterned fields admit only finite literal alternatives.
+// Do not execute arbitrary regexes from a supplied IR.
+const literalPatternContains=(pattern,value)=>{
+ const match=typeof pattern==="string"&&/^\^\(([A-Za-z0-9_-]{1,32}(?:\|[A-Za-z0-9_-]{1,32}){1,15})\)\$/.exec(pattern);
+ return !!match&&match[1].split("|").includes(value);
+};
 const plain=f=>f&&f.required===true&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.assignedReviewer&&
  !f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const identity=e=>{const f=e?.fields.find(x=>x.name===e.publicIdentity);if(!plain(f)||f.type!=="string"||!f.unique||f.reference||!id(f.name))fail("identity");return f;};
@@ -137,6 +143,7 @@ export function rankedTransactionPlan(ir,spec){
     !plain(cond)||cond.type!=="string"||cond.reference||cond.name===f.name||
     e.when.equals.length<(cond.minLength??0)||e.when.equals.length>(cond.maxLength??255)||
     cond.choices&&!cond.choices.some(x=>x.value===e.when.equals)||
+    cond.pattern!==undefined&&!literalPatternContains(cond.pattern,e.when.equals)||
     destinations.has(snake(role.entity.name)+"."+snake(cond.name)))fail("conditional text field");
   textDestinations.add(dest);
  }

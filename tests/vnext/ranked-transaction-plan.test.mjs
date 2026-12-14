@@ -51,10 +51,13 @@ test("independent paying and customer roles, exact effects, physical lock dedupl
 
 test("conditional bounded text effects use locked immutable operands and exact amounts",()=>{
  const {ir,spec}=fixture(),customer=ir.entities.find(e=>e.name==="Customer");
- customer.fields.push(text("credit",{minLength:2,maxLength:2,choices:[{value:"GC",label:"GC"},{value:"BC",label:"BC"}]}),text("data",{maxLength:500}));
+ customer.fields.push(text("credit",{minLength:2,maxLength:2,pattern:"^(GC|BC)$"}),text("data",{maxLength:500}));
  const effect={role:"customer",field:"data",maxLength:500,when:{field:"credit",equals:"BC"},parts:[{role:"customer",field:"number"},{role:"customerDistrict",field:"number"},{role:"customerWarehouse",field:"code"},{role:"payingDistrict",field:"number"},{role:"payingWarehouse",field:"code"},{parameter:"amount"}]};
  spec.textEffects=[effect];
  const p=rankedTransactionPlan(ir,spec),u=p.textUpdates[0];
+ const credit=customer.fields.find(f=>f.name==="credit");
+ credit.pattern="^[A-Z]{2}$";assert.throws(()=>rankedTransactionPlan(ir,spec),/Unsupported/);
+ credit.pattern="^(GC|BC)$";
  assert.match(u.nest,/CASE WHEN "credit" = 'BC' THEN left\(/);
  assert.match(u.nest,/CAST\(\$7 AS numeric\(6,2\)\)::text/);
  assert.match(u.nest,/,500\) ELSE "data" END/);
