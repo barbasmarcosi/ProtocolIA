@@ -1,4 +1,5 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
+import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
@@ -86,6 +87,7 @@ function inputBounds(spec, op) {
 }
 export function generate(ir, openapi, outDir) {
   const accountRelationships=accountRelationshipPlans(ir,openapi);
+  const publication=publicationUiManifest(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
   if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
     throw Error("Modular A4 supports 1–8 entities");
@@ -437,6 +439,7 @@ export function generate(ir, openapi, outDir) {
     "import java.util.List;",
     "public final class Manifest {",
     "  private Manifest() {}",
+    "  public static final List<String> UI_PAGE_PATHS=List.of("+publicationPagePaths(publication).map(j).join(",")+");",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
     "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique) {}",
@@ -757,12 +760,18 @@ export function generate(ir, openapi, outDir) {
   const uiTasks=uiTaskManifest(ir);
   const accountUI=accountUiManifest(ir);
   write("src/main/resources/static/protocolia-ui.json",JSON.stringify({
-    ...resources[0], resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
+    ...resources[0], resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(publication?{publication}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
   },null,2)+"\n");
   for(const file of [
     "package.json","index.html","vite.config.mjs",
     "src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"
   ]) copy("web/"+file,"web/"+file);
+  if(publication){
+    for(const f of ["PublicationApp.jsx","Publication.css"])copy("web/src/"+f,"web/src/"+f);
+    copy("web/src/main.jsx","web/src/PublicationMain.jsx");
+    copy("src/main/resources/static/assets/default-avatar.svg","web/src/default-avatar.svg");
+    write(base+"PublicationPages.java",["package dev.protocolia.modular;","import org.springframework.stereotype.Controller;","import org.springframework.web.bind.annotation.GetMapping;","@Controller public class PublicationPages {"," @GetMapping({"+publicationPagePaths(publication).map(j).join(",")+"}) public String page(){return \"forward:/index.html\";}","}"].join("\n")+"\n");
+  }
   for(const file of ["Dockerfile","compose.yaml",".env.example",".dockerignore"])
     copy(file,file);
   const sql=[];

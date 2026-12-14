@@ -150,6 +150,7 @@ export interface IrOperation {
   capability: string;
   /** Main task menu entry of the generated UI; presentation only. */
   uiTask?: {label:string;order:number;mode?:"startupWhenEmpty"|"saveFile"};
+  uiPublication?: {brand:string;routes:string[];fields:string[];profileFields:string[];tokenStorage:string;debug:string};
   /** Strong If-Match revision required (versioned documents only). */
   precondition?: "ifMatch";
   request?: string;

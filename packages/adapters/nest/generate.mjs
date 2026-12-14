@@ -1,4 +1,5 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
+import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
@@ -76,6 +77,7 @@ function numberSchema(spec,op,query){
 }
 export function generate(ir,spec,out){
   const accountRelationships=accountRelationshipPlans(ir,spec);
+  const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
     ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
@@ -650,7 +652,7 @@ export function generate(ir,spec,out){
   // S28: job processors (one PostgreSQL function per deferred entity).
   const deferred=deferredPlans(ir);
   for(const plan of deferred)schema.push(...plan.schema);
-  const manifest={...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied})=>({entity,functionName,requiredWrites,clientDenied}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied})=>({entity,functionName,requiredWrites,clientDenied}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
@@ -699,6 +701,11 @@ export function generate(ir,spec,out){
     include:["src/**/*.ts"]},null,2)+"\n");
   for(const f of ["package.json","index.html","src/main.jsx","src/App.jsx","src/RelatedNavigation.js","src/OAuthPkce.js","src/AuthSession.js","src/PagedReferencePicker.jsx","src/NotificationInbox.jsx","src/PricedDocumentPanel.jsx","src/FrozenReceiptPanel.jsx","src/GroupedStockPanel.jsx","src/CompletedOrderDurationPanel.jsx","src/GroupedPlacementPanel.jsx","src/ExactTablePreviewPanel.jsx","src/AtomicCommandPanel.jsx","src/AtomicHistoryPanel.jsx","src/TaskRunner.jsx","src/style.css"])
     copy("web/"+f,join(uiRoot,f));
+  if(publication){
+    for(const f of ["PublicationApp.jsx","Publication.css"])copy("web/src/"+f,join(uiRoot,"src",f));
+    copy("web/src/main.jsx",join(uiRoot,"src","PublicationMain.jsx"));
+    copy("dist/static/assets/default-avatar.svg",join(uiRoot,"src","default-avatar.svg"));
+  }
   write("web/vite.config.mjs",'import {defineConfig} from "vite";\n'+
     'export default defineConfig({base:"/",build:{outDir:"../dist/static",emptyOutDir:false}});\n');
   // Views and selections carry their own response shape and renderer, so they
@@ -739,7 +746,7 @@ export function generate(ir,spec,out){
   });
   const uiTasks=uiTaskManifest(ir);
   const accountUI=accountUiManifest(ir);
-  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
+  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(publication?{publication}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
   write("Dockerfile",[
     "FROM node:24-bookworm-slim","WORKDIR /app",
     "COPY package*.json ./","RUN npm ci --omit=dev",

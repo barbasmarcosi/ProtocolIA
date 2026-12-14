@@ -365,6 +365,7 @@ public class SecurityConfig {
                 "/api/_protocolia/bff/login","/api/_protocolia/bff/session",
                 "/api/_protocolia/bff/logout","/api/_protocolia/bff/callback",
                 "/oauth2/authorization/**").permitAll()
+            .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request -> request.getMethod().equals("GET")&&Manifest.UI_PAGE_PATHS.stream().anyMatch(p->request.getRequestURI().matches("^"+p.replace("{key}","[^/]+")+"$"))).permitAll()
             .requestMatchers("/api/_protocolia/provider/sandbox/inbox",
                 "/api/_protocolia/provider/sandbox/receipt-candidate",
                 "/api/_protocolia/provider/sandbox/lifecycle-observation").permitAll()
