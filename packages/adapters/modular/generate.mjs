@@ -1,6 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
+import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {partitionedPendingJobSql} from "../partitioned-pending-job.mjs";
@@ -90,7 +91,8 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
-  if(ir?.entities?.some(e=>e.managedIdentity!==undefined))throw Error("Managed identity runtime not yet supported; refusing legacy account fallback");
+  const managed=managedIdentitySql(ir,openapi);
+  if(managed&&(ir.entities.length!==1||ir.operations.length!==2||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated login and health");
   const accountRelationships=accountRelationshipPlans(ir,openapi);
   const publication=publicationUiManifest(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
@@ -355,11 +357,12 @@ export function generate(ir, openapi, outDir) {
   for(const e of entities){
     const rankedOwner=[...rankedCommands.values()].find(p=>p.serverOwnedEntity===e.name||p.serverOwnedEntities?.includes(e.name));
     const serverOwned=!!rankedOwner||!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
-    const selfOnly=selfOnlyAccount(ir,e);
-    for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,openapi);
+    const managedEntity=managed?.entity===e.name;
+    const selfOnly=managedEntity||selfOnlyAccount(ir,e);
+    if(!managedEntity)for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,openapi);
     for(const kind of ["create","get","listPage"])
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
-      if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
+      if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
@@ -368,8 +371,8 @@ export function generate(ir, openapi, outDir) {
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only unique audited fields support multiple PATCH operations");
-    const read=(byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability;
-    const write=byKind("relate",e.name)[0]&&!byKind("create",e.name).length?byKind("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
+    const read=managedEntity?"public":(byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability;
+    const write=managedEntity?managed.administration:byKind("relate",e.name)[0]&&!byKind("create",e.name).length?byKind("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):byKind("create",e.name)[0].capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&byKind("create",e.name).some(op=>op.password);
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||(write==="public"&&!signUp))
@@ -429,6 +432,7 @@ export function generate(ir, openapi, outDir) {
       }else if(!reviewedAdjustment&&op.capability!==expected)throw Error("Inconsistent capability on "+op.name);
     }
   }
+  if(managed)for(const cap of accountEntity.account.capabilities)if(!readCaps.includes(cap))readCaps.push(cap);
   readCaps.push(...new Set(inboxes.map(r=>r.readCapability)));
   assignmentCaps.push(...new Set(inboxes.map(r=>r.ackCapability)));
   if(readCaps.some(x=>writeCaps.includes(x))||auditCaps.some(x=>readCaps.includes(x)||writeCaps.includes(x))||assignmentCaps.some(x=>readCaps.includes(x)||writeCaps.includes(x)||auditCaps.includes(x)))throw Error("Read/write/audit authorities cannot overlap");
@@ -550,6 +554,9 @@ export function generate(ir, openapi, outDir) {
     "  public record Account(String entity,String login,String table,String identityColumn,String loginColumn,List<String> capabilities,String scheme,boolean generatedIdentity) {}",
     "  public static final Account ACCOUNT="+(accountEntity?"new Account("+[j(accountEntity.name),j(accountEntity.account.login),j(snake(accountEntity.name)),j(snake(accountEntity.publicIdentity)),
       j(snake(accountEntity.account.login)),"List.of("+accountEntity.account.capabilities.map(j).join(",")+")",j(accountEntity.account.scheme),String(accountEntity.account.identityMode==="generated")].join(",")+")":"null")+";",
+    "  public static final boolean MANAGED_IDENTITY="+String(!!managed)+";",
+    "  public static final int MANAGED_PASSWORD_MIN="+(managed?.passwordBounds.min??0)+";",
+    "  public static final int MANAGED_PASSWORD_MAX="+(managed?.passwordBounds.max??0)+";",
     "  public record AccountProjection(String table,String accountTable,String keyColumn,String lookupColumn,String lookup,String membership,String envelope,String select) {}",
     "  public static final java.util.Map<String,AccountProjection> ACCOUNT_PROJECTIONS=java.util.Map.ofEntries("+[...accountRelationships.plans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new AccountProjection("+[p.table,p.accountTable,p.keyColumn,p.lookupColumn,p.lookup,p.membership,p.envelope,p.select].map(j).join(",")+"))").join(",")+");",
     "  public record ResourceAlias(String field,String column,String source,int digestPrefixMax,boolean forbiddenOwner) {}",
@@ -744,7 +751,7 @@ export function generate(ir, openapi, outDir) {
   // Views and selections carry their own response shape and renderer, so they
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
-  const apiOnlyResources=entities.filter(entity=>selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const apiOnlyResources=entities.filter(entity=>managed?.entity===entity.name||selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -778,7 +785,7 @@ export function generate(ir, openapi, outDir) {
   };
   });
   const uiTasks=uiTaskManifest(ir);
-  const accountUI=accountUiManifest(ir);
+  const accountUI=managed?null:accountUiManifest(ir);
   write("src/main/resources/static/protocolia-ui.json",JSON.stringify({
     ...resources[0], resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(publication?{publication}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})
   },null,2)+"\n");
@@ -875,6 +882,7 @@ export function generate(ir, openapi, outDir) {
   for(const plan of allDeferred)sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
+  if(managed)sql.push(...managed.schema);
   sql.push(...accountRelationships.schema);
   sql.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));

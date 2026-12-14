@@ -87,7 +87,7 @@ type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:s
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type Operation={rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={managedIdentity?:{passwordMin:number;passwordMax:number};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -441,6 +441,7 @@ class RuntimeService{
     if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH==="true"&&process.env.PROTOCOLIA_READER_USERNAME?.toLowerCase()===process.env.PROTOCOLIA_MANAGER_USERNAME?.toLowerCase())
       throw Error("Demo subjects must be distinct");
     if(spec.account)accountSecret();
+    if(spec.managedIdentity&&(mode!=="demo"||process.env.PROTOCOLIA_ALLOW_DEMO_AUTH==="true"||process.env.PROTOCOLIA_BFF_ENABLED==="true"||!!process.env.PROTOCOLIA_TENANT_SQL_ROUTING))throw Error("Managed identity requires exclusive local authentication and ordinary SQL routing");
     const scopedKeys=["PROTOCOLIA_SCOPED_USERNAME","PROTOCOLIA_SCOPED_PASSWORD","PROTOCOLIA_SCOPED_CAPABILITIES"] as const;
     if(scopedKeys.some(key=>(process.env[key]??"").trim().length>0)){
       if(process.env.PROTOCOLIA_ALLOW_DEMO_AUTH!=="true"||
@@ -926,6 +927,14 @@ class RuntimeService{
   }
   async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string;localAccount?:true}>{
     const authorization=req.headers.authorization;
+    if(spec.managedIdentity){
+      if(typeof authorization!=="string"||!/^Bearer [A-Za-z0-9_-]{43}$/.test(authorization))throw new Problem(401,"Authentication required");
+      const digest=createHash("sha256").update(authorization.slice(7),"ascii").digest("hex");
+      const result=await this.sqlPool().query("SELECT public.pia_managed_access($1,false) AS decision",[digest]);
+      const d=result.rows[0]?.decision;
+      if(!d?.admitted||typeof d.account!=="string"||!Array.isArray(d.capabilities)||d.capabilities.some((x:unknown)=>typeof x!=="string"||!spec.account!.capabilities.includes(x)))throw new Problem(401,"Invalid account token");
+      return {username:d.account,capabilities:d.capabilities,localAccount:true};
+    }
     if(spec.account&&typeof authorization==="string"&&authorization.startsWith(spec.account.scheme+" ")){
       const token=authorization.slice(spec.account.scheme.length+1);
       // An HS256 token is an account session; RS256 Bearer tokens stay with OIDC.
@@ -2794,6 +2803,23 @@ class RuntimeService{
           if(typeof password!=="string"||password.length===0||[...password].length>256)throw new Problem(400,"Invalid credentials format",[{field:op.password,code:"invalid_format",wireCode:password==null||password===""?"blank":"invalid_format"}]);
         }
         if(typeof login!=="string"||typeof password!=="string"||!login||[...login].length>255||[...password].length>256)throw new Problem(400,"Invalid credentials format");
+        if(spec.managedIdentity){
+          const policy=spec.managedIdentity;
+          if(!checkString(login,loginField)||[...password].length<policy.passwordMin||[...password].length>policy.passwordMax||password.includes("\\u0000"))throw new Problem(400,"Invalid credentials format");
+          // Use the transport peer only, not X-Forwarded-For or Express req.ip.
+          const peer=req.socket?.remoteAddress;
+          if(typeof peer!=="string"||peer.length>80)throw new Problem(401,"Invalid credentials");
+          const origin=await this.sqlPool().query("SELECT host(CASE WHEN ip <<= '::ffff:0:0/96'::inet THEN '0.0.0.0'::inet + (ip - '::ffff:0:0'::inet) ELSE ip END) AS peer FROM (SELECT $1::inet AS ip) p",[peer]);
+          const originDigest=createHmac("sha256",accountSecret()).update("protocolia-origin-v1:"+origin.rows[0].peer,"ascii").digest("hex");
+          const found=await this.sqlPool().query("SELECT a."+a.identityColumn+"::text AS id,c.password_hash AS hash,c.auth_epoch::text AS epoch FROM "+a.table+" a JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn+" WHERE a."+a.loginColumn+"=$1",[login]);
+          const row=found.rows[0],matches=await verifyPassword(password,row?.hash);
+          const token=matches?b64url(randomBytes(32)):null;
+          const digest=token?createHash("sha256").update(token,"ascii").digest("hex"):null;
+          // Single autocommit statement; deny only after counters and audit commit.
+          const result=await this.sqlPool().query("SELECT public.pia_managed_login($1,$2,$3,$4::bigint,$5) AS decision",[row?.id??null,originDigest,matches,row?.epoch??null,digest]);
+          if(!result.rows[0]?.decision?.admitted||!token)throw new Problem(401,"Invalid credentials");
+          respond(200,{[op.issueToken!]:token});return;
+        }
         const found=await this.sqlPool().query("SELECT a."+a.identityColumn+"::text AS id,c.password_hash AS hash FROM "+a.table+
           " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn+" WHERE a."+a.loginColumn+"=$1",[login]);
         const row=found.rows[0];

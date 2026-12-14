@@ -430,7 +430,7 @@ public class DomainRuntime {
     // One-property request envelope ({"user":{...}}): the operation sees its content.
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
-    if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query);
+    if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
@@ -979,7 +979,7 @@ public class DomainRuntime {
     return wrapEnvelope(envelope,payload);
   }
   /** S26: sign in with the login field and the password. */
-  private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
+  private ResponseEntity<Object> accountLogin(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query,HttpServletRequest request){
     var a=Manifest.ACCOUNT;
     if(a==null||accountOp==null||accountOp.password()==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -996,6 +996,26 @@ public class DomainRuntime {
     if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
        !(body.get(accountOp.password()) instanceof String password)||password.length()>256)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(Manifest.MANAGED_IDENTITY){
+      int len=login.codePointCount(0,login.length()),plen=password.codePointCount(0,password.length());
+      if(loginField.minLength()!=null&&len<loginField.minLength()||loginField.maxLength()!=null&&len>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),login)||plen<Manifest.MANAGED_PASSWORD_MIN||plen>Manifest.MANAGED_PASSWORD_MAX||password.indexOf(0)>=0)
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      String peer=request.getRemoteAddr();
+      if(peer==null||peer.length()>80)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+      String canonical=jdbc.getJdbcTemplate().queryForObject("SELECT host(CASE WHEN ip <<= '::ffff:0:0/96'::inet THEN '0.0.0.0'::inet + (ip - '::ffff:0:0'::inet) ELSE ip END) FROM (SELECT CAST(? AS inet) AS ip) p",String.class,peer);
+      String origin=AccountTokens.originDigest(canonical);
+      var known=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash,c.auth_epoch AS epoch FROM "+a.table()+" a JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",new MapSqlParameterSource("login",login));
+      var row=known.isEmpty()?null:known.get(0);
+      boolean match=AccountTokens.verify(password,row==null?null:(String)row.get("hash"));
+      String token=match?AccountTokens.opaqueToken():null;
+      String json=jdbc.queryForObject("SELECT public.pia_managed_login(:id,:origin,:match,CAST(:epoch AS bigint),:digest)::text",
+        new MapSqlParameterSource("id",row==null?null:row.get("id")).addValue("origin",origin).addValue("match",match).addValue("epoch",row==null?null:row.get("epoch")).addValue("digest",token==null?null:AccountTokens.digest(token)),String.class);
+      var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+      // Return rather than throw: dispatch's transaction must commit denials.
+      if(!Boolean.TRUE.equals(decision.get("admitted"))||token==null)
+        return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid credentials"));
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of(accountOp.issueToken(),token));
+    }
     var rows=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash FROM "+a.table()+
       " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",
       new MapSqlParameterSource("login",login));

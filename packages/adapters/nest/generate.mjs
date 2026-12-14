@@ -1,6 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
+import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {partitionedPendingJobSql} from "../partitioned-pending-job.mjs";
@@ -80,7 +81,8 @@ function numberSchema(spec,op,query){
   return field;
 }
 export function generate(ir,spec,out){
-  if(ir?.entities?.some(e=>e.managedIdentity!==undefined))throw Error("Managed identity runtime not yet supported; refusing legacy account fallback");
+  const managed=managedIdentitySql(ir,spec);
+  if(managed&&(ir.entities.length!==1||ir.operations.length!==2||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated login and health");
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
@@ -223,11 +225,12 @@ export function generate(ir,spec,out){
   for(const e of ir.entities){
     const rankedOwner=[...rankedCommands.values()].find(p=>p.serverOwnedEntity===e.name||p.serverOwnedEntities?.includes(e.name));
     const serverOwned=!!rankedOwner||!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
-    const selfOnly=selfOnlyAccount(ir,e);
-    for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,spec);
+    const managedEntity=managed?.entity===e.name;
+    const selfOnly=managedEntity||selfOnlyAccount(ir,e);
+    if(!managedEntity)for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,spec);
     for(const kind of ["create","get","listPage"])
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
-      if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
+      if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
@@ -236,7 +239,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=(of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,write=of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    const read=managedEntity?"public":(of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,write=managedEntity?managed.administration:of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&of("create",e.name).some(op=>op.password);
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||(write==="public"&&!signUp))
@@ -670,11 +673,12 @@ export function generate(ir,spec,out){
     loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme,...(accountEntity.account.identityMode?{identityMode:accountEntity.account.identityMode}:{})}:undefined;
   if(accountEntity)schema.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
+  if(managed){schema.push(...managed.schema);for(const cap of accountEntity.account.capabilities)if(!reads.includes(cap))reads.push(cap);}
   schema.push(...accountRelationships.schema);
   // S28: job processors (one PostgreSQL function per deferred entity).
   const deferred=allDeferred;
   for(const plan of deferred)schema.push(...plan.schema);
-  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied,isolation})=>({entity,functionName,requiredWrites,clientDenied,...(isolation?{isolation}:{})}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied,isolation})=>({entity,functionName,requiredWrites,clientDenied,...(isolation?{isolation}:{})}))}:{}),...(account?{account}:{}),...(managed?{managedIdentity:{passwordMin:managed.passwordBounds.min,passwordMax:managed.passwordBounds.max}}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
@@ -733,7 +737,7 @@ export function generate(ir,spec,out){
   // Views and selections carry their own response shape and renderer, so they
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
-  const apiOnlyResources=ir.entities.filter(entity=>selfOnlyAccount(ir,entity)||ir.operations.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const apiOnlyResources=ir.entities.filter(entity=>managed?.entity===entity.name||selfOnlyAccount(ir,entity)||ir.operations.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=ir.entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ir.operations.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -768,7 +772,7 @@ export function generate(ir,spec,out){
       ]))};
   });
   const uiTasks=uiTaskManifest(ir);
-  const accountUI=accountUiManifest(ir);
+  const accountUI=managed?null:accountUiManifest(ir);
   write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(publication?{publication}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
   write("Dockerfile",[
     "FROM node:24-bookworm-slim","WORKDIR /app",

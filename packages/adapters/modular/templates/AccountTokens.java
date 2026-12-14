@@ -73,6 +73,17 @@ final class AccountTokens {
     }
   }
 
+  static String opaqueToken() {
+    byte[] bytes=new byte[32]; RANDOM.nextBytes(bytes);
+    return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+  }
+  static String digest(String token) {
+    try{return java.util.HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(token.getBytes(StandardCharsets.US_ASCII)));}
+    catch(Exception e){throw new IllegalStateException("SHA-256 unavailable",e);}
+  }
+  static String originDigest(String peer) {
+    return java.util.HexFormat.of().formatHex(mac("protocolia-origin-v1:"+peer));
+  }
   static String sign(String subject) {
     long now = System.currentTimeMillis() / 1000;
     var url = Base64.getUrlEncoder().withoutPadding();
