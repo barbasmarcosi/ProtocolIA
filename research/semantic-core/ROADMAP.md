@@ -1,6 +1,6 @@
 # Composable semantic core — development baseline
 
-> [Roadmap de generalización · S21–S32](../../docs/vnext/GENERALIZACION.md) · Estado de los cinco sistemas, próximas entregas y criterios de aceptación tras S20.
+> [Roadmap de generalización · S21–S32](../../docs/vnext/GENERALIZACION.md) · **Punto de continuación vigente: 14 de diciembre de 2026.** CoffeeMaker y WolfScheduler integrados con aceptación automatizada individual; RealWorld en desarrollo. Consultar ahí el estado de ramas, evidencias y próximos pasos. El texto siguiente conserva la línea de base histórica del núcleo semántico.
 
 ## Objective and constraints
 

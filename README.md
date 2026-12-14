@@ -1,6 +1,6 @@
 # ProtocolIA
 
-> [Roadmap de generalización · S21–S32](docs/vnext/GENERALIZACION.md) · Estado de los cinco sistemas, próximas entregas y criterios de aceptación tras S20.
+> [Roadmap de generalización · S21–S32](docs/vnext/GENERALIZACION.md) · **Roadmap operativo vigente (14/12/2026):** CoffeeMaker y WolfScheduler integrados; RealWorld en desarrollo. Estado comprobado, ramas pendientes y secuencia de ejecución.
 
 **Contracts before code. Evidence before claims. Intelligence only where it is needed.**
 

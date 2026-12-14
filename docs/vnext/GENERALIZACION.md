@@ -1,6 +1,8 @@
 # ProtocolIA · Roadmap de generalización
 
-**Corte del 12 de diciembre de 2026 · [motor f2613a3](https://github.com/barbasmarcosi/ProtocolIA/commit/f2613a355b3f4b8d466eb3b4c472406577e35850) · S20 integrado · 0 de 5 sistemas completos aprobados.**
+**Corte del 14 de diciembre de 2026 · [main 55a18421](https://github.com/barbasmarcosi/ProtocolIA/commit/55a18421817da512424f2d28f9365be19c38162a) como base del motor · 2 de 5 sistemas con aceptación automatizada individual completa · S31 pendiente.**
+
+**Continuación activa:** RealWorld. El tablero y el punto de continuación distinguen código integrado, evidencia funcional de ramas y trabajo todavía sin ejecutar. Las descripciones históricas de S21–S29 conservan su alcance original.
 
 **S21 verificado localmente — colección protegida por clave.** Lectura de una raíz con su colección hija ordenada y acotada, bajo el permiso de la raíz y el derivado del hijo, en una sola sentencia de PostgreSQL. Ver [S21](../../experiments/five-system-holdout/S21.md). **S22 verificado localmente — selección relacional.** Elige una fila por criterios, orden y posición (primera, última, mediana inferior o única) en una sola instantánea y se compone con S21; ver [S22](../../experiments/five-system-holdout/S22.md).
 
@@ -52,25 +54,43 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 
 ### Punto de continuación (14 de diciembre de 2026)
 
-CoffeeMaker: aprobación individual 30/30 por destino en main (run 49203624118). WolfScheduler: 28/28 por destino en el candidato compuesto del PR #339 ([run 49208666097](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49208666097), merge SHA `f765497d993ac176de6741c817d041070892d4d8`), con 18 criterios API, 10 criterios navegador y composición PostgreSQL. Los dos criterios de archivo usan inyección controlada de errores y operaciones reales FileReader/OPFS/descarga; no verifican las ventanas nativas del SO. La pila se originó antes del refuerzo de UC4 de CoffeeMaker (#336); por ello su 30/30 de CoffeeMaker no sustituye el resultado reforzado de main. Se incorpora íntegro ese refuerzo en el árbol conjunto. Se reemplaza la regresión completa como bloqueo cotidiano por la cobertura explícita de composición (ambos candidatos y prueba atómica), manteniendo la regresión completa semanal y de release según docs/CI.md. No afirmar integración ni aprobación colectiva S31 hasta completar las comprobaciones correspondientes.
+| Referencia | Estado y evidencia |
+|---|---|
+| Main `7f81cecd` / PR #339 | Integrado. [Integration 49211816870](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49211816870): CoffeeMaker 30/30 (UC4 reforzado) y WolfScheduler 28/28 en los dos destinos, más integridad atómica. 5 jobs ejecutados, 24 omitidos. Wolf: 18 API y 10 navegador; pruebas de archivos con errores controlados y E/S real FileReader/OPFS/descarga, no interacción nativa del SO. |
+| Main `55a18421` / PR #340 | Integrado. [Integration 49212838107](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49212838107): AccountNotes, candidato RealWorld de registro/login/cuenta propia y errores externos aprobados en ambos destinos. 4 jobs ejecutados, 25 omitidos. |
+| PR [#341](https://github.com/barbasmarcosi/ProtocolIA/pull/341), `beab8ad5` | Abierto al corte. Identidad UUID generada e inmutable y actualización atómica de perfil/credencial. [Integration 49214934688](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49214934688) y [Quality 49214934700](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49214934700) aprobadas; Research todavía en ejecución al comprobar. Conserva las sesiones hasta su expiración tras cambiar la contraseña; migración de identidades antiguas y revocación explícita pendientes. |
+| Rama [feat/contextual-account-relationships](https://github.com/barbasmarcosi/ProtocolIA/tree/feat/contextual-account-relationships), `de3612ca` | Implementación sin PR ni comprobación de ejecución al corte. Proyección pública por alias único, seguimiento direccional idempotente, contexto autenticado local, sin exponer clave interna ni login privado. No está en main. |
 
-1. **Integración de WolfScheduler.** Ejecutar la cobertura de composición sobre el árbol combinado de #337–339 y main; conservar la revisión nativa de archivos y la regresión completa como evidencia separada de release.
-2. **RealWorld: S26–S27.** Identidad y autorización contextual, envoltorios, errores y operaciones exactas sobre perfiles, artículos, comentarios, seguidores y favoritos; preservar la revisión fijada y las pruebas originales Hurl/Playwright.
-3. **TPC-C / iTrust2.** Completar selección de conjuntos, mutaciones masivas y transacciones restantes, identidad y políticas por actor. Cerrar S30–S32 sin sustituir el SHA común.
+**Orden de ejecución desde este punto (no reiniciar hitos por cambio de sesión):**
 
-Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas. Los jobs de seguridad del CI corren `tests/research/*.test.mjs`, que `check:vnext` no incluye; correrlos localmente. Si la etiqueta `ci:full` no llega al evento de apertura del PR, despachar `integration.yml` con `full: true` sobre el SHA exacto.
+| Prioridad | Trabajo | Criterio de salida |
+|---|---|---|
+| 1 · S26a | Cerrar #341 y conservar Passport portable, clasificación semántica y los contratos de cuenta previos | Checks existentes aprobados; integrar sin volver a disparar una regresión completa |
+| 2 · S26b | Integrar proyecciones y relaciones de cuentas de la rama contextual. Resolver cualquier incompatibilidad de IR, OpenAPI y adaptadores | Perfil anónimo/autenticado, seguir/dejar de seguir, idempotencia, cambio de alias sin pérdida de relación, actor incorrecto rechazado, integridad PostgreSQL; ambos destinos |
+| 3 · S26c–S27 | Artículos: identidad estable vs slug público, generación y cambios de slug, autor derivado de sesión, creación/edición/borrado, fechas, etiquetas, proyección anidada y permisos por autor | No se admiten autores impuestos por cliente; respuestas y errores exactos, efectos atómicos y ausencia de datos privados |
+| 4 · S26d–S27 | Comentarios (identificador y ruta compuesta), favoritos, contador y estado contextual; listado y filtros por autor, etiqueta y favoritos; feed de seguidos, paginación y total; catálogo de etiquetas | Completar las 19 rutas originales sin inventar endpoints, mantener autorización, orden, instantáneas y cardinalidades; usar relaciones existentes si componen |
+| 5 · S29 | Ejecutar la aceptación original RealWorld, incluidas Hurl y Playwright fijadas; generar la interfaz necesaria | Registrar denominador, resultado y desvíos por requisito y destino; no sustituir pruebas externas por probes internos |
+| 6 · S22–S28 | TPC-C: Order-Status ya vinculado en candidato S27; completar New-Order, Payment, Delivery, Stock-Level, selección de conjuntos y efectos transaccionales | Requisitos originales, nueve categorías de tablas, atomicidad y concurrencia; carga y terminales separados de evidencia funcional |
+| 7 · S26–S29 | iTrust2: identidad/roles y privacidad, pacientes/profesionales, turnos y demás UC1–14 | Matriz de actores, casos originales, NFR1–5 y C1–8 separados; datos sintéticos y conflictos de plataforma explícitos |
+| 8 · S30 | Evolución, generación determinista, compatibilidad, Passport, migración con datos y recuperación | Evidencia independiente de cambios de contrato, conservación de datos y rollback; regresión de release |
+| 9 · S31 | Congelar SHA común, regenerar los cinco sistemas sin ajustes manuales y ejecutar las aceptaciones originales | Solo declarar 5/5 si todos los requisitos obligatorios aplicables pasan; incluir revisión manual de diálogos nativos de Wolf |
+| 10 · S32 | Sexto sistema independiente, no conocido de antemano | Primer intento congelado, medir cambios de motor y cobertura sin adaptación; separar mejoras posteriores |
+
+**Disciplina de ejecución:** usar Quality y validaciones afectadas de Integration en ambos destinos. No agregar workflows ni lanzar crédito por cada incremento. Mantener regresión completa semanal/de release y cobertura específica de seguridad o finanzas cuando se modifiquen esas capacidades. Registrar fallos de infraestructura sin contarlos como éxito. No reducir la cobertura contractual para acelerar CI.
+
+Reproducción por hito: los comandos están en cada `S2x.md`; cada probador construye apps nuevas con `npm run app:build -- <ejemplo> --target <destino> --out <dir> --passport` y corre `node scripts/vnext/probe-*.mjs <dir> <destino>`. En WSL, `/tmp` es un tmpfs chico: usar otro directorio para las salidas. Los jobs de seguridad del CI corren `tests/research/*.test.mjs`, que `check:vnext` no incluye; correrlos localmente. Reservar `ci:full` o el despacho `full: true` para la regresión completa de release o casos excepcionales según la política de CI; no usarlo como gate rutinario de cada incremento.
 
 ## 3. Tablero de los cinco sistemas
 
 | Sistema | Contrato de referencia | Qué falta para aprobar |
 |---|---|---|
-| CoffeeMaker | 14 operaciones vinculadas. [30 grupos](../../experiments/five-system-holdout/coffee-acceptance.json), 23 API y 7 navegador | Aprobación individual 30/30 en ambos destinos sobre `588a78b4` ([evidencia](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49203624118)), con API congelada y pruebas de navegador S29 reforzadas según la rúbrica; no sustituye el cierre colectivo S31 |
-| WolfScheduler | [28 grupos](../../experiments/five-system-holdout/wolf-acceptance.json), 18 API y 10 navegador | 28/28 automatizados en ambos destinos, candidato #339 ([evidencia](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49208666097)); revisión nativa de archivos y regresión amplia pendientes; todavía no integrado en main |
-| RealWorld | 19 rutas. 15 sin vincular. Las otras 4 todavía fallan juntas por el formato de respuesta en ambos adaptadores | Autenticación, perfiles, artículos, comentarios, relaciones, respuestas y errores exactos. Ejecutar las pruebas externas fijadas y las de navegador |
+| CoffeeMaker | 14 operaciones vinculadas. [30 grupos](../../experiments/five-system-holdout/coffee-acceptance.json), 23 API y 7 navegador | **30/30 automatizados en ambos destinos**, UC4 reforzado, integrado #339 ([evidencia conjunta](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49211816870)); repetir en SHA común S31 |
+| WolfScheduler | [28 grupos](../../experiments/five-system-holdout/wolf-acceptance.json), 18 API y 10 navegador | **28/28 automatizados en ambos destinos**, integrado #339 ([evidencia conjunta](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49211816870)); revisión nativa de archivos y S31 pendientes |
+| RealWorld | 19 rutas originales. Candidato nuevo: 3 rutas integradas con evidencia propia, 1 funcionalmente verificada en PR #341, 3 implementadas en rama contextual sin validar, 12 restantes | Completar contenido, comentarios, favoritos, feed, filtros y etiquetas; cerrar PR y aceptación original Hurl/Playwright. 7/19 implementadas no equivale a 7/19 aceptadas externamente |
 | iTrust2 | Registro parcial de 7 operaciones. El ejemplo de turnos original se rechaza. La variante explícita genera 5 operaciones | Inventariar y verificar UC1–UC14, requisitos globales y pruebas originales. Resolver restricciones de identidad, privacidad y plataforma |
 | TPC-C | 9 entidades lógicas. Order-Status (2.6) vinculada en el candidato `tpcc-order-status` (S27); 4 transacciones sin vincular. Stock condicional y pago local son pruebas separadas | Modelo íntegro, selección y efectos de las cinco transacciones, terminales, atomicidad, aislamiento, durabilidad, carga y demás cláusulas aplicables |
 
-Las **24 operaciones sin vincular** provienen de tres contratos. No incluyen la traducción incompleta de iTrust2 ni miden todos los requisitos pendientes. El error de nueve recursos de TPC-C apareció después de aislar todas las transacciones. Quitar ese límite por sí solo no implementaría ninguna.
+El registro histórico de 24 operaciones sin vincular se conserva abajo como línea de base, no como contador vigente. En RealWorld el nuevo candidato implementa 7 de las 19 rutas, con 4 verificadas funcionalmente mediante probes propios (3 integradas) y 3 aún sin validar. En TPC-C quedan 4 transacciones sin vincular; iTrust2 no tiene denominador completo de operaciones. No sumar estos números como porcentaje de aceptación.
 
 ## 4. S21 · Primera entrega ejecutable
 
@@ -114,9 +134,9 @@ El orden marca prioridades. Las dependencias indican qué puede avanzar en paral
 | S31 · Cinco sistemas completos | Traducciones completas y S21–S30 aplicables | Congelar un SHA común y regenerar desde cero. Ejecutar aceptación independiente por sistema y destino. Publicar cobertura, fallos y bloqueos por canal. Repetir cualquier candidato afectado por un cambio posterior. Solo declarar 5/5 si todos cumplen el alcance original |
 | S32 · Sexto sistema sin exposición previa | Candidato congelado y resultados S31 documentados | Fijar criterios de selección antes de conocer los requisitos. Elegir una fuente externa nueva, registrar su versión y traducir sin cambios al motor. Medir la primera ejecución, congelar el resultado y separar cualquier mejora posterior. Si S31 sigue incompleto, identificar la prueba como exploratoria |
 
-### Registro de las 24 traducciones pendientes
+### Registro histórico de las 24 traducciones pendientes al inicio de S21
 
-Cada operación tiene un grupo principal para evitar doble conteo. Las dependencias cruzadas siguen vigentes.
+Se conserva para trazabilidad de la línea de base. No representa los pendientes actuales; usar el tablero y el punto de continuación. Cada operación tiene un grupo principal para evitar doble conteo.
 
 | Grupo | Operaciones originales | Cantidad | Hitos |
 |---|---|---:|---|
