@@ -56,14 +56,14 @@ try{
  // Missing execution summary or process failure is not usable evidence.
  const summary=log.split('\n').filter(l=>/^(Success|Failure|Executed|Total|Succeeded|Failed)\b/i.test(l.trim()));
  report.suiteSummary=summary;
- const counts=Object.fromEntries(summary.map(l=>{const m=/^\s*(Executed|Succeeded|Failed)\s*:?\s*(\d+)/i.exec(l);return m?[m[1].toLowerCase(),Number(m[2])]:['ignored',0];}));
+ const counts=Object.fromEntries(summary.map(l=>{const m=/^\s*(Executed|Succeeded|Failed)(?:\s+files)?\s*:?\s*(\d+)/i.exec(l);return m?[m[1].toLowerCase(),Number(m[2])]:['ignored',0];}));
  report.executed=counts.executed??null;report.succeeded=counts.succeeded??null;report.failed=counts.failed??null;
  infrastructure=!!suite.error||suite.signal!==null||suite.status===null||counts.executed!==hurlFiles.length||!Number.isInteger(counts.succeeded)||!Number.isInteger(counts.failed)||counts.succeeded+counts.failed!==counts.executed;
  report.officialHttp=infrastructure?'INFRA_ERROR':suite.status===0&&counts.failed===0?'PASS':'FAIL';
  if(report.officialHttp==='FAIL')console.log('::warning::Original RealWorld HTTP acceptance FAILED; inspect original-hurl.log. Full system remains NOT_APPROVED.');
 }catch(e){report.runtimeError=String(e.message).slice(0,300);if(report.runtime!=='DEPLOYED')report.runtime='BLOCKED_RUNTIME';report.officialHttp='INFRA_ERROR';infrastructure=true;}
 finally{
- if(started){const down=docker('down','--volumes','--remove-orphans');if(down.status!==0)infrastructure=true;}
+ if(started){const down=docker('down','--volumes','--remove-orphans');if(down.status!==0){infrastructure=true;report.cleanup='INFRA_ERROR';report.officialHttp='INFRA_ERROR';}else report.cleanup='PASS';}
  rmSync(scratch,{recursive:true,force:true});save();
 }
 for(const x of sourceFiles)assert.equal(hash(join(src,x.path)),x.sha256,'Upstream bytes changed: '+x.path);
