@@ -252,6 +252,13 @@ test('original RealWorld acceptance runner selects only its generated candidate 
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+test('explicit external error and account normalization scope retains earlier HTTP witnesses',()=>{
+ const paths=["examples/vnext/realworld-composed/contracts/main.tsp","packages/adapters/account-profile.mjs","packages/adapters/domain-pattern.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/modular/templates/pom.xml","packages/adapters/nest/templates/main.ts","packages/adapters/owner-scope.mjs","packages/adapters/read-response.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","tests/vnext/account-profile.test.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/error-format.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs"];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,["account","error-format","local-account-related","realworld-account","realworld-composed","realworld-original-http"]);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+});
 test('public alias and owner policy runs previous-profile HTTP and original RealWorld only',()=>{
  const paths=['packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/templates/main.ts','tests/vnext/resource-alias.test.mjs','examples/vnext/realworld-composed/contracts/main.tsp','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs'];
  const plan=selectExecution(paths);

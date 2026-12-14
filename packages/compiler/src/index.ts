@@ -852,7 +852,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const field=behavior.field,params=op.parameters.properties;
       const bounded=(name:string,min:number,max:number)=>{const f=params.get(name);return !!f&&f.optional&&typeOfField(f)?.type==="int32"&&getMinValue(p,f)===min&&getMaxValue(p,f)===max;};
-      if(diagnostics.length||!entity.resourceAlias||typeof field!=="string"||! /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)||behavior.input!==undefined||cap.name==="public"||http.verb!=="get"||http.parameters.body!==undefined||params.size!==2||!bounded("limit",1,50)||!bounded("offset",0,1000000)||![200,400,401,403].every(n=>statuses.includes(n))){
+      if(diagnostics.length||!entity.resourceAlias||typeof field!=="string"||! /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)||behavior.input!==undefined||cap.name==="public"||http.verb!=="get"||http.parameters.body!==undefined||params.size!==2||!bounded("limit",1,50)||!bounded("offset",0,1000000)||!statuses.some(n=>n===400||n===422)||![200,401,403].every(n=>statuses.includes(n))){
         reject("invalid-resource-feed",op.name+" requires an authenticated bounded page of the named public resource list",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind,field},capability:cap.name,statuses});continue;
@@ -874,7 +874,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const bodyOk=creating?!!cfg&&outer?.kind==="Model"&&outer.properties.size===1&&!!envelope&&!envelope.optional&&!!dto&&dto.properties.size===1&&!!value&&!value.optional&&typeOfField(value)?.type==="string"&&!typeOfField(value)?.nullable&&!typeOfField(value)?.choices&&getMinLength(p,value)===1&&getMaxLength(p,value)===cfg.maxLength&&getPattern(p,value)===undefined:http.parameters.body===undefined;
       if(diagnostics.length||!cfg||!alias||!key||key.optional||typeOfField(key)?.type!=="string"||!bodyOk||op.parameters.properties.size!==(creating||deleting?2:1)||
         (deleting&&(!id||id.optional||typeOfField(id)?.type!=="int32"))||http.verb.toUpperCase()!==method||listing!==(cap.name==="public")||(creating?[200,201].filter(n=>statuses.includes(n)).length!==1:!statuses.includes(listing?200:204))||
-        ![400,401,404].every(n=>statuses.includes(n))||(!listing&&!statuses.includes(403))||[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==(deleting?alias+","+cfg.identity:alias)){
+        !statuses.some(n=>n===400||n===422)||![401,404].every(n=>statuses.includes(n))||(!listing&&!statuses.includes(403))||[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==(deleting?alias+","+cfg.identity:alias)){
         reject("invalid-resource-children",op.name+" requires a closed authored dependent collection, alias and independent integer child identity",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method,path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
@@ -882,7 +882,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="resourceRelate"||kind==="resourceUnrelate"){
       const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const method=kind==="resourceRelate"?"POST":"DELETE",alias=entity.resourceAlias?.field,param=alias?op.parameters.properties.get(alias):undefined;
-      if(diagnostics.length||!entity.resourceMembership||!alias||!param||param.optional||typeOfField(param)?.type!=="string"||op.parameters.properties.size!==1||http.parameters.body!==undefined||http.verb.toUpperCase()!==method||cap.name==="public"||![200,400,401,403,404].every(x=>statuses.includes(x))||[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==alias){
+      if(diagnostics.length||!entity.resourceMembership||!alias||!param||param.optional||typeOfField(param)?.type!=="string"||op.parameters.properties.size!==1||http.parameters.body!==undefined||http.verb.toUpperCase()!==method||cap.name==="public"||!statuses.some(n=>n===400||n===422)||![200,401,403,404].every(x=>statuses.includes(x))||[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==alias){
         reject("invalid-resource-membership",op.name+" needs a bodyless alias-keyed account membership mutation",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method,path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
@@ -3002,7 +3002,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         o.behavior.input!==target.name||o.capability==="public"||
         o.capability===entityOps.find(x=>x.behavior.kind==="get")?.capability||
         o.capability===entityOps.find(x=>x.behavior.kind==="create")?.capability||
-        ![200,400,401,403,404].every(status=>o.statuses.includes(status))||
+        !(o.statuses.includes(400)||entity.resourceAlias&&o.statuses.includes(422))||![200,401,403,404].every(status=>o.statuses.includes(status))||
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
     // S26: with owner scope "writes" the owner may also delete the row.
@@ -3371,6 +3371,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(o.behavior.kind==="updateAccount"&&(!body||!body.properties.size||[...body.properties.values()].some(f=>!f.optional))){
         reject("invalid-account-update",o.name+" requires a closed optional-field update DTO",source);continue;
       }
+      const normalization=metadata(p,"normalizeEmptyToNull",source);
+      if(normalization){
+        const names=String(normalization.fields??"").split(",").map(s=>s.trim()),entity=entities.find(e=>e.name===o.entity);
+        if(o.behavior.kind!=="updateAccount"||entity?.account?.identityMode!=="generated"||!body||names.length>8||new Set(names).size!==names.length||names.some(n=>!body.properties.has(n)||!entity.fields.some(f=>f.name===n&&f.type==="string"&&f.nullable&&!f.unique&&!f.reference&&!f.ownerManaged&&f.initial===undefined))){reject("invalid-empty-normalization",o.name+" requires explicitly selected nullable account edit fields",source);continue;}
+        o.emptyToNull=names.sort();
+      }
       if(passwords.length)o.password=passwords[0].name;
       if(tok)o.issueToken=String(tok.field);
       if(req)o.requestEnvelope=String(req.name);
@@ -3452,14 +3458,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
   // holding a map of string arrays, answered exactly as declared. Only the
   // statuses the runtime already raises are accepted, and each status once.
   {
-    const EXTERNAL_ERROR_STATUS=new Set([400,404,409,422]);
+    const EXTERNAL_ERROR_STATUS=new Set([400,401,403,404,409,422]);
     const stringArray=(t:Type|undefined):boolean=>t?.kind==="Model"&&t.name==="Array"&&
       t.indexer?.value?.kind==="Scalar"&&t.indexer.value.name==="string";
     for(const o of operations){
       const source=sourceOperations.get(o.name);
       if(!source)continue;
       const [http]=getHttpOperation(p,source);
-      const bodies:{status:number;envelope:string}[]=[];
+      const rules=(metadata(p,"errorMessage",source) as unknown as {status:number;key:string;message:string;code?:string}[]|undefined)??[];
+      const bodies:NonNullable<IrOperation["errorBodies"]>=[];
       for(const response of http.responses){
         const status=response.statusCodes;
         if(typeof status!=="number"||!EXTERNAL_ERROR_STATUS.has(status)||!o.statuses.includes(status))continue;
@@ -3471,9 +3478,25 @@ export function compileDomain(p: Program): IrDocument | undefined {
            map.indexer.key?.kind!=="Scalar"||map.indexer.key.name!=="string"||!stringArray(map.indexer.value))
           continue;
         if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
+        if([401,403].includes(status)&&!rules.some(r=>r.status===status))continue;
         bodies.push({status,envelope});
       }
+      const seen=new Set<string>();
+      for(const rule of rules){
+        const body=bodies.find(b=>b.status===rule.status),key=rule.key,code=rule.code;
+        const selector=String(rule.status)+":"+String(code??"default")+":"+(code===undefined?"":String(key));
+        if(!body||typeof key!=="string"||!(key==="*"&&code!==undefined||/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&!["constructor","prototype","__proto__"].includes(key))||
+          typeof rule.message!=="string"||!rule.message.trim()||rule.message.length>160||/[\x00-\x1f\x7f]/.test(rule.message)||
+          (code!==undefined&&(typeof code!=="string"||! /^[a-z][a-z0-9_]{0,39}$/.test(code)))||
+          seen.has(selector)||rules.length>64){
+          reject("invalid-error-message",o.name+" requires a unique bounded error message on a declared error-map status",source);continue;
+        }
+        seen.add(selector);
+        (body.messages??=[]).push({key,message:rule.message,...(code!==undefined?{code}:{})});
+      }
+      for(const body of bodies)body.messages?.sort((a,b)=>(a.code??"").localeCompare(b.code??"")||a.key.localeCompare(b.key));
       if(['login','updateAccount'].includes(o.behavior.kind)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
+      if(entities.find(e=>e.name===o.entity)?.resourceAlias&&o.statuses.includes(422)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject("invalid-resource-validation-status",o.name+" requires a declared 422 error map",source);
       if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
     }
   }

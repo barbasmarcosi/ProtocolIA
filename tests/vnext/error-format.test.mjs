@@ -45,7 +45,7 @@ test("a declared external error body reaches the IR only where the contract decl
   // No declaration leaks into the operations that do not declare one.
   assert.equal(manifest.operations.find(o=>o.name==="listArticles").errorBodies,undefined);
   const java=readFileSync(join(directory,"spring","src/main/java/dev/protocolia/modular/Manifest.java"),"utf8");
-  assert.ok(java.includes('java.util.Map.entry("createArticle",List.of(new ErrorBody(422,"errors")))'),"spring publishes the declared body");
+  assert.ok(java.includes('java.util.Map.entry("createArticle",List.of(new ErrorBody(422,"errors",List.of())))'),"spring publishes the declared body");
   assert.equal((java.match(/new ErrorBody\(/g)??[]).length,1,"spring publishes no other declared body");
  }finally{rmSync(directory,{recursive:true,force:true});}
 });
@@ -75,4 +75,19 @@ test("the declared body is presentation of the contract, not a new authority",as
  assert.deepEqual(Object.keys(withBody.api.paths),Object.keys(withoutBody.api.paths));
  const strip=ir=>structuredClone(ir).operations.map(o=>{const copy={...o};delete copy.errorBodies;delete copy.statuses;return copy;});
  assert.deepEqual(strip(withBody.ir),strip(withoutBody.ir));
+});
+
+
+test("explicit error message rules reach the IR and reject undeclared statuses or duplicate selectors",async()=>{
+ const original=fixture();
+ const match=/\bop createArticle\(/;
+ assert.match(original,match);
+ const annotated=original.replace(match,'@errorMessage(422,"title","cannot be blank","blank")\n op createArticle(');
+ const {ir}=await load(annotated);
+ assert.ok(ir);
+ assert.deepEqual(ir.operations.find(o=>o.name==="createArticle").errorBodies,[{status:422,envelope:"errors",messages:[{key:"title",message:"cannot be blank",code:"blank"}]}]);
+ for(const rule of ['@errorMessage(418,"title","bad")','@errorMessage(422,"title","one","blank") @errorMessage(422,"title","two","blank")']){
+  const invalid=await load(original.replace(match,rule+'\n op createArticle('));
+  assert.equal(invalid.ir,undefined);
+ }
 });

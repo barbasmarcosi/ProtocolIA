@@ -43,7 +43,9 @@ export function accountSignUpShape(ir,op,api){
     (entity.account.identityMode==="generated"&&fields.includes(entity.publicIdentity))||
     required.some(k=>!fields.includes(k))||(!update&&entity.fields.some(f=>f.required&&f.initial===undefined&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)&&!fields.includes(f.name))))
   throw Error("Invalid account signup DTO "+op.name);
- return {fields,required};
+ const emptyToNull=op.emptyToNull??[];
+ if(!Array.isArray(emptyToNull)||emptyToNull.length>8||new Set(emptyToNull).size!==emptyToNull.length||emptyToNull.some(n=>!update||!fields.includes(n)||!entity.fields.some(f=>f.name===n&&f.type==="string"&&f.nullable&&!f.unique&&!f.reference&&!f.ownerManaged&&f.initial===undefined)))throw Error("Invalid account empty normalization "+op.name);
+ return {fields,required,...(emptyToNull.length?{emptyToNull}:{})};
 }
 
  // A generated identity is deliberately not published in the user DTO.

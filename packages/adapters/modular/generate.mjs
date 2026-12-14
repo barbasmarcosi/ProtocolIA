@@ -439,7 +439,7 @@ export function generate(ir, openapi, outDir) {
     "  private Manifest() {}",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
-    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText) {}",
+    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique) {}",
     "  public record CreateIntegerBound(String field,int min,int max) {}",
     "  public static final java.util.Map<String,List<CreateIntegerBound>> CREATE_INTEGER_BOUNDS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="create").flatMap(o=>{
       const bounds=createIntegerBounds(openapi,o,entityMap.get(o.entity));
@@ -561,16 +561,16 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
       const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);
       return "java.util.Map.entry("+j(o.name)+",new Relation("+[j(snake(e.name)),j(snake(e.publicIdentity)),j(snake(owner.name)),j(snake(o.behavior.field)),j(o.respondWith)].join(",")+"))";}).join(",")+");",
-    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired) {}",
+    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired,List<String> emptyToNull) {}",
     "  public static final java.util.Map<String,AccountOp> ACCOUNT_OPS=java.util.Map.ofEntries("+ops.filter(o=>o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope)
       .map(o=>{
         const shape=accountSignUpShape(ir,o,openapi);
         return "java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+
-          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+")))";
+          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+"),List.of("+(shape?.emptyToNull??[]).map(j).join(",")+")))";
       }).join(",")+");",
     "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead(List.of("+p.alternatives.map(a=>"new SelectedAlternative("+j(a.spring)+",List.of("+a.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(a.position)+")").join(",")+"),"+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
-    "  public record ResourceChildren(String table,String resourceTable,String resourceKey,String alias,String identity,String body,int maxLength,int createStatus) {}",
-    "  public static final java.util.Map<String,ResourceChildren> RESOURCE_CHILDREN=java.util.Map.ofEntries("+ops.filter(o=>relatedReads.get(o.name)?.authoredChildren).map(o=>{const p=relatedReads.get(o.name).authoredChildren;return "java.util.Map.entry("+j(o.name)+",new ResourceChildren("+[p.table,p.resourceTable,p.resourceKey,p.alias,p.identity,p.body].map(j).concat(p.maxLength,p.createStatus).join(",")+"))";}).join(",")+");",
+    "  public record ResourceChildren(String table,String resourceTable,String resourceKey,String alias,String identity,String single,String body,int maxLength,int createStatus) {}",
+    "  public static final java.util.Map<String,ResourceChildren> RESOURCE_CHILDREN=java.util.Map.ofEntries("+ops.filter(o=>relatedReads.get(o.name)?.authoredChildren).map(o=>{const p=relatedReads.get(o.name).authoredChildren;return "java.util.Map.entry("+j(o.name)+",new ResourceChildren("+[p.table,p.resourceTable,p.resourceKey,p.alias,p.identity,p.single,p.body].map(j).concat(p.maxLength,p.createStatus).join(",")+"))";}).join(",")+");",
     "  public record ResourceMembership(String table,String resourceTable,String resourceKey,String alias) {}",
     "  public static final java.util.Map<String,ResourceMembership> RESOURCE_MEMBERSHIPS=java.util.Map.ofEntries("+ops.filter(o=>relatedReads.get(o.name)?.membership).map(o=>{const p=relatedReads.get(o.name).membership;return "java.util.Map.entry("+j(o.name)+",new ResourceMembership("+[p.table,p.resourceTable,p.resourceKey,p.alias].map(j).join(",")+"))";}).join(",")+");",
     "  public static final java.util.Map<String,List<String>> PROJECTED_MUTATIONS=java.util.Map.ofEntries("+ops.filter(o=>relatedReads.get(o.name)?.mutation&&!relatedReads.get(o.name)?.membership).map(o=>"java.util.Map.entry("+j(o.name)+",List.of("+(o.editFields??(o.behavior.kind==="patchFields"?[o.behavior.field]:[])).map(j).join(",")+"))").join(",")+");",
@@ -582,8 +582,9 @@ export function generate(ir, openapi, outDir) {
     "  public record ReadResponse(String envelope,List<String> fields,String count) {}",
     "  public static final java.util.Map<String,ReadResponse> READ_RESPONSES=java.util.Map.ofEntries("+ops.filter(op=>op.responseMapping).map(op=>{const m=op.responseMapping;return "java.util.Map.entry("+j(op.name)+",new ReadResponse("+j(m.envelope)+",List.of("+m.fields.map(j).join(",")+"),"+(m.count===undefined?"null":j(m.count))+"))";}).join(",")+");",
     "  // S27c: declared external error bodies (status and envelope property).",
-    "  public record ErrorBody(int status,String envelope) {}",
-    "  public static final java.util.Map<String,List<ErrorBody>> ERROR_BODIES=java.util.Map.ofEntries("+ops.filter(op=>op.errorBodies).map(op=>"java.util.Map.entry("+j(op.name)+",List.of("+op.errorBodies.map(b=>"new ErrorBody("+b.status+","+j(b.envelope)+")").join(",")+"))").join(",")+");",
+    "  public record ErrorMessage(String key,String message,String code) {}",
+    "  public record ErrorBody(int status,String envelope,List<ErrorMessage> messages) {}",
+    "  public static final java.util.Map<String,List<ErrorBody>> ERROR_BODIES=java.util.Map.ofEntries("+ops.filter(op=>op.errorBodies).map(op=>"java.util.Map.entry("+j(op.name)+",List.of("+op.errorBodies.map(b=>"new ErrorBody("+b.status+","+j(b.envelope)+",List.of("+(b.messages??[]).map(m=>"new ErrorMessage("+j(m.key)+","+j(m.message)+","+(m.code===undefined?"null":j(m.code))+")").join(",")+"))").join(",")+"))").join(",")+");",
     "  public record Op(String name,String method,String path,String entity,String kind,String capability,String field,String input,int inputMin,int inputMax,int limitDefault,int limitMin,int limitMax,int offsetDefault,int offsetMax,String fromState,String toState,Reserve reserve,Reserve release,ExactDebit exactDebit,ExactReverse exactReverse,MoveUnits moveUnits,ReverseUnits reverseUnits,MoveBatch moveBatch,MoveBatch reverseBatch,CreateDetails createDetails,List<String> audit) {}",
     "  public static final List<String> READ_CAPABILITIES=List.of("+readCaps.map(j).join(",")+");",
     "  public static final List<String> WRITE_CAPABILITIES=List.of("+writeCaps.map(j).join(",")+");",
@@ -601,7 +602,7 @@ export function generate(ir, openapi, outDir) {
         n(f.decimal?.precision),n(f.decimal?.scale),f.decimal?.min!==undefined?j(f.decimal.min):"null",f.decimal?.max!==undefined?j(f.decimal.max):"null",
         f.afterField!==undefined?j(f.afterField):"null",
         f.greaterThanField!==undefined?j(f.greaterThanField):"null",
-        f.readCapability!==undefined?j(f.readCapability):"null",allowsEmptyText(e,f)
+        f.readCapability!==undefined?j(f.readCapability):"null",allowsEmptyText(e,f),Boolean(f.unique)
       ].join(",")+")").join(",\n");
       const owned=ownerScopes.get(e.name);
       const rel=owned?.relation;

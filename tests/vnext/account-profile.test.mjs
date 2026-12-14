@@ -40,3 +40,13 @@ test("account relationship plan binds a closed alias projection and rejects priv
  assert.throws(()=>accountRelationshipPlans({...ir,operations:[...operations,{name:"overlap",method:"GET",path:"/api/profiles/me",behavior:{kind:"get"}}]}),/invalid account operation/);
  assert.throws(()=>accountRelationshipPlans({...ir,operations:operations.slice(0,2)}),/requires read, relate and unrelate/);
 });
+
+test('empty normalization is restricted to declared nullable account edit fields',()=>{
+ const entity={name:'Member',publicIdentity:'id',account:{identityMode:'generated'},fields:[{name:'id',type:'string',required:true,unique:true},{name:'username',type:'string',required:true,unique:true},{name:'bio',type:'string',nullable:true},{name:'image',type:'string',nullable:true}]};
+ const op={name:'edit',entity:'Member',behavior:{kind:'updateAccount'},path:'/user',requestEnvelope:'user',emptyToNull:['bio','image']};
+ const shape={type:'object',properties:{bio:{type:'string'},image:{type:'string'},username:{type:'string'}}};
+ const api={paths:{'/user':{put:{requestBody:{required:true,content:{'application/json':{schema:{type:'object',properties:{user:shape},required:['user']}}}}}}}};
+ const ir={entities:[entity]};
+ assert.deepEqual(accountSignUpShape(ir,op,api).emptyToNull,['bio','image']);
+ for(const bad of [['username'],['id'],['unknown'],['bio','bio']])assert.throws(()=>accountSignUpShape(ir,{...op,emptyToNull:bad},api),/Invalid account empty normalization/);
+});
