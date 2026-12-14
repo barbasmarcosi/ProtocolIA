@@ -19,6 +19,7 @@ test("public publication plan is opt-in, binds reviewed fields and rejects unsaf
  assert.ok(p.signupFields.includes("password"));
  assert.equal(publicationPagePaths(p).length,9);
  assert.equal(p.pageSize,10);
+ assert.equal(p.child.maxLength,16000);
  for(const pageSize of [0,51,1.5,NaN,undefined]){const bad=structuredClone(ir);bad.operations.find(o=>o.uiPublication).uiPublication.pageSize=pageSize;assert.throws(()=>publicationUiManifest(bad),/Invalid publication UI/);}
  const different=structuredClone(ir);different.operations.find(o=>o.uiPublication).uiPublication.pageSize=7;assert.equal(publicationUiManifest(different).pageSize,7);
  const plain=structuredClone(ir);delete plain.operations.find(o=>o.uiPublication).uiPublication;
