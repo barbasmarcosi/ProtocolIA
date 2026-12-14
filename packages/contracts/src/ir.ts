@@ -43,7 +43,7 @@ export interface IrField {
   /** Display-only hints. Domain semantics and server validations remain authoritative. */
   uiLabel?: string;
   uiHelp?: string;
-  uiControl?: "month" | "textarea";
+  uiControl?: "month" | "textarea" | "clockMinute" | "clockInclusiveEnd";
   /** Presentation-only grouping of editable inputs. */
   uiSection?: string;
   /** Sample text only; never persisted as a default. */

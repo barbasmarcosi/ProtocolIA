@@ -1222,7 +1222,7 @@ jobs:
           npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
       - name: Install pinned browser tools once per target
-        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',wolf-composed,') }}
         timeout-minutes: 12
         run: |
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources

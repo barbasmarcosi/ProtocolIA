@@ -52,6 +52,28 @@ function cellText(value){
   const states={draft:"Borrador",closed:"Cerrado",active:"Activo",cancelled:"Cancelado"};
   return states[String(value)]??String(value);
 }
+const isClockControl=control=>control==="clockMinute"||control==="clockInclusiveEnd";
+function clockMinute(control,value){
+  if(!isClockControl(control)||value===null||value===undefined||value==="")return null;
+  const n=Number(value)-(control==="clockInclusiveEnd"?1:0);
+  return Number.isInteger(n)&&n>=0&&n<=1439?n:null;
+}
+function clockInput(control,value){
+  const n=clockMinute(control,value);
+  return n===null?"":String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+}
+function clockWire(control,value){
+  if(!value)return "";
+  const [h,m]=value.split(":").map(Number);
+  if(!Number.isInteger(h)||!Number.isInteger(m)||h<0||h>23||m<0||m>59)return "";
+  return String(h*60+m+(control==="clockInclusiveEnd"?1:0));
+}
+function clockDisplay(control,value){
+  const n=clockMinute(control,value);
+  if(n===null)return null;
+  const h=Math.floor(n/60);
+  return (h%12||12)+":"+String(n%60).padStart(2,"0")+(h<12?"AM":"PM");
+}
 function relationshipName(field,value,referenceOptions){
   const ref=referenceOptions[field.name]?.find(item=>String(item.key)===String(value));
   return ref?.displayName??cellText(value);
@@ -59,7 +81,7 @@ function relationshipName(field,value,referenceOptions){
 function displayCell(field,value,referenceOptions){
   if(!field.reference){
     const choice=field.choices?.find(option=>option.value===value);
-    return choice?choice.label:cellText(value);
+    return choice?choice.label:(clockDisplay(field.uiControl,value)??cellText(value));
   }
   const name=relationshipName(field,value,referenceOptions);
   if(name===cellText(value))return name;
@@ -217,7 +239,7 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
 }
 function createEmpty(fields){
   return Object.fromEntries(fields.filter(f=>!f.ownerManaged&&!f.serverDerived&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(field=>[field.name,
-    field.initial??(field.type==="int32"&&field.required?0:"")]));
+    field.initial??(field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
 }
 function normalizePayload(fields,values){
   const result={};
@@ -1108,13 +1130,15 @@ function FormField({field,value,onChange,choices,referenceState,pickerOpen=false
         placeholder={field.uiPlaceholder??undefined} maxLength={field.maxLength??undefined}
         aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         value={value??""} onChange={event=>onChange(field.name,event.target.value)}/>:
-      <input data-testid={"create-"+field.name} type={field.type==="int32"?"number":isMonthField(field)?"month":"text"}
+      <input data-testid={"create-"+field.name} type={isClockControl(field.uiControl)?"time":field.type==="int32"?"number":isMonthField(field)?"month":"text"}
         inputMode={field.type==="decimal"?"decimal":undefined} autoComplete={field.type==="decimal"?"off":undefined} required={required}
         aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         placeholder={field.uiPlaceholder??undefined}
-        min={field.min??undefined} max={field.max??undefined}
+        min={isClockControl(field.uiControl)?clockInput(field.uiControl,field.min):field.min??undefined}
+        max={isClockControl(field.uiControl)?clockInput(field.uiControl,field.max):field.max??undefined}
         maxLength={field.maxLength??undefined}
-        value={value??""} readOnly={field.initial!==undefined} onChange={event=>onChange(field.name,event.target.value)}/>}
+        value={isClockControl(field.uiControl)?clockInput(field.uiControl,value):value??""} readOnly={field.initial!==undefined}
+        onChange={event=>onChange(field.name,isClockControl(field.uiControl)?clockWire(field.uiControl,event.target.value):event.target.value)}/>}
     {field.uiHelp&&<span id={fieldId+"-hint"} className="field-hint field-help-copy">{field.uiHelp}</span>}
     {conditionallyRequired&&<span className="field-hint" role="note">Este campo es obligatorio por el estado seleccionado.</span>}
     {validationError&&<span id={fieldId+"-error"} className="field-hint error" role="alert">{validationError}</span>}
@@ -2236,7 +2260,7 @@ export default function App(){
           </button></li>;
         })}</ul>
         {taskRunner&&<TaskRunner key={taskRunner.name} task={taskRunner} resources={allResources} auth={auth}
-          label={name=>label({name})} format={cellText}
+          label={name=>label({name})} format={(value,path)=>clockDisplay(taskRunner.resultFormats?.[path],value)??cellText(value)}
           onClose={()=>{setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
           onDone={message=>{const t=taskRunner;setTaskRunner(null);setTaskNotice(message?t.label+": listo. "+message:"");
             requestAnimationFrame(()=>homeHeading.current?.focus());}}/>}
