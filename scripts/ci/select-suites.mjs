@@ -157,6 +157,7 @@ const witnessGroups = {
  'deferred-jobs': ['deferred-reset'],
  'text-records': ['wolf-files'],
  'account': ['account-notes'],
+ 'local-account-related': ['local-account-related-read'],
  'error-format': ['external-error-format'],
  'view': ['wolf-final-view','view-playlist','view-expense-report'],
  'assigned-review': ['assigned-appointment','assigned-procurement']
@@ -208,9 +209,27 @@ const accountEdgePaths=new Set([
  'examples/vnext/realworld-account-edge/contracts/main.tsp','examples/vnext/realworld-account-edge/tspconfig.yaml',
  'tests/vnext/account-profile.test.mjs','scripts/vnext/probe-realworld-account-http.mjs'
 ]);
+// Reviewed local-account ownership/projection composition. The new diagnostic
+// executes the original account HTTP assertions plus the owner-FK lifecycle.
+// AccountNotes retains legacy owner coverage; Research retains public-read JWT
+// representatives. No credit or unrelated full-domain runs for this exact diff.
+const localOwnerPaths=new Set([
+ 'packages/adapters/read-response.mjs','packages/adapters/owner-scope.mjs',
+ 'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs',
+ 'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
+ 'packages/adapters/modular/templates/SecurityConfig.java','packages/compiler/src/index.ts',
+ 'packages/cli/passport-bundle.mjs','scripts/research/project-passport.mjs',
+ 'tests/vnext/read-response.test.mjs','tests/vnext/owner-scope.test.mjs',
+ 'scripts/vnext/probe-realworld-account-http.mjs',
+ 'examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/local-account-related-read/tspconfig.yaml'
+]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ if(!full&&['packages/adapters/read-response.mjs','packages/adapters/owner-scope.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'].every(p=>executable.includes(p))&&
+    executable.every(p=>localOwnerPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
+ }
  if(!full&&executable.includes('packages/adapters/account-profile.mjs')&&executable.includes('scripts/vnext/probe-realworld-account-http.mjs')&&
     executable.every(p=>accountEdgePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account']};

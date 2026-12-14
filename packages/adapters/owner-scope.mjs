@@ -51,6 +51,7 @@ function localAccountOwner(ir,entity,field){
     field.reference.onDelete!=="restrict"||entity.fields.filter(f=>f.reference).length!==1||
     entity.fields.some(f=>f.assignedReviewer||f.readCapability)||entity.account||
     ops.some(o=>!["create","get","listPage","patchFields","delete"].includes(o.behavior.kind)||
+      Object.keys(o.behavior).some(k=>!["kind",...(o.behavior.kind==="patchFields"?["field","input"]:[])].includes(k))||
       (!["get","listPage"].includes(o.behavior.kind)&&!account.account.capabilities.includes(o.capability)))||
     reads.length!==2||reads.some(o=>o.capability!=="public"||o.responseMapping?.related?.reference!==field.name||
       o.responseMapping.fields?.includes(field.name)||profiles.filter(p=>p.accountProjection?.membership===o.responseMapping.related.principalField).length!==1))
