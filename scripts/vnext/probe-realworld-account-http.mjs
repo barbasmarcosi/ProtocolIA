@@ -1,0 +1,77 @@
+// S26 acceptance probe: local accounts (sign-up, sign-in, current account,
+// token sessions, revocation) and owner-private rows bound to the account.
+// Runs only against a generated app in a random disposable Compose project.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+
+if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-realworld-account-http.mjs GENERATED_APP TARGET');
+const root=resolve(process.argv[2]),target=process.argv[3];
+assert.equal(JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8')).target,target);
+const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
+assert.equal(ir.namespace,'RealWorldAccount');
+const project='pia_account_'+randomBytes(8).toString('hex');
+const scratch=mkdtempSync(join(tmpdir(),'pia-account-'));
+const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ACCOUNT_SECRET:randomBytes(24).toString('hex'),
+  PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'acct_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_READER_USERNAME:'acct_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex')};
+const compose=(...args)=>['compose','--project-name',project,'--env-file',join(scratch,'env'),...args];
+const run=(...args)=>spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
+function docker(...args){const r=run(...args);if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+(r.stderr??'').slice(-1500));return r.stdout;}
+const sql=q=>docker('exec','-T','db','psql','-At','-U','protocolia','-d','protocolia','-c',q).trim();
+const freePort=()=>new Promise((ok,ko)=>{const s=createServer();s.once('error',ko);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?ko(e):ok(p));});});
+let started=false;
+try{
+  env.PROTOCOLIA_HOST_PORT=String(await freePort());
+  writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  started=true;docker('up','--detach','--build');
+  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
+  for(let i=0;;i++){const a=new AbortController(),t=setTimeout(()=>a.abort(),2000);try{if((await fetch(base+'/health',{signal:a.signal})).ok)break;}catch{}finally{clearTimeout(t);}
+    if(i>180)throw Error('not healthy');await new Promise(r=>setTimeout(r,1000));}
+  async function call(method,path,status,body,token,scheme='Token'){
+    const r=await fetch(base+path,{method,headers:{...(token?{Authorization:scheme+' '+token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},
+      ...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    const text=await r.text();
+    assert.equal(r.status,status,method+' '+path+' '+text.slice(0,200));
+    return text?JSON.parse(text):null;
+  }
+  const register=(u,status=201)=>call('POST','/api/users',status,{user:u});
+  const invalid=body=>{assert.deepEqual(Object.keys(body),['errors']);assert.ok(Object.keys(body.errors).length);for(const v of Object.values(body.errors))assert.ok(Array.isArray(v)&&v.length&&v.every(x=>typeof x==='string'));};
+  const user=(await register({username:'ana',email:'ana@example.test',password:'correct horse 1'})).user;
+  function assertUser(u,name,email){assert.deepEqual(Object.keys(u).sort(),['bio','email','image','token','username']);assert.deepEqual([u.username,u.email,u.bio,u.image],[name,email,null,null]);assert.match(u.token,/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/);}
+  assertUser(user,'ana','ana@example.test');
+  invalid(await register({username:'ana',email:'another@example.test',password:'correct horse 2'},409));
+  invalid(await register({username:'bob',email:'ana@example.test',password:'correct horse 2'},409));
+  invalid(await register({username:'bob',email:'bob@example.test',password:'short'},422));
+  invalid(await register({username:'bob',email:'bob@example.test',password:'correct horse 2',bio:'not in DTO'},422));
+  invalid(await call('POST','/api/users',422,{username:'bob',email:'bob@example.test',password:'correct horse 2'}));
+  assert.equal(sql("SELECT count(*) FROM member"),'1');
+  assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
+  invalid(await call('POST','/api/users/login',422,{user:{email:'ana@example.test'}}));
+  await call('POST','/api/users/login',401,{user:{email:'ana@example.test',password:'wrong password'}});
+  const signed=(await call('POST','/api/users/login',200,{user:{email:'ana@example.test',password:'correct horse 1'}})).user;
+  assertUser(signed,'ana','ana@example.test');
+  assertUser((await call('GET','/api/user',200,undefined,signed.token)).user,'ana','ana@example.test');
+  invalid(await call('GET','/api/user?extra=1',422,undefined,signed.token));
+  await call('GET','/api/user',401);await call('GET','/api/user',401,undefined,signed.token,'Bearer');
+  const parts=signed.token.split('.');
+  const forged=JSON.parse(Buffer.from(parts[1],'base64url').toString());forged.sub='acct_manager';
+  await call('GET','/api/user',401,undefined,parts[0]+'.'+Buffer.from(JSON.stringify(forged)).toString('base64url')+'.'+parts[2]);
+  // Same username as a configured administrative identity must not mint a local token.
+  const manager=(await register({username:env.PROTOCOLIA_MANAGER_USERNAME,email:'manager@example.test',password:'a distinct local password'})).user;
+  assertUser(manager,env.PROTOCOLIA_MANAGER_USERNAME,'manager@example.test');
+  const basic=Buffer.from(env.PROTOCOLIA_MANAGER_USERNAME+':'+env.PROTOCOLIA_MANAGER_PASSWORD).toString('base64');
+  await call('GET','/api/user',401,undefined,basic,'Basic');
+  for(const path of ['/api/members','/api/members/ana','/api/users','/api/users/ana'])await call('GET',path,404,undefined,basic,'Basic');
+  sql("DELETE FROM member WHERE username='ana'");
+  await call('GET','/api/user',401,undefined,signed.token);
+  assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
+  console.log('REALWORLD_ACCOUNT_EDGE_PASS '+target);
+}finally{
+  if(started)run('down','--volumes','--remove-orphans');
+  rmSync(scratch,{recursive:true,force:true});
+}

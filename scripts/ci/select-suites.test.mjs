@@ -216,3 +216,13 @@ test('reviewed composed persistence selects both complete systems and native ato
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
  assert.equal(selectExecution(paths.filter(p=>p!=='tests/vnext/shared-interval.test.mjs')).focus,'default');
 });
+
+test('reviewed account transport selects account, error and identity collision witnesses without unrelated suites',()=>{
+ const paths=['packages/adapters/account-profile.mjs','scripts/vnext/probe-realworld-account-http.mjs','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/SecurityConfig.java','examples/vnext/realworld-account-edge/contracts/main.tsp','examples/vnext/realworld-account-edge/tspconfig.yaml','tests/vnext/account-profile.test.mjs','.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');assert.deepEqual(p.checks,['account','error-format','realworld-account']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/modular/templates/AccountTokens.java','packages/adapters/owner-scope.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.equal(selectExecution([...paths,extra]).focus,'default');
+ assert.equal(selectExecution([...paths,'examples/vnext/credit-foundation/contracts/main.tsp']).result.credit,'full');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});

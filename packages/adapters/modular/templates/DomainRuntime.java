@@ -176,6 +176,13 @@ public class DomainRuntime {
     return null;
   }
 
+  @ExceptionHandler(ResponseStatusException.class)
+  public ResponseEntity<Map<String,Object>> handleDeclaredStatus(ResponseStatusException error,HttpServletRequest request){
+    var declared=declaredErrorBody(request,error.getStatusCode().value());
+    if(declared==null)throw error;
+    return ResponseEntity.status(declared.status()).body(Map.of(declared.envelope(),
+      Map.of("base",List.of(error.getReason()==null?"Request refused":error.getReason()))));
+  }
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
     var declared=declaredErrorBody(request,HttpStatus.BAD_REQUEST.value());
@@ -398,6 +405,8 @@ public class DomainRuntime {
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     Manifest.Op authorized = matched;
+    if(authorized.kind().equals("currentAccount")&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if (!authorized.capability().equals("public") &&
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -622,6 +631,7 @@ public class DomainRuntime {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(relation(matched,publicKey,user.getName()));
       }
       case "currentAccount" -> {
+        if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
         if (Manifest.ACCOUNT == null || !entity.name().equals(Manifest.ACCOUNT.entity())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
         result = row(entity, user.getName());
       }
@@ -907,6 +917,8 @@ public class DomainRuntime {
     var a=Manifest.ACCOUNT;
     if(a==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(!query.isEmpty()||body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(accountOp.signUpFields().isEmpty()||!accountOp.signUpFields().containsAll(body.keySet())||!body.keySet().containsAll(accountOp.signUpRequired()))
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid registration fields");
     String password=AccountTokens.password(body.get(accountOp.password()));
     if(password==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have 8 to 256 characters");
     var fields=new LinkedHashMap<String,Object>(body);
