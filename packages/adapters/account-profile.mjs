@@ -3,11 +3,12 @@
 export function selfOnlyAccount(ir,entity){
  if(!entity.account)return false;
  const ops=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
- if(ops.some(o=>["get","listPage"].includes(o.behavior.kind)))return false;
- const kinds=["create","login","currentAccount"];
- if(ops.length!==3||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||
+ if(ops.some(o=>["get","listPage"].includes(o.behavior.kind))){if(entity.account.identityMode)throw Error("Generated account identity requires self-only profile");return false;}
+ const kinds=["create","login","currentAccount",...(ops.some(o=>o.behavior.kind==="updateAccount")?["updateAccount"]:[])];
+ if(ops.length!==kinds.length||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||
     ops.some(o=>!kinds.includes(o.behavior.kind)||Object.keys(o.behavior).length!==1||o.responseMapping||!o.issueToken)||
-    ops.filter(o=>o.behavior.kind!=="currentAccount").some(o=>o.capability!=="public"||!o.password)||
+    ops.filter(o=>["create","login"].includes(o.behavior.kind)).some(o=>o.capability!=="public"||!o.password)||
+    ops.some(o=>o.behavior.kind==="updateAccount"&&(entity.account.identityMode!=="generated"||!entity.account.capabilities.includes(o.capability)||o.method!=="PUT"))||
     !entity.account.capabilities.includes(ops.find(o=>o.behavior.kind==="currentAccount").capability))
   throw Error("Invalid self-only account profile "+entity.name);
  return true;
@@ -16,7 +17,8 @@ export function selfOnlyAccount(ir,entity){
 // Validate the published request schema at generation time; only the DTO's
 // own fields are writable, not every optional column in the account table.
 export function accountSignUpShape(ir,op,api){
- if(op.behavior.kind!=="create"||!op.password)return null;
+ const update=op.behavior.kind==="updateAccount";
+ if(!update&&(op.behavior.kind!=="create"||!op.password))return null;
  const entity=ir.entities.find(e=>e.name===op.entity);
  if(!entity?.account)throw Error("Account signup requires account entity");
  function resolve(s){
@@ -27,7 +29,7 @@ export function accountSignUpShape(ir,op,api){
   if(!found||found.$ref)throw Error("Unresolved signup schema");
   return found;
  }
- const body=api.paths?.[op.path]?.post?.requestBody;
+ const body=api.paths?.[op.path]?.[update?"put":"post"]?.requestBody;
  let schema=resolve(body?.content?.["application/json"]?.schema);
  if(op.requestEnvelope){
   if(Object.keys(schema?.properties??{}).join()!==op.requestEnvelope||
@@ -35,9 +37,24 @@ export function accountSignUpShape(ir,op,api){
   schema=resolve(schema.properties[op.requestEnvelope]);
  }
  const fields=Object.keys(schema?.properties??{}).sort(),required=[...(schema?.required??[])].sort();
- if(body?.required!==true||schema?.type!=="object"||!fields.includes(op.password)||!required.includes(op.password)||
-    fields.some(k=>k!==op.password&&!entity.fields.some(f=>f.name===k&&!f.ownerManaged&&!f.reference))||
-    required.some(k=>!fields.includes(k))||entity.fields.some(f=>f.required&&f.initial===undefined&&!fields.includes(f.name)))
+ if(body?.required!==true||schema?.type!=="object"||!fields.length||(!update&&(!fields.includes(op.password)||!required.includes(op.password)))||
+    (update&&(required.length||entity.account.identityMode!=="generated"))||
+    fields.some(k=>k!==op.password&&!entity.fields.some(f=>f.name===k&&!f.ownerManaged&&!f.reference&&(!update||f.type==="string"&&f.initial===undefined&&f.serverTimestamp===undefined)))||
+    (entity.account.identityMode==="generated"&&fields.includes(entity.publicIdentity))||
+    required.some(k=>!fields.includes(k))||(!update&&entity.fields.some(f=>f.required&&f.initial===undefined&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)&&!fields.includes(f.name))))
   throw Error("Invalid account signup DTO "+op.name);
  return {fields,required};
+}
+
+ // A generated identity is deliberately not published in the user DTO.
+export function assertAccountResponse(ir,op,api){
+ const entity=ir.entities.find(e=>e.name===op.entity);
+ if(entity?.account?.identityMode!=="generated"||!["create","login","currentAccount","updateAccount"].includes(op.behavior.kind))return;
+ const resolve=s=>s?.$ref?api.components?.schemas?.[s.$ref.split("/").at(-1)]:s;
+ let shape=resolve(api.paths?.[op.path]?.[op.method.toLowerCase()]?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema);
+ if(op.responseEnvelope)shape=resolve(shape?.properties?.[op.responseEnvelope]);
+ const keys=[...entity.fields.filter(f=>f.name!==entity.publicIdentity).map(f=>f.name),op.issueToken].sort();
+ if(!op.issueToken||entity.fields.some(f=>f.name===op.issueToken)||shape?.type!=="object"||
+   Object.keys(shape.properties??{}).sort().join()!==keys.join()||[...(shape.required??[])].sort().join()!==keys.join())
+  throw Error("Generated account response must omit internal identity and include declared profile/token fields");
 }

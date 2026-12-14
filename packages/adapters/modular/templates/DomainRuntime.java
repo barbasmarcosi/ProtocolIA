@@ -405,7 +405,7 @@ public class DomainRuntime {
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     Manifest.Op authorized = matched;
-    if(authorized.kind().equals("currentAccount")&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
+    if(Set.of("currentAccount","updateAccount").contains(authorized.kind())&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if (!authorized.capability().equals("public") &&
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
@@ -630,6 +630,9 @@ public class DomainRuntime {
       case "relate", "unrelate" -> {
         return ResponseEntity.ok().header("Cache-Control","no-store").body(relation(matched,publicKey,user.getName()));
       }
+      case "updateAccount" -> {
+        return accountUpdate(matched,accountOp,body,query,user.getName());
+      }
       case "currentAccount" -> {
         if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
         if (Manifest.ACCOUNT == null || !entity.name().equals(Manifest.ACCOUNT.entity())) throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -725,7 +728,9 @@ public class DomainRuntime {
     if(matched.kind().equals("currentAccount")&&accountOp!=null&&accountOp.issueToken()!=null&&payload instanceof Map<?,?> m){
       var copy=new LinkedHashMap<String,Object>();
       m.forEach((k,v)->copy.put(String.valueOf(k),v));
+      if(Manifest.ACCOUNT.generatedIdentity())copy.remove(entity.identity());
       copy.put(accountOp.issueToken(),AccountTokens.sign(user.getName()));
+      response.header("Cache-Control","no-store");
       payload=copy;
     }
     return response.body(wrapEnvelope(accountOp,payload));
@@ -745,6 +750,10 @@ public class DomainRuntime {
   }
   private Map<String,Object> withToken(Manifest.AccountOp op, Map<String,Object> record, String subject){
     var copy=new LinkedHashMap<String,Object>(record);
+    if(Manifest.ACCOUNT!=null&&Manifest.ACCOUNT.generatedIdentity()){
+      var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(Manifest.ACCOUNT.entity())).findFirst().orElseThrow();
+      copy.remove(entity.identity());
+    }
     if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
     return copy;
   }
@@ -924,11 +933,46 @@ public class DomainRuntime {
     var fields=new LinkedHashMap<String,Object>(body);
     fields.remove(accountOp.password());
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+    if(a.generatedIdentity())fields.put(entity.identity(),java.util.UUID.randomUUID().toString());
     Map<String,Object> record=create(entity,op,fields,null,null,false);
     String id=String.valueOf(record.get(entity.identity()));
     jdbc.update("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES (:id,:hash)",
       new MapSqlParameterSource("id",id).addValue("hash",AccountTokens.hash(password)));
     return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
+  }
+
+  // Dispatch is @Transactional: row lock, profile update and password change commit together.
+  private ResponseEntity<Object> accountUpdate(Manifest.Op op,Manifest.AccountOp shape,Map<String,Object> body,Map<String,String> query,String subject){
+    var a=Manifest.ACCOUNT;
+    if(a==null||!a.generatedIdentity()||!op.entity().equals(a.entity())||shape==null||body==null||
+       !query.isEmpty()||!shape.signUpFields().containsAll(body.keySet()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid account update fields");
+    var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
+    var fields=new LinkedHashMap<String,Object>(body);
+    String hash=null;
+    if(shape.password()!=null&&fields.containsKey(shape.password())){
+      String password=AccountTokens.password(fields.remove(shape.password()));
+      if(password==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password");
+      hash=AccountTokens.hash(password);
+    }
+    validate(entity,fields,false,new java.util.HashSet<>(shape.signUpFields()));
+    var args=new MapSqlParameterSource("subject",subject);
+    if(jdbc.queryForList("SELECT 1 FROM "+a.table()+" WHERE "+a.identityColumn()+"=:subject FOR UPDATE",args).isEmpty())
+      throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    var assignments=new java.util.ArrayList<String>();
+    for(var entry:fields.entrySet()){
+      var f=entity.fields().stream().filter(x->x.name().equals(entry.getKey())).findFirst().orElseThrow();
+      String param="p"+assignments.size();
+      assignments.add(f.column()+"=:"+param);args.addValue(param,entry.getValue(),java.sql.Types.VARCHAR);
+    }
+    try{
+      if(!assignments.isEmpty())jdbc.update("UPDATE "+a.table()+" SET "+String.join(",",assignments)+" WHERE "+a.identityColumn()+"=:subject",args);
+      if(hash!=null&&jdbc.update("UPDATE protocolia_account_credential SET password_hash=:hash WHERE account_id=:subject",new MapSqlParameterSource("subject",subject).addValue("hash",hash))!=1)
+        throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    }catch(DataIntegrityViolationException error){
+      if(constraintSqlState(error,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value",error);
+      throw error;
+    }
+    return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(shape,withToken(shape,row(entity,subject),subject)));
   }
 
   private Map<String,Object> projectRead(Manifest.ReadResponse mapping,Object value){

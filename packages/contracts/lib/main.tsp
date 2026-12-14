@@ -12,7 +12,7 @@ namespace ProtocolIA.Domain {
   // S26: the entity is a local account. `login` is a unique string field used
   // to sign in; every authenticated account holds `capabilities` (comma list);
   // requests carry the issued token with the `scheme` ("Bearer" or "Token").
-  extern dec account(target: Model, login: valueof string, capabilities: valueof string, scheme?: valueof string);
+  extern dec account(target: Model, login: valueof string, capabilities: valueof string, scheme?: valueof string, identityMode?: valueof string);
   // S26: a write-only secret of an account's registration or login body. It is
   // never stored in the entity: the runtime keeps only a salted PBKDF2 hash.
   extern dec password(target: ModelProperty);

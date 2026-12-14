@@ -199,6 +199,7 @@ const composedPersistencePaths=new Set([
 // the new actor collision / envelope / no-directory runtime witness.
 const accountEdgePaths=new Set([
  'packages/adapters/account-profile.mjs','packages/compiler/src/index.ts',
+ 'packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/account-ui.mjs',
  'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs',
  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
  'packages/adapters/modular/templates/SecurityConfig.java',

@@ -32,7 +32,7 @@ export function accountUiManifest(ir){
     loginField:entity.account.login,
     scheme:entity.account.scheme,
     capabilities:[...entity.account.capabilities],
-    fields:entity.fields.filter(writable).map(field=>({
+    fields:entity.fields.filter(f=>writable(f)&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)).map(field=>({
       name:field.name,type:field.type,required:field.required,nullable:field.nullable,
       ...(field.min!==undefined?{min:field.min}:{}),
       ...(field.max!==undefined?{max:field.max}:{}),

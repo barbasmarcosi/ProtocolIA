@@ -28,7 +28,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -487,7 +487,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         maxAttempts:metadata(p,"deferred",m)!.maxAttempts===undefined?3:Number(metadata(p,"deferred",m)!.maxAttempts)}}:{}),
       ...(metadata(p,"account",m)?{account:{login:String(metadata(p,"account",m)!.login),
         capabilities:String(metadata(p,"account",m)!.capabilities).split(",").map(v=>v.trim()).filter(Boolean).sort(),
-        scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token"}}:{}),
+        scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token",...(metadata(p,"account",m)!.identityMode===undefined?{}:{identityMode:String(metadata(p,"account",m)!.identityMode) as "generated"})}}:{}),
       ...(alert ? {overdueAlert:{
         dueField:String(alert.dueField),stateField:String(alert.stateField),
         terminalState:String(alert.terminalState),recipientField:String(alert.recipientField),
@@ -838,6 +838,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // S26: sign in with the account's login field and password, and read the
     // signed-in account. Both answer with the account row (and a new token).
+    if(kind==="updateAccount"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      if(diagnostics.length||entity.account?.identityMode!=="generated"||!entity.account.capabilities.includes(cap.name)||
+         http.path.includes("{")||http.verb!=="put"||http.parameters.parameters.length||http.parameters.body?.bodyKind!=="single"||
+         ![200,401,409].every(x=>statuses.includes(x))||!statuses.some(x=>x===400||x===422)){
+        reject("invalid-account-update",op.name+" requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"PUT",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
     if(kind==="login"||kind==="currentAccount"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
@@ -3215,6 +3225,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const accounts=entities.filter(e=>e.account);
     for(const e of accounts){
       const a=e.account!,login=e.fields.find(f=>f.name===a.login);
+      const id=e.fields.find(f=>f.name===e.publicIdentity);
+      if(a.identityMode!==undefined&&(a.identityMode!=="generated"||!id||id.type!=="string"||!id.required||id.nullable||!id.unique||id.ownerManaged||id.reference||id.pattern||id.choices||id.initial!==undefined||id.minLength!==36||id.maxLength!==36||a.login===id.name))
+        reject("invalid-account-identity",e.name+" generated identity requires a distinct immutable 36-character string key",models.find(m=>m.name===e.name)??models[0]);
       if(accounts.length>1||!login||login.type!=="string"||!login.required||login.nullable||!login.unique||login.ownerManaged||
          !a.capabilities.length||a.capabilities.length>32||new Set(a.capabilities).size!==a.capabilities.length||
          a.capabilities.some(c=>!/^[A-Za-z][A-Za-z0-9._-]{0,100}$/.test(c)||c==="public"||/\.(tenant|checked)$/.test(c))||!["Bearer","Token"].includes(a.scheme))
@@ -3237,12 +3250,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const result=unwrap(modelOf(success),res?.name);
       const passwords=body?[...body.properties.values()].filter(x=>metadata(p,"password",x)):[];
       const account=entities.find(e=>e.name===o.entity)?.account;
-      const tokenOps=["login","currentAccount"].includes(o.behavior.kind)||o.behavior.kind==="create"&&!!account;
+      const tokenOps=["login","currentAccount","updateAccount"].includes(o.behavior.kind)||o.behavior.kind==="create"&&!!account;
       const problems=[
         !ok(req?.name)||!ok(res?.name)||!ok(tok?.field),
         req!==undefined&&(!http.parameters.body||!body),
         res!==undefined&&!result,
-        passwords.length>1||(passwords.length===1&&(!account||!["create","login"].includes(o.behavior.kind)||passwords[0].optional||typeOfField(passwords[0])?.type!=="string")),
+        passwords.length>1||(passwords.length===1&&(!account||!["create","login","updateAccount"].includes(o.behavior.kind)||passwords[0].optional!==(o.behavior.kind==="updateAccount")||typeOfField(passwords[0])?.type!=="string")),
         (o.behavior.kind==="login"||o.behavior.kind==="create"&&!!account)&&passwords.length!==1,
         o.behavior.kind==="login"&&(body?.properties.size!==2||!body.properties.has(account?.login??"")),
         tok!==undefined&&(!tokenOps||!result||typeOfField(result.properties.get(String(tok.field))!)?.type!=="string"),
@@ -3259,6 +3272,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
         o.respondWith=target.name;
       }else if(["relate","unrelate"].includes(o.behavior.kind)){
         reject("invalid-respond-with",o.name+" requires @respondWith naming the GET of its related row",source);continue;
+      }
+      if(o.behavior.kind==="updateAccount"&&(!body||!body.properties.size||[...body.properties.values()].some(f=>!f.optional))){
+        reject("invalid-account-update",o.name+" requires a closed optional-field update DTO",source);continue;
       }
       if(passwords.length)o.password=passwords[0].name;
       if(tok)o.issueToken=String(tok.field);
@@ -3338,7 +3354,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
         bodies.push({status,envelope});
       }
-      if(o.behavior.kind==='login'&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
+      if(['login','updateAccount'].includes(o.behavior.kind)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
       if(bodies.length)o.errorBodies=bodies.sort((a,b)=>a.status-b.status);
     }
   }
