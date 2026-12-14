@@ -135,7 +135,7 @@ export function resourceMembershipPlans(ir){
     const writes=ir.operations.filter(o=>o.entity===e.name&&["create","patchFields"].includes(o.behavior.kind));
     const names=[m?.member,m?.count],validName=n=>ident(n)&&!["constructor","prototype"].includes(n);
     if(!m||Object.keys(m).sort().join(",")!=="count,member,relation"||!validName(m.relation)||!names.every(validName)||new Set(names).size!==2||!account||!a||!get||reads.length!==2||writes.length!==2||writes.some(o=>o.respondWith!==get.name)||
-      names.some(n=>e.fields.some(f=>f.name===n)||e.resourceTags?.name===n||reads.some(o=>o.responseMapping?.related?.name===n))||
+      names.some(n=>e.fields.some(f=>f.name===n)||e.resourceTags?.name===n||reads.some(o=>o.responseMapping?.related?.name===n))||reads.some(o=>o.responseMapping?.related?.name===m.relation)||e.resourceTags?.name===m.relation||
       reads.some(o=>o.capability!=="public"||!o.responseMapping?.related?.principalField||o.responseMapping.countRelation||o.responseMapping.principalMembership||o.responseMapping.collection||o.responseMapping.through)||
       ops.length!==2||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||ops[0].path!==ops[1].path||ops[0].capability!==ops[1].capability||
       ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.respondWith!==get.name||o.method!==(o.behavior.kind==="resourceRelate"?"POST":"DELETE")||!account.account.capabilities.includes(o.capability)||o.capability==="public"||![200,400,401,403,404].every(n=>o.statuses?.includes(n))||o.requestEnvelope||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||

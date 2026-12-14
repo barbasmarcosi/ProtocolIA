@@ -230,6 +230,10 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
+ if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};
+ }
  if(!full&&['packages/contracts/lib/main.tsp','packages/adapters/owner-scope.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'].every(p=>executable.includes(p))&&
     executable.every(p=>resourceAliasPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};

@@ -163,3 +163,36 @@ test("resource membership rejects forged metadata, public toggles and unpaired r
   x=>delete x.entities[1].resourceMembership
  ]){const ir=membershipCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
 });
+
+function filteredCandidate(){
+ const ir=membershipCandidate(),page=ir.operations.find(o=>o.name==="page");
+ page.responseMapping.sort={field:"createdAt",direction:"desc"};
+ page.responseMapping.filters=[
+  {parameter:"author",path:"author.alias",operator:"eq",minLength:1,maxLength:40},
+  {parameter:"favorited",path:"Favorite.alias",operator:"eq",minLength:1,maxLength:40},
+  {parameter:"tag",path:"tagList",operator:"eq",minLength:1,maxLength:40}
+ ];
+ return ir;
+}
+test("resource filters reuse shared bound predicates for page and total, keeping viewer separate",()=>{
+ const plan=relatedReadPlans(filteredCandidate()).plans.get("page");
+ assert.equal(plan.filters.length,3);
+ assert.match(plan.nest,/t\."alias" = CAST\(\$3 AS text\)/);
+ assert.match(plan.nest,/JOIN "member" a ON j.source_id = a\."id" WHERE j.target_id = s\."id" AND a\."alias" = CAST\(\$4 AS text\)/);
+ assert.match(plan.nest,/FROM "pia_tag_link_entry" j WHERE j.resource_id = s\."id" AND j.tag = CAST\(\$5 AS text\)/);
+ assert.match(plan.nest,/CAST\(\$6 AS text\)/);
+ assert.match(plan.spring,/CAST\(:filter1 AS text\)/);
+ assert.match(plan.spring,/CAST\(:principal AS text\)/);
+ assert.equal(plan.nest.split('j.tag = CAST($5 AS text)').length,3);
+ assert.match(plan.nest,/ORDER BY s\."created_at" DESC, s\."id"/);
+});
+test("resource filters refuse private account selectors and undeclared membership/tag paths",()=>{
+ for(const mutate of [
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[1].path="Favorite.email",
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[1].path="Favorite.id",
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[1].path="Other.alias",
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[2].maxLength=41,
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[2].path="tagList.private",
+  x=>x.operations.find(o=>o.name==="page").responseMapping.filters[2].operator="contains"
+ ]){const ir=filteredCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
+});

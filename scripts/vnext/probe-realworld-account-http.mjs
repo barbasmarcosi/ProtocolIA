@@ -156,8 +156,28 @@ try{
     assert.deepEqual(await call('GET','/api/catalog?limit=1&offset=0',200,undefined,signed.token),{entries:[expected('a-public-entry','A public entry',description,true).entry],entryCount:1});
     await call('GET','/api/catalog/a-public-entry',401,undefined,basic,'Basic');
     await call('GET','/api/catalog/a-public-entry',401,undefined,'invalid.token.value');
+    await new Promise(r=>setTimeout(r,25));
     const other=await create('Reserved slug',signed.token,{tagList:['alpha','beta']});
     assert.deepEqual(other.entry.tagList,['alpha','beta']);
+    await favorite('POST','a-public-entry',signed.token);
+    const list=(query,token)=>call('GET','/api/catalog?'+query,200,undefined,token);
+    const slugs=p=>p.entries.map(x=>x.slug);
+    const page=await list('tag=alpha&limit=1');
+    assert.deepEqual(slugs(page),['reserved-slug']);assert.equal(page.entryCount,2);
+    const second=await list('tag=alpha&limit=1&offset=1');
+    assert.deepEqual(slugs(second),['a-public-entry']);assert.equal(second.entryCount,2);
+    const absent=await list('tag=missing');assert.deepEqual(absent,{entries:[],entryCount:0});
+    assert.deepEqual(slugs(await list('tag=zeta')),['a-public-entry']);
+    assert.deepEqual(slugs(await list('author=ana-new')),['reserved-slug']);
+    assert.deepEqual(slugs(await list('favorited=ana-new')),['a-public-entry']);
+    assert.deepEqual(slugs(await list('tag=alpha&author='+encodeURIComponent(env.PROTOCOLIA_MANAGER_USERNAME)+'&favorited=ana-new')),['a-public-entry']);
+    assert.deepEqual(await list('tag=beta&favorited=ana-new'),{entries:[],entryCount:0});
+    assert.equal((await list('favorited=ana-new')).entries[0].favorited,false);
+    assert.equal((await list('favorited=ana-new',signed.token)).entries[0].favorited,true);
+    for(const query of ['tag=','tag='+('x'.repeat(41)),'tag=alpha&tag=beta','unknown=1'])
+      await call('GET','/api/catalog?'+query,400);
+    assert.deepEqual(await list('tag='+encodeURIComponent("x' OR 1=1 --")),{entries:[],entryCount:0});
+    await favorite('DELETE','a-public-entry',signed.token);
     assert.equal(sql("SELECT count(*) FROM pia_tags_catalog_entry WHERE tag='alpha'"),'1');
     assert.equal((await create('No tags',signed.token)).entry.tagList.length,0);
     await call('DELETE','/api/catalog/no-tags',204,undefined,signed.token);

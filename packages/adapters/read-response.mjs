@@ -208,7 +208,7 @@ function validateTimestampProfile(ir,e){
 // Public equality filters bind only already published projection fields.
 // Each predicate is optional and every request value is a bound parameter.
 const scalarJunction=c=>c?.mode==="scalar"||c?.mode==="scalarAll";
-function filterPlan(m,root,target,relation={},collection,forward){
+function filterPlan(m,root,target,relation={},collection,forward,resource){
  if(m.filters===undefined)return [];
  if(!Array.isArray(m.filters)||m.filters.length<1||m.filters.length>8||
     new Set(m.filters.map(f=>f?.parameter)).size!==m.filters.length)fail("filter cardinality");
@@ -218,6 +218,17 @@ function filterPlan(m,root,target,relation={},collection,forward){
      !safe(f.parameter)||["limit","offset"].includes(f.parameter)||f.operator!=="eq"||typeof f.path!=="string"||
      !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength>256||f.minLength>f.maxLength)fail("filter binding");
   const keys=f.path.split(".");
+  // Virtual tag/membership paths are bound only to the declared plans, never
+  // to an arbitrary table or a private account field supplied by the caller.
+  if(resource?.tags&&keys.length===1&&keys[0]===resource.tags.name){
+   if(f.maxLength>resource.tags.maxLength)fail("resource tag filter bounds");
+   result.push({...f,tagLink:resource.tags.link});continue;
+  }
+  if(resource?.membership&&keys.length===2&&keys[0]===resource.membership.relation){
+   const lookup=resource.accountLookup,field=target?.fields.find(x=>x.name===lookup);
+   if(keys[1]!==lookup||!field||!relation.fields.includes(lookup)||!field.required||field.nullable||!field.unique||field.type!=="string"||f.maxLength>(field.maxLength??255))fail("resource membership filter lookup");
+   result.push({...f,memberLink:resource.membership.table,accountTable:target.name,accountKey:target.publicIdentity,accountLookup:lookup});continue;
+  }
   const local=keys.length===1&&m.fields.includes(keys[0]);
   const scalarMembership=scalarJunction(relation);
   const nested=scalarMembership?keys.length===1&&relation.name===keys[0]:keys.length===2&&relation.name===keys[0]&&relation.fields.includes(keys[1]);
@@ -231,7 +242,7 @@ function filterPlan(m,root,target,relation={},collection,forward){
 function pagePlan(m,projection,from,key,filters,child,reference,through){
  const predicates=param=>filters.map((f,i)=>{
   const bind="CAST("+param(i)+" AS text)",eq=(alias)=>alias+"."+ident(f.field)+" = "+bind;
-  const match=f.nested?(f.collection?(through?
+  const match=f.tagLink?"EXISTS (SELECT 1 FROM "+ident(f.tagLink)+" j WHERE j.resource_id = s."+key+" AND j.tag = "+bind+")":f.memberLink?"EXISTS (SELECT 1 FROM "+ident(f.memberLink)+" j JOIN "+ident(f.accountTable)+" a ON j.source_id = a."+ident(f.accountKey)+" WHERE j.target_id = s."+key+" AND a."+ident(f.accountLookup)+" = "+bind+")":f.nested?(f.collection?(through?
    "EXISTS (SELECT 1 FROM "+ident(through.link)+" j JOIN "+ident(child.name)+" f ON j."+ident(through.targetReference)+" = f."+ident(child.publicIdentity)+" WHERE j."+ident(through.sourceReference)+" = s."+key+" AND "+eq("f")+")":
    "EXISTS (SELECT 1 FROM "+ident(child.name)+" f WHERE f."+ident(reference)+" = s."+key+" AND "+eq("f")+")"):eq("t")):eq("s");
   return "("+bind+" IS NULL OR "+match+")";
@@ -361,7 +372,8 @@ export function relatedReadPlans(ir){
    if(m.collection!==undefined||m.through?.name===r.name||e.maxCardinality!==undefined)fail("mixed projection shape");
    forwardPlans.set(op.name,{projection,join,relation:r,target});
   }else{
-   const filters=filterPlan(m,e,target,r,false);
+   const resource=local&&e.resourceAlias?{tags:tagPlans.get(e.name),membership:memberships.get(e.name),accountLookup:local.lookup}:undefined;
+   const filters=filterPlan(m,e,target,r,false,undefined,resource);
    plans.set(op.name,op.behavior.kind==="get"?{nest:detail+"$1",spring:detail+":key"}:pagePlan(m,projection,join,key,filters));
   }
   edges.push({source:e.name,field:fk.name,target:target.name});

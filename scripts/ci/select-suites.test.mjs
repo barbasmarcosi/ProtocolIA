@@ -243,3 +243,12 @@ test('stable resource alias changes select existing account witnesses and preser
  for(const extra of ['unknown.mjs','package-lock.json','packages/adapters/auth-runtime.mjs','examples/vnext/credit-foundation/contracts/main.tsp'])assert.equal(selectExecution([...paths,extra]).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+
+test('resource relational filter changes select the local account witnesses only',()=>{
+ const paths=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/vnext/GENERALIZACION.md'];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,['account','local-account-related']);
+ assert.equal(plan.result.semantic,'smoke');assert.equal(plan.result.credit,'none');
+ assert.equal(selectExecution([...paths,'packages/adapters/nest/templates/main.ts']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).result.credit,'full');
+});
