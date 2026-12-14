@@ -7,7 +7,9 @@ import {authenticatedFetch} from "./AuthSession.js";
 // published operation: path parameters, declared selection criteria and the
 // JSON response. The server stays the only authority; the runner never builds
 // SQL, never invents fields and never retries a write on its own.
-const READ_KINDS=new Set(["get","listPage","queryPage","view","selectOne"]);
+const READ_KINDS=new Set(["get","listPage","queryPage","view","selectOne","exportRecords"]);
+// S29b: related toggles name the related row in the path, not the junction.
+const RELATION_KINDS=new Set(["relate","unrelate"]);
 const PARAM=/\{([A-Za-z][A-Za-z0-9_]*)\}/g;
 const STATUS={
   400:"La operación fue rechazada. Revisá los datos ingresados y sus límites.",
@@ -37,8 +39,17 @@ function resolveField(resources,entityName,path){
 export function taskInputs(task,resources){
   const resource=resources.find(r=>r.entity.name===task.entity);
   const identity=resource?.entity.fields.find(f=>f.name===resource.entity.publicIdentity);
+  // S29b: a relation task's only path key is the related row's identity.
+  const relation=RELATION_KINDS.has(task.behavior?.kind)?
+    resource?.entity.fields.find(f=>f.name===task.behavior.field):undefined;
+  const target=relation?resources.find(r=>r.entity.name===relation.reference?.target):undefined;
+  const targetIdentity=target?.entity.fields.find(f=>f.name===target.entity.publicIdentity);
+  const pathField=targetIdentity??identity;
   const inputs=[...task.path.matchAll(PARAM)].map(([,name])=>({
-    name,place:"path",field:identity??{name,type:"string"},records:Boolean(identity)
+    name,place:"path",
+    entity:(target??resource)?.entity.name,
+    field:targetIdentity?{...targetIdentity,name}:pathField??{name,type:"string"},
+    records:Boolean(targetIdentity??identity)
   }));
   // One selection, or alternatives (S27): every criterion once; those not
   // shared by all alternatives are optional and sent only when filled.
@@ -114,26 +125,37 @@ export function ResultView({value,caption,label,format,depth=0}){
 export default function TaskRunner({task,resources,auth,label,format,onClose,onDone}){
   const inputs=useMemo(()=>taskInputs(task,resources),[task,resources]);
   const read=isReadTask(task);
+  const importing=task.kind==="importRecords";
+  const exporting=task.kind==="exportRecords";
   const resource=resources.find(r=>r.entity.name===task.entity);
   const [values,setValues]=useState({}),[errors,setErrors]=useState({});
   const [review,setReview]=useState(false),[busy,setBusy]=useState(false);
   const [message,setMessage]=useState({text:"",ok:false}),[result,setResult]=useState(undefined);
   const [done,setDone]=useState(false),[suggestions,setSuggestions]=useState([]);
+  const [text,setText]=useState(""),[imported,setImported]=useState(null),[downloaded,setDownloaded]=useState("");
+  // A path key lists the rows of the operation's own entity, or of the related
+  // entity for a relation task.
+  const suggestion=useMemo(()=>{
+    const input=inputs.find(i=>i.records);
+    const source=input?resources.find(r=>r.entity.name===input.entity):undefined;
+    const list=source?.operations?.listPage;
+    return input&&source&&list?{input,source,list}:null;
+  },[inputs,resources]);
   const pending=useRef(false),firstInput=useRef(null);
   useEffect(()=>{
-    // Offer existing records for a path key, when the user may list them.
-    const list=resource?.operations?.listPage;
-    if(!inputs.some(i=>i.records)||!list)return;
+    if(!suggestion)return;
     let live=true;
-    authenticatedFetch(list.path+"?limit=50&offset=0",{headers:{Authorization:auth},cache:"no-store"})
+    authenticatedFetch(suggestion.list.path+"?limit=50&offset=0",{headers:{Authorization:auth},cache:"no-store"})
       .then(r=>r.ok?r.json():null).then(page=>{
         if(live&&Array.isArray(page?.items))setSuggestions(page.items);
       }).catch(()=>{});
     return ()=>{live=false;};
-  },[inputs,resource,auth]);
-  const identity=resource?.entity.publicIdentity;
+  },[suggestion,auth]);
   const caption=row=>{
-    const other=resource.entity.fields.find(f=>f.name!==identity&&f.type==="string"&&!f.reference);
+    const source=suggestion?.source;
+    if(!source)return String(row?.code??"");
+    const identity=source.entity.publicIdentity;
+    const other=source.entity.fields.find(f=>f.name!==identity&&f.type==="string"&&!f.reference);
     return other&&row[other.name]?row[identity]+" · "+row[other.name]:String(row[identity]);
   };
   async function documentRevision(key){
@@ -144,9 +166,44 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
     if(!response.ok||!Number.isSafeInteger(data?.documentVersion))throw Error("No se pudo leer la revisión del documento.");
     return data.documentVersion;
   }
+  // S29b: delimited text export is a text/plain file, not a rendered result.
+  async function download(url,headers){
+    const response=await authenticatedFetch(url,{headers,cache:"no-store"});
+    if(!response.ok){
+      const failure=Error(STATUS[response.status]??"Error HTTP "+response.status+".");
+      failure.status=response.status;throw failure;
+    }
+    const blob=await response.blob();
+    const key=inputs.find(i=>i.place==="path");
+    const suffix=key&&String(values[key.name]??"").trim()?"-"+encodeURIComponent(String(values[key.name]).trim()):"";
+    const name=encodeURIComponent(task.name)+suffix+"-"+new Date().toISOString().slice(0,10)+".txt";
+    if(typeof URL!=="undefined"&&typeof document!=="undefined"){
+      const href=URL.createObjectURL(blob);
+      const link=document.createElement("a");
+      link.href=href;link.download=name;link.rel="noopener";
+      document.body.appendChild(link);link.click();link.remove();
+      setTimeout(()=>URL.revokeObjectURL(href),0);
+    }
+    return {name,type:blob.type||""};
+  }
+  function readImportFile(event){
+    const file=event.target.files?.[0];
+    if(!file)return;
+    if(file.size>1024*1024){setMessage({text:"El archivo supera 1 MB.",ok:false});event.target.value="";return;}
+    const reader=new FileReader();
+    reader.onload=()=>{setText(String(reader.result??""));setMessage({text:"",ok:false});};
+    reader.onerror=()=>setMessage({text:"No se pudo leer el archivo.",ok:false});
+    reader.readAsText(file);
+    event.target.value="";
+  }
   async function submit(event){
     event.preventDefault();
     if(pending.current||done)return;
+    if(importing&&!String(text).trim()){
+      setMessage({text:"Pegá los registros o elegí un archivo de texto.",ok:false});
+      requestAnimationFrame(()=>document.querySelector('[data-testid="task-import"]')?.focus());
+      return;
+    }
     const found=Object.fromEntries(inputs.map(i=>[i.name,invalid(i,values[i.name])]).filter(([,e])=>e));
     setErrors(found);
     if(Object.keys(found).length){
@@ -171,18 +228,33 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
       const query=inputs.filter(i=>i.place==="query"&&filled(i));
       if(query.length)url+="?"+new URLSearchParams(query.map(i=>[i.name,String(values[i.name]).trim()]));
       const body=inputs.filter(i=>i.place==="body"&&filled(i));
-      const headers={Authorization:auth,...(body.length?{"Content-Type":"application/json"}:{})};
+      const payload=importing?
+        {[task.textRecords?.request??"text"]:String(text)}:
+        (body.length?Object.fromEntries(body.map(i=>[i.name,wireValue(i,values[i.name])])):undefined);
+      // S29b: a text import carries a JSON body even without body inputs.
+      const headers={Authorization:auth,...(payload!==undefined?{"Content-Type":"application/json"}:{})};
       if(task.precondition==="ifMatch"){
         const key=inputs.find(i=>i.place==="path");
         headers["If-Match"]='"'+await documentRevision(wireValue(key,values[key.name]))+'"';
       }
+      if(exporting){
+        const file=await download(url,headers);
+        setDownloaded(file.name);
+        setMessage({text:"Archivo descargado.",ok:true});setDone(true);
+        return;
+      }
       const response=await authenticatedFetch(url,{method:task.method,headers,cache:"no-store",
-        ...(body.length?{body:JSON.stringify(Object.fromEntries(body.map(i=>[i.name,wireValue(i,values[i.name])])))}:{})});
-      const text=await response.text();
-      let data=null;try{data=text?JSON.parse(text):null;}catch{data=null;}
+        ...(payload!==undefined?{body:JSON.stringify(payload)}:{})});
+      const raw=await response.text();
+      let data=null;try{data=raw?JSON.parse(raw):null;}catch{data=null;}
       if(!response.ok){
         const failure=Error(STATUS[response.status]??"Error HTTP "+response.status+".");
         failure.status=response.status;throw failure;
+      }
+      if(importing){
+        const list=data?.[task.textRecords?.list];
+        const skipped=data?.[task.textRecords?.skipped];
+        setImported({created:Array.isArray(list)?list.length:null,skipped:Number.isInteger(skipped)?skipped:null});
       }
       setResult(data);setDone(true);
       setMessage({text:read?"Consulta realizada.":"Operación realizada correctamente.",ok:true});
@@ -195,9 +267,14 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
   }
   function close(){
     if(pending.current)return;
-    if(done&&result!==undefined)onDone(read?"":"Operación realizada correctamente.");
+    if(done&&(result!==undefined||downloaded))onDone(read?(downloaded?"Archivo descargado.":""):"Operación realizada correctamente.");
     else onClose();
   }
+  const description=done?"Resultado de la solicitud.":
+    review?"Revisá los datos. Al confirmar se aplica el cambio en el servidor.":
+    exporting?(inputs.length?"Indicá el registro y descargá el archivo de texto.":"Se descargará un archivo de texto con los registros."):
+    importing?(inputs.length?"Indicá el registro y pegá o elegí el archivo de texto.":"Pegá los registros o elegí un archivo de texto."):
+    inputs.length?"Completá los datos para continuar.":read?"Consultá la información.":"Confirmá para continuar.";
   return <Dialog.Root open onOpenChange={open=>{if(!open)close();}}>
     <Dialog.Portal>
       <Dialog.Overlay className="modal-overlay"/>
@@ -206,10 +283,7 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
         onInteractOutside={event=>{if(!done)event.preventDefault();}}>
         <div className="modal-header"><div>
           <Dialog.Title className="modal-title">{task.label}</Dialog.Title>
-          <Dialog.Description className="modal-description">
-            {done?"Resultado de la solicitud.":review?"Revisá los datos. Al confirmar se aplica el cambio en el servidor.":
-              inputs.length?"Completá los datos para continuar.":read?"Consultá la información.":"Confirmá para continuar."}
-          </Dialog.Description>
+          <Dialog.Description className="modal-description">{description}</Dialog.Description>
         </div></div>
         <div className="modal-scroll"><form onSubmit={submit} noValidate>
           {message.text&&<p role={message.ok?"status":"alert"}
@@ -217,27 +291,45 @@ export default function TaskRunner({task,resources,auth,label,format,onClose,onD
           {!done&&<div className="fields">{inputs.map((input,index)=>{
             const id="task-"+task.name+"-"+input.name,error=errors[input.name];
             const listId=input.records&&suggestions.length?id+"-records":undefined;
+            const identityKey=suggestion?.source.entity.publicIdentity??input.field.name;
             return <label className="field" key={input.name}>
-              <span>{input.records&&resource?(resource.view||resource.entity.name):label(input.field.name===input.name?input.name:input.field.name)}{input.optional&&" (opcional)"}</span>
+              <span>{input.records&&suggestion?.source?(suggestion.source.view||suggestion.source.entity.name):label(input.field.name===input.name?input.name:input.field.name)}{input.optional&&" (opcional)"}</span>
               <input id={id} data-testid={"task-input-"+input.name} ref={index===0?firstInput:undefined}
                 value={values[input.name]??""} disabled={review||busy} list={listId}
                 inputMode={input.field.type==="int32"?"numeric":undefined}
                 aria-invalid={error?"true":undefined} aria-describedby={error?id+"-error":undefined}
                 onChange={e=>{const v=e.target.value;setValues(old=>({...old,[input.name]:v}));setErrors(old=>({...old,[input.name]:""}));}}/>
-              {listId&&<datalist id={listId}>{suggestions.map(row=><option key={row[identity]} value={row[identity]}>{caption(row)}</option>)}</datalist>}
+              {listId&&<datalist id={listId}>{suggestions.map(row=><option key={row[identityKey]} value={row[identityKey]}>{caption(row)}</option>)}</datalist>}
               {error&&<span className="field-error" id={id+"-error"}>{error}</span>}
             </label>;
-          })}</div>}
+          })}
+          {importing&&<div className="field">
+            <label htmlFor={"task-"+task.name+"-text"} className="field"><span>Registros (una línea por registro)</span>
+              <textarea id={"task-"+task.name+"-text"} data-testid="task-import" ref={inputs.length?undefined:firstInput}
+                rows={8} value={text} disabled={review||busy} spellCheck={false}
+                onChange={e=>{setText(e.target.value);setMessage({text:"",ok:false});}}/></label>
+            <label htmlFor={"task-"+task.name+"-file"} className="field"><span>O elegí un archivo de texto</span>
+              <input id={"task-"+task.name+"-file"} data-testid="task-import-file" type="file"
+                accept="text/plain,.txt,.csv" disabled={review||busy} onChange={readImportFile}/></label>
+          </div>}
+          </div>}
           {review&&!done&&<dl className="task-result-fields" data-testid="task-review">{inputs.filter(i=>String(values[i.name]??"").trim()).map(i=><div key={i.name}>
-            <dt>{label(i.name)}</dt><dd>{String(values[i.name]).trim()}</dd></div>)}</dl>}
+            <dt>{label(i.name)}</dt><dd>{String(values[i.name]).trim()}</dd></div>)}
+            {importing&&<div><dt>Registros</dt><dd>{String(text).split(/\r?\n/).filter(line=>line.trim()).length} línea(s)</dd></div>}</dl>}
+          {downloaded&&<p className="message" role="status" data-testid="task-download">{downloaded}</p>}
+          {imported&&<p className="message" role="status" data-testid="task-import-summary">
+            {imported.created!==null&&"Creados: "+imported.created+"."}{imported.skipped!==null&&" Salteados: "+imported.skipped+"."}
+          </p>}
           {done&&result!==undefined&&result!==null&&<div className="task-result" data-testid="task-result">
             <ResultView value={result} label={name=>label(name)} format={format}/>
           </div>}
           <div className="modal-actions">
             <button type="button" className="ghost" disabled={busy} onClick={close}>{done?"Cerrar":"Cancelar"}</button>
             {review&&!done&&<button type="button" className="ghost" disabled={busy} onClick={()=>setReview(false)}>Volver</button>}
-            {!done&&<button type="submit" data-testid="task-submit" disabled={busy}>
+            {!done&&!exporting&&<button type="submit" data-testid="task-submit" disabled={busy}>
               {busy?"Procesando…":review?"Confirmar":read?"Consultar":"Revisar"}</button>}
+            {!done&&exporting&&<button type="submit" data-testid="task-submit" disabled={busy}>
+              {busy?"Procesando…":"Descargar"}</button>}
           </div>
         </form></div>
       </Dialog.Content>

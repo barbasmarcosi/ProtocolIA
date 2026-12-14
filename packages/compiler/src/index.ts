@@ -3255,7 +3255,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   // Task menu entries (presentation only) for operations that have a UI form.
   const TASK_KINDS=new Set(["create","listPage","patchFields","patchTogether","transition","delete","reset","view","selectOne",
-    "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement"]);
+    "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement",
+    // S29b: related toggles, delimited text import and export are user actions
+    // with a form too (path-only, text area or download).
+    "relate","unrelate","importRecords","exportRecords"]);
   const taskLabels=new Set<string>();
   for(const o of operations){
     const source=sourceOperations.get(o.name);
