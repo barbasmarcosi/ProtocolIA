@@ -75,7 +75,7 @@ try{
     await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
     await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
     for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:stockLevel&&code==='D1'?100:1,...(payment?{ytd:'0.00'}:{})});
-    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00',...(payment?{paid:'0.00',paymentCount:0}:{})});
+    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00',...(payment?{paid:'0.00',paymentCount:0,credit:code==='C6'?'BC':'GC',data:code==='C6'?'X'.repeat(500):'unchanged'}:{})});
     await customer('C1','D1',1,'ALICE','BARBARBAR');await customer('C2','D1',2,'BOB','BARBARBAR');await customer('C3','D1',3,'CARL','BARBARBAR');
     await customer('C4','D1',4,'DORA','OUGHTABLE');await customer('C5','D2',1,'BEN','BARBARBAR');await customer('C6','D3',2,'ZOE','BARBARBAR');
     await create('items',{code:'I1',name:'Widget',price:'5.25'});
@@ -200,11 +200,15 @@ try{
       };
       checkResult(await pay(local),median,'D1','25.50');
       assert.deepEqual(await state('W1','D1',median),oracle([...before,2550n]));
+      const good=await get('customers/'+median);assert.equal(good.data,'unchanged');
       const r0=await state('W1','D2','C6'),home=await get('warehouses/W2'),homeDistrict=await get('districts/D3');
       checkResult(await pay(remote),'C6','D2','10.25');
       assert.deepEqual(await state('W1','D2','C6'),oracle([...r0,1025n]));
       assert.deepEqual(await get('warehouses/W2'),home);
       assert.deepEqual(await get('districts/D3'),homeDistrict);
+      const badCredit=await get('customers/C6');
+      assert.equal(badCredit.data,('2 1 W2 2 W1 10.25 | '+'X'.repeat(500)).slice(0,500));
+      assert.equal(badCredit.credit,'BC');
       // Force the last paying-warehouse update to overflow, after prior
       // assignments have executed. Neither customer nor district nor history may change.
       await create('warehouses',{code:'W3',name:'Limit',tax:'0.1000',ytd:'9999999999.99'});

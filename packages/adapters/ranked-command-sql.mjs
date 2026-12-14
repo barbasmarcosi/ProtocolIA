@@ -76,6 +76,11 @@ export function rankedCommandSql(ir,name,api){
   lines.push("WITH changed AS ("+replace(u.nest,args)+") SELECT count(*) INTO v_count FROM changed;");
   lines.push(assertion("v_count = 1","P0409","Effect invariant"));
  }
+ for(const u of p.textUpdates){
+  const args=u.bindings.map(b=>b.role?roleVars.get(b.role):amounts.get(b.parameter));
+  lines.push("WITH changed AS ("+replace(u.nest,args)+") SELECT count(*) INTO v_count FROM changed;");
+  lines.push(assertion("v_count = 1","P0409","Text effect invariant"));
+ }
  const args=p.create.bindings.map(b=>b.kind==="role"?roleVars.get(b.role):amounts.get(b.parameter));
  lines.push("WITH created AS ("+replace(p.create.nest,args)+") SELECT result INTO v_created FROM created;");
  lines.push(assertion("FOUND AND v_created IS NOT NULL","P0409","Authored row missing"));

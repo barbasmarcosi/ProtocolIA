@@ -58,7 +58,7 @@ export function bindRankedCommand(ir,name){
   const writer=writers[0].capability;
   if(reads.has(writer)||writer===op.capability)fail("independent command and write authority");
   writes.add(writer);
-  for(const u of plan.updates.filter(x=>x.entity===n))if(u.fields.some(f=>e.uniqueTogether?.includes(f.field)||e.fields.some(x=>x.afterField===f.field||x.greaterThanField===f.field||x.requiredWhen?.field===f.field||x.forbidWhen?.field===f.field)))fail("integrity-dependent assignment");
+  for(const u of [...plan.updates,...plan.textUpdates].filter(x=>x.entity===n))if(u.fields.some(f=>e.uniqueTogether?.includes(f.field)||e.fields.some(x=>x.afterField===f.field||x.greaterThanField===f.field||x.requiredWhen?.field===f.field||x.forbidWhen?.field===f.field)))fail("integrity-dependent assignment");
  }
  if(reads.has(op.capability))fail("independent command authority");
  if(!Array.isArray(spec.create.fields)||spec.create.fields.length!==created.fields.length||
