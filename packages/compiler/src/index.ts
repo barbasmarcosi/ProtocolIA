@@ -35,7 +35,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -922,6 +922,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-account-update",op.name+" requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"PUT",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
+    if(kind==="managedAdminView"||kind==="managedAdminList"||kind==="managedAdminUpdate"||kind==="managedAdminDelete"){
+      const [http,diagnostics]=getHttpOperation(p,op),read=kind==="managedAdminView"||kind==="managedAdminList";
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const expected=kind==="managedAdminList"?"200,400,401,403":kind==="managedAdminView"?"200,400,401,403,404":"204,400,401,403,404,409";
+      if(diagnostics.length||!entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||http.parameters.parameters.length||cap.name==="public"||
+         !entity.account.capabilities.includes(cap.name)||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         statuses.join(",")!==expected||http.parameters.body?.bodyKind!=="single"||
+         (read?!http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body:http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined))){
+        reject("invalid-account-operation",op.name+" requires a closed protected managed administration operation",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
     }
     if(kind==="managedProvision"||kind==="managedLogout"){
       const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision";
@@ -3487,10 +3499,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const source=sourceOperations.get(managed.loginOperation)!;
       const [http]=getHttpOperation(p,source);
       const input=http.parameters.body?.type,output=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
-      const wire=(m:Type|undefined)=>{
-        if(m?.kind!=="Model"||m.baseModel||m.indexer)throw Error("plain identity DTO");
+      const wire=(m:Type|undefined,depth=0):Record<string,unknown>=>{
+        if(depth>2||m?.kind!=="Model"||m.baseModel||m.indexer)throw Error("plain identity DTO");
         const properties:Record<string,unknown>={};
         for(const prop of m.properties.values()){
+          if(prop.type.kind==="Model"&&prop.type.name==="Array"&&prop.type.indexer?.value.kind==="Model"){
+            const max=getMaxItems(p,prop);
+            if(max===undefined||max>100||getEncode(p,prop))throw Error("bounded identity directory array");
+            properties[prop.name]={type:"array",maxItems:max,items:wire(prop.type.indexer.value,depth+1)};continue;
+          }
           const f=field(p,prop);
           if(!f||!["string","int32"].includes(f.type)||f.nullable||getEncode(p,prop))throw Error("plain identity field");
           properties[prop.name]={type:f.type==="int32"?"integer":"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern}),...(f.min===undefined?{}:{minimum:f.min}),...(f.max===undefined?{}:{maximum:f.max}),...(f.choices?{enum:f.choices.map(c=>c.value)}:{})};
@@ -3503,6 +3520,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const [lo]=getHttpOperation(p,sourceOperations.get(managed.logoutOperation)!);
         paths[pr.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(pr.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}};
         paths[lo.path]={post:{responses:{"204":{},"400":{},"401":{},"403":{}}}};
+      }
+      for(const name of Object.values(managed.adminOperations??{})){
+        const [operation]=getHttpOperation(p,sourceOperations.get(name)!);
+        const declared=operations.find(o=>o.name===name)!;
+        const responses:Record<string,unknown>={};
+        for(const status of declared.statuses){
+          responses[String(status)]=status===200?{content:{"application/json":{schema:wire(operation.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type)}}}:{};
+        }
+        paths[operation.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(operation.parameters.body?.type)}}},responses}};
       }
       assertManagedIdentityLoginSchema({entities,operations},{paths});
     }
