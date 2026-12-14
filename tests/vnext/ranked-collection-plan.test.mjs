@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {rankedCollectionPlan} from "../../packages/adapters/ranked-collection-plan.mjs";
+import {rankedCollectionPlan,rankedSequenceCollectionPlan,assertRankedSequenceCollectionRequest} from "../../packages/adapters/ranked-collection-plan.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,minLength:1,maxLength:40,unique:name==="code",...extra});
 const ref=(name,target)=>text(name,{reference:{target,onDelete:"restrict"}});
 const number=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
@@ -50,5 +50,47 @@ test("fail closed on ambiguous selection, incompatible wire, unproven effects an
   (i,s)=>i.entities[2].fields.find(f=>f.name==="quantity").ownerManaged=true
  ]){
   const {ir,spec}=fixture();mutate(ir,spec);assert.throws(()=>rankedCollectionPlan(ir,spec),/Unsupported/);
+ }
+});
+
+function composedFixture(){
+ const {ir,spec}=fixture();
+ ir.entities.push(entity("Counter",[ref("depot","Depot"),number("partition",1,10),number("nextNumber",1,2147483647)],["depot","partition"]));
+ ir.operations.push({entity:"Counter",method:"GET",behavior:{kind:"get"},capability:"Counter.read"},
+  {entity:"Counter",method:"POST",behavior:{kind:"create"},capability:"Counter.write"});
+ const descriptor={sequence:{entity:"Counter",criteria:[{parameter:"home",field:"depot"},{parameter:"partition",field:"partition"}],field:"nextNumber"},collection:spec};
+ const str={type:"string",minLength:1,maxLength:40},integer=(minimum,maximum)=>({type:"integer",format:"int32",minimum,maximum});
+ const obj=properties=>({type:"object",properties,required:Object.keys(properties)});
+ const request=obj({home:str,partition:integer(1,10),lines:{type:"array",minItems:5,maxItems:15,items:obj({item:str,location:str,units:integer(1,10)})}});
+ return {ir,descriptor,request};
+}
+test("allocate previous root sequence with a single guarded increment before ordered collection effects",()=>{
+ const {ir,descriptor,request}=composedFixture(),p=rankedSequenceCollectionPlan(ir,descriptor);
+ assert.deepEqual(p.requiredReads,["Counter.read","Inventory.read","Product.read"]);
+ assert.deepEqual(p.requiredWrites,["Counter.write","Inventory.write"]);
+ assert.deepEqual(p.sequence.allocated,{type:"int32",min:1,max:2147483646,variable:"v_sequence"});
+ assert.match(p.rootSql,/UPDATE "counter" SET "next_number"/);
+ assert.match(p.rootSql,/BETWEEN 1 AND 2147483646 RETURNING "next_number" - 1 INTO v_sequence/);
+ assert.match(p.structureSql,/jsonb_object_keys\(p_input\)/);
+ assert.doesNotMatch(p.structureSql,/UPDATE|FROM "counter"/);
+ assert.match(p.perRowSql,/UPDATE "inventory"/);
+ assert.equal(p.transaction.ordering,"root-then-input-ordinality");
+ assert.equal(assertRankedSequenceCollectionRequest(p,request),p);
+});
+test("sequence and request shape reject drift rather than silently narrowing",()=>{
+ for(const mutate of [
+  (i,s)=>s.sequence.criteria.pop(),(i,s)=>s.sequence.criteria[0].parameter="lines",
+  (i,s)=>s.sequence.field="partition",(i,s)=>i.entities.at(-1).fields.at(-1).max=1,
+  (i,s)=>i.operations.at(-1).capability="Inventory.read"
+ ]){
+  const {ir,descriptor}=composedFixture();mutate(ir,descriptor);assert.throws(()=>rankedSequenceCollectionPlan(ir,descriptor),/Unsupported/);
+ }
+ for(const mutate of [
+  s=>delete s.properties.home.maxLength,s=>s.properties.lines.maxItems=16,
+  s=>s.properties.lines.items.required.pop(),s=>s.properties.lines.items.properties.units.maximum=11,
+  s=>s.properties.lines.uniqueItems=true,s=>s.additionalProperties=true,
+  s=>s.properties.lines.items.properties.extra={type:"string"}
+ ]){
+  const {ir,descriptor,request}=composedFixture();mutate(request);assert.throws(()=>assertRankedSequenceCollectionRequest(rankedSequenceCollectionPlan(ir,descriptor),request),/Unsupported/);
  }
 });

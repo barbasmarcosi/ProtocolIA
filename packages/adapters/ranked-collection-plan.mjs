@@ -119,3 +119,102 @@ export function rankedCollectionPlan(ir,spec){
   transaction:{isolation:"serializable",retry:"entire-transaction",ordering:"input-ordinality",repeatedKeys:"sequential",onFailure:"rollback-all"},
   pending:["operation-authority","wire-schema","root-effects","authored-rows","generated-runtime","native-acceptance"]};
 }
+
+/** Allocate a consecutive integer from a uniquely selected root. The old
+ * counter is returned by the same guarded UPDATE that increments it.
+ * No public sequence endpoint, transaction or grant is introduced here.
+ */
+export function rankedSequencePlan(ir,spec){
+ if(!shape(spec,"criteria,entity,field")||!id(spec.entity)||!id(spec.field)||
+    !Array.isArray(spec.criteria)||spec.criteria.length<1||spec.criteria.length>4||
+    spec.criteria.some(c=>!shape(c,"field,parameter")||!id(c.field)||!id(c.parameter))||
+    new Set(spec.criteria.map(c=>c.field)).size!==spec.criteria.length||
+    new Set(spec.criteria.map(c=>c.parameter)).size!==spec.criteria.length)fail("sequence selection");
+ const e=ir.entities.find(x=>x.name===spec.entity),f=field(e,spec.field);
+ if(!cleanEntity(e)||!unique(e,spec.criteria.map(c=>c.field))||!clean(f)||f.type!=="int32"||
+    !int(f.min)||!int(f.max)||f.min<0||f.min>=f.max||f.name===e.publicIdentity||e.uniqueTogether?.includes(f.name)||
+    spec.criteria.some(c=>c.field===f.name))fail("sequence destination");
+ const selected=rankedIdentitySelection(ir,e.name,{source:"body",criteria:spec.criteria,order:{field:e.publicIdentity,direction:"asc"},position:"only"});
+ const params=selected.parameters.map(bounded);
+ const creators=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
+ if(creators.length!==1||creators[0].method!=="POST"||!shape(creators[0].behavior,"kind")||
+    creators[0].responseMapping||!grant(creators[0].capability)||selected.requiredReads.includes(creators[0].capability))fail("sequence authority");
+ const target={type:"int",lo:BigInt(f.min),hi:BigInt(f.max),sql:q(f.name)};
+ const one={type:"int",lo:1n,hi:1n,sql:"1"};
+ const next=compileIntegerBinary("add",target,one);
+ const effect=bindIntegerAssignment({resource:e.name,field:f.name,target,value:next});
+ const args=params.map(p=>"(p_input->>"+lit(p.name)+")"+(p.type==="int32"?"::numeric::integer":""));
+ const lookup=selected.nest.replace(/\$([1-9][0-9]*)\b/g,(_,n)=>{if(!args[Number(n)-1])fail("unbound sequence parameter");return args[Number(n)-1];});
+ const structure=[];
+ for(const p of params){
+  const j="p_input->"+lit(p.name),v="(p_input->>"+lit(p.name)+")";
+  if(p.type==="string")structure.push(requireSql("jsonb_typeof("+j+") = 'string' AND char_length("+v+") BETWEEN "+p.minLength+" AND "+p.maxLength,"P0400","Invalid sequence criterion"));
+  else structure.push(requireSql("jsonb_typeof("+j+") = 'number'","P0400","Invalid sequence criterion"),
+    requireSql(v+"::numeric = trunc("+v+"::numeric) AND "+v+"::numeric BETWEEN "+p.min+" AND "+p.max,"P0400","Invalid sequence bounds"));
+ }
+ const sql=["SELECT identity,matched INTO v_sequence_root,v_sequence_matches FROM ("+lookup+") AS chosen;",
+  requireSql("FOUND AND v_sequence_root IS NOT NULL AND v_sequence_matches = 1","P0409","Sequence root unavailable"),
+  "UPDATE "+q(e.name)+" SET "+q(f.name)+" = "+next.sql+" WHERE "+q(e.publicIdentity)+" = v_sequence_root AND "+
+    q(f.name)+" BETWEEN "+f.min+" AND "+(f.max-1)+" RETURNING "+q(f.name)+" - 1 INTO v_sequence;",
+  requireSql("FOUND","P0409","Sequence exhausted or unavailable")].join("\n");
+ return {profile:"ranked-sequence-candidate/v1",entity:e.name,key:e.publicIdentity,field:f.name,parameters:params,
+  requiredReads:selected.requiredReads,requiredWrites:[creators[0].capability],effect,
+  allocated:{type:"int32",min:f.min,max:f.max-1,variable:"v_sequence"},rootVariable:"v_sequence_root",
+  declarations:["v_sequence_root text","v_sequence_matches bigint","v_sequence integer"],
+  structureSql:structure.join("\n"),sql,transaction:{isolation:"serializable",onFailure:"rollback-all",retry:"entire-transaction"}};
+}
+/** Shared composition of structural validation, root allocation and ordered
+ * row effects. Root and per-row writes must target different entities.
+ * The returned fragments cannot run autonomously: header/detail creation
+ * must be bound before exposing any operation.
+ */
+export function rankedSequenceCollectionPlan(ir,spec){
+ if(!shape(spec,"collection,sequence"))fail("sequence collection shape");
+ const sequence=rankedSequencePlan(ir,spec.sequence),collection=rankedCollectionPlan(ir,spec.collection);
+ if(sequence.parameters.some(p=>p.name===collection.rowsField)||
+    collection.roles.some(r=>r.entity===sequence.entity)||
+    collection.updates.some(u=>u.effect.destination.resource===sequence.entity))fail("root/collection overlap");
+ const reads=[...new Set([...sequence.requiredReads,...collection.requiredReads])].sort();
+ const writes=[...new Set([...sequence.requiredWrites,...collection.requiredWrites])].sort();
+ if(writes.some(g=>reads.includes(g)))fail("overlapping composition grants");
+ const structure=[requireSql("jsonb_typeof(p_input) = 'object'","P0400","Invalid command object"),
+  requireSql("(SELECT count(*) FROM jsonb_object_keys(p_input)) = "+(sequence.parameters.length+1),"P0400","Invalid command fields"),
+  sequence.structureSql,collection.structureSql].join("\n");
+ return {profile:"ranked-sequence-collection-candidate/v1",sequence,collection,requiredReads:reads,requiredWrites:writes,
+  declarations:[...sequence.declarations,...collection.declarations],structureSql:structure,
+  rootSql:sequence.sql,loopStart:collection.loopStart,perRowSql:[collection.resolutionSql,...collection.updates.map(u=>u.sql)].join("\n"),loopEnd:collection.loopEnd,
+  transaction:{isolation:"serializable",retry:"entire-transaction",onFailure:"rollback-all",ordering:"root-then-input-ordinality"},
+  pending:["operation-authority","server-owned-header-and-detail","exact-derived-values","result-binding","generated-runtime","native-acceptance"]};
+}
+/** Independently compare the complete request to the checked plan.
+ * Bounds must be explicitly present; permissive source models are not
+ * silently upgraded. A resolver may only return already checked schemas.
+ */
+export function assertRankedSequenceCollectionRequest(plan,request,resolve=x=>x){
+ const metadata=["description","title","example","examples"];
+ const object=(raw,names)=>{
+  const s=resolve(raw);
+  if(!plain(s)||s.type!=="object"||!plain(s.properties)||Object.keys(s.properties).sort().join(",")!==[...names].sort().join(",")||
+    !Array.isArray(s.required)||[...s.required].sort().join(",")!==[...names].sort().join(",")||
+    Object.keys(s).some(k=>!["type","properties","required","additionalProperties",...metadata].includes(k))||
+    s.additionalProperties!==undefined&&s.additionalProperties!==false)fail("wire object");
+  return s.properties;
+ };
+ const scalar=(raw,p)=>{
+  const s=resolve(raw);
+  if(!plain(s))fail("wire scalar");
+  if(p.type==="string"){
+   if(s.type!=="string"||s.minLength!==p.minLength||s.maxLength!==p.maxLength||
+     Object.keys(s).some(k=>!["type","minLength","maxLength",...metadata].includes(k)))fail("wire string bounds");
+  }else if(s.type!=="integer"||s.format!=="int32"||s.minimum!==p.min||s.maximum!==p.max||
+    Object.keys(s).some(k=>!["type","format","minimum","maximum",...metadata].includes(k)))fail("wire integer bounds");
+ };
+ const root=object(request,[...plan.sequence.parameters.map(p=>p.name),plan.collection.rowsField]);
+ for(const p of plan.sequence.parameters)scalar(root[p.name],p);
+ const a=resolve(root[plan.collection.rowsField]);
+ if(!plain(a)||a.type!=="array"||a.minItems!==plan.collection.minRows||a.maxItems!==plan.collection.maxRows||
+   Object.keys(a).some(k=>!["type","items","minItems","maxItems",...metadata].includes(k)))fail("wire collection bounds");
+ const row=object(a.items,plan.collection.parameters.map(p=>p.name));
+ for(const p of plan.collection.parameters)scalar(row[p.name],p);
+ return plan;
+}
