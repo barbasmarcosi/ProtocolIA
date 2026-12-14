@@ -21,3 +21,20 @@ The archived 100 original YAML blobs match the manifest and original commit e77a
 The previous serialized optimization caused a failed regression run whose job logs could not be retrieved due to GitHub API timeouts. This change restores the exact previously green regression job definitions, and removes its automatic PR trigger; run full regression manually before relying on release evidence.
 
 The technical atomic, exact and replay jobs reuse the existing native PostgreSQL job bodies, without launching separate full-domain app builds or duplicating those jobs in full regression. All existing credit app, repayment, replay, browser and other domain jobs remain selected in full mode. The integration gate validates selected versus skipped results, including the technical aliases.
+
+## Focused presentation execution
+
+An exact allowlist of presentation files and their probes can select the two-target
+semantic job in UI mode. It runs the versioned-draft browser witness, task menus,
+and account/file/relationship browser flows, including existing server-side denial
+checks. It does not run credit or unrelated full security jobs. Any contract,
+compiler, backend, dependency or unknown executable mixed into the PR restores the
+existing conservative selection; ci:full and scheduled regression override focus.
+The integration gate verifies the selection. The ordinary quality suite remains.
+
+The semantic job installs pinned Playwright/axe/Chromium once per target instead
+of three times. In full mode, the account-notes and wolf-files browser probes reuse
+the artifacts generated for the preceding HTTP probes, with fresh random Compose
+projects and databases. The full matrix still exercises every original assertion;
+no runtime or acceptance scenarios were removed. Measured duration improvement
+requires the next representative runs.
