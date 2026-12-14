@@ -15,6 +15,7 @@ import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
 import { windowedDistinctAggregatePlans } from "../../adapters/windowed-distinct-aggregate.mjs";
+import { rankedWirePlan,assertRankedWireSchemas } from "../../adapters/ranked-command-wire.mjs";
 import { deferredPlans } from "../../adapters/deferred-jobs.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { resetPlans } from "../../adapters/document-reset.mjs";
@@ -31,7 +32,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -536,6 +537,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
   }
   const operations: IrOperation[] = [];
+  const rankedModels=new Map<string,{input:Model;output:Model;source:Operation}>();
   const relevant = ops.filter((x)=> namespaces.has(x.namespace));
   const declared = new Map(entities.map((x)=>[x.name,x]));
   const sourceOperations=new Map<string,Operation>();
@@ -940,6 +942,23 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-view",op.name+" requires a protected GET by identity with @readResponse and collections or aggregates",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
+    }
+    const rankedMeta=metadata(p,"rankedTransaction",op) as unknown as string[]|undefined;
+    if(rankedMeta!==undefined&&kind!=="rankedTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
+    if(kind==="rankedTransaction"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const input=http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
+      const output=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+      try{
+        if(!rankedMeta||rankedMeta.length!==1||diagnostics.length||http.verb!=="post"||!input?.name||output?.kind!=="Model"||
+           http.parameters.parameters.length||op.parameters.properties.size!==1||responseMapping||cap.name==="public"||
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!=="200,400,401,403,404,409")throw Error("protected POST and exact declared status set");
+        const spec:unknown=JSON.parse(rankedMeta[0]);
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"rankedTransaction",spec},capability:cap.name,statuses,request:input.name});
+        rankedModels.set(op.name,{input,output,source:op});
+      }catch(e){reject("invalid-ranked-transaction",op.name+" "+String(e),op);}
+      continue;
     }
     const windowMeta=metadata(p,"windowedDistinctAggregate",op) as unknown as string[]|undefined;
     if(windowMeta!==undefined&&kind!=="windowedDistinctAggregate"){
@@ -3481,6 +3500,30 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-read-collection",String(e),models[0]);}
   try{deferredPlans({entities,operations});}
   catch(e){reject("invalid-deferred",String(e),models[0]);}
+  // Validate the same closed schema shape against TypeSpec before the OpenAPI
+  // emitter, and again against the emitted OpenAPI at generation.
+  const rankedShape=(m:Model,depth=0):unknown=>{
+    if(depth>2||m.indexer||m.baseModel)throw Error("plain bounded model");
+    const properties:Record<string,unknown>=Object.create(null);
+    for(const prop of m.properties.values()){
+      if(prop.type.kind==="Model"){properties[prop.name]=rankedShape(prop.type,depth+1);continue;}
+      const f=typeOfField(prop);
+      if(!f||f.nullable||f.choices||getPattern(p,prop)!==undefined)throw Error("plain scalar "+prop.name);
+      const enc=getEncode(p,prop);
+      if(f.type==="decimal"?(enc?.type.name!=="string"||enc.encoding!==undefined):!!enc&&f.type!=="utcDateTime")throw Error("wire encoding "+prop.name);
+      const v:Record<string,unknown>={type:f.type==="int32"?"integer":"string"};
+      if(f.type==="int32")v.format="int32";
+      if(f.type==="utcDateTime")v.format="date-time";
+      if(f.type==="decimal")v.format="decimal";
+      const bounds=f.type==="string"?[["minLength",getMinLength(p,prop)],["maxLength",getMaxLength(p,prop)]]:f.type==="int32"?[["minimum",getMinValue(p,prop)],["maximum",getMaxValue(p,prop)]]:[];
+      for(const [k,b] of bounds)if(typeof k==="string"&&b!==undefined)v[k]=b;
+      properties[prop.name]=v;
+    }
+    return {type:"object",properties:{...properties},required:[...m.properties.values()].filter(p=>!p.optional).map(p=>p.name)};
+  };
+  for(const [name,model] of rankedModels)try{
+    assertRankedWireSchemas(rankedWirePlan({entities,operations},name),rankedShape(model.input),rankedShape(model.output));
+  }catch(e){reject("invalid-ranked-transaction",name+" "+String(e),model.source);}
   try{windowedDistinctAggregatePlans({entities,operations});}
   catch(e){reject("invalid-windowed-aggregate",String(e),models[0]);}
   try{selectedReadPlans({entities,operations});}

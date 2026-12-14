@@ -14,7 +14,7 @@ const comparable=f=>f&&f.required===true&&!f.nullable&&!f.ownerManaged&&!f.readC
 const SELECT_KEYS=body=>body?"criteria,order,position,source":"criteria,order,position";
 // One alternative: candidates by equality criteria, ranked by the declared
 // order with an identity tie-break, the chosen position in one statement.
-function alternative(ir,op,root,sel,body,envelope,rooted){
+function bindRank(ir,root,sel,body){
  if(!exact(sel,SELECT_KEYS(body))||(body&&sel.source!=="body")||!POSITIONS.has(sel.position)||!exact(sel.order,"direction,field")||
     !["asc","desc"].includes(sel.order.direction)||!Array.isArray(sel.criteria)||sel.criteria.length<1||sel.criteria.length>4)fail("operation shape");
  // A criterion compares a parameter with a root field, or with a field of
@@ -43,15 +43,43 @@ function alternative(ir,op,root,sel,body,envelope,rooted){
  const text=order.type==="string"?' COLLATE "C"':"";
  const window="ORDER BY s."+ident(order.name)+text+(sel.order.direction==="desc"?" DESC":" ASC")+",s."+ident(root.publicIdentity)+' COLLATE "C" ASC';
  const where=(placeholder)=>sel.criteria.map((c,i)=>columns[i].column+" = "+placeholder(c,i)).join(" AND ");
- // One statement: candidates, their count and the chosen row share a snapshot.
- // A rooted response without its nested row returns no row (404).
+ // The ranked source is shared by projection and key resolution. Neither
+ // the descriptor nor request supplies executable SQL.
+ const candidates=placeholder=>"WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
+   ident(root.name)+" s"+[...joins.values()].join("")+" WHERE "+where(placeholder)+")";
+ const chosen=" FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
+ return {parameters,position:sel.position,targets,candidates,chosen};
+}
+function alternative(ir,op,root,sel,body,envelope,rooted){
+ const {parameters,position,targets,candidates,chosen}=bindRank(ir,root,sel,body);
+ // Preserve the existing wire projection and SQL byte-for-byte.
  const build=placeholder=>{
-  const q="WITH pia_candidates AS (SELECT s.*,row_number() OVER ("+window+") AS pia_selection_row,count(*) OVER () AS pia_selection_count FROM "+
-   ident(root.name)+" s"+[...joins.values()].join("")+" WHERE "+where(placeholder)+") SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched FROM pia_candidates s WHERE s.pia_selection_row = "+pick[sel.position];
+  const q=candidates(placeholder)+" SELECT "+envelope+"::text AS result,s.pia_selection_count::integer AS matched"+chosen;
   return rooted?"SELECT q.result,q.matched FROM ("+q+") q WHERE q.result IS NOT NULL":q;
  };
- return {parameters,position:sel.position,targets,nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter)};
+ return {parameters,position,targets,nest:build((c,i)=>"$"+(i+1)),spring:build(c=>":"+c.parameter)};
 }
+// Internal building block for future transactional commands, NOT an HTTP
+// operation or authorization to mutate. Return the key and count, never
+// project unrelated fields. Its caller must perform selection, effect writes
+// and commit in ONE SERIALIZABLE transaction and retry the entire operation
+// on serialization failure. No read-then-write across requests.
+export function rankedIdentitySelection(ir,entityName,sel){
+ const root=ir.entities.find(e=>e.name===entityName);
+ const identity=root?.fields.find(f=>f.name===root.publicIdentity);
+ if(!root||!comparable(identity)||identity.type!=="string"||!identity.unique||identity.reference||
+    root.fields.some(f=>/^pia_selection_/.test(f.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase())))fail("identity selection root");
+ const {parameters,position,targets,candidates,chosen}=bindRank(ir,root,sel,sel?.source==="body");
+ // Retain the existing neutral profile and direct-read authority; a future
+ // atomic-command binding needs its own proven authorization composition.
+ assertNeutralScope(ir,[root,...targets]);
+ const requiredReads=[...new Set([root,...targets].map(e=>directReadGrant(ir,e,"identity selection")))].sort();
+ const sql=placeholder=>candidates(placeholder)+" SELECT s."+ident(root.publicIdentity)+" AS identity,s.pia_selection_count AS matched"+chosen;
+ return {profile:"ranked-identity/v1",entity:root.name,identity:root.publicIdentity,position,parameters,requiredReads,
+  transaction:{isolation:"serializable",retry:"entire-transaction",onMissing:404,...(position==="only"?{onAmbiguous:409}:{})},
+  nest:sql((c,i)=>"$"+(i+1)),spring:sql(c=>":"+c.parameter)};
+}
+
 function plan(ir,op){
  const b=op.behavior;
  // One selection, or 2–4 alternatives chosen by the parameters present (S27).

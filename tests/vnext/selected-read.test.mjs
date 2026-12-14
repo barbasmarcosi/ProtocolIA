@@ -7,7 +7,7 @@ import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {generate as nest} from "../../packages/adapters/nest/generate.mjs";
 import {generate as spring} from "../../packages/adapters/modular/generate.mjs";
-import {selectedReadPlans,selectedReadIndexes} from "../../packages/adapters/selected-read.mjs";
+import {selectedReadPlans,selectedReadIndexes,rankedIdentitySelection} from "../../packages/adapters/selected-read.mjs";
 import {bindProtectedCollections} from "../../packages/adapters/protected-collection.mjs";
 import {validateIr} from "../../scripts/research/project-passport.mjs";
 
@@ -145,4 +145,20 @@ test("indexes criteria, order and identity once per distinct selection",()=>{
  assert.deepEqual(selectedReadIndexes(ir),[
   'CREATE INDEX pia_selection_0 ON "purchase" ("customer_code","number","code" COLLATE "C");',
   'CREATE INDEX pia_selection_1 ON "customer" ("district","last","first" COLLATE "C","code" COLLATE "C");']);
+});
+
+test("ranked key resolution reuses read criteria and carries explicit transaction requirements",()=>{
+ const ir=example(),sel=op(ir,"pickCustomer").behavior.select;
+ const projection=selectedReadPlans(ir).get("pickCustomer"),key=rankedIdentitySelection(ir,"Customer",sel);
+ assert.equal(key.nest.split(" SELECT s.\"code\" AS identity")[0],projection.nest.split(" SELECT jsonb_build_object")[0]);
+ assert.match(key.nest,/SELECT s\."code" AS identity,s\.pia_selection_count AS matched/);
+ assert.deepEqual(key.requiredReads,["customer.read"]);
+ assert.deepEqual(key.transaction,{isolation:"serializable",retry:"entire-transaction",onMissing:404});
+ assert.doesNotMatch(key.nest,/UPDATE|INSERT|DELETE|FOR UPDATE|;|jsonb_build_object/);
+ const only=rankedIdentitySelection(ir,"Customer",{...sel,position:"only"});
+ assert.equal(only.transaction.onAmbiguous,409);
+ const unsafe=structuredClone(ir);unsafe.entities[0].fields[1].ownerManaged=true;
+ assert.throws(()=>rankedIdentitySelection(unsafe,"Customer",sel),/Unsupported/);
+ const contextual=structuredClone(ir);contextual.operations.push({behavior:{kind:"atomicCommand"}});
+ assert.throws(()=>rankedIdentitySelection(contextual,"Customer",sel),/contextual authority/);
 });

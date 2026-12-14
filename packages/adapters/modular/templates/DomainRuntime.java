@@ -517,6 +517,15 @@ public class DomainRuntime {
         throw ex;
       }
     }
+    var ranked=Manifest.RANKED_TRANSACTIONS.get(authorized.name());
+    if(ranked!=null){
+      if(!authorized.kind().equals("rankedTransaction")||user==null||Manifest.ATOMIC_COMMAND!=null||
+         !System.getenv().getOrDefault("PROTOCOLIA_TENANT_SQL_ROUTING","").isEmpty()||
+         ranked.requiredCapabilities().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(body==null||!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(rankedTransaction(ranked,body));
+    }
     Manifest.SelectedRead selection=Manifest.SELECTED_READS.get(authorized.name());
     if(selection!=null){
       if(!Set.of("selectOne","windowedDistinctAggregate").contains(authorized.kind())||user==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -1299,6 +1308,41 @@ public class DomainRuntime {
   private int historyBound(String v,int min,int max){
     if(v==null||!v.matches("^(0|[1-9][0-9]{0,6})$"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     int n=Integer.parseInt(v);if(n<min||n>max)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);return n;
+  }
+  private Object rankedTransaction(Manifest.RankedTransaction p,Map<String,Object> body){
+    if(!p.functionName().matches("pia_ranked_[a-z0-9_]+"))throw new IllegalStateException("Invalid ranked function");
+    var mapper=new tools.jackson.databind.json.JsonMapper();
+    String payload=mapper.writeValueAsString(body);
+    // Suspend the legacy dispatch transaction; the ranked command and commit
+    // are a distinct serializable unit. Never retry the surrounding dispatch.
+    var source=java.util.Objects.requireNonNull(jdbc.getJdbcTemplate().getDataSource());
+    var manager=new org.springframework.jdbc.datasource.DataSourceTransactionManager(source);
+    var tx=new org.springframework.transaction.support.TransactionTemplate(manager);
+    tx.setPropagationBehavior(org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+    tx.setIsolationLevel(org.springframework.transaction.TransactionDefinition.ISOLATION_SERIALIZABLE);
+    for(int attempt=1;attempt<=3;attempt++){
+      try{
+        return tx.execute(status->{
+          String json=jdbc.queryForObject("SELECT public."+p.functionName()+"(CAST(:body AS jsonb))::text",Map.of("body",payload),String.class);
+          if(json==null)throw new ResponseStatusException(HttpStatus.CONFLICT,"Invalid command result");
+          return mapper.readValue(json,Map.class);
+        });
+      }catch(RuntimeException error){
+        // A rollback failure can wrap the original SQL exception. Do not
+        // replay that outcome, even if its cause was a serialization error.
+        if(error instanceof org.springframework.transaction.TransactionSystemException system&&system.getApplicationException()!=null)throw error;
+        if(constraintSqlState(error,"40001")||constraintSqlState(error,"40P01")){
+          if(attempt==3)throw new ResponseStatusException(HttpStatus.CONFLICT,"Transaction contention",error);
+          continue;
+        }
+        if(constraintSqlState(error,"P0400")||constraintSqlState(error,"22P02")||constraintSqlState(error,"22P05"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid command input");
+        if(constraintSqlState(error,"P0404"))throw new ResponseStatusException(HttpStatus.NOT_FOUND,"Selection missing");
+        if(constraintSqlState(error,"P0409")||constraintSqlState(error,"23505")||constraintSqlState(error,"23503")||constraintSqlState(error,"23514")||constraintSqlState(error,"22003"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Command conflict");
+        if(constraintSqlState(error,"42501"))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Database authority required");
+        throw error;
+      }
+    }
+    throw new ResponseStatusException(HttpStatus.CONFLICT,"Transaction contention");
   }
   private Object atomicCommand(Manifest.Op op,Map<String,Object> body,HttpServletRequest request,Authentication user){
     var p=Manifest.ATOMIC_COMMANDS.stream().filter(c->c.name().equals(op.name())).findFirst().orElse(null);

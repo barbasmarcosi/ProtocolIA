@@ -78,6 +78,22 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     {from:"../../packages/adapters/windowed-distinct-aggregate.mjs",name:"windowed-distinct-aggregate.mjs",direct:true,edges:[
       ["import {assertNeutralScope,directReadGrant} from './protected-collection.mjs';","protected-collection.mjs"]
     ]},
+    {from:"../../packages/adapters/ranked-transaction-plan.mjs",name:"ranked-transaction-plan.mjs",direct:false,edges:[
+      ['import {rankedIdentitySelection} from "./selected-read.mjs";',"selected-read.mjs"],
+      ['import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";',"protected-collection.mjs"],
+      ['import {integerBinaryRange} from "./integer-expression.mjs";',"integer-expression.mjs"],
+      ['import {bindIntegerAssignment} from "./integer-effect.mjs";',"integer-effect.mjs"],
+      ['import {bindRowAssignment} from "./row-effect.mjs";',"row-effect.mjs"],
+      ['import {planEffectOrder} from "./effect-composition.mjs";',"effect-composition.mjs"]
+    ]},
+    {from:"../../packages/adapters/ranked-command-candidate.mjs",name:"ranked-command-candidate.mjs",direct:false,edges:[
+      ['import {rankedTransactionPlan,exactMinorUnits} from "./ranked-transaction-plan.mjs";',"ranked-transaction-plan.mjs"],
+      ['import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";',"protected-collection.mjs"],
+      ['import {bindRowCreate} from "./row-effect.mjs";',"row-effect.mjs"]
+    ]},
+    {from:"../../packages/adapters/ranked-command-wire.mjs",name:"ranked-command-wire.mjs",direct:true,edges:[
+      ['import {bindRankedCommand} from "./ranked-command-candidate.mjs";',"ranked-command-candidate.mjs"]
+    ]},
     {from:"../../packages/adapters/read-response.mjs",name:"read-response.mjs",direct:false,edges:[
       ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"],
       ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"],
