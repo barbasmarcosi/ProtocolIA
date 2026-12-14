@@ -772,8 +772,9 @@ public class DomainRuntime {
       String raw=values[i];
       if(field==null)return null;
       if("hhmm".equals(spec.codec())||"hhmmInclusiveEnd".equals(spec.codec())){
-        if(!raw.matches("[0-9]{4}"))return null;
-        int h=Integer.parseInt(raw.substring(0,2)),m=Integer.parseInt(raw.substring(2));
+        // Numeric HHMM source records may omit leading zeroes; output stays four digits.
+        if(!raw.matches("[0-9]{1,4}"))return null;
+        int digits=Integer.parseInt(raw),h=digits/100,m=digits%100;
         if(h>23||m>59)return null;
         record.put(spec.name(),h*60+m+("hhmmInclusiveEnd".equals(spec.codec())?1:0));
       }else if(field.type().equals("int32")){
