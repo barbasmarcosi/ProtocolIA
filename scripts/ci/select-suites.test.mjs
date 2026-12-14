@@ -244,6 +244,15 @@ test('stable resource alias changes select existing account witnesses and preser
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
 
+test('active tag catalog and composed source exercise only relevant dual-target jobs',()=>{
+ const paths=['packages/compiler/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','packages/adapters/public-read.mjs','packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/SecurityConfig.java','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/jhipster/src/index.ts','scripts/research/project-passport.mjs','tests/vnext/semantic-surface.test.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/realworld-composed/contracts/main.tsp','examples/vnext/realworld-composed/tspconfig.yaml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml'];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,['account','local-account-related','realworld-composed']);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.deepEqual(selectExecution(['examples/vnext/realworld-composed/contracts/main.tsp']).checks,['realworld-composed']);
+ for(const extra of ['unknown.mjs','package-lock.json','packages/adapters/auth-runtime.mjs','examples/vnext/credit-foundation/contracts/main.tsp'])assert.equal(selectExecution([...paths,extra]).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});
 test('resource relational filter changes select the local account witnesses only',()=>{
  const paths=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/vnext/GENERALIZACION.md'];
  const plan=selectExecution(paths);

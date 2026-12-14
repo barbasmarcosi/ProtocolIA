@@ -43,7 +43,7 @@ function assignedPlan(ir,entity){
 function localAccountOwner(ir,entity,field){
   if(!field?.ownerManaged||!field.reference)return undefined;
   const account=ir.entities.find(e=>e.name===field.reference.target),key=account?.fields.find(f=>f.name===account.publicIdentity);
-  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind));
   const reads=ops.filter(o=>["get","listPage"].includes(o.behavior.kind));
   const profiles=ir.operations.filter(o=>o.entity===account?.name&&o.behavior.kind==="accountProfile"&&o.capability==="public");
   if(field.ownerScope!=="writes"||account?.account?.identityMode!=="generated"||account===entity||
@@ -187,7 +187,24 @@ export function resourceChildrenPlans(ir){
   for(const o of ir.operations.filter(o=>kinds.includes(o.behavior.kind)))if(!plans.has(o.entity))throw Error("Unbound resource children "+o.name);
   return {plans,schema};
 }
+// Active vocabulary is a projection of live links, never the historical tag table.
+export function resourceTagListPlans(ir){
+  const plans=new Map(),tags=resourceTagPlans(ir),seen=new Set();
+  for(const op of ir.operations.filter(o=>o.behavior.kind==="resourceTagList")){
+    const e=ir.entities.find(x=>x.name===op.entity),t=tags.get(op.entity),field=op.behavior.field;
+    const route=typeof op.path==="string"&&/^\/api\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/.test(op.path)&&!op.path.toLowerCase().startsWith("/api/_protocolia");
+    const overlap=x=>x!==op&&x.method==="GET"&&x.path.split("/").length===op.path.split("/").length&&x.path.split("/").every((v,i)=>v.startsWith("{")||v.toLowerCase()===op.path.split("/")[i].toLowerCase());
+    if(!e||!t||!e.fields.some(f=>f.ownerManaged&&localAccountOwner(ir,e,f))||!route||ir.operations.some(overlap)||seen.has(e.name)||
+       typeof field!=="string"||! /^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(field)||["constructor","prototype"].includes(field)||
+       Object.keys(op.behavior).sort().join(",")!=="field,kind"||op.method!=="GET"||op.capability!=="public"||!op.statuses?.includes(200)||!(op.statuses.includes(400)||op.statuses.includes(422))||
+       op.request!==undefined||op.responseMapping||op.requestEnvelope||op.responseEnvelope||op.password||op.issueToken||op.respondWith||op.editFields||op.precondition)
+      throw Error("Invalid active tag catalog "+op.name);
+    seen.add(e.name);plans.set(op.name,{field,link:t.link});
+  }
+  return plans;
+}
 export function compileOwnerScopes(ir){
+  resourceTagListPlans(ir);
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
   const tagPlans=resourceTagPlans(ir),membership=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
   // S25: a relation junction's reference names the related row; it is not an
@@ -222,7 +239,7 @@ export function compileOwnerScopes(ir){
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
-    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
+    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
     if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);

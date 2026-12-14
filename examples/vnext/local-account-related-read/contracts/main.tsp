@@ -58,6 +58,9 @@ namespace LocalAccountRelatedRead {
  model Note {id:int32;body:string;createdAt:utcDateTime;updatedAt:utcDateTime;author:Profile;}
  model NoteResponse {note:Note;}
  model NoteList {notes:Note[];}
+ model ActiveLabels {labels:string[];}
+ @route("/api/catalog-tags") @get @behavior("resourceTagList","CatalogEntry","labels") @capability("public")
+ op activeLabels():ActiveLabels|GeneralInvalid;
  model EntrySummary {slug:string;title:string;description:string;createdAt:utcDateTime;updatedAt:utcDateTime;@maxItems(10) tagList:string[];favorited:boolean;favoritesCount:int32;author:Profile;}
  model EntryResponse {entry:EntrySummary;}
  model EntryPage {entries:EntrySummary[];entryCount:int32;}

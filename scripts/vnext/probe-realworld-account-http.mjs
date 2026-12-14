@@ -120,6 +120,8 @@ try{
     await create('A public entry',manager.token,{createdAt:'2020-01-01T00:00:00Z'},400);
     for(const invalid of [null,'tag',[''],['  '],['\t\n'],['x','x'],['x'.repeat(41)],Array.from({length:11},(_,i)=>String(i))])await create('Invalid tags',manager.token,{tagList:invalid},400);
     assert.equal(sql('SELECT count(*) FROM pia_tags_catalog_entry'),'0');
+    assert.deepEqual(await call('GET','/api/catalog-tags',200),{labels:[]});
+    await call('GET','/api/catalog-tags?unexpected=1',400);
     const made=await create('A public entry',manager.token,{tagList});({createdAt,updatedAt}=made.entry);clock(createdAt);assert.equal(createdAt,updatedAt);
     assert.deepEqual(made,expected('a-public-entry','A public entry',description,false));
     const code=sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'");assert.match(code,/^[0-9a-f-]{36}$/);
@@ -184,6 +186,7 @@ try{
     await new Promise(r=>setTimeout(r,25));
     const other=await create('Reserved slug',signed.token,{tagList:['alpha','beta']});
     assert.deepEqual(other.entry.tagList,['alpha','beta']);
+    assert.deepEqual(await call('GET','/api/catalog-tags',200),{labels:['alpha','beta','zeta']});
     await removeNote('reserved-slug',retained.id,signed.token,404);
     assert.deepEqual(await notes('reserved-slug'),{notes:[]});
     await favorite('POST','a-public-entry',signed.token);
@@ -212,6 +215,7 @@ try{
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'"),code);
     assert.equal(sql("SELECT description FROM catalog_entry WHERE slug='a-public-entry'"),description);
     await call('DELETE','/api/catalog/reserved-slug',204,undefined,signed.token);
+    assert.deepEqual(await call('GET','/api/catalog-tags',200),{labels:['alpha','zeta']});
     assert.deepEqual(await edit('a-public-entry',{description}),expected('a-public-entry','A public entry',description,false));
     // An effective change advances the DB clock; no-op and failed writes preserve it.
     await new Promise(r=>setTimeout(r,25));
@@ -254,6 +258,8 @@ try{
     assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE slug='renamed-entry'"),'1');
     await call('DELETE','/api/catalog/renamed-entry',204,undefined,manager.token);
     assert.equal(sql('SELECT count(*) FROM pia_tag_link_catalog_entry'),'0');
+    assert.deepEqual(await call('GET','/api/catalog-tags',200),{labels:[]});
+    assert.equal(sql('SELECT count(*) FROM pia_tags_catalog_entry'),'3');
     assert.equal(sql('SELECT count(*) FROM pia_child_catalog_entry_note'),'0');
     assert.equal(sql('SELECT count(*) FROM pia_membership_catalog_entry_favorite'),'0');
     await call('GET','/api/catalog/renamed-entry',404);

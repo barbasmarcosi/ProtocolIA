@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans} from "../../packages/adapters/owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans} from "../../packages/adapters/owner-scope.mjs";
 import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
@@ -232,6 +232,12 @@ test("dependent resource rejects unpaired routes, public mutations, ambiguous na
  ]){const ir=childrenCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
 });
 
+test("active tags derive distinct ordered vocabulary from live associations and fail closed",()=>{
+ const candidate=()=>{const ir=childrenCandidate();ir.operations.push({name:"activeLabels",entity:"Entry",method:"GET",path:"/api/labels",behavior:{kind:"resourceTagList",field:"labels"},capability:"public",statuses:[200,400]});return ir;};
+ const ir=candidate(),p=resourceTagListPlans(ir).get("activeLabels"),sql=relatedReadPlans(ir).plans.get("activeLabels");
+ assert.equal(p.field,"labels");assert.match(sql.nest,/SELECT DISTINCT tag FROM "pia_tag_link_entry"/);assert.match(sql.nest,/jsonb_agg\(v.tag ORDER BY v.tag COLLATE "C"\)/);assert.equal(sql.nest,sql.spring);
+ for(const mutate of [o=>o.capability="content.write",o=>o.method="POST",o=>o.path="/api/entries/overlap",o=>o.behavior.field="constructor",o=>o.request="Fake",o=>o.behavior.input="spoof"]){const x=candidate();mutate(x.operations.at(-1));assert.throws(()=>resourceTagListPlans(x),/Invalid active tag catalog/);}
+});
 test("child creation honors the declared successful HTTP status",()=>{
  const ir=childrenCandidate(),o=ir.operations.find(o=>o.name==="resourceChildCreate");
  assert.equal(resourceChildrenPlans(ir).plans.get("Entry").createStatus,201);

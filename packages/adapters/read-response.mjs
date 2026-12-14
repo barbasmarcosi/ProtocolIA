@@ -2,7 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
-import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans} from "./owner-scope.mjs";
+import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans,resourceTagListPlans} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -162,7 +162,7 @@ const checkedLocalAccountOperation=(ir,o)=>{
  if(o.behavior?.kind==="updateAccount")return !!e?.account&&e.account.identityMode==="generated"&&selfOnlyAccount(ir,e);
  return ["accountProfile","accountRelate","accountUnrelate"].includes(o.behavior?.kind)&&accountRelationshipPlans(ir).plans.has(o.name);
 };
-const accountOrOwnerEdit=(ir,o)=>["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior?.kind)&&resourceChildrenPlans(ir).plans.has(o.entity)||["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+const accountOrOwnerEdit=(ir,o)=>o.behavior?.kind==="resourceTagList"&&resourceTagListPlans(ir).has(o.name)||["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior?.kind)&&resourceChildrenPlans(ir).plans.has(o.entity)||["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
  ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
@@ -265,6 +265,10 @@ export function relatedReadPlans(ir){
  const tagPlans=resourceTagPlans(ir),memberships=resourceMembershipPlans(ir).plans,children=resourceChildrenPlans(ir).plans;
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  const accountPlans=accountRelationshipPlans(ir).plans;
+ for(const [name,t] of resourceTagListPlans(ir)){
+  const sql="SELECT jsonb_build_object("+literal(t.field)+",COALESCE(jsonb_agg(v.tag ORDER BY v.tag COLLATE \"C\"),'[]'::jsonb))::text AS result FROM (SELECT DISTINCT tag FROM "+ident(t.link)+") v";
+  plans.set(name,{nest:sql,spring:sql,tagCatalog:t});
+ }
  // Child reads use the same declared account projection as the parent but
  // select the child's author. One list statement distinguishes empty/missing.
  for(const op of ir.operations.filter(o=>["resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind))){
@@ -540,6 +544,13 @@ function assertResourceTagWire(api,s,t){
 }
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
+ for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.tagCatalog)){
+  const t=graph.plans.get(op.name).tagCatalog,ep=api?.paths?.[op.path]?.get;
+  if(!ep||ep.requestBody||(ep.parameters??[]).length)fail("active tag catalog HTTP binding");
+  const root=shape(api,ep.responses?.["200"]?.content?.["application/json"]?.schema,[t.field]),arr=resolve(api,root[t.field]);
+  if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("active tag catalog array");
+  scalar(api,arr.items,"string");
+ }
  for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.authoredChildren)){
   const c=graph.plans.get(op.name).authoredChildren,e=ir.entities.find(x=>x.name===op.entity),r=c.related,listing=op.behavior.kind==="resourceChildList",creating=op.behavior.kind==="resourceChildCreate";
   const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()],params=endpoint?.parameters??[];
