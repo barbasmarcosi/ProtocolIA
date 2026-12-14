@@ -14,7 +14,7 @@ const lit=x=>"'"+x.replaceAll("'","''")+"'";
 const clean=f=>f&&!f.nullable&&f.required&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.initial&&!f.fixedInitial&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.requiredWhen&&!f.forbidWhen&&!f.afterField&&!f.greaterThanField;
 export function bindManagedIdentity(ir){
  const managed=ir.entities.filter(e=>e.managedIdentity!==undefined);
- if(!managed.length)return null;
+ if(!managed.length){if(ir.operations.some(o=>["managedProvision","managedLogout"].includes(o.behavior?.kind)))fail("orphan managed operation");return null;}
  if(managed.length!==1||ir.entities.filter(e=>e.account).length!==1)fail("one managed local account");
  const e=managed[0],a=e.account,s=e.managedIdentity;
  if(!a||a.identityMode!=="generated"||a.scheme!=="Bearer"||!Array.isArray(a.capabilities)||!a.capabilities.length||!unique(a.capabilities)||!a.capabilities.every(grant)||
@@ -34,7 +34,17 @@ export function bindManagedIdentity(ir){
  const ops=ir.operations.filter(o=>o.entity===e.name),signIn=ops.filter(o=>o.behavior?.kind==="login");
  // Only authentication and health at this stage. No anonymous signup,
  // generic identity directory, token-issuing currentAccount or patch path.
- if(signIn.length!==1||ops.some(o=>!["login","health"].includes(o.behavior?.kind)))fail("identity operation bypass");
+ const provisions=ops.filter(o=>o.behavior?.kind==="managedProvision"),logouts=ops.filter(o=>o.behavior?.kind==="managedLogout");
+ if(signIn.length!==1||provisions.length!==logouts.length||provisions.length>1||ops.some(o=>!["login","health","managedProvision","managedLogout"].includes(o.behavior?.kind))||
+    ir.operations.some(o=>o.entity!==e.name&&["managedProvision","managedLogout"].includes(o.behavior?.kind)))fail("identity operation bypass");
+ if(provisions.length){
+  const provision=provisions[0],logout=logouts[0];
+  const route=(o,statuses)=>o.method==="POST"&&typeof o.path==="string"&&/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)&&!o.path.startsWith("/api/_protocolia/")&&shape(o.behavior,"kind")&&
+    !o.password&&!o.issueToken&&!o.requestEnvelope&&!o.responseEnvelope&&!o.responseMapping&&Array.isArray(o.statuses)&&[...o.statuses].sort((a,b)=>a-b).join(",")===statuses;
+  if(!route(provision,"204,400,401,403,409")||!route(logout,"204,401,403")||
+     provision.capability!==s.administration||logout.capability==="public"||!s.roles.every(r=>r.capabilities.includes(logout.capability))||
+     !unique([a.login,s.roleField,s.enabledField,"password","confirmPassword"])||new Set([provision.path,logout.path,signIn[0].path]).size!==3)fail("managed operation authority");
+ }
  const op=signIn[0];
  if(op.method!=="POST"||op.capability!=="public"||typeof op.path!=="string"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||!id(op.password)||!id(op.issueToken)||
     op.password===a.login||[e.publicIdentity,a.login,s.roleField,s.enabledField].includes(op.issueToken)||op.responseMapping||op.requestEnvelope||op.responseEnvelope||
@@ -45,7 +55,7 @@ export function bindManagedIdentity(ir){
  const session=authenticationSessionSql(s.session);
  const roles=s.roles.map(r=>({role:r.role,capabilities:[...r.capabilities].sort()})).sort((a,b)=>a.role.localeCompare(b.role));
  return {profile:"managed-identity-candidate/v1",entity:e.name,identity:e.publicIdentity,login:a.login,roleField:s.roleField,enabledField:s.enabledField,
-  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,
+  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),
   readiness:"candidate-only",pending:["administrative-provisioning","runtime-credential-verification","trusted-origin","session-dispatch","source-audit","native-acceptance"]};
 }
 export function assertManagedIdentityLoginSchema(ir,api){
@@ -60,5 +70,17 @@ export function assertManagedIdentityLoginSchema(ir,api){
  if(ls?.type!=="string"||ls.minLength!==lf.minLength||ls.maxLength!==lf.maxLength||ls.pattern!==lf.pattern||
     ps?.type!=="string"||!Number.isInteger(ps.minLength)||!Number.isInteger(ps.maxLength)||ps.minLength<6||ps.maxLength>256||ps.maxLength<ps.minLength||
     ts?.type!=="string"||ts.minLength!==43||ts.maxLength!==43)fail("login field bounds");
+ if(plan.provisionOperation){
+  const pr=ir.operations.find(o=>o.name===plan.provisionOperation),lo=ir.operations.find(o=>o.name===plan.logoutOperation);
+  const provision=api.paths?.[pr.path]?.post,logout=api.paths?.[lo.path]?.post;
+  if(!provision||provision.parameters?.length||provision.requestBody?.required!==true||Object.keys(provision.responses??{}).sort().join(",")!=="204,400,401,403,409"||provision.responses["204"]?.content||
+     !logout||logout.parameters?.length||logout.requestBody!==undefined||Object.keys(logout.responses??{}).sort().join(",")!=="204,401,403"||logout.responses["204"]?.content)fail("managed mutation HTTP schema");
+  const props=object(provision.requestBody.content?.["application/json"]?.schema,[plan.login,plan.roleField,plan.enabledField,"password","confirmPassword"]);
+  const l=resolve(props[plan.login]),r=resolve(props[plan.roleField]),enabled=resolve(props[plan.enabledField]);
+  if(l?.type!=="string"||l.minLength!==lf.minLength||l.maxLength!==lf.maxLength||l.pattern!==lf.pattern||
+     r?.type!=="string"||!Array.isArray(r.enum)||[...r.enum].sort().join(",")!==plan.roles.map(r=>r.role).sort().join(",")||
+     enabled?.type!=="integer"||enabled.minimum!==0||enabled.maximum!==1||
+     ["password","confirmPassword"].some(n=>{const s=resolve(props[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;}))fail("managed provision field bounds");
+ }
  return {...plan,passwordBounds:{min:ps.minLength,max:ps.maxLength}};
 }

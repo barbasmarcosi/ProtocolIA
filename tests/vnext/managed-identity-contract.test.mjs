@@ -22,7 +22,7 @@ test("managed identity is preserved by TypeSpec and Passport; both runtimes emit
  try{
    nest(ir,api,join(dir,"nest"));spring(ir,api,join(dir,"spring"));
    const nd=readFileSync(join(dir,"nest/src/schema.sql"),"utf8");
-   const sd=readFileSync(join(dir,"spring/src/main/resources/db/migration/V1__schema.sql"),"utf8");
+   const sd=readFileSync(join(dir,"spring/src/main/resources/db/migration/V1__contract_baseline.sql"),"utf8");
    for(const ddl of [nd,sd]){assert.match(ddl,/pia_managed_login/);assert.match(ddl,/pia_managed_access/);assert.match(ddl,/pia_managed_provision/);}
    assert.equal(JSON.parse(readFileSync(join(dir,"nest/src/manifest.json"),"utf8")).managedIdentity.passwordMin,6);
  }finally{rmSync(dir,{recursive:true,force:true});}

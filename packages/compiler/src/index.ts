@@ -35,7 +35,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -922,6 +922,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-account-update",op.name+" requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"PUT",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
+    if(kind==="managedProvision"||kind==="managedLogout"){
+      const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision";
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      if(diagnostics.length||!entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||http.parameters.parameters.length||cap.name==="public"||
+         !entity.account.capabilities.includes(cap.name)||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         statuses.join(",")!==(provision?"204,400,401,403,409":"204,401,403")||
+         (provision?http.parameters.body?.bodyKind!=="single":http.parameters.body!==undefined)||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)){
+        reject("invalid-account-operation",op.name+" requires a declared protected managed operation",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
     }
     if(kind==="login"||kind==="currentAccount"){
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -3481,12 +3492,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const properties:Record<string,unknown>={};
         for(const prop of m.properties.values()){
           const f=field(p,prop);
-          if(!f||f.type!=="string"||f.nullable||f.choices||getEncode(p,prop))throw Error("plain identity string field");
-          properties[prop.name]={type:"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern})};
+          if(!f||!["string","int32"].includes(f.type)||f.nullable||getEncode(p,prop))throw Error("plain identity field");
+          properties[prop.name]={type:f.type==="int32"?"integer":"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern}),...(f.min===undefined?{}:{minimum:f.min}),...(f.max===undefined?{}:{maximum:f.max}),...(f.choices?{enum:f.choices.map(c=>c.value)}:{})};
         }
         return {type:"object",properties,required:[...m.properties.values()].filter(p=>!p.optional).map(p=>p.name)};
       };
-      assertManagedIdentityLoginSchema({entities,operations},{paths:{[http.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:wire(input)}}},responses:{"200":{content:{"application/json":{schema:wire(output)}}},"400":{},"401":{}}}}}});
+      const paths:Record<string,unknown>={[http.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:wire(input)}}},responses:{"200":{content:{"application/json":{schema:wire(output)}}},"400":{},"401":{}}}}};
+      if(managed.provisionOperation&&managed.logoutOperation){
+        const [pr]=getHttpOperation(p,sourceOperations.get(managed.provisionOperation)!);
+        const [lo]=getHttpOperation(p,sourceOperations.get(managed.logoutOperation)!);
+        paths[pr.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(pr.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}};
+        paths[lo.path]={post:{responses:{"204":{},"401":{},"403":{}}}};
+      }
+      assertManagedIdentityLoginSchema({entities,operations},{paths});
     }
   }catch(error){reject("invalid-account",String(error),models[0]);}
   try{accountRelationshipPlans({entities,operations});}

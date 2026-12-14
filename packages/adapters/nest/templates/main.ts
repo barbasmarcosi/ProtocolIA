@@ -2805,7 +2805,7 @@ class RuntimeService{
         if(typeof login!=="string"||typeof password!=="string"||!login||[...login].length>255||[...password].length>256)throw new Problem(400,"Invalid credentials format");
         if(spec.managedIdentity){
           const policy=spec.managedIdentity;
-          if(!checkString(login,loginField)||[...password].length<policy.passwordMin||[...password].length>policy.passwordMax||password.includes("\\u0000"))throw new Problem(400,"Invalid credentials format");
+          if(!checkString(login,loginField)||[...password].length<policy.passwordMin||[...password].length>policy.passwordMax||password.includes("\u0000"))throw new Problem(400,"Invalid credentials format");
           // Use the transport peer only, not X-Forwarded-For or Express req.ip.
           const peer=req.socket?.remoteAddress;
           if(typeof peer!=="string"||peer.length>80)throw new Problem(401,"Invalid credentials");
