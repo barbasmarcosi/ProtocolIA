@@ -122,9 +122,34 @@ export function orderedResolvedKeys(plan,input,rows){
  for(const row of rows){
   if(!exact(row,keys)||!Number.isInteger(row.ordinal)||row.ordinal<1||row.ordinal>input.length||seen.has(row.ordinal)||
      aliases.some(a=>typeof row[a]!=="string"||!row[a]))fail("invalid resolved occurrence");
+  for(const [i,p] of plan.parameters.filter(p=>p.type==="string").entries())if(row["ref_"+i]!==input[row.ordinal-1][p.name])fail("resolved reference drift");
   seen.add(row.ordinal);
  }
  const ordered=[...rows].sort((a,b)=>a.ordinal-b.ordinal);
  return {occurrences:ordered.map(r=>({ordinal:r.ordinal,identity:r.target_key,inputs:plan.update.inputs.map(n=>input[r.ordinal-1][n])})),
  locks:plan.locks.map(l=>({entity:l.entity,key:l.key,nest:l.nest,identities:[...new Set(ordered.flatMap(r=>l.aliases.map(a=>r[a])))]}))};
+}
+
+// Merge root-role and collection locks before touching a row. Accept only
+// identities from already-bound plans; derive the lock SQL again from IR.
+// The executor must verify that each query returns the exact requested set.
+export function mergeOrderedLockGroups(ir,groups){
+ if(!Array.isArray(groups)||groups.length<1||groups.length>128)fail("lock groups");
+ const merged=new Map();
+ for(const g of groups){
+  if(!plain(g)||!id(g.entity)||!id(g.key)||!Array.isArray(g.identities)||!g.identities.length||g.identities.length>808)fail("lock group shape");
+  const e=ir.entities.find(x=>x.name===g.entity),k=identity(e);
+  if(g.key!==k.name)fail("lock identity");
+  const table=q(e.name);
+  if(!merged.has(table))merged.set(table,{entity:e.name,key:k.name,ids:new Set()});
+  const entry=merged.get(table);
+  if(entry.entity!==e.name||entry.key!==k.name)fail("physical table alias");
+  for(const v of g.identities){
+   if(typeof v!=="string"||v.includes("\u0000")||[...v].length<(k.minLength??1)||[...v].length>(k.maxLength??255))fail("lock key bounds");
+   entry.ids.add(v);
+  }
+  if(entry.ids.size>808)fail("lock group bound");
+ }
+ return [...merged].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([table,g])=>({entity:g.entity,key:g.key,identities:[...g.ids],
+ nest:"SELECT "+q(g.key)+" AS identity FROM "+table+" WHERE "+q(g.key)+" = ANY($1::text[]) ORDER BY "+q(g.key)+' COLLATE "C" FOR UPDATE'}));
 }

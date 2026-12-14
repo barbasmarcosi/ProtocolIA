@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {orderedCollectionPlan,validateOrderedRows,orderedResolvedKeys} from "../../packages/adapters/ordered-collection-plan.mjs";
+import {orderedCollectionPlan,validateOrderedRows,orderedResolvedKeys,mergeOrderedLockGroups} from "../../packages/adapters/ordered-collection-plan.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,unique:name==="code",minLength:1,maxLength:40,...extra});
 const ref=(name,target)=>text(name,{reference:{target,onDelete:"restrict"}});
 const int=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
@@ -43,4 +43,14 @@ test("reject unproved uniqueness, authority, arbitrary expressions and unsafe wr
   (i,s)=>s.selectors[0].input="item",
   (i,s)=>s.maxRows=101
  ]){const {ir,spec}=fixture();mutate(ir,spec);assert.throws(()=>orderedCollectionPlan(ir,spec),/Unsupported|Unsupported protected/);}
+});
+
+test("root and collection identities share one physical lock order",()=>{
+ const {ir}=fixture();
+ const groups=[{entity:"Warehouse",key:"code",identities:["W1"]},{entity:"Stock",key:"code",identities:["S2","S1","S1"]},{entity:"Warehouse",key:"code",identities:["W2","W1"]},{entity:"Item",key:"code",identities:["I1"]}];
+ const locks=mergeOrderedLockGroups(ir,groups);
+ assert.deepEqual(locks.map(x=>[x.entity,x.identities]),[["Item",["I1"]],["Stock",["S2","S1"]],["Warehouse",["W1","W2"]]]);
+ assert.match(locks[1].nest,/ORDER BY "code" COLLATE "C" FOR UPDATE/);
+ assert.throws(()=>mergeOrderedLockGroups(ir,[{entity:"Stock",key:"quantity",identities:["S1"]}]),/lock identity/);
+ assert.throws(()=>mergeOrderedLockGroups(ir,[{entity:"Stock",key:"code",identities:[""]}]),/lock key bounds/);
 });
