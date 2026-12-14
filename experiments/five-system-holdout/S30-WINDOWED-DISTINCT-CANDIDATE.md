@@ -17,3 +17,7 @@ Added `@windowedDistinctAggregate` and matching read-only POST behavior with a c
 ## Runtime candidate
 
 Both generators now bind the protected window plan through the existing selected-read transport: exact body keys, typed parameters, real related read grants, parameterized SQL and cache-control. A distinct runtime discriminator refuses cross-profile drift; zero root rows yield 404, missing scoped lookup or unexpected cardinality yields 409, and a valid empty window yields zero. OpenAPI request/response shapes and threshold bounds are checked before generation, Passport revalidates the graph. The earlier refusal description is historical. Still pending: actual generated builds, real PostgreSQL probe, second domain, indexes/performance and integration into main. No runtime acceptance claimed.
+
+## Composed HTTP witness prepared
+
+The existing protocol-selection probe additionally recognizes `TpccStockLevel`; previous Order-Status checks remain intact. The new branch of the probe uses the original independent Python `low_stock_count` oracle and real generated CRUD/API routes. It covers distinct keys, inclusive/exclusive numeric boundaries, gaps, local vs supplying warehouse, threshold equality, other district, zero, invalid/missing input, grant denial, inconsistent lookup and recovery. It has not been executed on either target yet. Planner and runtime descriptor checks ran in an isolated JS environment (19 assertions, including wrong OpenAPI threshold rejection); no generated application or PostgreSQL execution is claimed. No new CI workflow.
