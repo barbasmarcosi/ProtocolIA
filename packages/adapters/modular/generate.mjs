@@ -119,7 +119,12 @@ export function generate(ir, openapi, outDir) {
   const placement=runtimeGroupedPlacement({...procurement,operations:procurement.operations.filter(o=>!durationReports.has(o.name))},openapi);
   if(placement&&priced&&(!normalized||!priced.placement?.receipt||!placement.receipt))throw Error("Unsupported grouped placement and priced document composition");
   const receiptPlan=priced?.receipt??placement?.receipt;
-  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt)throw Error("Nine resources require reviewed hierarchical receipt composition");
+  // The nine-entity authored collection profile is admitted only if its
+  // checked graph and the checked companion commands cover every resource.
+  // Arbitrary extra tables and the existing >9 limit remain unsupported.
+  const rankedCoverage=new Set([...rankedCommands.values()].flatMap(p=>[...(p.coveredEntities??[]),...(p.serverOwnedEntity?[p.serverOwnedEntity]:[])]));
+  const coveredRankedCollection=ir.entities.length===9&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection)throw Error("Nine resources require reviewed hierarchical receipt composition");
   const entities=ir.entities;
   const entityMap=new Map();
   const tableNames=new Set();

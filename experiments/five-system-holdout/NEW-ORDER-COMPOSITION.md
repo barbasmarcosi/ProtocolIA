@@ -86,3 +86,9 @@ The new oracle and its unit test are now separate extension files; both original
 ## First native CI feedback
 
 PR #361 at 782edee5cdc7d46038b39204e0026921c838a977 failed before runtime in all three workflows. Quality job 151980730362 and Integration job 151980838273 report TS2451 (duplicate collectionMeta) and TS7053 (wrong inferred metadata union). Renamed only the new decorator metadata binding to rankedCollectionMeta; existing collection handling unchanged. Native validation still required. Credit jobs were skipped.
+
+Second native Quality run 49381851587 (job 151982339279) compiled successfully and reported 622/623 passing tests. Its sole failure was the legacy nine-resource generator gate in the new composed contract. Both generators now admit exactly nine resources only when a checked authored collection graph and checked companion command-owned rows cover them all. The existing >9 guard and unrelated hierarchical composition cases are unchanged. The TypeSpec/IR/Passport and SQL binding assertions preceding generation passed on the previous SHA. Full generated HTTP acceptance remains pending.
+
+## Native bounded New-Order acceptance — 2026-12-14
+
+Candidate `8d29869585a4d876bd0a2680856ff90c23510bea` merged as `2cf188cfd9509be4681181087589367c024cb389` (PR #361). Quality 49382639729, Integration 49382639923, Research 49382639825 all succeeded. Both generated NestJS (job 151985552438) and modular Spring (job 151985552383) logged RANKED_NEW_ORDER_HTTP_PASS, committed_orders=5 concurrent_commits=3 rollback_snapshot=pass observed_rolled_back_details=4. Independent integer-cents oracle passed in both targets; Payment history and concurrency witnesses also passed. Credit jobs skipped. This closes bounded logical New-Order on this candidate, not complete TPC-C physical/workload conformance or joint S31. Delivery and iTrust2 remain open.
