@@ -114,7 +114,7 @@ export function resourceTagPlans(ir){
     if(catalog.length>63||link.length>63||tables.has(catalog)||tables.has(link))throw Error("Resource tag table collision "+e.name);
     tables.add(catalog);tables.add(link);
     plans.set(e.name,{...t,catalog,link,ddl:[
-      "CREATE TABLE "+catalog+" (tag VARCHAR("+t.maxLength+") COLLATE \"C\" PRIMARY KEY CHECK (char_length(btrim(tag)) > 0));",
+      "CREATE TABLE "+catalog+" (tag VARCHAR("+t.maxLength+") COLLATE \"C\" PRIMARY KEY CHECK (tag ~ '[^[:space:]]'));",
       "CREATE TABLE "+link+" (resource_id VARCHAR(36) NOT NULL REFERENCES "+table+"("+snake(e.publicIdentity)+") ON DELETE CASCADE, tag VARCHAR("+t.maxLength+") COLLATE \"C\" NOT NULL REFERENCES "+catalog+"(tag) ON DELETE RESTRICT, position INTEGER NOT NULL CHECK (position >= 0 AND position < "+t.maximum+"), PRIMARY KEY(resource_id,tag), UNIQUE(resource_id,position));",
       "CREATE INDEX ON "+link+"(tag,resource_id);"
     ]});

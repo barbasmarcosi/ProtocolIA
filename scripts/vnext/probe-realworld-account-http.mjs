@@ -118,7 +118,7 @@ try{
     await call('POST','/api/catalog',400,{title:'Unwrapped',description},manager.token);
     await call('POST','/api/catalog',400,{entry:{title:'Missing description'}},manager.token);
     await create('A public entry',manager.token,{createdAt:'2020-01-01T00:00:00Z'},400);
-    for(const invalid of [null,'tag',[''],['  '],['x','x'],['x'.repeat(41)],Array.from({length:11},(_,i)=>String(i))])await create('Invalid tags',manager.token,{tagList:invalid},400);
+    for(const invalid of [null,'tag',[''],['  '],['\t\n'],['x','x'],['x'.repeat(41)],Array.from({length:11},(_,i)=>String(i))])await create('Invalid tags',manager.token,{tagList:invalid},400);
     assert.equal(sql('SELECT count(*) FROM pia_tags_catalog_entry'),'0');
     const made=await create('A public entry',manager.token,{tagList});({createdAt,updatedAt}=made.entry);clock(createdAt);assert.equal(createdAt,updatedAt);
     assert.deepEqual(made,expected('a-public-entry','A public entry',description,false));

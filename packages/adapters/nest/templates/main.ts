@@ -1473,7 +1473,7 @@ class RuntimeService{
     let scalarBody=body;
     if(tagPlan&&Object.hasOwn(body,tagPlan.name)){
       const v=body[tagPlan.name];
-      if(!Array.isArray(v)||v.length>tagPlan.maximum||v.some(t=>typeof t!=="string"||!t.trim()||[...t].length>tagPlan.maxLength||t.includes("\u0000"))||new Set(v).size!==v.length)throw new Problem(400,"Invalid resource tags");
+      if(!Array.isArray(v)||v.length>tagPlan.maximum||v.some(t=>typeof t!=="string"||!/[^ \t\r\n\f\v]/.test(t)||[...t].length>tagPlan.maxLength||t.includes("\u0000"))||new Set(v).size!==v.length)throw new Problem(400,"Invalid resource tags");
       tags=v;scalarBody={...body};delete scalarBody[tagPlan.name];
     }
     const input=validateInput(e,scalarBody,names,false);

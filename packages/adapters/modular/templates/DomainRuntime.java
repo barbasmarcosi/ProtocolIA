@@ -1635,7 +1635,7 @@ public class DomainRuntime {
       Object raw=body.get(tagPlan.name());
       if(!(raw instanceof List<?> list)||list.size()>tagPlan.maximum())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid resource tags");
       var seen=new java.util.HashSet<String>();
-      for(Object v:list){if(!(v instanceof String t)||t.isBlank()||t.codePointCount(0,t.length())>tagPlan.maxLength()||t.indexOf(0)>=0||!seen.add(t))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid resource tags");tags.add(t);}
+      for(Object v:list){if(!(v instanceof String t)||!Pattern.compile("[^ \\t\\r\\n\\f\\x0B]").matcher(t).find()||t.codePointCount(0,t.length())>tagPlan.maxLength()||t.indexOf(0)>=0||!seen.add(t))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid resource tags");tags.add(t);}
       body=new LinkedHashMap<>(body);body.remove(tagPlan.name());
     }
     validate(e,body,false,Set.copyOf(names));
