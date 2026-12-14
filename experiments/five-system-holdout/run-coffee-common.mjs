@@ -74,7 +74,7 @@ const markers = {
   'UC1.menu': 'ok UC1 six actions open their forms and return to the menu',
   'UC2.form': 'ok UC2 selections added, one removed, amounts edited, invalid kept, created and returned',
   'UC3.form': 'ok UC3 multiple selection confirmed, stale deletion reported and refreshed, success returns',
-  'UC4.form': 'ok UC4 prefilled values, stale edit refused, successful edit returns',
+  'UC4.form': 'ok UC4 prefilled composition, invalid edit stayed, stale edit refused, ingredient and amounts updated and returned',
   'UC5.form': 'ok UC5 amounts shown, invalid kept, inventory added and returned',
   'UC6.form': 'ok UC6 refusal refunds and stays, success shows change and returns',
   'UC7.form': 'ok UC7 repeated ingredient creation, invalid input kept in form, return to menu'
