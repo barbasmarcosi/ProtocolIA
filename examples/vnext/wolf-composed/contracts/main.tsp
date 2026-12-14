@@ -64,13 +64,13 @@ namespace WolfComposed {
  // (the source lists the total; summing credit hours is our interpretation).
  // Wolf declares no maximum, so both collections publish every row ("all").
  // Credits count each distinct scheduled course once.
- model FinalCourse { courseCode:string; courseName:string; section:string; title:string; credits:int32; instructor:string; meetingDays:string; startMinute:int32|null; endExclusive:int32|null; }
- model FinalEvent { title:string; meetingDays:string; startMinute:int32; endExclusive:int32; details:string|null; }
+ model FinalCourse { code:string; courseName:string; section:string; title:string; credits:int32; instructor:string; meetingDays:string; startMinute:int32|null; endExclusive:int32|null; }
+ model FinalEvent { code:string; title:string; meetingDays:string; startMinute:int32; endExclusive:int32; details:string|null; }
  model FinalScheduleView { code:string; title:string; courses:FinalCourse[]; events:FinalEvent[]; totalCredits:int32; }
  model FinalSchedule { schedule:FinalScheduleView; }
  @route("/api/schedules/{code}/final") @get @behavior("view","Schedule") @readResponse("schedule","code,title")
- @readCollection("courses","ScheduledCourse","scheduleCode","courseCode,courseCode.courseName,courseCode.section,courseCode.title,courseCode.credits,courseCode.instructor,courseCode.meetingDays,courseCode.startMinute,courseCode.endExclusive","courseName","asc","all")
- @readCollection("events","Event","scheduleCode","title,meetingDays,startMinute,endExclusive,details","title","asc","all")
+ @readCollection("courses","ScheduledCourse","scheduleCode","courseCode.code,courseCode.courseName,courseCode.section,courseCode.title,courseCode.credits,courseCode.instructor,courseCode.meetingDays,courseCode.startMinute,courseCode.endExclusive","courseName","asc","all")
+ @readCollection("events","Event","scheduleCode","code,title,meetingDays,startMinute,endExclusive,details","title","asc","all")
  @readAggregate("totalCredits","sumDistinct","ScheduledCourse","scheduleCode","courseCode.credits")
  @capability("schedules.read")
  @uiTask("Ver horario final", 60) op finalSchedule(@path code:string):FinalSchedule|Missing|Invalid|Unauthenticated|Forbidden;
