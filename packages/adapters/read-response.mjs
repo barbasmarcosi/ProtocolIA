@@ -175,13 +175,15 @@ export function clockUpdateSql(ir){
  for(const [i,e] of [...ir.entities].sort((a,b)=>a.name.localeCompare(b.name)).entries()){
   const field=e.fields.find(f=>f.serverTimestamp==="update");
   if(!field)continue;
-  const patch=ir.operations.find(o=>o.entity===e.name&&clockPatchAllowed(ir,o));
+  const owned=e.resourceAlias?compileOwnerScopes(ir).get(e.name)?.resourceAlias:undefined;
+  const patch=ir.operations.find(o=>o.entity===e.name&&(owned?o.behavior.kind==="patchFields"&&o.respondWith:clockPatchAllowed(ir,o)));
   if(!patch)fail("unbound update clock");
   const create=e.fields.find(f=>f.serverTimestamp===true);
-  const name="pia_clock_update_"+i,col=ident(field.name),immutable=ident(create.name),changed=ident(patch.behavior.field);
+  const name="pia_clock_update_"+i,col=ident(field.name),immutable=ident(create.name);
+  const changes=(owned?patch.editFields??[patch.behavior.field]:[patch.behavior.field]).map(n=>{const c=ident(n);return "NEW."+c+" IS DISTINCT FROM OLD."+c;}).join(" OR ");
   result.push("CREATE FUNCTION public."+name+"() RETURNS trigger LANGUAGE plpgsql SET search_path=pg_catalog,public AS $pia$ BEGIN "+
    "NEW."+immutable+" := OLD."+immutable+"; "+
-   "IF NEW."+changed+" IS DISTINCT FROM OLD."+changed+" THEN NEW."+col+" := GREATEST(OLD."+col+",date_trunc('milliseconds',clock_timestamp())); "+
+   "IF "+changes+" THEN NEW."+col+" := GREATEST(OLD."+col+",date_trunc('milliseconds',clock_timestamp())); "+
    "ELSE NEW."+col+" := OLD."+col+"; END IF; RETURN NEW; END; $pia$;");
   result.push("CREATE TRIGGER "+name+" BEFORE UPDATE ON "+ident(e.name)+" FOR EACH ROW EXECUTE FUNCTION public."+name+"();");
  }
@@ -189,7 +191,9 @@ export function clockUpdateSql(ir){
 }
 function validateTimestampProfile(ir,e){
  const temporal=portableTimestampFields(ir,e),generated=e.fields.filter(f=>f.serverTimestamp!==undefined);
- if(generated.length){
+ if(generated.length&&e.resourceAlias){
+  if(!compileOwnerScopes(ir).get(e.name)?.resourceAlias)fail("resource clock ownership");
+ }else if(generated.length){
   const create=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
   const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
   if(generated.length>2||generated.some(f=>![true,"update"].includes(f.serverTimestamp)||!ordinaryField(f)||f.name===e.publicIdentity||!temporal.includes(f)||Object.keys(f).some(k=>!permitted.includes(k)))||
@@ -523,7 +527,8 @@ export function assertReadResponseMappings(ir,api){
   const creates=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
   if(creates.length!==1||creates[0].capability==="public"||creates[0].method!=="POST")fail("portable timestamp create authority");
   const body=api?.paths?.[creates[0].path]?.post?.requestBody;
-  const schema=resolve(api,body?.content?.["application/json"]?.schema);
+  let schema=resolve(api,body?.content?.["application/json"]?.schema);
+  if(e.resourceAlias&&creates[0].requestEnvelope)schema=resolve(api,shape(api,schema,[creates[0].requestEnvelope])[creates[0].requestEnvelope]);
   if(!body?.required||schema?.type!=="object"||!Array.isArray(schema.required))fail("portable timestamp create wire shape");
   for(const f of temporal){
    if([true,"update"].includes(f.serverTimestamp)){
@@ -700,7 +705,7 @@ export function assertReadResponseMappings(ir,api){
   let body=endpoint?.requestBody?.content?.["application/json"]?.schema;
   if(endpoint?.requestBody?.required!==true)fail("mutation body required");
   if(op.requestEnvelope)body=shape(api,body,[op.requestEnvelope])[op.requestEnvelope];
-  const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):op.editFields??[op.behavior.field];
+  const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):op.editFields??[op.behavior.field];
   const input=shape(api,body,names,op.editFields??[]);
   for(const n of names){const f=e.fields.find(x=>x.name===n),v=resolve(api,input[n]);if(v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||v.nullable||v.anyOf||v.oneOf||v.allOf||v.pattern||v.enum)fail("mutation input bounds");}
  }

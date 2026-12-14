@@ -1628,7 +1628,7 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     boolean create=op.kind().equals("create");
     if(!create&&!op.kind().equals("patchFields"))throw new IllegalStateException("Invalid projected operation");
-    var names=create?e.fields().stream().map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
+    var names=create?e.fields().stream().filter(f->!serverTimestamp(e,f)).map(Manifest.Field::name).filter(n->!Set.of(e.identity(),a.field(),e.ownerField()).contains(n)).toList():edits;
     validate(e,body,false,Set.copyOf(names));
     if(!create&&body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"At least one editable field is required");
     String id;
@@ -1641,7 +1641,7 @@ public class DomainRuntime {
         validate(e,enriched,true,e.fields().stream().map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet()));
         var params=new MapSqlParameterSource();
         var cols=new ArrayList<String>();var binds=new ArrayList<String>();
-        for(var f:e.fields()){String p="v"+cols.size();cols.add(f.column());binds.add(":"+p);params.addValue(p,enriched.get(f.name()));}
+        for(var f:e.fields())if(!serverTimestamp(e,f)){String p="v"+cols.size();cols.add(f.column());binds.add(":"+p);params.addValue(p,enriched.get(f.name()));}
         id=jdbc.queryForObject("INSERT INTO "+e.table()+" ("+String.join(",",cols)+") VALUES ("+String.join(",",binds)+") RETURNING "+e.identityColumn(),params,String.class);
       }else{
         if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);

@@ -2895,6 +2895,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
   for(const entity of entities){
     const generated=entity.fields.filter(f=>f.serverTimestamp!==undefined);
     if(!generated.length)continue;
+    // Stable owned resources are checked after response/DTO binding by compileOwnerScopes.
+    if(entity.resourceAlias)continue;
     const model=models.find(m=>m.name===entity.name)!;
     const own=operations.filter(o=>o.entity===entity.name);
     const create=own.filter(o=>o.behavior.kind==="create");
@@ -3332,7 +3334,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const dto=create?.requestEnvelope&&outer?.kind==="Model"?outer.properties.get(create.requestEnvelope)?.type:outer;
     const keys=dto?.kind==="Model"?dto.properties:undefined;
     const sourceProp=keys?.get(e.resourceAlias!.source),sourceField=e.fields.find(f=>f.name===e.resourceAlias!.source),input=sourceProp?field(p,sourceProp):undefined;
-    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||(create?.requestEnvelope&&!create.respondWith))
+    if(!keys||keys.has(e.publicIdentity)||keys.has(e.resourceAlias!.field)||e.fields.some(f=>f.serverTimestamp!==undefined&&keys.has(f.name))||!sourceField||!input||input.type!=="string"||!input.required||input.nullable||input.minLength!==sourceField.minLength||input.maxLength!==sourceField.maxLength||(create?.requestEnvelope&&!create.respondWith))
       reject("invalid-resource-alias-dto",e.name+" create must omit the generated identity and alias and include its source",source??models[0]);
   }
   for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)

@@ -107,7 +107,9 @@ try{
     const create=(title,token=manager.token,extra={},status=201,desc=description)=>call('POST','/api/catalog',status,{entry:{title,description:desc,...extra}},token);
     const edit=(slug,entry,token=manager.token,status=200)=>call('PUT','/api/catalog/'+slug,status,{entry},token);
     const author=following=>({username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following});
-    const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,author:author(following)}});
+    let createdAt,updatedAt;
+    const expected=(slug,title,desc,following)=>({entry:{slug,title,description:desc,createdAt,updatedAt,author:author(following)}});
+    const clock=value=>{assert.match(value,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);assert.ok(Number.isFinite(Date.parse(value)));};
     await call('POST','/api/catalog',401,{entry:{title:'A public entry',description}},basic,'Basic');
     await create('A public entry',signed.token,{authorKey},400);
     await create('A public entry',signed.token,{code:authorKey},400);
@@ -115,7 +117,9 @@ try{
     await create('!!!',manager.token,{},400);
     await call('POST','/api/catalog',400,{title:'Unwrapped',description},manager.token);
     await call('POST','/api/catalog',400,{entry:{title:'Missing description'}},manager.token);
-    assert.deepEqual(await create('A public entry'),expected('a-public-entry','A public entry',description,false));
+    await create('A public entry',manager.token,{createdAt:'2020-01-01T00:00:00Z'},400);
+    const made=await create('A public entry');({createdAt,updatedAt}=made.entry);clock(createdAt);assert.equal(createdAt,updatedAt);
+    assert.deepEqual(made,expected('a-public-entry','A public entry',description,false));
     const code=sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'");assert.match(code,/^[0-9a-f-]{36}$/);
     assert.equal(sql("SELECT author_key FROM catalog_entry WHERE slug='a-public-entry'"),authorKey);
     assert.throws(()=>sql("UPDATE catalog_entry SET slug='mismatch' WHERE slug='a-public-entry'"),/check constraint/i);
@@ -127,6 +131,7 @@ try{
     await edit('a-public-entry',{description:null},manager.token,400);
     await edit('a-public-entry',{authorKey},manager.token,400);
     await edit('a-public-entry',{slug:'forged'},manager.token,400);
+    await edit('a-public-entry',{updatedAt:'2020-01-01T00:00:00Z'},manager.token,400);
     await edit('a-public-entry',{title:'New title',description:'x'.repeat(401)},manager.token,400);
     assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200),expected('a-public-entry','A public entry',description,false));
     assert.deepEqual(await call('GET','/api/catalog/a-public-entry',200,undefined,signed.token),expected('a-public-entry','A public entry',description,true));
@@ -138,8 +143,16 @@ try{
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='a-public-entry'"),code);
     assert.equal(sql("SELECT description FROM catalog_entry WHERE slug='a-public-entry'"),description);
     await call('DELETE','/api/catalog/reserved-slug',204,undefined,signed.token);
-    assert.deepEqual(await edit('a-public-entry',{description:'Only description changed'}),expected('a-public-entry','A public entry','Only description changed',false));
-    assert.deepEqual(await edit('a-public-entry',{title:'Renamed entry',description:'Both changed'}),expected('renamed-entry','Renamed entry','Both changed',false));
+    assert.deepEqual(await edit('a-public-entry',{description}),expected('a-public-entry','A public entry',description,false));
+    // An effective change advances the DB clock; no-op and failed writes preserve it.
+    await new Promise(r=>setTimeout(r,25));
+    const changed=await edit('a-public-entry',{description:'Only description changed'});clock(changed.entry.updatedAt);assert.ok(changed.entry.updatedAt>updatedAt);updatedAt=changed.entry.updatedAt;
+    assert.deepEqual(changed,expected('a-public-entry','A public entry','Only description changed',false));
+    await new Promise(r=>setTimeout(r,25));
+    const both=await edit('a-public-entry',{title:'Renamed entry',description:'Both changed'});assert.ok(both.entry.updatedAt>updatedAt);updatedAt=both.entry.updatedAt;
+    assert.deepEqual(both,expected('renamed-entry','Renamed entry','Both changed',false));
+    sql("UPDATE catalog_entry SET created_at='2000-01-01',updated_at='2000-01-01' WHERE slug='renamed-entry'");
+    assert.deepEqual(await call('GET','/api/catalog/renamed-entry',200),expected('renamed-entry','Renamed entry','Both changed',false));
     await call('GET','/api/catalog/a-public-entry',404);
     assert.equal(sql("SELECT code FROM catalog_entry WHERE slug='renamed-entry'"),code);
     assert.deepEqual(await call('GET','/api/catalog/renamed-entry',200),expected('renamed-entry','Renamed entry','Both changed',false));

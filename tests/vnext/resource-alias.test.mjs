@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {compileOwnerScopes,resourceAliasConstraints} from "../../packages/adapters/owner-scope.mjs";
-import {relatedReadPlans} from "../../packages/adapters/read-response.mjs";
+import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
  const f=(name,extra={})=>({name,type:"string",required:true,nullable:false,unique:false,...extra});
@@ -80,4 +80,27 @@ test("projected multi-field mutation rejects undeclared authority, identity edit
   x=>x.operations.find(o=>o.name==="create").respondWith="page",
   x=>x.operations.find(o=>o.name==="patch").method="POST"
  ]){const ir=projectedCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unsupported read response mapping/);}
+});
+
+function clockedCandidate(){
+ const ir=projectedCandidate(),e=ir.entities[1];
+ e.fields.push(...[["createdAt",true],["updatedAt","update"]].map(([name,serverTimestamp])=>({name,type:"utcDateTime",required:true,nullable:false,unique:false,serverTimestamp})));
+ for(const o of ir.operations.filter(o=>o.entity===e.name&&o.responseMapping))o.responseMapping.fields.push("createdAt","updatedAt");
+ return ir;
+}
+test("owned multi-field clocks reuse the PostgreSQL trigger and format projections",()=>{
+ const ir=clockedCandidate(),sql=clockUpdateSql(ir).join("\n"),plans=relatedReadPlans(ir).plans;
+ assert.match(sql,/NEW\."created_at" := OLD\."created_at"/);
+ assert.match(sql,/NEW\."title" IS DISTINCT FROM OLD\."title" OR NEW\."description" IS DISTINCT FROM OLD\."description"/);
+ assert.match(sql,/GREATEST\(OLD\."updated_at",date_trunc/);
+ assert.match(plans.get("patch").nest,/to_char\(s\."updated_at" AT TIME ZONE 'UTC'/);
+});
+test("owned clocks reject mutable or partially published clocks",()=>{
+ for(const change of [
+ x=>x.entities[1].fields.pop(),
+ x=>x.entities[1].fields.at(-1).unique=true,
+ x=>x.operations.find(o=>o.name==="patch").editFields.push("updatedAt"),
+ x=>x.operations.find(o=>o.name==="page").responseMapping.fields.pop(),
+ x=>delete x.operations.find(o=>o.name==="create").respondWith
+ ]){const ir=clockedCandidate();change(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unsupported read response mapping/);}
 });

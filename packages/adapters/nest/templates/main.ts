@@ -1467,7 +1467,7 @@ class RuntimeService{
     if(!isRecord(body))throw new Problem(400,"Expected JSON object");
     const create=op.kind==="create";
     if(!create&&op.kind!=="patchFields")throw new Error("Invalid projected operation");
-    const names=create?e.fields.filter(f=>f!==owner&&f.name!==e.publicIdentity&&f.name!==a.field).map(f=>f.name):op.editFields??[];
+    const names=create?e.fields.filter(f=>f!==owner&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==a.field).map(f=>f.name):op.editFields??[];
     const input=validateInput(e,body,names,false);
     if(!create&&!Object.keys(input).length)throw new Problem(400,"At least one editable field is required");
     const client=await this.sqlPool().connect();
@@ -1476,8 +1476,8 @@ class RuntimeService{
       let id:string;
       if(create){
         const enriched=validateInput(e,{...input,[e.publicIdentity]:randomUUID(),[a.field]:this.resourceSlug(input[a.source]),[owner.name]:subject},e.fields.map(f=>f.name),true);
-        const cols=e.fields.map(f=>f.column);
-        const inserted=await client.query("INSERT INTO "+e.table+" ("+cols.join(",")+") VALUES ("+cols.map((_,i)=>"$"+(i+1)).join(",")+") RETURNING "+e.identityColumn+" AS resource_id",e.fields.map(f=>enriched[f.name]));
+        const persisted=e.fields.filter(f=>!f.serverTimestamp),cols=persisted.map(f=>f.column);
+        const inserted=await client.query("INSERT INTO "+e.table+" ("+cols.join(",")+") VALUES ("+cols.map((_,i)=>"$"+(i+1)).join(",")+") RETURNING "+e.identityColumn+" AS resource_id",persisted.map(f=>enriched[f.name]));
         id=inserted.rows[0].resource_id;
       }else{
         if(typeof key!=="string"||!key)throw new Problem(404,"Not found");
