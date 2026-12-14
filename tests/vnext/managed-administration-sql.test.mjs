@@ -23,3 +23,21 @@ test("admin lifecycle SQL is bound to declared roles and never publishes credent
  assert.match(ddl,/REVOKE ALL ON FUNCTION public\.pia_managed_admin_view/);
  assert.throws(()=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedProvision"&&o.behavior.kind!=="managedLogout");managedAdministrationSql(ir,api);},/provision\/logout pair/);
 });
+
+test("explicit managed administration contract binds the complete closed four-operation surface",async()=>{
+ const program=await compile(NodeHost,resolve("examples/vnext/managed-administration-candidate/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);assert.ok(ir,program.diagnostics.map(d=>d.code+" "+d.message).join("\n"));
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
+ const api=JSON.parse(JSON.stringify(out.document));
+ const {assertManagedIdentityLoginSchema}=await import("../../packages/adapters/managed-identity-plan.mjs");
+ const {validateIr}=await import("../../scripts/research/project-passport.mjs");
+ assert.equal(validateIr(ir),ir);
+ const p=assertManagedIdentityLoginSchema(ir,api);
+ assert.deepEqual(Object.keys(p.adminOperations).sort(),["managedAdminDelete","managedAdminList","managedAdminUpdate","managedAdminView"]);
+ for(const mutate of [i=>i.operations.pop(),i=>i.operations.find(o=>o.behavior.kind==="managedAdminDelete").capability="identity.patient",i=>i.operations.find(o=>o.behavior.kind==="managedAdminView").path="/api/{mid}"]){
+  const copy=JSON.parse(JSON.stringify(ir));
+  // Removing a lifecycle operation, not health, must be rejected.
+  if(mutate.toString().includes(".pop()"))copy.operations=copy.operations.filter(o=>o.behavior.kind!=="managedAdminList");else mutate(copy);
+  assert.throws(()=>assertManagedIdentityLoginSchema(copy,api),/Unsupported/);
+ }
+});
