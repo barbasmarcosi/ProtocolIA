@@ -65,3 +65,27 @@ export function managedContextualReadSql(ir,spec){
  ];
  return {...p,schema,functionName:name,lockOrder:["identity","credential","session","resource"],pending:["TypeSpec-and-OpenAPI-binding","dual-target-dispatch","native-acceptance","resource-write-policy","source-audit-mapping"]};
 }
+
+export function bindManagedContextualReads(ir){
+ const ops=ir.operations.filter(o=>o.behavior?.kind==="managedContextRead"||o.managedContextualRead!==undefined);
+ if(!ops.length)return [];
+ if(ops.length!==1||ops[0].behavior?.kind!=="managedContextRead"||ops[0].managedContextualRead?.operation!==ops[0].name)fail("exact operation binding");
+ return [bindManagedContextualRead(ir,ops[0].managedContextualRead)];
+}
+export function assertManagedContextualReadSchema(ir,name,api){
+ const p=bindManagedContextualReads(ir).find(x=>x.operation===name);
+ if(!p)fail("unbound operation");
+ const e=ir.entities.find(x=>x.name===p.entity),op=ir.operations.find(x=>x.name===name),ep=api.paths?.[op.path]?.post;
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(x.$ref);if(!m||!shape(x,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
+ const object=(x,keys)=>{const s=resolve(x);if(s?.type!=="object"||Object.keys(s.properties??{}).sort().join(",")!==[...keys].sort().join(",")||!Array.isArray(s.required)||[...s.required].sort().join(",")!==[...keys].sort().join(",")||s.additionalProperties!==undefined&&s.additionalProperties!==false)fail("closed wire object");return s.properties;};
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403,404")fail("context HTTP schema");
+ const input=object(ep.requestBody.content?.["application/json"]?.schema,["target"]),selector=resolve(input.target);
+ if(selector?.type!=="string"||selector.minLength!==36||selector.maxLength!==36||selector.pattern!=="^[0-9a-f-]+$")fail("opaque selector");
+ const output=object(ep.responses["200"]?.content?.["application/json"]?.schema,p.fields);
+ for(const n of p.fields){
+  const f=e.fields.find(x=>x.name===n),s=resolve(output[n]);
+  if(!s||s.type!==(f.type==="int32"?"integer":"string")||s.minLength!==f.minLength||s.maxLength!==f.maxLength||s.pattern!==f.pattern||s.minimum!==f.min||s.maximum!==f.max||
+    (f.choices?(!Array.isArray(s.enum)||[...s.enum].sort().join(",")!==f.choices.map(c=>c.value).sort().join(",")):s.enum!==undefined))fail("projection field bounds");
+ }
+ return p;
+}
