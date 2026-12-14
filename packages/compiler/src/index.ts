@@ -928,7 +928,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       if(diagnostics.length||!entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||http.parameters.parameters.length||cap.name==="public"||
          !entity.account.capabilities.includes(cap.name)||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
-         statuses.join(",")!==(provision?"204,400,401,403,409":"204,401,403")||
+         statuses.join(",")!==(provision?"204,400,401,403,409":"204,400,401,403")||
          (provision?http.parameters.body?.bodyKind!=="single":http.parameters.body!==undefined)||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)){
         reject("invalid-account-operation",op.name+" requires a declared protected managed operation",op);continue;
       }
@@ -3502,7 +3502,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const [pr]=getHttpOperation(p,sourceOperations.get(managed.provisionOperation)!);
         const [lo]=getHttpOperation(p,sourceOperations.get(managed.logoutOperation)!);
         paths[pr.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(pr.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}};
-        paths[lo.path]={post:{responses:{"204":{},"401":{},"403":{}}}};
+        paths[lo.path]={post:{responses:{"204":{},"400":{},"401":{},"403":{}}}};
       }
       assertManagedIdentityLoginSchema({entities,operations},{paths});
     }

@@ -20,7 +20,7 @@ namespace ManagedIdentityCandidate {
  @route("/api/identities") @post @behavior("managedProvision","Identity") @capability("accounts.manage")
  op provision(@body input:ProvisionInput):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Conflict;
  @route("/api/logout") @post @behavior("managedLogout","Identity") @capability("identity.session")
- op logout():{@statusCode _:204;}|Unauthorized|Forbidden;
+ op logout():{@statusCode _:204;}|Invalid|Unauthorized|Forbidden;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;
 }

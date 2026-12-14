@@ -41,12 +41,12 @@ export function bindManagedIdentity(ir){
   const provision=provisions[0],logout=logouts[0];
   const route=(o,statuses)=>o.method==="POST"&&typeof o.path==="string"&&/^\/api\/[A-Za-z0-9_/-]+$/.test(o.path)&&!o.path.startsWith("/api/_protocolia/")&&shape(o.behavior,"kind")&&
     !o.password&&!o.issueToken&&!o.requestEnvelope&&!o.responseEnvelope&&!o.responseMapping&&Array.isArray(o.statuses)&&[...o.statuses].sort((a,b)=>a-b).join(",")===statuses;
-  if(!route(provision,"204,400,401,403,409")||!route(logout,"204,401,403")||
+  if(!route(provision,"204,400,401,403,409")||!route(logout,"204,400,401,403")||
      provision.capability!==s.administration||logout.capability==="public"||!s.roles.every(r=>r.capabilities.includes(logout.capability))||
      !unique([a.login,s.roleField,s.enabledField,"password","confirmPassword"])||new Set([provision.path,logout.path,signIn[0].path]).size!==3)fail("managed operation authority");
  }
  const op=signIn[0];
- if(op.method!=="POST"||op.capability!=="public"||typeof op.path!=="string"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||!id(op.password)||!id(op.issueToken)||
+ if(op.method!=="POST"||op.capability!=="public"||typeof op.path!=="string"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||!id(op.password)||!id(op.issueToken)||
     op.password===a.login||[e.publicIdentity,a.login,s.roleField,s.enabledField].includes(op.issueToken)||op.responseMapping||op.requestEnvelope||op.responseEnvelope||
     !Array.isArray(op.statuses)||[...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401"||!shape(op.behavior,"kind"))fail("closed login operation");
  // No other issuer or mutation profile can coexist before contextual
@@ -74,7 +74,7 @@ export function assertManagedIdentityLoginSchema(ir,api){
   const pr=ir.operations.find(o=>o.name===plan.provisionOperation),lo=ir.operations.find(o=>o.name===plan.logoutOperation);
   const provision=api.paths?.[pr.path]?.post,logout=api.paths?.[lo.path]?.post;
   if(!provision||provision.parameters?.length||provision.requestBody?.required!==true||Object.keys(provision.responses??{}).sort().join(",")!=="204,400,401,403,409"||provision.responses["204"]?.content||
-     !logout||logout.parameters?.length||logout.requestBody!==undefined||Object.keys(logout.responses??{}).sort().join(",")!=="204,401,403"||logout.responses["204"]?.content)fail("managed mutation HTTP schema");
+     !logout||logout.parameters?.length||logout.requestBody!==undefined||Object.keys(logout.responses??{}).sort().join(",")!=="204,400,401,403"||logout.responses["204"]?.content)fail("managed mutation HTTP schema");
   const props=object(provision.requestBody.content?.["application/json"]?.schema,[plan.login,plan.roleField,plan.enabledField,"password","confirmPassword"]);
   const l=resolve(props[plan.login]),r=resolve(props[plan.roleField]),enabled=resolve(props[plan.enabledField]);
   if(l?.type!=="string"||l.minLength!==lf.minLength||l.maxLength!==lf.maxLength||l.pattern!==lf.pattern||
