@@ -43,7 +43,7 @@ function assignedPlan(ir,entity){
 function localAccountOwner(ir,entity,field){
   if(!field?.ownerManaged||!field.reference)return undefined;
   const account=ir.entities.find(e=>e.name===field.reference.target),key=account?.fields.find(f=>f.name===account.publicIdentity);
-  const ops=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate"].includes(o.behavior.kind));
   const reads=ops.filter(o=>["get","listPage"].includes(o.behavior.kind));
   const profiles=ir.operations.filter(o=>o.entity===account?.name&&o.behavior.kind==="accountProfile"&&o.capability==="public");
   if(field.ownerScope!=="writes"||account?.account?.identityMode!=="generated"||account===entity||
@@ -66,7 +66,7 @@ function resourceAliasPlan(entity,operations,localAccount){
   const plain=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&!f.choices&&f.initial===undefined&&!f.fixedInitial;
   const patches=operations.filter(o=>o.behavior.kind==="patchFields");
   if(!localAccount||!a||Object.keys(a).sort().join(",")!=="field,source"||!ident(a.field)||!ident(a.source)||
-    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags"].includes(k))||
+    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership"].includes(k))||
     new Set([entity.publicIdentity,a.field,a.source]).size!==3||!plain(key)||!key.unique||key.minLength!==36||key.maxLength!==36||
     !plain(alias)||!alias.unique||alias.minLength!==1||!Number.isInteger(alias.maxLength)||alias.maxLength<1||alias.maxLength>128||
     !plain(source)||source.unique||source.minLength!==1||!Number.isInteger(source.maxLength)||source.maxLength<1||source.maxLength>alias.maxLength||
@@ -121,9 +121,40 @@ export function resourceTagPlans(ir){
   }
   return plans;
 }
+// One declared account-to-resource relation per resource type. The composite
+// key is the single source of truth; neither membership nor count is writable.
+export function resourceMembershipPlans(ir){
+  const plans=new Map(),schema=[],tables=new Set(ir.entities.map(e=>snake(e.name)));
+  for(const t of resourceTagPlans(ir).values()){tables.add(t.catalog);tables.add(t.link);}
+  const kinds=["resourceRelate","resourceUnrelate"];
+  for(const e of ir.entities.filter(e=>e.resourceMembership!==undefined)){
+    const m=e.resourceMembership,a=e.resourceAlias,owner=e.fields.find(f=>f.ownerManaged),account=owner&&localAccountOwner(ir,e,owner);
+    const ops=ir.operations.filter(o=>o.entity===e.name&&kinds.includes(o.behavior.kind));
+    const get=ir.operations.find(o=>o.entity===e.name&&o.behavior.kind==="get");
+    const reads=ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior.kind));
+    const writes=ir.operations.filter(o=>o.entity===e.name&&["create","patchFields"].includes(o.behavior.kind));
+    const names=[m?.member,m?.count],validName=n=>ident(n)&&!["constructor","prototype"].includes(n);
+    if(!m||Object.keys(m).sort().join(",")!=="count,member,relation"||!validName(m.relation)||!names.every(validName)||new Set(names).size!==2||!account||!a||!get||reads.length!==2||writes.length!==2||writes.some(o=>o.respondWith!==get.name)||
+      names.some(n=>e.fields.some(f=>f.name===n)||e.resourceTags?.name===n||reads.some(o=>o.responseMapping?.related?.name===n))||
+      reads.some(o=>o.capability!=="public"||!o.responseMapping?.related?.principalField||o.responseMapping.countRelation||o.responseMapping.principalMembership||o.responseMapping.collection||o.responseMapping.through)||
+      ops.length!==2||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||ops[0].path!==ops[1].path||ops[0].capability!==ops[1].capability||
+      ops.some(o=>Object.keys(o.behavior).join(",")!=="kind"||o.respondWith!==get.name||o.method!==(o.behavior.kind==="resourceRelate"?"POST":"DELETE")||!account.account.capabilities.includes(o.capability)||o.capability==="public"||![200,400,401,403,404].every(n=>o.statuses?.includes(n))||o.requestEnvelope||o.responseEnvelope||o.password||o.issueToken||o.responseMapping||o.editFields||o.precondition||
+        !o.path.startsWith(get.path+"/")||! /^[A-Za-z0-9_-]+$/.test(o.path.slice(get.path.length+1))||ir.operations.some(x=>x!==o&&x.method===o.method&&x.path.split("/").length===o.path.split("/").length&&x.path.split("/").every((p,i)=>p.toLowerCase()===o.path.split("/")[i].toLowerCase()||p.startsWith("{")||o.path.split("/")[i].startsWith("{")))))
+      throw Error("Invalid resource membership "+e.name);
+    const table="pia_membership_"+snake(e.name)+"_"+snake(m.relation);
+    if(table.length>63||tables.has(table))throw Error("Resource membership table collision "+e.name);
+    tables.add(table);
+    const resourceTable=snake(e.name),resourceKey=snake(e.publicIdentity),alias=snake(a.field),accountTable=snake(account.name),accountKey=snake(account.publicIdentity);
+    schema.push("CREATE TABLE "+table+" (source_id VARCHAR(36) NOT NULL REFERENCES "+accountTable+"("+accountKey+") ON DELETE CASCADE, target_id VARCHAR(36) NOT NULL REFERENCES "+resourceTable+"("+resourceKey+") ON DELETE CASCADE, PRIMARY KEY(source_id,target_id));",
+      "CREATE INDEX ON "+table+"(target_id,source_id);");
+    plans.set(e.name,{...m,table,resourceTable,resourceKey,alias,capability:ops[0].capability});
+  }
+  for(const o of ir.operations.filter(o=>kinds.includes(o.behavior.kind)))if(!plans.has(o.entity))throw Error("Unbound resource membership "+o.name);
+  return {plans,schema};
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
-  const tagPlans=resourceTagPlans(ir);
+  const tagPlans=resourceTagPlans(ir),membership=resourceMembershipPlans(ir).plans;
   // S25: a relation junction's reference names the related row; it is not an
   // ownership chain (the junction stays private to its own owner).
   const relationField=(entity,f)=>ir.operations.some(o=>o.entity===entity.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
@@ -152,11 +183,11 @@ export function compileOwnerScopes(ir){
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
       if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined))throw Error("Resource edit fields require owner "+entity.name);
-      if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
+      if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined||entity.resourceMembership!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
-    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+    const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
     if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);
@@ -222,7 +253,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(membership.has(entity.name)?{resourceMembership:membership.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }

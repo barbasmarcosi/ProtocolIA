@@ -2,7 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
-import {compileOwnerScopes,resourceTagPlans} from "./owner-scope.mjs";
+import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -124,7 +124,7 @@ export function assertProjectedScalar(api,s,field){
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&(!f.ownerManaged||f.ownerScope==="writes")&&!f.readCapability&&
  (f.serverTimestamp===undefined||[true,"update"].includes(f.serverTimestamp)&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp",...(f.ownerScope==="writes"?["ownerManaged","ownerScope"]:[])].includes(k));
-const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias","resourceTags"].includes(k))&&e.fields.every(ordinaryField);
+const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias","resourceTags","resourceMembership"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
@@ -162,7 +162,7 @@ const checkedLocalAccountOperation=(ir,o)=>{
  if(o.behavior?.kind==="updateAccount")return !!e?.account&&e.account.identityMode==="generated"&&selfOnlyAccount(ir,e);
  return ["accountProfile","accountRelate","accountUnrelate"].includes(o.behavior?.kind)&&accountRelationshipPlans(ir).plans.has(o.name);
 };
-const accountOrOwnerEdit=(ir,o)=>checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
+const accountOrOwnerEdit=(ir,o)=>["resourceRelate","resourceUnrelate"].includes(o.behavior?.kind)&&resourceMembershipPlans(ir).plans.has(o.entity)||checkedLocalAccountOperation(ir,o)||["login","currentAccount"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind")||
  ["relate","unrelate"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind"||k==="field")||
  o.behavior?.kind==="patchFields"&&ir.entities.find(e=>e.name===o.entity)?.fields.some(f=>f.ownerManaged&&f.ownerScope==="writes");
 export const ordinaryReadOperation=(ir,o)=>clockPatchAllowed(ir,o)||accountOrOwnerEdit(ir,o)||["get","listPage","create","delete","health"].includes(o.behavior?.kind)&&Object.keys(o.behavior).every(k=>k==="kind");
@@ -251,7 +251,7 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
 }
 export function relatedReadPlans(ir){
  if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceTags!==undefined))compileOwnerScopes(ir);
- const tagPlans=resourceTagPlans(ir);
+ const tagPlans=resourceTagPlans(ir),memberships=resourceMembershipPlans(ir).plans;
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  const accountPlans=accountRelationshipPlans(ir).plans;
  for(const op of ir.operations){
@@ -312,8 +312,8 @@ export function relatedReadPlans(ir){
   edges.push({source:link.name,field:a.name,target:e.name});
  }
  const baseProjection=(op)=>{
-   const e=ir.entities.find(e=>e.name===op.entity),t=tagPlans.get(e.name);
-   return objectSql(op.responseMapping.fields,"s",e)+(countProjections.get(op.name)??"")+(t?" || jsonb_build_object("+literal(t.name)+",(SELECT COALESCE(jsonb_agg(j.tag ORDER BY j.position),'[]'::jsonb) FROM "+ident(t.link)+" j WHERE j.resource_id=s."+ident(e.publicIdentity)+"))":"");
+   const e=ir.entities.find(e=>e.name===op.entity),t=tagPlans.get(e.name),m=memberships.get(e.name);
+   return objectSql(op.responseMapping.fields,"s",e)+(countProjections.get(op.name)??"")+(t?" || jsonb_build_object("+literal(t.name)+",(SELECT COALESCE(jsonb_agg(j.tag ORDER BY j.position),'[]'::jsonb) FROM "+ident(t.link)+" j WHERE j.resource_id=s."+ident(e.publicIdentity)+"))":"")+(m?" || jsonb_build_object("+literal(m.member)+",EXISTS (SELECT 1 FROM "+ident(m.table)+" j WHERE j.target_id=s."+ident(e.publicIdentity)+" AND j.source_id=CAST(__PIA_VERIFIED_PRINCIPAL__ AS text)),"+literal(m.count)+",(SELECT COUNT(*)::integer FROM "+ident(m.table)+" j WHERE j.target_id=s."+ident(e.publicIdentity)+"))":"");
  };
  for(const op of ir.operations){
   const m=op.responseMapping,r=m?.related;
@@ -474,10 +474,10 @@ export function relatedReadPlans(ir){
  // immutable identity of the row returned by INSERT/UPDATE, not by its alias.
  for(const op of ir.operations.filter(o=>o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)||o.editFields!==undefined)){
   const e=ir.entities.find(x=>x.name===op.entity),target=ir.operations.find(o=>o.name===op.respondWith),plan=plans.get(target?.name);
-  if(!e?.resourceAlias||!["create","patchFields"].includes(op.behavior.kind)||target?.entity!==e.name||target.behavior.kind!=="get"||target.capability!=="public"||plan?.principalIssuer!=="local-account"||target.responseMapping?.through||target.responseMapping?.collection||target.responseMapping?.countRelation||target.responseMapping?.principalMembership)fail("projected resource mutation");
+  if(!e?.resourceAlias||!["create","patchFields","resourceRelate","resourceUnrelate"].includes(op.behavior.kind)||target?.entity!==e.name||target.behavior.kind!=="get"||target.capability!=="public"||plan?.principalIssuer!=="local-account"||target.responseMapping?.through||target.responseMapping?.collection||target.responseMapping?.countRelation||target.responseMapping?.principalMembership)fail("projected resource mutation");
   const from=" WHERE s."+ident(e.resourceAlias.field)+" = ",to=" WHERE s."+ident(e.publicIdentity)+" = ";
   if(!plan.nest.endsWith(from+"$1")||!plan.spring.endsWith(from+":key"))fail("mutation identity selector");
-  plans.set(op.name,{nest:plan.nest.slice(0,-(from+"$1").length)+to+"$1",spring:plan.spring.slice(0,-(from+":key").length)+to+":key",principalIssuer:"local-account",mutation:true});
+  plans.set(op.name,{nest:plan.nest.slice(0,-(from+"$1").length)+to+"$1",spring:plan.spring.slice(0,-(from+":key").length)+to+":key",principalIssuer:"local-account",mutation:true,...(["resourceRelate","resourceUnrelate"].includes(op.behavior.kind)?{membership:memberships.get(e.name)}:{})});
  }
  return {plans,edges,boundedChildren};
 }
@@ -560,7 +560,7 @@ export function assertReadResponseMappings(ir,api){
      op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
-     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
@@ -623,8 +623,9 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,[...m.fields,...(e.resourceTags?[e.resourceTags.name]:[]),...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  const fields=shape(api,record,[...m.fields,...(e.resourceTags?[e.resourceTags.name]:[]),...(e.resourceMembership?[e.resourceMembership.member,e.resourceMembership.count]:[]),...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
   if(e.resourceTags)assertResourceTagWire(api,fields[e.resourceTags.name],e.resourceTags);
+  if(e.resourceMembership){scalar(api,fields[e.resourceMembership.member],"boolean");scalar(api,fields[e.resourceMembership.count],"integer");}
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
   for(const n of m.fields){
@@ -706,13 +707,19 @@ export function assertReadResponseMappings(ir,api){
   const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()];
   const response=endpoint?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema;
   const root=shape(api,response,[m.envelope]);
-  const props=shape(api,root[m.envelope],[...m.fields,m.related.name,...(e.resourceTags?[e.resourceTags.name]:[])]);
+  const props=shape(api,root[m.envelope],[...m.fields,m.related.name,...(e.resourceTags?[e.resourceTags.name]:[]),...(e.resourceMembership?[e.resourceMembership.member,e.resourceMembership.count]:[])]);
   if(e.resourceTags)assertResourceTagWire(api,props[e.resourceTags.name],e.resourceTags);
+  if(e.resourceMembership){scalar(api,props[e.resourceMembership.member],"boolean");scalar(api,props[e.resourceMembership.count],"integer");}
   for(const n of m.fields)assertProjectedScalar(api,props[n],e.fields.find(f=>f.name===n));
   const account=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
   const nested=shape(api,props[m.related.name],[...m.related.fields,m.related.principalField]);
   for(const n of m.related.fields)leafWire(api,nested[n],account.fields.find(f=>f.name===n));
   scalar(api,nested[m.related.principalField],"boolean");
+  if(graph.plans.get(op.name).membership){
+    const params=endpoint?.parameters??[];
+    if(endpoint?.requestBody||params.length!==1||params[0].in!=="path"||params[0].name!==e.resourceAlias.field||params[0].required!==true||resolve(api,params[0].schema)?.type!=="string")fail("resource membership wire input");
+    continue;
+  }
   let body=endpoint?.requestBody?.content?.["application/json"]?.schema;
   if(endpoint?.requestBody?.required!==true)fail("mutation body required");
   if(op.requestEnvelope)body=shape(api,body,[op.requestEnvelope])[op.requestEnvelope];

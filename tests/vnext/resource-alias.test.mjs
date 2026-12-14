@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans} from "../../packages/adapters/owner-scope.mjs";
+import {compileOwnerScopes,resourceAliasConstraints,resourceTagPlans,resourceMembershipPlans} from "../../packages/adapters/owner-scope.mjs";
 import {relatedReadPlans,clockUpdateSql} from "../../packages/adapters/read-response.mjs";
 
 function candidate(){
@@ -125,4 +125,41 @@ test("resource tags reject unsafe names, limits and unsupported publication",()=
   x=>delete x.operations.find(o=>o.name==="create").respondWith,
   x=>x.entities.push({...x.entities[1],name:"PiaTagsEntry",resourceTags:undefined})
  ]){const ir=taggedCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|collision|Unsupported/);}
+});
+
+function membershipCandidate(){
+ const ir=taggedCandidate(),e=ir.entities[1];
+ e.resourceMembership={relation:"Favorite",member:"favorited",count:"favoritesCount"};
+ ir.entities[0].account.capabilities.push("content.favorite");
+ for(const [kind,method] of [["resourceRelate","POST"],["resourceUnrelate","DELETE"]])
+   ir.operations.push({name:kind,entity:"Entry",behavior:{kind},method,path:"/api/entries/{slug}/favorite",capability:"content.favorite",statuses:[200,400,401,403,404],respondWith:"entry"});
+ return ir;
+}
+test("resource membership is a persistent unique account/resource pair with contextual count",()=>{
+ const ir=membershipCandidate(),p=resourceMembershipPlans(ir),plans=relatedReadPlans(ir).plans;
+ assert.match(p.schema.join("\n"),/REFERENCES member\(id\) ON DELETE CASCADE/);
+ assert.match(p.schema.join("\n"),/REFERENCES entry\(id\) ON DELETE CASCADE/);
+ assert.match(p.schema.join("\n"),/PRIMARY KEY\(source_id,target_id\)/);
+ for(const n of ["entry","page","create","patch","resourceRelate","resourceUnrelate"]){
+  const plan=plans.get(n);
+  assert.match(plan.nest,/'favorited',EXISTS/);
+  assert.match(plan.nest,/'favoritesCount',\(SELECT COUNT\(\*\)::integer/);
+  assert.equal(plan.principalIssuer,"local-account");
+ }
+ assert.match(plans.get("resourceRelate").nest,/WHERE s\."id" = \$1$/);
+ assert.match(plans.get("page").nest,/CAST\(\$3 AS text\)/);
+ assert.equal(plans.get("resourceUnrelate").membership.table,"pia_membership_entry_favorite");
+});
+test("resource membership rejects forged metadata, public toggles and unpaired routes",()=>{
+ for(const mutate of [
+  x=>x.entities[1].resourceMembership.member="title",
+  x=>x.entities[1].resourceMembership.count="tagList",
+  x=>x.entities[1].resourceMembership.relation="x-y",
+  x=>x.operations.find(o=>o.name==="resourceRelate").capability="public",
+  x=>x.operations.find(o=>o.name==="resourceUnrelate").respondWith="page",
+  x=>x.operations.find(o=>o.name==="resourceRelate").path="/api/entries/{id}/favorite",
+  x=>x.operations.pop(),
+  x=>x.operations.find(o=>o.name==="resourceRelate").requestEnvelope="actor",
+  x=>delete x.entities[1].resourceMembership
+ ]){const ir=membershipCandidate();mutate(ir);assert.throws(()=>relatedReadPlans(ir),/Invalid|Unbound|Unsupported/);}
 });

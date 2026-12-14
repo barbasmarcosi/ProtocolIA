@@ -245,3 +245,13 @@ La restricción SQL de consistencia fuente/alias usa `COLLATE C` y `translate`, 
 ### S26c — etiquetas de recurso normalizadas
 
 `@resourceTags(name,maximum,maxLength)` declara una colección ordenada, única, acotada y opcional al crear; en GET y respuestas de mutaciones aparece siempre, incluso vacía. El plan crea catálogo por tipo de recurso y tabla de asociación con FK estable, cascada al borrar, posición acotada y unicidad de par/posición. Inserción del recurso, upsert del catálogo y asociaciones, y respuesta proyectada se ejecutan en una misma transacción. Las modificaciones de atributos no modifican etiquetas. El diagnóstico cubre orden, límites, duplicados, ausencia, reutilización de etiqueta, rechazo de edición de etiquetas, no publicación al fallar y borrado de vínculos. El catálogo de etiquetas activo público y filtros todavía pendientes; la tabla de vocabulario conserva etiquetas históricas. Pendiente compilación/ejecución dual-target.
+
+### S26d — membresía de recursos y contador derivado
+
+#346 integrado en `b87a15f` (Quality 49290260054, Integration 49290260368, Research 49290260076; 25/29 jobs omitidos, diagnóstico dual-target ejecutado). `@resourceMembership(relation,member,count)` declara una relación direccional de cuenta local y recurso estable, con POST/DELETE idempotentes y respuesta `@respondWith` del GET. La relación usa PK compuesta, FK con cascada a ambos extremos y proyecciones boolean/count derivadas del mismo conjunto. Bloqueo del recurso durante la mutación y proyección, sin cambiar el reloj del contenido; no se escribe contador ni actor desde cliente. Diagnóstico de dos cuentas, repetición, anonimato, falsificación, inexistencia y conservación de la identidad. Pendiente ejecución dual-target. Filtros por relación, feed y comentarios siguen abiertos.
+
+Se amplió el diagnóstico con cuatro POST concurrentes del mismo actor (deben producir una única asociación), cascada al borrar la cuenta y cascada independiente al borrar el recurso. Son pruebas preparadas, todavía no ejecutadas en PostgreSQL en esta sesión.
+
+Corrección de #347: la compilación compartida detectó dos entradas faltantes en el mapa exhaustivo del adaptador JHipster (TS2739); se registran como capacidades no soportadas por ese adaptador, sin fingir generación. Se conserva el selector acotado con esa ruta.
+
+Quality ejecutó 578 pruebas (577 aprobadas); la única caída fue el inventario de familias semánticas que no clasificaba los dos nuevos kinds. Se añade su clasificación `identity` y se conserva el test exhaustivo. Integration 49293537425 aprobó ambos destinos y gate (25/29 omitidos). Esta corrección no toca el runtime.

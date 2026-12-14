@@ -5,7 +5,7 @@ using ProtocolIA.Domain;
 // Independent diagnostic, not an addition to the pinned RealWorld protocol.
 @service(#{title:"Local account nested public projection — diagnostic"})
 namespace LocalAccountRelatedRead {
- @entity @account("email","users.self,catalog.write,catalog.title.write","Token","generated")
+ @entity @account("email","users.self,catalog.write,catalog.title.write,catalog.favorite","Token","generated")
  model Member {
   @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
   @unique @minLength(1) @maxLength(40) username:string;
@@ -43,7 +43,7 @@ namespace LocalAccountRelatedRead {
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 
  // Owner comes only from the verified account session; the FK is not writable.
- @entity @resourceAlias("slug","title") @resourceTags("tagList",10,40) model CatalogEntry {
+ @entity @resourceAlias("slug","title") @resourceTags("tagList",10,40) @resourceMembership("Favorite","favorited","favoritesCount") model CatalogEntry {
   @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
   @unique @minLength(1) @maxLength(80) slug:string;
   @minLength(1) @maxLength(80) title:string;
@@ -54,7 +54,7 @@ namespace LocalAccountRelatedRead {
  }
  model CatalogEntryInput {@minLength(1) @maxLength(80) title:string; @minLength(1) @maxLength(400) description:string; @maxItems(10) tagList?:string[];}
  model TitleInput {@minLength(1) @maxLength(80) title?:string; @minLength(1) @maxLength(400) description?:string;}
- model EntrySummary {slug:string;title:string;description:string;createdAt:utcDateTime;updatedAt:utcDateTime;@maxItems(10) tagList:string[];author:Profile;}
+ model EntrySummary {slug:string;title:string;description:string;createdAt:utcDateTime;updatedAt:utcDateTime;@maxItems(10) tagList:string[];favorited:boolean;favoritesCount:int32;author:Profile;}
  model EntryResponse {entry:EntrySummary;}
  model EntryPage {entries:EntrySummary[];entryCount:int32;}
  @error model GeneralInvalid {@statusCode _:400;message:string;}
@@ -66,6 +66,10 @@ namespace LocalAccountRelatedRead {
  op deleteCatalogEntry(@path slug:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @put @behavior("patchFields","CatalogEntry","title","title") @editFields("title,description") @requestEnvelope("entry") @respondWith("getCatalogEntry") @capability("catalog.title.write")
  op updateCatalogTitle(@path slug:string,@body input:{entry:TitleInput}):EntryResponse|Missing|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
+ @route("/api/catalog/{slug}/favorite") @post @behavior("resourceRelate","CatalogEntry") @respondWith("getCatalogEntry") @capability("catalog.favorite")
+ op favorite(@path slug:string):EntryResponse|Missing|GeneralInvalid|Unauthorized|Forbidden;
+ @route("/api/catalog/{slug}/favorite") @delete @behavior("resourceUnrelate","CatalogEntry") @respondWith("getCatalogEntry") @capability("catalog.favorite")
+ op unfavorite(@path slug:string):EntryResponse|Missing|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @get @behavior("get","CatalogEntry") @readResponse("entry","slug,title,description,createdAt,updatedAt") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op getCatalogEntry(@path slug:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
  @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @readResponse("entries","slug,title,description,createdAt,updatedAt","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")

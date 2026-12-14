@@ -608,6 +608,10 @@ public class DomainRuntime {
       return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
     }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
+    if(Manifest.RESOURCE_MEMBERSHIPS.containsKey(authorized.name())){
+      if(!query.isEmpty()||body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected membership input");
+      return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(resourceMembershipMutation(authorized,publicKey,user.getName()));
+    }
     if(Manifest.PROJECTED_MUTATIONS.containsKey(authorized.name())){
       if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
       Object payload=projectedResourceMutation(entity,authorized,publicKey,body,user.getName());
@@ -1620,6 +1624,21 @@ public class DomainRuntime {
   }
   // dispatch() owns the transaction. Write and projection use the same
   // connection and the immutable UUID returned by the guarded write.
+  private Object resourceMembershipMutation(Manifest.Op op,String key,String subject){
+    var p=Manifest.RESOURCE_MEMBERSHIPS.get(op.name());
+    String projection=Manifest.RELATED_READ_SQL.get(op.name());
+    if(p==null||projection==null||!"local-account".equals(Manifest.PRINCIPAL_READ_ISSUERS.get(op.name()))||subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    var ids=jdbc.queryForList("SELECT "+p.resourceKey()+" FROM "+p.resourceTable()+" WHERE "+p.alias()+"=:key FOR UPDATE",Map.of("key",key),String.class);
+    if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    String id=ids.get(0);var args=Map.of("subject",subject,"id",id);
+    if(op.kind().equals("resourceRelate"))jdbc.update("INSERT INTO "+p.table()+" (source_id,target_id) VALUES (:subject,:id) ON CONFLICT (source_id,target_id) DO NOTHING",args);
+    else if(op.kind().equals("resourceUnrelate"))jdbc.update("DELETE FROM "+p.table()+" WHERE source_id=:subject AND target_id=:id",args);
+    else throw new IllegalStateException("Invalid membership operation");
+    var rows=jdbc.queryForList(projection,new MapSqlParameterSource().addValue("key",id).addValue("principal",subject));
+    if(rows.size()!=1)throw new IllegalStateException("Missing membership projection");
+    return new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
+  }
   private Object projectedResourceMutation(Manifest.Entity e,Manifest.Op op,String key,Map<String,Object> body,String subject){
     var a=Manifest.RESOURCE_ALIASES.get(e.name());
     var edits=Manifest.PROJECTED_MUTATIONS.get(op.name());

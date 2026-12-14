@@ -225,7 +225,7 @@ const localOwnerPaths=new Set([
 ]);
 const resourceAliasPaths=new Set([...localOwnerPaths,
  "packages/contracts/src/ir.ts","packages/contracts/src/index.ts","packages/contracts/lib/main.tsp",
- "packages/adapters/public-read.mjs","tests/vnext/resource-alias.test.mjs"
+ "packages/adapters/public-read.mjs","tests/vnext/resource-alias.test.mjs","scripts/research/project-passport.mjs","packages/adapters/jhipster/src/index.ts","tests/vnext/semantic-surface.test.mjs"
 ]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));

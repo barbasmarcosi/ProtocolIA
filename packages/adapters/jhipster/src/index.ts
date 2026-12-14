@@ -85,6 +85,8 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       accountProfile: "Contextual account projection requires verified local subject",
       accountRelate: "Directional subject relationship requires ProtocolIA account runtime",
       accountUnrelate: "Directional subject relationship requires ProtocolIA account runtime",
+      resourceRelate: "Stable resource membership requires the checked ProtocolIA local-account runtime",
+      resourceUnrelate: "Stable resource membership requires the checked ProtocolIA local-account runtime",
       placeGroupedDocument: "Grouped placement requires checked ProtocolIA transaction runtime",
       groupedStockPage: "Scoped grouped stock reports require ProtocolIA read runtime",
       atomicCommand: "Guarded multi-resource command requires independently verified transaction runtime",
