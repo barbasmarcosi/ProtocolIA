@@ -61,6 +61,10 @@ export async function executeRankedCommand(pool,ir,name,input,principal){
     const args=[ids.get(u.role),...u.fields.map(f=>f.amount.one?"1":amounts.get(f.amount.parameter))];
     one(await client.query(u.nest,args),409,"Effect invariant");
    }
+   for(const u of p.textUpdates){
+    const args=u.bindings.map(b=>b.role?ids.get(b.role):amounts.get(b.parameter));
+    one(await client.query(u.nest,args),409,"Text effect invariant");
+   }
    const args=p.create.bindings.map(v=>v.kind==="role"?ids.get(v.role):amounts.get(v.parameter));
    const created=one(await client.query(p.create.nest,args),409,"Authored row missing").result;
    const row=one(await client.query(p.result.nest,[ids.get(p.result.role)]),409,"Result missing").result;

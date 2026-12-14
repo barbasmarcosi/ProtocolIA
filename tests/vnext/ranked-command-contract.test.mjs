@@ -25,6 +25,10 @@ test("three TPC-C operations compose in the candidate IR, with original nested p
  const w=bindRankedCommandWire(ir,"payment",api);
  assert.equal(w.plan.updates.length,3);
  assert.equal(w.plan.create.entity,"History");
+ assert.equal(w.plan.create.serverOwned,true);
+ assert.equal(w.plan.textUpdates.length,1);
+ assert.ok(!ir.operations.some(o=>o.entity==="History"&&o.behavior.kind==="create"));
+ assert.ok(!api.paths["/api/history"].post);
  assert.deepEqual(w.plan.result.fields,["code","district","customerNumber","firstName","lastName","balance"]);
  const root=mkdtempSync(join(tmpdir(),"pia-ranked-"));
  try{
@@ -32,6 +36,7 @@ test("three TPC-C operations compose in the candidate IR, with original nested p
    const dir=join(root,target);gen(structuredClone(ir),structuredClone(api),dir);
    const ddl=readFileSync(join(dir,path),"utf8");assert.match(ddl,/CREATE FUNCTION public\."pia_ranked_payment"/);
    assert.match(ddl,/SECURITY INVOKER/);
+   assert.match(ddl,/CASE WHEN "credit" = 'BC' THEN left\(/);
   }
  }finally{rmSync(root,{recursive:true,force:true});}
 });

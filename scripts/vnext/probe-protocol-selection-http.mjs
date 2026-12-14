@@ -75,7 +75,7 @@ try{
     await create('warehouses',{code:'W1',name:'North',tax:'0.1000',ytd:'0.00'});
     await create('warehouses',{code:'W2',name:'South',tax:'0.0500',ytd:'0.00'});
     for(const [code,warehouse,n] of [['D1','W1',1],['D2','W1',2],['D3','W2',1]])await create('districts',{code,warehouse,districtNumber:n,nextOrder:stockLevel&&code==='D1'?100:1,...(payment?{ytd:'0.00'}:{})});
-    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00',...(payment?{paid:'0.00',paymentCount:0}:{})});
+    const customer=(code,district,n,first,last)=>create('customers',{code,district,customerNumber:n,firstName:first,lastName:last,balance:'-10.00',...(payment?{paid:'0.00',paymentCount:0,credit:code==='C6'?'BC':'GC',data:code==='C6'?'X'.repeat(500):'unchanged'}:{})});
     await customer('C1','D1',1,'ALICE','BARBARBAR');await customer('C2','D1',2,'BOB','BARBARBAR');await customer('C3','D1',3,'CARL','BARBARBAR');
     await customer('C4','D1',4,'DORA','OUGHTABLE');await customer('C5','D2',1,'BEN','BARBARBAR');await customer('C6','D3',2,'ZOE','BARBARBAR');
     await create('items',{code:'I1',name:'Widget',price:'5.25'});
@@ -180,9 +180,13 @@ try{
       const selected=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import customer_by_last_name; print(customer_by_last_name(json.load(sys.stdin),"BARBARBAR"))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify(matching),encoding:'utf8',timeout:10000});
       assert.equal(selected.status,0,selected.stderr);
       const median=selected.stdout.trim();assert.equal(median,'C1');
+      await request('MANAGER','customers',400,{code:'BAD',district:'D1',customerNumber:2999,firstName:'BAD',lastName:'BAD',balance:'0.00',paid:'0.00',paymentCount:0,credit:'XX',data:'invalid'});
       const before=await state('W1','D1',median);
       const untouched=await get('customers/C2');
       const h0=(await history()).total;
+      // No ordinary History write route exists, even for the manager.
+      await request('MANAGER','history',404,{code:'arbitrary',customer:median,payingDistrict:'D1',at:t(20),amount:'1.00'});
+      assert.equal((await history()).total,h0);
       await pay(local,401,null);await pay(local,403,'READER');await pay(local,403,'SCOPED');
       for(const bad of [{...local,amount:25.5},{...local,amount:'0.99'},{...local,amount:'5000.01'},{...local,amount:'1.001'},{...local,extra:1},{...local,customer:{warehouse:'W1',district:1}},{...local,customer:{...local.customer,customerNumber:2}}])await pay(bad,400);
       await pay({...local,customer:{warehouse:'W1',district:1,customerNumber:3000}},404);
@@ -197,18 +201,41 @@ try{
       };
       checkResult(await pay(local),median,'D1','25.50');
       assert.deepEqual(await state('W1','D1',median),oracle([...before,2550n]));
+      const good=await get('customers/'+median);assert.equal(good.data,'unchanged');
       const r0=await state('W1','D2','C6'),home=await get('warehouses/W2'),homeDistrict=await get('districts/D3');
       checkResult(await pay(remote),'C6','D2','10.25');
       assert.deepEqual(await state('W1','D2','C6'),oracle([...r0,1025n]));
+      assert.deepEqual(await get('warehouses/W2'),home);
+      assert.deepEqual(await get('districts/D3'),homeDistrict);
+      const creditOracle=(credit,prior,amount)=>{
+        const r=spawnSync('python3',['-c','import json,sys; from tpcc_oracle import payment_data_after; print(json.dumps(payment_data_after(*json.load(sys.stdin))))'],{cwd:resolve('experiments/five-system-holdout'),input:JSON.stringify([credit,prior,2,1,'W2',2,'W1',amount]),encoding:'utf8',timeout:10000});
+        assert.equal(r.status,0,r.stderr);return JSON.parse(r.stdout);
+      };
+      const badCredit=await get('customers/C6');
+      assert.equal(badCredit.data,creditOracle('BC','X'.repeat(500),1025));
+      assert.equal(badCredit.credit,'BC');
+      const second0=await state('W1','D2','C6');
+      const second=await pay({...remote,amount:'1.01'});checkResult(second,'C6','D2','1.01');
+      assert.deepEqual(await state('W1','D2','C6'),oracle([...second0,101n]));
+      const secondCustomer=await get('customers/C6');
+      assert.equal(secondCustomer.data,creditOracle('BC',badCredit.data,101));
+      assert.equal(secondCustomer.data.length,500);
+      assert.equal((await history()).total,h0+3);
+      const persisted=await get('history/'+second.history.code);
+      // Ordinary GET can emit more fractional-second digits than the
+      // original command response, which is serialized to milliseconds.
+      assert.equal(Date.parse(persisted.at),Date.parse(second.history.at));
+      assert.deepEqual({...persisted,at:second.history.at},second.history);
       assert.deepEqual(await get('warehouses/W2'),home);
       assert.deepEqual(await get('districts/D3'),homeDistrict);
       // Force the last paying-warehouse update to overflow, after prior
       // assignments have executed. Neither customer nor district nor history may change.
       await create('warehouses',{code:'W3',name:'Limit',tax:'0.1000',ytd:'9999999999.99'});
       await create('districts',{code:'D4',warehouse:'W3',districtNumber:1,nextOrder:1,ytd:'0.00'});
-      const limit0=await state('W3','D4',median),h1=(await history()).total;
-      await pay({...local,payingWarehouse:'W3',amount:'1.00'},409);
-      assert.deepEqual(await state('W3','D4',median),limit0);assert.equal((await history()).total,h1);
+      const limit0=await state('W3','D4','C6'),h1=(await history()).total;
+      await pay({...remote,payingWarehouse:'W3',payingDistrict:1,amount:'1.00'},409);
+      assert.deepEqual(await state('W3','D4','C6'),limit0);assert.equal((await history()).total,h1);
+      assert.deepEqual(await get('customers/C6'),secondCustomer);
       // Concurrent requests must serialize or return a declared conflict,
       // not lose updates. Retry rejected commands only when the server has
       // explicitly reported 409, never on a network/unknown COMMIT result.
@@ -225,6 +252,8 @@ try{
       assert.deepEqual(await state('W1','D1',median),expected);
       assert.deepEqual(await get('customers/C2'),untouched);
       assert.equal((await history()).total,h2+applied);
+      assert.equal((await get('customers/'+median)).data,'unchanged');
+      console.log('RANKED_PAYMENT_HISTORY_CREDIT_PASS '+target);
       console.log('RANKED_PAYMENT_HTTP_PASS '+target+' concurrent_commits='+applied);
     }
   }

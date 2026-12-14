@@ -210,7 +210,8 @@ export function generate(ir,spec,out){
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
   for(const e of ir.entities){
-    const serverOwned=!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
+    const rankedOwner=[...rankedCommands.values()].find(p=>p.serverOwnedEntity===e.name);
+    const serverOwned=!!rankedOwner||!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
     const selfOnly=selfOnlyAccount(ir,e);
     for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,spec);
     for(const kind of ["create","get","listPage"])
@@ -224,7 +225,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=(of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,write=of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    const read=(of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,write=of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&of("create",e.name).some(op=>op.password);
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||(write==="public"&&!signUp))

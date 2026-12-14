@@ -1,6 +1,6 @@
 /** Internal candidate: authored-row creation and authority binding.
- * Not registered in the compiler or HTTP generators. Only a declared
- * candidate operation with explicit read AND write grants is admitted.
+ * Registered as a bounded rankedTransaction profile. Only a declared
+ * operation with explicit read AND write grants is admitted.
  */
 import {rankedTransactionPlan,exactMinorUnits} from "./ranked-transaction-plan.mjs";
 import {assertNeutralScope,directReadGrant} from "./protected-collection.mjs";
@@ -26,7 +26,7 @@ export function bindRankedCommand(ir,name){
  !grant(op.capability)||!exact(b,"kind,spec")||b.kind!=="rankedTransaction"||
  ![200,400,401,403,404,409].every(s=>op.statuses?.includes(s)))fail("command operation");
  const spec=b.spec;
- if(!exact(spec,Object.hasOwn(spec??{},"wire")?"create,result,selection,wire":"create,result,selection")||!exact(spec.create,"entity,fields")||!exact(spec.result,Object.hasOwn(spec.result??{},"fields")?"createdKey,fields,role,roleKey":"createdKey,role,roleKey")||
+ if(!exact(spec,Object.hasOwn(spec??{},"wire")?"create,result,selection,wire":"create,result,selection")||!exact(spec.create,Object.hasOwn(spec.create??{},"serverOwned")?"entity,fields,serverOwned":"entity,fields")||!exact(spec.result,Object.hasOwn(spec.result??{},"fields")?"createdKey,fields,role,roleKey":"createdKey,role,roleKey")||
  !id(spec.result.createdKey)||!id(spec.result.roleKey)||spec.result.createdKey===spec.result.roleKey)fail("command descriptor");
  const plan=rankedTransactionPlan(ir,spec.selection),entity=n=>ir.entities.find(e=>e.name===n);
  const resultRole=plan.roles.find(r=>r.alias===spec.result.role);
@@ -34,6 +34,15 @@ export function bindRankedCommand(ir,name){
  const created=entity(spec.create.entity);
  if(!ordinary(created)||plan.roles.some(r=>r.entity===created.name))fail("independent authored row");
  assertNeutralScope(ir,[created]);
+ const serverOwned=spec.create.serverOwned===true;
+ if(Object.hasOwn(spec.create,"serverOwned")&&!serverOwned)fail("server-owned flag");
+ if(serverOwned){
+  // Only the checked ranked command may author this entity. Reject any
+  // ordinary endpoint or unreviewed indirect mutation family, not just POST.
+  const allowed=new Set(["create","get","listPage","selectOne","windowedDistinctAggregate","health","rankedTransaction"]);
+  if(ir.operations.some(o=>!allowed.has(o.behavior?.kind)||o.behavior?.kind==="create"&&!exact(o.behavior,"kind")||o.entity===created.name&&!["get","listPage"].includes(o.behavior?.kind)||
+    o!==op&&o.behavior?.kind==="rankedTransaction"&&(o.behavior.spec?.create?.entity===created.name||o.behavior.spec?.selection?.roles?.some(r=>r.entity===created.name))))fail("server-owned history authority");
+ }
  const reads=new Set([...plan.requiredReads,directReadGrant(ir,created,"authored row")]);
  const writes=new Set();
  // Explicit candidate policy: require the actual ordinary writer grant of
@@ -42,13 +51,14 @@ export function bindRankedCommand(ir,name){
  for(const n of [...new Set([...plan.updates.map(u=>u.entity),created.name])]){
   const e=entity(n);
   if(!ordinary(e))fail("write entity policy");
+  if(n===created.name&&serverOwned)continue;
   const writers=ir.operations.filter(o=>o.entity===n&&o.behavior?.kind==="create");
   if(writers.length!==1||writers[0].method!=="POST"||!grant(writers[0].capability)||
      Object.keys(writers[0].behavior).join(",")!=="kind"||writers[0].responseMapping)fail("ordinary write grant "+n);
   const writer=writers[0].capability;
   if(reads.has(writer)||writer===op.capability)fail("independent command and write authority");
   writes.add(writer);
-  for(const u of plan.updates.filter(x=>x.entity===n))if(u.fields.some(f=>e.uniqueTogether?.includes(f.field)||e.fields.some(x=>x.afterField===f.field||x.greaterThanField===f.field||x.requiredWhen?.field===f.field||x.forbidWhen?.field===f.field)))fail("integrity-dependent assignment");
+  for(const u of [...plan.updates,...plan.textUpdates].filter(x=>x.entity===n))if(u.fields.some(f=>e.uniqueTogether?.includes(f.field)||e.fields.some(x=>x.afterField===f.field||x.greaterThanField===f.field||x.requiredWhen?.field===f.field||x.forbidWhen?.field===f.field)))fail("integrity-dependent assignment");
  }
  if(reads.has(op.capability))fail("independent command authority");
  if(!Array.isArray(spec.create.fields)||spec.create.fields.length!==created.fields.length||
@@ -87,7 +97,7 @@ export function bindRankedCommand(ir,name){
  return {...plan,profile:"ranked-command-candidate/v1",name,capability:op.capability,
   requiredReads:[...reads].sort(),requiredWrites:[...writes].sort(),
   requiredCapabilities:[...new Set([op.capability,...reads,...writes])].sort(),
-  create:{entity:created.name,bindings,effect,nest:sql},
+  create:{entity:created.name,serverOwned,bindings,effect,nest:sql},
   result:{...spec.result,fields:spec.result.fields??resultEntity.fields.map(f=>f.name),nest:"SELECT "+projection(resultEntity,spec.result.fields)+" FROM "+q(resultEntity.name)+" WHERE "+q(resultRole.key)+" = $1"},
   pending:["wire-binding","generated-runtimes","real-database-acceptance"]};
 }

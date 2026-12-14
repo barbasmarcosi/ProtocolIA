@@ -33,3 +33,19 @@ def payment_after(warehouse_ytd,district_ytd,balance,ytd_payment,payment_count,a
     """2.5: independent monetary state deltas in integer cents."""
     if type(amount) is not int or not 100 <= amount <= 500000:raise ValueError("payment bound")
     return warehouse_ytd+amount,district_ytd+amount,balance-amount,ytd_payment+amount,payment_count+1
+
+
+def payment_data_after(credit, prior, customer, customer_district, customer_warehouse, paying_district, paying_warehouse, amount):
+    """2.5 bounded witness: bad-credit data prepend with exact cents.
+
+    Warehouse identifiers follow the candidate's string identities. The
+    concrete separator is a candidate format, not a new TPC-C requirement.
+    """
+    if type(amount) is not int or not 100 <= amount <= 500000:
+        raise ValueError("payment bound")
+    if credit not in ("GC", "BC"):
+        raise ValueError("credit")
+    if credit == "GC":
+        return prior
+    dollars, cents = divmod(amount, 100)
+    return f"{customer} {customer_district} {customer_warehouse} {paying_district} {paying_warehouse} {dollars}.{cents:02d} | {prior}"[:500]

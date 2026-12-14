@@ -127,3 +127,23 @@ test("original nested request mapping, closed input and exact response projectio
  op.behavior.spec.wire.roles.customer.last=["payingWarehouse"];
  assert.throws(()=>bindRankedCommandWire(ir,"payment",api),/path collision/);
 });
+
+test("server-authored rows have no standalone or indirect mutation path",()=>{
+ const ir=command(),op=ir.operations.at(-1);
+ op.behavior.spec.create.serverOwned=true;
+ assert.throws(()=>bindRankedCommand(ir,"payment"),/server-owned history authority/);
+ ir.operations=ir.operations.filter(o=>!(o.entity==="History"&&o.behavior.kind==="create"));
+ const p=bindRankedCommand(ir,"payment");
+ assert.equal(p.create.serverOwned,true);
+ assert.deepEqual(p.requiredWrites,["customer.write","district.write","warehouse.write"]);
+ assert.ok(p.requiredCapabilities.includes("payment.command"));
+ assert.ok(!p.requiredCapabilities.includes("history.write"));
+ for(const o of [
+  {entity:"History",method:"DELETE",behavior:{kind:"delete"},capability:"history.write"},
+  {entity:"Customer",method:"POST",behavior:{kind:"ownedCollectionReplace"},capability:"customer.write"},
+  {entity:"Warehouse",method:"POST",behavior:{kind:"create",createDetails:{childEntity:"History"}},capability:"warehouse.write"},
+  {entity:"History",method:"PATCH",behavior:{kind:"patchFields"},capability:"history.write"}
+ ]){
+  ir.operations.push(o);assert.throws(()=>bindRankedCommand(ir,"payment"),/server-owned history authority/);ir.operations.pop();
+ }
+});

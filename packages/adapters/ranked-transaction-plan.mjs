@@ -14,6 +14,12 @@ const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["cons
 const exact=(x,keys)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===keys;
 const snake=x=>x.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const q=x=>{if(!id(x))fail("identifier");return '"'+snake(x)+'"';};
+// Conditions on patterned fields admit only finite literal alternatives.
+// Do not execute arbitrary regexes from a supplied IR.
+const literalPatternContains=(pattern,value)=>{
+ const match=typeof pattern==="string"&&/^\^\(([A-Za-z0-9_-]{1,32}(?:\|[A-Za-z0-9_-]{1,32}){1,15})\)\$/.exec(pattern);
+ return !!match&&match[1].split("|").includes(value);
+};
 const plain=f=>f&&f.required===true&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.assignedReviewer&&
  !f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal;
 const identity=e=>{const f=e?.fields.find(x=>x.name===e.publicIdentity);if(!plain(f)||f.type!=="string"||!f.unique||f.reference||!id(f.name))fail("identity");return f;};
@@ -44,7 +50,7 @@ function decimalBounds(f){
  return {precision:d.precision,scale:d.scale,lo,hi};
 }
 export function rankedTransactionPlan(ir,spec){
- if(!exact(spec,"effects,parameters,roles")||!Array.isArray(spec.roles)||spec.roles.length<2||spec.roles.length>8||
+ if(!exact(spec,Object.hasOwn(spec??{},"textEffects")?"effects,parameters,roles,textEffects":"effects,parameters,roles")||!Array.isArray(spec.roles)||spec.roles.length<2||spec.roles.length>8||
  !Array.isArray(spec.parameters)||spec.parameters.length>8||!Array.isArray(spec.effects)||spec.effects.length<1||spec.effects.length>24)fail("shape");
  const roles=new Map(),params=new Map(),reads=new Set(),writes=new Map();
  const find=n=>ir.entities.find(e=>e.name===n);
@@ -121,6 +127,47 @@ export function rankedTransactionPlan(ir,spec){
   a.push({field:e.field,scale:target.scale,amount:e.amount,direction:e.direction,effect});
   writes.set(e.role,a);
  }
+ // Conditional bounded prepend: fields from already locked roles and exact
+ // amounts only. No expression language, user SQL, or implicit string coercion.
+ const textEffects=spec.textEffects??[];
+ if(!Array.isArray(textEffects)||textEffects.length>4)fail("text effects");
+ const textDestinations=new Set();
+ for(const e of textEffects){
+  if(!exact(e,"field,maxLength,parts,role,when")||!roles.has(e.role)||!writes.has(e.role)||!id(e.field)||
+     !Array.isArray(e.parts)||e.parts.length<1||e.parts.length>8||
+     !exact(e.when,"equals,field")||!id(e.when.field)||typeof e.when.equals!=="string"||! /^[A-Za-z0-9_-]{1,32}$/.test(e.when.equals))fail("conditional text shape");
+  const role=roles.get(e.role),f=field(role.entity,e.field),cond=field(role.entity,e.when.field);
+  const dest=snake(role.entity.name)+"."+snake(e.field);
+  if(destinations.has(dest)||textDestinations.has(dest)||!plain(f)||f.type!=="string"||f.reference||f.unique||f.choices||f.pattern||f.fixedInitial||f.serverTimestamp||f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||
+    !Number.isInteger(e.maxLength)||e.maxLength<1||e.maxLength>500||f.maxLength!==e.maxLength||(f.minLength??0)>1||
+    !plain(cond)||cond.type!=="string"||cond.reference||cond.name===f.name||
+    e.when.equals.length<(cond.minLength??0)||e.when.equals.length>(cond.maxLength??255)||
+    cond.choices&&!cond.choices.some(x=>x.value===e.when.equals)||
+    cond.pattern!==undefined&&!literalPatternContains(cond.pattern,e.when.equals)||
+    destinations.has(snake(role.entity.name)+"."+snake(cond.name)))fail("conditional text field");
+  textDestinations.add(dest);
+ }
+ const textUpdates=textEffects.map(e=>{
+  const role=roles.get(e.role),condition=field(role.entity,e.when.field);
+  if(textDestinations.has(snake(role.entity.name)+"."+snake(condition.name)))fail("mutable text condition");
+  const bindings=[{role:e.role}],parts=[];
+  for(const part of e.parts){
+   if(exact(part,"field,role")&&roles.has(part.role)&&id(part.field)){
+    const source=roles.get(part.role),f=field(source.entity,part.field),key=snake(source.entity.name)+"."+snake(part.field);
+    if(!plain(f)||!["string","int32"].includes(f.type)||f.reference||destinations.has(key)||textDestinations.has(key))fail("mutable or unsupported text source");
+    bindings.push({role:part.role});
+    parts.push("(SELECT "+q(f.name)+"::text FROM "+q(source.entity.name)+" WHERE "+q(source.key.name)+" = $"+bindings.length+")");
+   }else if(exact(part,"parameter")&&amounts.has(part.parameter)){
+    const a=amounts.get(part.parameter);bindings.push({parameter:part.parameter});
+    parts.push("CAST($"+bindings.length+" AS numeric("+a.precision+","+a.scale+"))::text");
+   }else fail("text source");
+  }
+  const col=q(e.field),conditionColumn=q(e.when.field);
+  // Strict concatenation: a missing source cannot be silently skipped.
+  const prefix=parts.join(" || ' ' || ")+" || ' | '";
+  const sql="UPDATE "+q(role.entity.name)+" SET "+col+" = CASE WHEN "+conditionColumn+" = '"+e.when.equals+"' THEN left("+prefix+" || "+col+","+e.maxLength+") ELSE "+col+" END WHERE "+q(role.key.name)+" = $1 RETURNING "+col;
+  return {role:e.role,entity:role.entity.name,fields:[{field:e.field}],bindings,nest:sql,effect:bindRowAssignment({resource:role.entity.name,fields:[e.field],source:"bound-values"})};
+ });
  const writePlan=planEffectOrder([...writes].map(([alias,fields])=>({id:alias,after:[],effect:bindRowAssignment({resource:roles.get(alias).entity.name,fields:fields.map(f=>f.field),source:"bound-values"})})));
  // One lock query per physical table, using a caller-provided array of the
  // resolved keys. PostgreSQL, not JS locale collation, orders identities.
@@ -143,7 +190,7 @@ export function rankedTransactionPlan(ir,spec){
  });
  return {profile:"ranked-transaction-candidate/v1",roles:[...roles.values()].map(({entity,key,...r})=>({...r,entity:entity.name,key:key.name})),
   requiredReads:[...reads].sort(),parameters:[...amounts.values()].map(({lo,hi,...p})=>p),
-  locks:[...locks].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,v])=>v),updates,
+  locks:[...locks].sort(([a],[b])=>a<b?-1:a>b?1:0).map(([,v])=>v),updates,textUpdates,
   transaction:{isolation:"serializable",retry:"entire-transaction",lockOrder:"physical-table-then-identity-C",zeroUpdatedRows:409,rollback:"all-effects"},
   // No execution authority is issued by this planner.
   pending:["command-write-authority","wire-binding","authored-row-create","runtime-transaction"]};

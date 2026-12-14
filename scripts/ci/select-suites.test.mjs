@@ -323,3 +323,13 @@ test('ranked command composition selects semantic HTTP and atomic smoke without 
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+
+test('ranked history and text composition retains exact scoped runtime witnesses',()=>{
+ const paths=["examples/vnext/tpcc-payment-composed/contracts/main.tsp","packages/adapters/modular/generate.mjs","packages/adapters/nest/generate.mjs","packages/adapters/ranked-command-candidate.mjs","packages/adapters/ranked-command-sql.mjs","packages/adapters/ranked-transaction-plan.mjs","packages/adapters/ranked-transaction-runtime.mjs","scripts/vnext/probe-protocol-selection-http.mjs","tests/vnext/ranked-command-candidate.test.mjs","tests/vnext/ranked-transaction-plan.test.mjs","tests/vnext/ranked-command-contract.test.mjs","experiments/five-system-holdout/tpcc_oracle.py","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs"];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'ranked-composition');
+ assert.deepEqual(p.checks,["protected-collection","selected-read","protocol-selection","realworld-composed","realworld-original-http"]);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke'],['atomic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+});

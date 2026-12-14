@@ -50,3 +50,22 @@ Both NestJS and Spring generated and started the composed candidate and reached 
 ## Second native campaign (PR #359)
 
 Quality 49367786482 and Research 49367786559 PASS. Integration 49367786692: both real HTTP jobs (151932194690 and 151932194834) reported `RANKED_PAYMENT_HTTP_PASS` with all three concurrent payments committed, `WINDOWED_DISTINCT_HTTP_PASS`, `PROTOCOL_SELECTION_PASS` for TPC-C and tickets, and original RealWorld HTTP regression. Atomic composition native 151932194236 PASS. Actual tested merge engine `36dfb23c3718609c8b1fb41da6da83ed8c828264`. Only the final gate failed: it did not permit the selector's witness+atomic smoke combination. Define a distinct ranked-composition focus with exactly these required witnesses and mandatory atomic smoke, leaving existing gates intact. Do not report full Payment: bad-credit and server-owned history remain separate. No merge until green gate.
+
+
+## Server-owned history candidate
+
+Separate branch `feat/ranked-server-owned-history` adds an explicit `create.serverOwned: true` policy. It rejects direct History mutations and unreviewed indirect write families, requires the actual writer grants of updated resources plus command authority, and permits read-only history endpoints. Both generators recognize the server-authored entity without requiring a create route. The composed TypeSpec no longer exposes createHistory; the HTTP witness requires an attempted manager create to fail and history count to stay unchanged. This is an API/graph policy, not database privilege isolation; the ordinary application database role still owns its generated tables in the default deployment. Native generation and real HTTP proof remain pending.
+
+## Conditional bounded text candidate
+
+The ranked transaction planner accepts an optional closed textEffects list. Each effect condition compares a declared required text field with a safe constant; the destination is a required bounded text field; prefix operands are locked role scalar fields that cannot be mutated by the command, or exact decimal amounts. PostgreSQL concatenates the operands, prepends the old value and truncates by character count. Both candidate execution paths share the same SQL. The command binder includes the text fields in its integrity checks. TPC-C candidate sets credit/data and binds customer number, customer district/warehouse, paying district/warehouse and amount, with BC-only modification and 500-character truncation; GC remains unchanged. The original response projection is unchanged. This uses warehouse public identities rather than asserting a complete physical TPC-C schema. Native and real HTTP verification still pending; separate from the successful monetary candidate.
+
+## Acceptance of the extensions prepared
+
+Core #359 merged at `6b256bb` after all three required runs succeeded. Extension tests additionally reject indirect create behavior on the server-owned profile, require no History POST in the emitted API, check BC data against an independent Python witness on two payments, enforce length 500, compare home resources, verify actual history GET, and check rejected remote payment preserves the entire BC customer and accounting state. GC data remains unchanged after concurrency. New exact reviewed scope preserves atomic and semantic HTTP witnesses. No new workflows. The history guard is application-level, and the candidate still does not claim a physical TPC-C schema or full performance/terminal conformance.
+
+Credit now uses the existing TypeSpec string-enum profile (`GC`/`BC`); the conditional binder checks enum membership and the probe rejects invalid credit at ordinary creation. History GET comparison checks the same instant at the command's millisecond precision and all other fields exactly (ordinary GET may retain microseconds). These changes are pending native acceptance.
+
+## First extension campaign
+
+Quality 49371349237: 604 PASS, 1 FAIL. The existing string enum profile only permits lowercase portable enum values; the source GC/BC strings were correctly rejected by the compiler. Preserve uppercase source values via the existing portable pattern `^(GC|BC)$` and explicit length 2, with database constraints and ordinary wire validation. The text condition binder verifies membership for finite literal patterns without evaluating arbitrary regular expressions from IR. The negative invalid-credit HTTP assertion is retained. Native rerun required; no relaxation of enum semantics.
