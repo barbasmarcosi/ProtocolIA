@@ -1,3 +1,4 @@
+import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {selectedReadPlans,selectedReadIndexes} from "../selected-read.mjs";
 import {versioningSql,assertVersionedWire} from "../versioning.mjs";
@@ -715,6 +716,7 @@ export function generate(ir,spec,out){
     ...(atomic?{atomicCommands:ir.operations.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})}))}:{}),
     operations:Object.fromEntries(ir.operations.filter(op=>
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
+      !(op.behavior.kind==="create"&&op.password)&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
         op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
           ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
@@ -724,9 +726,9 @@ export function generate(ir,spec,out){
           ...(durationReports.has(op.name)?{requiredRead:durationReports.get(op.name).requiredRead}:{})}
       ]))};
   });
-  const uiTasks=ir.operations.filter(o=>o.uiTask).map(o=>({name:o.name,label:o.uiTask.label,order:o.uiTask.order,entity:o.entity,kind:o.behavior.kind,capability:o.capability,method:o.method,path:o.path,behavior:o.behavior,...(o.precondition?{precondition:o.precondition}:{})}))
-    .sort((a,b)=>a.order-b.order||(a.label<b.label?-1:a.label>b.label?1:0));
-  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
+  const uiTasks=uiTaskManifest(ir);
+  const accountUI=accountUiManifest(ir);
+  write("dist/static/protocolia-ui.json",JSON.stringify({...resources[0],resources,...(uiTasks.length?{tasks:uiTasks}:{}),...(accountUI?{account:accountUI}:{}),...(apiOnlyResources.length?{apiOnlyResources,...(!resources.length?{apiOnly:true}:{})}:{})},null,2)+"\n");
   write("Dockerfile",[
     "FROM node:24-bookworm-slim","WORKDIR /app",
     "COPY package*.json ./","RUN npm ci --omit=dev",

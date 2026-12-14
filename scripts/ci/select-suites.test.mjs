@@ -117,6 +117,15 @@ test('task menus run the two-target browser probe with security coverage',()=>{
     assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
   }
 });
+test('account entry screens and runner tasks run the two-target browser probe with security coverage',()=>{
+  for(const path of ['scripts/vnext/probe-account-ui-browser.mjs','tests/vnext/account-ui.test.mjs',
+    'packages/adapters/account-ui.mjs']){
+    assert.deepEqual(plan([path]),[['security','full'],['semantic','smoke']]);
+  }
+  // App.jsx stays a smoke-only shared consumer (pinned by ci-semantic-scope);
+  // S29b coverage for its screens still arrives via the probe, unit test,
+  // manifest helper and contracts above.
+});
 
 test('assigned review runs the cross-domain probe with security coverage',()=>{
   for(const path of ['packages/adapters/owner-scope.mjs','examples/vnext/assigned-procurement/contracts/main.tsp',

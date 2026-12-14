@@ -1275,6 +1275,20 @@ jobs:
           output="${RUNNER_TEMP}/external-error-format"
           npm run app:build -- examples/vnext/external-error-format --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-error-format-http.mjs "$output" ${{ matrix.target }}
+      - name: Check account entry screens and runner import, export and related toggles in a real browser
+        if: ${{ needs.scope.outputs.security == 'full' }}
+        timeout-minutes: 25
+        run: |
+          sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
+          npm install --no-save --ignore-scripts playwright@1.56.1 axe-core@4.10.2
+          npx playwright install --with-deps chromium
+          export ACCOUNT_UI_SHOTS="${RUNNER_TEMP}/coffee-report/account-ui"
+          mkdir -p "$ACCOUNT_UI_SHOTS"
+          for domain in account-notes wolf-files; do
+            output="${RUNNER_TEMP}/${domain}-ui"
+            npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
+            node scripts/vnext/probe-account-ui-browser.mjs "$output" ${{ matrix.target }}
+          done
       - name: Check protected views with unbounded collections
         if: ${{ needs.scope.outputs.security == 'full' }}
         run: |

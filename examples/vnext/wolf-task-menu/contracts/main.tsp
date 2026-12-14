@@ -5,8 +5,9 @@ using ProtocolIA.Domain;
 // S29 candidate derived from wolf-final-view (kept unchanged): the schedule tasks are
 // declared as @uiTask entries; domain semantics are identical.
 // S23b candidate derived from the frozen wolf-holdout-full-interval contract (kept unchanged).
-// Newly bound: finalSchedule (S23b) and reset (S25). importCatalog and exportSchedule
-// stay open and are omitted here because the engine still cannot bind them.
+// Newly bound: finalSchedule (S23b) and reset (S25). Import and export (S27) are
+// declared as menu tasks in examples/vnext/wolf-files, which keeps this candidate
+// focused on the schedule workflow.
 @service(#{title:"WolfScheduler — task menu candidate"})
 namespace WolfFinalView {
  @error model Invalid {@statusCode _:400;message:string;}
