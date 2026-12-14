@@ -37,7 +37,7 @@ export function assertPublicReadProfile(ir,api){
  // Account sign-up and sign-in (S26) are public by nature but are not reads.
  // Validate the separate closed account projection before excluding it from ordinary CRUD.
  const contextual=accountRelationshipPlans(ir,api).plans;
- const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.password===undefined&&!contextual.has(o.name));
+ const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.password===undefined&&!contextual.has(o.name)&&!graph.plans.get(o.name)?.authoredChildren);
  if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.
@@ -46,7 +46,7 @@ export function assertPublicReadProfile(ir,api){
  for(const op of publicOps){
   if(op.method!=='GET'||!kinds.has(op.behavior.kind)||op.request)fail('not an ordinary GET');
   const e=ir.entities.find(e=>e.name===op.entity);
-  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','resourceAlias','resourceTags','resourceMembership',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
+  if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','resourceAlias','resourceTags','resourceMembership','resourceChildren',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
   // A relation junction (S25) may point at a public row: it only records the
   // subject's own relation and is read under its own private grant.
@@ -55,7 +55,7 @@ export function assertPublicReadProfile(ir,api){
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||
      related.filter(x=>x.behavior.kind==='listPage'&&x.capability==='public').length!==1||
-     related.some(x=>!['get','listPage','health'].includes(x.behavior.kind)&&x.capability==='public'))fail('read pair or writer authority');
+     related.some(x=>!['get','listPage','health'].includes(x.behavior.kind)&&x.capability==='public'&&!graph.plans.get(x.name)?.authoredChildren))fail('read pair or writer authority');
   const segments=op.path.split('/');
   if(segments[0]!==''||segments[1]!=='api'||segments.length<3||segments[2].toLowerCase()==='_protocolia'||
      segments.slice(2).some(v=>!pathSegment.test(v)&&!placeholder.test(v))||

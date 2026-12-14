@@ -7,6 +7,7 @@ namespace ProtocolIA.Domain {
   extern dec resourceAlias(target: Model, field: valueof string, source: valueof string);
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);
+  extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);
   // Server-derived authenticated owner of an isolated entity (S1a).
   // Owner of the row, set from the signed-in subject. By default the row is
   // private to its owner; with scope "writes" (S26) anyone holding the read

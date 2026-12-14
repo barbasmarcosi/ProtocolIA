@@ -392,7 +392,7 @@ public class DomainRuntime {
       if (matcher.matches()) {
         matched = op;
         if (matcher.groupCount() > 0) publicKey = URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8);
-        if (matched.kind().equals("lookupExactAdjustment") && matcher.groupCount() == 2)
+        if (Set.of("lookupExactAdjustment","resourceChildDelete").contains(matched.kind()) && matcher.groupCount() == 2)
           adjustmentKey = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
         break;
       }
@@ -551,6 +551,7 @@ public class DomainRuntime {
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
     }
+    if(Manifest.RESOURCE_CHILDREN.containsKey(authorized.name()))return resourceChildrenOperation(authorized,publicKey,adjustmentKey,body,query,user,request);
     if(authorized.capability().equals("public")){
       String relatedSql=Manifest.RELATED_READ_SQL.get(authorized.name());
       if(!Set.of("get","listPage").contains(authorized.kind())||privateOwner(entity)||
@@ -1624,6 +1625,46 @@ public class DomainRuntime {
   }
   // dispatch() owns the transaction. Write and projection use the same
   // connection and the immutable UUID returned by the guarded write.
+  private ResponseEntity<Object> resourceChildrenOperation(Manifest.Op op,String key,String childKey,Map<String,Object> body,Map<String,String> query,Authentication user,HttpServletRequest request){
+    var p=Manifest.RESOURCE_CHILDREN.get(op.name());
+    String projection=Manifest.RELATED_READ_SQL.get(op.name());
+    if(p==null||projection==null||!"local-account".equals(Manifest.PRINCIPAL_READ_ISSUERS.get(op.name())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    boolean listing=op.kind().equals("resourceChildList"),create=op.kind().equals("resourceChildCreate");
+    String subject=null;
+    if(request.getHeader("Authorization")!=null||!listing){
+      if(!(request.getAttribute("protocolia.verifiedLocalAccount") instanceof String id)||user==null||!id.equals(user.getName()))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+      subject=id;
+    }
+    if(!query.isEmpty()||!create&&body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    if(key==null||key.isEmpty()||key.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    if(listing){
+      var rows=jdbc.queryForList(projection,new MapSqlParameterSource().addValue("key",key).addValue("principal",subject,java.sql.Types.VARCHAR));
+      if(rows.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class));
+    }
+    String value=null;int childId=0;
+    if(create){
+      if(body==null||body.size()!=1||!(body.get(p.body()) instanceof String text)||text.codePointCount(0,text.length())<1||text.codePointCount(0,text.length())>p.maxLength()||text.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid child text");
+      value=text;
+    }else{
+      if(!op.kind().equals("resourceChildDelete")||childKey==null||!childKey.matches("[0-9]+"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+      try{childId=Integer.parseInt(childKey);}catch(NumberFormatException ex){throw new ResponseStatusException(HttpStatus.BAD_REQUEST);}
+      if(childId<1)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    }
+    var ids=jdbc.queryForList("SELECT "+p.resourceKey()+" FROM "+p.resourceTable()+" WHERE "+p.alias()+"=:key FOR UPDATE",Map.of("key",key),String.class);
+    if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    String parent=ids.get(0);
+    if(!create){
+      if(jdbc.update("DELETE FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child AND author_id=:subject",Map.of("parent",parent,"child",childId,"subject",subject))!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      return ResponseEntity.noContent().header("Cache-Control","no-store").header("Vary","Authorization").build();
+    }
+    try{
+      childId=jdbc.queryForObject("INSERT INTO "+p.table()+" (parent_id,author_id,body) VALUES (:parent,:subject,:body) RETURNING child_id",Map.of("parent",parent,"subject",subject,"body",value),Integer.class);
+    }catch(DataIntegrityViolationException ex){if(constraintSqlState(ex,"23503"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);throw ex;}
+    var rows=jdbc.queryForList(projection,new MapSqlParameterSource().addValue("key",parent).addValue("child",childId).addValue("principal",subject));
+    if(rows.size()!=1)throw new IllegalStateException("Missing child projection");
+    return ResponseEntity.status(p.createStatus()).header("Cache-Control","no-store").header("Vary","Authorization").body(new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class));
+  }
   private Object resourceMembershipMutation(Manifest.Op op,String key,String subject){
     var p=Manifest.RESOURCE_MEMBERSHIPS.get(op.name());
     String projection=Manifest.RELATED_READ_SQL.get(op.name());

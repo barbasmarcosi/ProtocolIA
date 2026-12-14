@@ -80,7 +80,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"],
       ['import {accountRelationshipPlans} from "./account-relationships.mjs";',"account-relationships.mjs"],
       ['import {selfOnlyAccount} from "./account-profile.mjs";',"account-profile.mjs"],
-      ['import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans} from "./owner-scope.mjs";',"owner-scope.mjs"]
+      ['import {compileOwnerScopes,resourceTagPlans,resourceMembershipPlans,resourceChildrenPlans} from "./owner-scope.mjs";',"owner-scope.mjs"]
     ]},
     {from:"../../packages/adapters/exact-table.mjs",name:"exact-table.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/integer-expression.mjs",name:"integer-expression.mjs",direct:false,edges:[]},

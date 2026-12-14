@@ -29,7 +29,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","reset","view","selectOne","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -477,6 +477,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(metadata(p,"resourceAlias",m)?{resourceAlias:{field:String(metadata(p,"resourceAlias",m)!.field),source:String(metadata(p,"resourceAlias",m)!.source)}}:{}),
       ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
+      ...(metadata(p,"resourceChildren",m)?{resourceChildren:{relation:String(metadata(p,"resourceChildren",m)!.relation),single:String(metadata(p,"resourceChildren",m)!.single),many:String(metadata(p,"resourceChildren",m)!.many),identity:String(metadata(p,"resourceChildren",m)!.identity),body:String(metadata(p,"resourceChildren",m)!.body),maxLength:Number(metadata(p,"resourceChildren",m)!.maxLength),created:String(metadata(p,"resourceChildren",m)!.created),updated:String(metadata(p,"resourceChildren",m)!.updated),author:String(metadata(p,"resourceChildren",m)!.author)}}:{}),
       ...(versionedMeta?{versioned:true as const}:{}),
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
       ...(cardinality?{maxCardinality:{maximum:Number(cardinality.maximum),...(cardinality.scope===undefined?{}:{scope:String(cardinality.scope)})}}:{}),
@@ -550,7 +551,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
     const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile"].includes(kind) && !signUp) {
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile","resourceChildList"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -845,6 +846,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // S26: sign in with the account's login field and password, and read the
     // signed-in account. Both answer with the account row (and a new token).
+    if(kind==="resourceChildCreate"||kind==="resourceChildList"||kind==="resourceChildDelete"){
+      const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const cfg=entity.resourceChildren,alias=entity.resourceAlias?.field,creating=kind==="resourceChildCreate",listing=kind==="resourceChildList",deleting=kind==="resourceChildDelete";
+      const method=creating?"POST":listing?"GET":"DELETE",key=alias?op.parameters.properties.get(alias):undefined,id=cfg?op.parameters.properties.get(cfg.identity):undefined;
+      const outer=http.parameters.body?.type,envelope=creating&&cfg&&outer?.kind==="Model"?outer.properties.get(cfg.single):undefined;
+      const dto=envelope?.type.kind==="Model"?envelope.type:undefined,value=cfg&&dto?dto.properties.get(cfg.body):undefined;
+      const bodyOk=creating?!!cfg&&outer?.kind==="Model"&&outer.properties.size===1&&!!envelope&&!envelope.optional&&!!dto&&dto.properties.size===1&&!!value&&!value.optional&&typeOfField(value)?.type==="string"&&!typeOfField(value)?.nullable&&!typeOfField(value)?.choices&&getMinLength(p,value)===1&&getMaxLength(p,value)===cfg.maxLength&&getPattern(p,value)===undefined:http.parameters.body===undefined;
+      if(diagnostics.length||!cfg||!alias||!key||key.optional||typeOfField(key)?.type!=="string"||!bodyOk||op.parameters.properties.size!==(creating||deleting?2:1)||
+        (deleting&&(!id||id.optional||typeOfField(id)?.type!=="int32"))||http.verb.toUpperCase()!==method||listing!==(cap.name==="public")||(creating?[200,201].filter(n=>statuses.includes(n)).length!==1:!statuses.includes(listing?200:204))||
+        ![400,401,404].every(n=>statuses.includes(n))||(!listing&&!statuses.includes(403))||[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==(deleting?alias+","+cfg.identity:alias)){
+        reject("invalid-resource-children",op.name+" requires a closed authored dependent collection, alias and independent integer child identity",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method,path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
     if(kind==="resourceRelate"||kind==="resourceUnrelate"){
       const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const method=kind==="resourceRelate"?"POST":"DELETE",alias=entity.resourceAlias?.field,param=alias?op.parameters.properties.get(alias):undefined;
@@ -2952,7 +2967,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   // S1a: isolated ownership must cover every exposed operation, not just GET.
   for(const entity of entities.filter(e=>e.fields.some(f=>f.ownerManaged))){
     const owner=entity.fields.find(f=>f.ownerManaged)!;
-    const entityOps=operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate"].includes(o.behavior.kind));
+    const entityOps=operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind));
     const scopedRead=entity.fields.filter(f=>f.readCapability);
     if(scopedRead.some(f=>entityOps.some(o=>o.capability===f.readCapability)||
       entityOps.some(o=>o.behavior.field===f.name)))
@@ -3361,7 +3376,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
     reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH or PUT",sourceOperations.get(o.name)??models[0]);
-  if(entities.some(e=>e.resourceAlias||e.resourceTags||e.resourceMembership||e.fields.some(f=>f.ownerManaged&&f.reference))||operations.some(o=>["resourceRelate","resourceUnrelate"].includes(o.behavior.kind))){
+  if(entities.some(e=>e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.fields.some(f=>f.ownerManaged&&f.reference))||operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete"].includes(o.behavior.kind))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}
   }
