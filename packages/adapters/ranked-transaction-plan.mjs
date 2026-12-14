@@ -53,7 +53,7 @@ function decimalBounds(f){
 // declared floor, add a fixed positive offset. Both branches share the
 // existing exact integer expression kernel and final transactional guard.
 // SQL operands are planner-owned column/parameter expressions.
-function conditionalAdjustment(target,amount,whenBelow,sqlField,sqlAmount){
+export function conditionalAdjustment(target,amount,whenBelow,sqlField,sqlAmount){
  const current={type:"int",lo:target.lo,hi:target.hi,sql:sqlField};
  const delta={type:"int",lo:amount.lo,hi:amount.hi,sql:sqlAmount};
  const constant=n=>({type:"int",lo:BigInt(n),hi:BigInt(n),sql:String(n)});

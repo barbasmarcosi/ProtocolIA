@@ -26,3 +26,7 @@ Independent transfer examples: a cyclic inventory reserve and a replenished boun
 6. Only then record bounded 2.4 acceptance; terminal/workload/ACID and full common SHA remain separate.
 
 No new workflow, no CI dispatched, no live database proof. Full generation, compiler contract and runtime integration still pending.
+
+## Ordered per-element candidate
+
+Added an internal rankedCollectionPlan. It binds a closed 1–100 row array, bounded scalar parameters, local unique or composite criteria through the existing ranked identity selector and direct read grants, and a single guarded int32 subtraction per physical destination entity. Conditional subtraction shares the existing exact expression helper. It emits separate structural-validation, ordered per-row lookup and effect fragments, with no database lookups in structural validation. Repeated keys are preserved and effects evaluated sequentially. Missing/ambiguous rows and failed writes raise conflict; the final command must guarantee whole-transaction rollback. The plan requires ordinary writer grants and refuses unsafe contextual or integrity-dependent writes. It is not an executable operation: actual command authorization, OpenAPI binding, root sequencing, multiple server-authored rows, exact line amounts, and native integration remain pending. Input order may deadlock under contention; the eventual serializable transaction must retry only known rollback-safe failures. No new workflow or CI dispatched.

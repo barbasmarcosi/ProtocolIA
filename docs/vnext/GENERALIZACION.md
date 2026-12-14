@@ -340,3 +340,5 @@ La primera campaña de navegador usa los 12 specs originales en modo upstream `f
 ### New-Order — primer incremento reutilizable (candidato)
 
 Se añade `whenBelow: {minimum,add}` como opción cerrada a la resta int32 del plan ranked, reutilizando el núcleo de expresión exacta y el guard transaccional final; no cambia efectos existentes. No es una implementación de la colección de New-Order: faltan selección por elemento, secuencia del padre, múltiples altas relacionadas, datos derivados y rollback tardío conforme a 2.4.2.3. Ver [contraste y gates](../../experiments/five-system-holdout/NEW-ORDER-COMPOSITION.md). Pruebas focalizadas preparadas; sin ejecución nativa ni CI nueva. No aumentar cobertura aprobada.
+
+**New-Order, continuación:** candidato interno de colección ordenada y selección por clave compuesta con efectos int32 condicionados reutilizados. Validación estructural separada de resolución por fila, claves repetidas secuenciales, lecturas y escritores comprobados. Sin operación pública ni ejecución PostgreSQL; pendiente composición con secuencia y altas dependientes, autorización de comando y aceptación. No se modifica el denominador.
