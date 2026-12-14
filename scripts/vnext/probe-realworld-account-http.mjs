@@ -13,7 +13,8 @@ if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3
 const root=resolve(process.argv[2]),target=process.argv[3];
 assert.equal(JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8')).target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.equal(ir.namespace,'RealWorldAccount');
+const contextual=ir.namespace==='LocalAccountRelatedRead';
+assert.ok(contextual||ir.namespace==='RealWorldAccount');
 const project='pia_account_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-account-'));
 const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ACCOUNT_SECRET:randomBytes(24).toString('hex'),
@@ -99,10 +100,22 @@ try{
   assert.equal((await profile(env.PROTOCOLIA_MANAGER_USERNAME,signed.token)).following,true);
   assert.equal((await profile(env.PROTOCOLIA_MANAGER_USERNAME)).following,false);
   assert.equal((await profile('ana-new',manager.token)).following,false);
+  if(contextual){
+    const authorKey=sql("SELECT id FROM member WHERE username='acct_manager'");
+    assert.match(authorKey,/^[0-9a-f-]{36}$/);
+    await call('POST','/api/catalog',201,{code:'entry-1',title:'A public entry',authorKey},basic,'Basic');
+    const expected=following=>({title:'A public entry',author:{username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following}});
+    assert.deepEqual(await call('GET','/api/catalog/entry-1',200),{entry:expected(false)});
+    assert.deepEqual(await call('GET','/api/catalog/entry-1',200,undefined,signed.token),{entry:expected(true)});
+    assert.deepEqual(await call('GET','/api/catalog?limit=1&offset=0',200,undefined,signed.token),{entries:[expected(true)],entryCount:1});
+    await call('GET','/api/catalog/entry-1',401,undefined,basic,'Basic');
+    await call('GET','/api/catalog/entry-1',401,undefined,'invalid.token.value');
+  }
   const renamed=(await update({username:'renamed-target'},200,manager.token)).user;
   assert.equal(renamed.username,'renamed-target');
   await call('GET','/api/profiles/'+env.PROTOCOLIA_MANAGER_USERNAME,404);
   assert.equal((await profile('renamed-target',signed.token)).following,true);
+  if(contextual){const result=await call('GET','/api/catalog/entry-1',200,undefined,signed.token);assert.deepEqual(result.entry.author,{username:'renamed-target',bio:null,image:null,following:true});}
   for(let i=0;i<2;i++)assert.equal((await call('DELETE','/api/profiles/renamed-target/follow',200,undefined,signed.token)).profile.following,false);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
   await call('POST','/api/profiles/renamed-target/follow',200,undefined,signed.token);
@@ -110,7 +123,7 @@ try{
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
   await call('GET','/api/user',401,undefined,signed.token);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
-  console.log('REALWORLD_ACCOUNT_EDGE_PASS '+target);
+  console.log((contextual?'LOCAL_ACCOUNT_RELATED_READ_PASS ':'REALWORLD_ACCOUNT_EDGE_PASS ')+target);
 }finally{
   if(started)run('down','--volumes','--remove-orphans');
   rmSync(scratch,{recursive:true,force:true});

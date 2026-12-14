@@ -575,7 +575,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(cap.name!=="public"||!safe(name)||!safe(reference)||fields.includes(name)||!fk||!fk.required||fk.nullable||
            (principalField!==undefined&&(!safe(principalField)||relatedFields.includes(principalField)))||
            fk.reference?.onDelete!=="restrict"||!target||target===entity||relatedFields.length<1||relatedFields.length>16||
-           new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public")))){
+           new Set(relatedFields).size!==relatedFields.length||relatedFields.some(n=>!safe(n)||!target.fields.some(f=>f.name===n&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(target.account?.identityMode==="generated"&&typeof principalField==="string"?f.type==="string"&&n!==target.publicIdentity&&n!==target.account.login:f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public"))))){
           reject("invalid-read-related",op.name+" requires explicit public one-hop restricted reference projection",op);continue;
         }
         responseMapping.related={name,reference,fields:relatedFields,...(typeof principalField==="string"?{principalField}:{})};
