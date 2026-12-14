@@ -122,6 +122,26 @@ export function select(paths,{full=false}={}){
  }
  return result;
 }
+// Only presentation consumers and their probes may use this execution profile.
+// A contract, shared runtime/compiler, dependency, unknown or mixed change
+// falls back to the existing selector; explicit full always wins.
+const uiOnly=new Set([
+ 'packages/adapters/modular/templates/web/src/App.jsx',
+ 'packages/adapters/modular/templates/web/src/TaskRunner.jsx',
+ 'packages/adapters/account-ui.mjs',
+ 'scripts/vnext/probe-task-menu-browser.mjs',
+ 'scripts/vnext/probe-account-ui-browser.mjs',
+ 'scripts/vnext/probe-versioned-ui.mjs',
+ 'tests/vnext/ui-task.test.mjs',
+ 'tests/vnext/account-ui.test.mjs'
+]);
+export function selectExecution(paths,{full=false}={}){
+ const executable=paths.filter(p=>!nonExecutable(p));
+ if(!full&&executable.length&&executable.every(p=>uiOnly.has(p))){
+  return {result:Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none'])),focus:'ui'};
+ }
+ return {result:select(paths,{full}),focus:'default'};
+}
 const sha=x=>typeof x==='string'&&/^[a-f0-9]{40}$/.test(x);
 // Checkout is the actual synthetic PR merge commit. Its first parent is the
 // base tree that was actually tested, even when the event's base SHA is stale.
@@ -144,7 +164,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   catch(error){console.error('Cannot inspect actual merge tree; selecting full coverage:',error.message);}
   if(!base)full=true;
  }
- const result=select(paths,{full});
- console.log(JSON.stringify({base,paths:paths.length,full,result}));
- appendFileSync(process.env.GITHUB_OUTPUT,Object.entries(result).map(([k,v])=>k+'='+v+'\n').join(''));
+ const {result,focus}=selectExecution(paths,{full});
+ console.log(JSON.stringify({base,paths:paths.length,full,focus,result}));
+ appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({...result,semantic_focus:focus}).map(([k,v])=>k+'='+v+'\n').join(''));
 }
