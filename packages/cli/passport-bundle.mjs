@@ -63,6 +63,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
   const verifier=resolve(dirname(fileURLToPath(import.meta.url)),
     "../../scripts/research/project-passport.mjs");
   const dependencies=[
+    {from:"../../packages/adapters/account-profile.mjs",name:"account-profile.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/protected-collection.mjs",name:"protected-collection.mjs",direct:true,edges:[]},
