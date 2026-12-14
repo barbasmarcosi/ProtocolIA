@@ -72,6 +72,9 @@ namespace LocalAccountRelatedRead {
  op unfavorite(@path slug:string):EntryResponse|Missing|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/catalog/{slug}") @get @behavior("get","CatalogEntry") @readResponse("entry","slug,title,description,createdAt,updatedAt") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op getCatalogEntry(@path slug:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
- @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @readResponse("entries","slug,title,description,createdAt,updatedAt","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
- op listCatalogEntry(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0):EntryPage|GeneralInvalid|Unauthorized|Forbidden;
+ @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @queryOrder("createdAt","desc") @readResponse("entries","slug,title,description,createdAt,updatedAt","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
+ op listCatalogEntry(@query @minValue(1) @maxValue(50) limit?:int32=25,@query @minValue(0) @maxValue(1000000) offset?:int32=0,
+  @query @queryFilter("tagList","eq") @minLength(1) @maxLength(40) tag?:string,
+  @query @queryFilter("author.username","eq") @minLength(1) @maxLength(40) author?:string,
+  @query @queryFilter("Favorite.username","eq") @minLength(1) @maxLength(40) favorited?:string):EntryPage|GeneralInvalid|Unauthorized|Forbidden;
 }

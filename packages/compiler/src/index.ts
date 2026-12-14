@@ -2164,13 +2164,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const projection=[rel,col,through].find(x=>x?.name===segments[0]);
         const target=projection&&projection===rel&&rel?declared.get(entity.fields.find(f=>f.name===rel.reference)?.reference?.target??""):
           projection&&projection===col&&col?declared.get(col.child):projection&&projection===through&&through?declared.get(declared.get(through.link)?.fields.find(f=>f.name===through.targetReference)?.reference?.target??""):undefined;
-        const actual=segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
+        const tags=entity.resourceTags,membership=entity.resourceMembership;
+        const tagFilter=!!tags&&segments.length===1&&segments[0]===tags.name;
+        const account=rel?declared.get(entity.fields.find(f=>f.name===rel.reference)?.reference?.target??""):undefined;
+        const memberFilter=!!membership&&segments.length===2&&segments[0]===membership.relation&&account?.account?.identityMode==="generated"&&rel?.fields.includes(segments[1]);
+        const memberField=memberFilter?account?.fields.find(f=>f.name===segments[1]&&f.unique&&f.name!==account?.publicIdentity&&f.name!==account?.account?.login):undefined;
+        const actual=tagFilter?{type:"string",required:true,nullable:false,reference:undefined,readCapability:undefined,ownerManaged:false}:memberFilter?memberField:segments.length===1&&responseMapping.fields.includes(segments[0])?entity.fields.find(f=>f.name===segments[0]):
           projection&&projection===through&&(through?.mode==="scalar"||through?.mode==="scalarAll")?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
           segments.length===2&&projection&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
         if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||actual.nullable||!actual.required||actual.reference||actual.readCapability||actual.ownerManaged||
           typeOfField(prop)?.type!=="string"||typeOfField(prop)?.nullable||getPattern(p,prop)!==undefined||
-          minLength===undefined||maxLength===undefined||!Number.isInteger(minLength)||!Number.isInteger(maxLength)||minLength<1||maxLength>256||minLength>maxLength){
+          minLength===undefined||maxLength===undefined||!Number.isInteger(minLength)||!Number.isInteger(maxLength)||minLength<1||maxLength>256||minLength>maxLength||(tagFilter&&maxLength>tags!.maxLength)||(memberFilter&&maxLength>(memberField?.maxLength??255))){
           reject("projected-query-filter",op.name+"."+prop.name+" requires optional bounded exact equality on an explicitly projected string",op);
           break;
         }

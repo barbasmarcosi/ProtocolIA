@@ -255,3 +255,7 @@ Se amplió el diagnóstico con cuatro POST concurrentes del mismo actor (deben p
 Corrección de #347: la compilación compartida detectó dos entradas faltantes en el mapa exhaustivo del adaptador JHipster (TS2739); se registran como capacidades no soportadas por ese adaptador, sin fingir generación. Se conserva el selector acotado con esa ruta.
 
 Quality ejecutó 578 pruebas (577 aprobadas); la única caída fue el inventario de familias semánticas que no clasificaba los dos nuevos kinds. Se añade su clasificación `identity` y se conserva el test exhaustivo. Integration 49293537425 aprobó ambos destinos y gate (25/29 omitidos). Esta corrección no toca el runtime.
+
+### S26d — filtros relacionales de recursos
+
+Rama apilada sobre la corrección de #347: reutiliza `@queryFilter` para campos de proyección de autor, colección escalar declarada con `@resourceTags` y relación declarada con `@resourceMembership` (ruta `relación.aliasPúblico`). Solo igualdad parametrizada sobre el alias público, nunca email ni UUID privado. Se reutiliza el paginador y la misma condición SQL para el slice y count, con orden descendente por fecha y UUID como desempate. La identidad contextual del lector permanece separada del filtro por cuenta. Diagnóstico preparado para intersecciones, paginación, conteo, entrada inválida e inyección tratada como literal. Pendiente compilación y ejecución dual-target; feed, catálogo activo y comentarios no cerrados.
