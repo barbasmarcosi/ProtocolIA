@@ -25,7 +25,7 @@ try{
  // Existing local image is preferred; this is a disposable isolated DB, no ports.
  docker(["run","--detach","--name",name,"--network","none","-e","POSTGRES_USER=protocolia","-e","POSTGRES_DB=protocolia","-e","POSTGRES_PASSWORD="+password,"postgres:16"]);started=true;
  for(let i=0;i<60;i++){
-  if(docker(["exec",name,"pg_isready","-U","protocolia","-d","protocolia"],{allowFailure:true}).status===0)break;
+  if(docker(["exec",name,"pg_isready","-h","127.0.0.1","-U","protocolia","-d","protocolia"],{allowFailure:true}).status===0)break;
   if(i===59)throw Error("PostgreSQL did not become ready");
   await new Promise(r=>setTimeout(r,1000));
  }
@@ -62,11 +62,12 @@ try{
  assert.equal(access(V).admitted,false);
  // A settlement error must undo counters, events and session alike.
  const before=query("SELECT count(*) FROM protocolia_auth_event;");
+ const beforeState=query("SELECT row_to_json(t) FROM (SELECT * FROM protocolia_auth_attempt WHERE subject_kind='account' AND subject_key='"+B+"') t;");
  const conflict=query("SELECT public.pia_auth_login_settle('"+B+"','"+Y+"',true,0,'"+V+"');",{allowFailure:true});
  assert.notEqual(conflict.status,0);
  assert.equal(query("SELECT count(*) FROM protocolia_auth_event;"),before);
  assert.equal(query("SELECT count(*) FROM protocolia_auth_session WHERE account_id='"+B+"';"),"0");
- assert.equal(query("SELECT count(*) FROM protocolia_auth_attempt WHERE subject_kind='account' AND subject_key='"+B+"';"),"0");
+ assert.equal(query("SELECT row_to_json(t) FROM (SELECT * FROM protocolia_auth_attempt WHERE subject_kind='account' AND subject_key='"+B+"') t;"),beforeState);
  console.log("AUTH_SESSION_SQL_PASS idle=pass credential_epoch=pass logout=pass rollback=pass");
 }finally{
  if(started)docker(["rm","--force","--volumes",name],{allowFailure:true});
