@@ -191,3 +191,40 @@ test("additional roots and exact derivation reject cross-parent, overflow and wi
  request.properties.buyerNumber={type:"integer",format:"int32",minimum:1,maximum:3000};request.required.push("buyerNumber");
  assert.equal(assertRankedSequenceCollectionRequest(p.transaction,request),p.transaction);
 });
+
+function counterFixture(){
+ const {ir,spec}=pricedFixture();
+ const stock=ir.entities.find(e=>e.name==="Inventory");
+ stock.fields.push(number("yearUnits",0,2147483647),number("orderCount",0,2147483647),number("remoteCount",0,2147483647));
+ spec.transaction.collection.adjustments.push(
+  {role:"stock",field:"yearUnits",amount:"units",direction:"add"},
+  {role:"stock",field:"orderCount",amount:{one:true},direction:"add"},
+  {role:"stock",field:"remoteCount",amount:{one:true},direction:"add",whenDifferent:{rowParameter:"location",rootParameter:"home"}});
+ ir.entities.find(e=>e.name==="Document").fields.push(number("allLocal",0,1));
+ spec.create[0].fields.push({field:"allLocal",value:{kind:"allEqual",rowParameter:"location",rootParameter:"home"}});
+ return {ir,spec};
+}
+test("compose quantity, units, count and conditional remote count plus server-derived locality",()=>{
+ const {ir,spec}=counterFixture(),p=rankedAuthoredCollectionPlan(ir,spec),u=p.transaction.collection.updates;
+ assert.equal(u.length,4);
+ assert.deepEqual(u.map(x=>x.effect.destination.field),["quantity","yearUnits","orderCount","remoteCount"]);
+ assert.match(u[1].sql,/"year_units".*\+/);
+ assert.match(u[2].sql,/"order_count".*1::numeric/);
+ assert.match(u[3].sql,/CASE WHEN \(v_row->>'location'\) = \(p_input->>'home'\) THEN 0 ELSE 1 END/);
+ assert.match(p.headerSql,/CASE WHEN NOT EXISTS \(SELECT 1 FROM jsonb_array_elements/);
+ assert.match(p.headerSql,/IS DISTINCT FROM \(p_input->>'home'\)/);
+ assert.equal(p.requiredWrites.filter(x=>x==="Inventory.write").length,1);
+});
+test("reject duplicate physical counter fields, invalid condition and caller-controlled locality",()=>{
+ for(const mutate of [
+  (i,s)=>s.transaction.collection.adjustments[1].field="quantity",
+  (i,s)=>s.transaction.collection.adjustments[3].whenDifferent.rootParameter="partition",
+  (i,s)=>s.transaction.collection.adjustments[3].direction="sub",
+  (i,s)=>s.transaction.collection.adjustments[2].amount={one:false},
+  (i,s)=>s.transaction.collection.adjustments[0].direction="add",
+  (i,s)=>s.create[0].fields.at(-1).value={kind:"rowParameter",name:"location"},
+  (i,s)=>s.create[0].fields.at(-1).value.rootParameter="partition"
+ ]){
+  const {ir,spec}=counterFixture();mutate(ir,spec);assert.throws(()=>rankedAuthoredCollectionPlan(ir,spec),/Unsupported/);
+ }
+});

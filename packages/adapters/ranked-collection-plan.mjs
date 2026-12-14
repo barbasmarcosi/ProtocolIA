@@ -46,12 +46,12 @@ function cleanEntity(e){
  return e&&!e.versioned&&!e.versionedBy&&!e.view&&!e.referenceTogether&&!e.uniqueWhen&&!e.nonOverlapping&&!e.maxCardinality&&
  !e.fields.some(f=>f.ownerManaged||f.readCapability||f.assignedReviewer||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField);
 }
-export function rankedCollectionPlan(ir,spec){
+export function rankedCollectionPlan(ir,spec,rootParameters=[]){
  if(!shape(spec,"adjustments,maxRows,minRows,parameters,rowsField,selections")||!id(spec.rowsField)||
  !Number.isInteger(spec.minRows)||!Number.isInteger(spec.maxRows)||spec.minRows<1||spec.maxRows<spec.minRows||spec.maxRows>100||
  !Array.isArray(spec.parameters)||spec.parameters.length>8||!Array.isArray(spec.selections)||!spec.selections.length||spec.selections.length>8||
  !Array.isArray(spec.adjustments)||!spec.adjustments.length||spec.adjustments.length>16)fail("shape");
- const params=new Map(),roles=new Map(),reads=new Set(),writes=new Set(),entities=new Set();
+ const params=new Map(),roles=new Map(),reads=new Set(),writes=new Set(),entities=new Map(),destinations=new Set();
  function add(p){
   bounded(p);
   if(params.has(p.name)&&!sameParam(params.get(p.name),p))fail("parameter drift");
@@ -75,22 +75,35 @@ export function rankedCollectionPlan(ir,spec){
  const used=new Set([...roles.values()].flatMap(r=>r.plan.parameters.map(p=>p.name)));
  const updates=[];
  for(const a of spec.adjustments){
-  const conditional=Object.hasOwn(a??{},"whenBelow");
-  if(!shape(a,conditional?"amount,field,role,whenBelow":"amount,field,role")||!roles.has(a.role)||!id(a.field)||!params.has(a.amount))fail("adjustment");
-  const r=roles.get(a.role),e=find(r.entity),f=field(e,a.field),p=params.get(a.amount);
+  const conditional=Object.hasOwn(a??{},"whenBelow"),remote=Object.hasOwn(a??{},"whenDifferent"),explicitDirection=Object.hasOwn(a??{},"direction");
+  const keys=["amount","field","role",...(conditional?["whenBelow"]:[]),...(remote?["whenDifferent"]:[]),...(explicitDirection?["direction"]:[])].sort().join(",");
+  const one=shape(a?.amount,"one")&&a.amount.one===true;
+  if(!shape(a,keys)||!roles.has(a.role)||!id(a.field)||!one&&!params.has(a.amount))fail("adjustment");
+  const direction=a.direction??"sub";
+  if(!["add","sub"].includes(direction)||conditional&&(direction!=="sub"||remote)||remote&&direction!=="add")fail("adjustment direction");
+  const r=roles.get(a.role),e=find(r.entity),f=field(e,a.field),p=one?{type:"int32",min:1,max:1}:params.get(a.amount);
   if(!cleanEntity(e)||!clean(f)||f.name===r.key||f.type!=="int32"||!int(f.min)||!int(f.max)||f.min<0||f.min>f.max||e.uniqueTogether?.includes(f.name)||
      [...roles.values()].some(x=>x.entity===e.name&&x.plan.parameters.some(z=>spec.selections.find(y=>y.alias===x.alias).criteria.some(c=>c.parameter===z.name&&c.field===f.name)))||
-     p.type!=="int32"||p.min<1||entities.has(e.name))fail("unsafe or overlapping integer effect");
-  // One adjustment per physical entity per iteration. Repeated keys in
-  // different iterations are intentionally sequential, not deduplicated.
-  entities.add(e.name);used.add(a.amount);
+     p.type!=="int32"||p.min<1||entities.has(e.name)&&entities.get(e.name)!==a.role||destinations.has(snake(e.name)+"."+snake(f.name)))fail("unsafe or overlapping integer effect");
+  // Distinct fields on the same checked role can compose; reject alias
+  // collisions and duplicate physical destinations. Each guarded update
+  // is part of the same transaction; a later failure rolls them all back.
+  entities.set(e.name,a.role);destinations.add(snake(e.name)+"."+snake(f.name));if(!one)used.add(a.amount);
   const creators=ir.operations.filter(o=>o.entity===e.name&&o.behavior?.kind==="create");
   if(creators.length!==1||creators[0].method!=="POST"||!shape(creators[0].behavior,"kind")||creators[0].responseMapping||!grant(creators[0].capability))fail("ordinary write authority");
   writes.add(creators[0].capability);
   if(conditional&&(!shape(a.whenBelow,"add,minimum")||!int(a.whenBelow.minimum)||a.whenBelow.minimum<f.min||a.whenBelow.minimum>f.max||!int(a.whenBelow.add)||a.whenBelow.add<1))fail("conditional bounds");
   const target={type:"int",lo:BigInt(f.min),hi:BigInt(f.max),sql:q(f.name)};
-  const amount={type:"int",lo:BigInt(p.min),hi:BigInt(p.max),sql:"("+value(a.amount)+")::numeric"};
-  const expression=conditional?conditionalAdjustment(target,amount,a.whenBelow,target.sql,amount.sql):compileIntegerBinary("sub",target,amount);
+  let amount={type:"int",lo:BigInt(p.min),hi:BigInt(p.max),sql:one?"1":"("+value(a.amount)+")::numeric"};
+  if(remote){
+   const m=a.whenDifferent;
+   if(!shape(m,"rootParameter,rowParameter")||!id(m.rootParameter)||!id(m.rowParameter))fail("conditional counter criteria");
+   const row=params.get(m.rowParameter),root=rootParameters.find(x=>x.name===m.rootParameter);
+   if(!row||!root||row.type!=="string"||!sameParam(row,root))fail("conditional counter parameter drift");
+   used.add(row.name);
+   amount={...amount,lo:0n,sql:"(CASE WHEN ("+value(row.name)+") = (p_input->>"+lit(root.name)+") THEN 0 ELSE "+amount.sql+" END)"};
+  }
+  const expression=conditional?conditionalAdjustment(target,amount,a.whenBelow,target.sql,amount.sql):compileIntegerBinary(direction,target,amount);
   const effect=bindIntegerAssignment({resource:e.name,field:f.name,target,value:expression});
   const sql="UPDATE "+q(e.name)+" SET "+q(f.name)+" = "+expression.sql+" WHERE "+q(r.key)+" = "+r.variable+
     " AND "+expression.sql+" BETWEEN "+effect.invariant.min+" AND "+effect.invariant.max+";";
@@ -235,7 +248,7 @@ function rootRolePlans(ir,sequence,spec,collection){
 }
 export function rankedSequenceCollectionPlan(ir,spec){
  if(!shape(spec,Object.hasOwn(spec??{},"roots")?"collection,roots,sequence":"collection,sequence"))fail("sequence collection shape");
- const sequence=rankedSequencePlan(ir,spec.sequence),collection=rankedCollectionPlan(ir,spec.collection);
+ const sequence=rankedSequencePlan(ir,spec.sequence),collection=rankedCollectionPlan(ir,spec.collection,sequence.parameters);
  if(sequence.parameters.some(p=>p.name===collection.rowsField)||
     collection.roles.some(r=>r.entity===sequence.entity)||
     collection.updates.some(u=>u.effect.destination.resource===sequence.entity))fail("root/collection overlap");
@@ -326,6 +339,11 @@ export function rankedAuthoredCollectionPlan(ir,spec){
   if(shape(v,"kind")&&v.kind==="sequence")return {min:sequence.allocated.min,max:sequence.allocated.max,sql:sequence.allocated.variable};
   if(shape(v,"kind")&&v.kind==="ordinal"&&phase==="detail")return {min:1,max:collection.maxRows,sql:"v_ordinal"};
   if(shape(v,"kind")&&v.kind==="rowCount")return {min:collection.minRows,max:collection.maxRows,sql:"jsonb_array_length(p_input->"+lit(collection.rowsField)+")"};
+  if(shape(v,"kind,rootParameter,rowParameter")&&v.kind==="allEqual"){
+   const row=collection.parameters.find(p=>p.name===v.rowParameter),root=transaction.rootParameters.find(p=>p.name===v.rootParameter);
+   if(!row||!root||row.type!=="string"||!sameParam(row,root))fail("locality parameter drift");
+   return {min:0,max:1,sql:"(CASE WHEN NOT EXISTS (SELECT 1 FROM jsonb_array_elements(p_input->"+lit(collection.rowsField)+") AS r(item) WHERE (r.item->>"+lit(row.name)+") IS DISTINCT FROM (p_input->>"+lit(root.name)+")) THEN 1 ELSE 0 END)"};
+  }
   if(shape(v,"kind,value")&&v.kind==="integer"&&int(v.value))return {min:v.value,max:v.value,sql:String(v.value)};
   if(shape(v,"kind,name")&&v.kind==="rowParameter"&&phase==="detail"){
    const p=collection.parameters.find(p=>p.name===v.name&&p.type==="int32");
@@ -368,7 +386,7 @@ export function rankedAuthoredCollectionPlan(ir,spec){
     const n=integerSource(v,item.phase);
     if(!int(f.min)||!int(f.max)||n.min<f.min||n.max>f.max)fail("authored integer range");
     values.push(n.sql);
-   }else if(f.type==="decimal"&&!f.unique&&item.phase==="detail"&&shape(v,"kind,parameter,role,field".split(",").sort().join(","))&&v.kind==="rowProduct"){
+   }else if(f.type==="decimal"&&!f.unique&&item.phase==="detail"&&shape(v,"field,kind,parameter,role")&&v.kind==="rowProduct"){
     const r=collection.roles.find(r=>r.alias===v.role),src=r&&field(entity(r.entity),v.field),p=collection.parameters.find(p=>p.name===v.parameter&&p.type==="int32");
     // Exact catalog price times integral row quantity, without implicit
     // rounding or client-supplied price. Read in the same snapshot.
