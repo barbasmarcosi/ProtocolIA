@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {partitionedPendingPlan,partitionedPendingEffects} from "../../packages/adapters/partitioned-pending-plan.mjs";
+import {partitionedPendingJobPlan,partitionedPendingJobCapabilities} from "../../packages/adapters/partitioned-pending-job.mjs";
 const text=(name,extra={})=>({name,type:"string",required:true,nullable:false,minLength:1,maxLength:40,...extra});
 const ref=(name,target,extra={})=>text(name,{reference:{target,onDelete:"restrict"},...extra});
 const int=(name,min,max)=>({name,type:"int32",required:true,nullable:false,min,max});
@@ -72,5 +73,42 @@ test("reject incomplete ownership, unbounded detail and cross-partition recipien
   (i,s)=>i.operations.push({entity:"Detail",method:"PATCH",behavior:{kind:"patchFields"},capability:"Detail.write"})
  ]){
   const {ir,spec}=effectFixture();mutate(ir,spec);assert.throws(()=>partitionedPendingEffects(ir,spec),/Unsupported/);
+ }
+});
+
+function jobFixture(){
+ const {ir,spec}=effectFixture();
+ ir.entities.push(ent("BatchJob",[ref("site","Site"),int("agent",1,10),text("state",{initial:"queued",choices:["queued","done","failed"].map(value=>({value}))}),{...int("attempts",0,3),required:false},text("outcome",{required:false,maxLength:5000})]));
+ ir.operations.push({entity:"BatchJob",method:"GET",capability:"BatchJob.read",behavior:{kind:"get"}});
+ return {ir,spec:{effect:spec,job:{entity:"BatchJob",scope:"site",assignment:"agent",state:"state",attempts:"attempts",outcome:"outcome",maxAttempts:3}}};
+}
+test("persistent enqueue and whole-transaction worker bind exact guarded effects and atomic settlement",()=>{
+ const {ir,spec}=jobFixture(),p=partitionedPendingJobPlan(ir,spec,2);
+ assert.equal(p.successStatus,202);assert.equal(p.functionName,"pia_jobs_step_2");
+ assert.deepEqual(p.clientDenied,["code","state","attempts","outcome"]);
+ assert.match(p.enqueueSql,/gen_random_uuid\(\)::text/);
+ assert.match(p.enqueueSql,/RETURN jsonb_build_object\('job',v_job\)/);
+ assert.match(p.workerSql,/current_setting\('transaction_isolation'\) = 'serializable'/);
+ assert.match(p.workerSql,/LIMIT 1 FOR UPDATE SKIP LOCKED/);
+ assert.match(p.workerSql,/ORDER BY o\."number" ASC LIMIT 1 FOR UPDATE OF p,o/);
+ assert.match(p.workerSql,/EXCEPTION WHEN serialization_failure OR deadlock_detected THEN RAISE/);
+ assert.match(p.workerSql,/"state"='done'/);
+ assert.match(p.workerSql,/THEN 'failed' ELSE 'queued' END/);
+ assert.match(p.workerSql,/REVOKE ALL ON FUNCTION/);
+ assert.equal(p.retry.mode,"next-poll-whole-transaction");
+ const caps=partitionedPendingJobCapabilities(p,"batch.command");
+ assert.equal(caps.includes("Account.write"),true);
+ assert.equal(caps.includes("BatchJob.read"),true);
+ assert.throws(()=>partitionedPendingJobCapabilities(p,"Account.write"),/Unsupported/);
+});
+test("durable job rejects direct writes, bad bounds, foreign state and mismatched assignment",()=>{
+ for(const mutate of [
+  (i,s)=>s.job.maxAttempts=4,(i,s)=>s.job.assignment="attempts",
+  (i,s)=>i.entities.at(-1).fields.find(f=>f.name==="outcome").maxLength=20,
+  (i,s)=>i.entities.at(-1).fields.find(f=>f.name==="state").initial="done",
+  (i,s)=>i.entities.at(-1).fields.find(f=>f.name==="site").reference.target="Area",
+  (i,s)=>i.operations.push({entity:"BatchJob",method:"POST",capability:"BatchJob.write",behavior:{kind:"create"}})
+ ]){
+  const {ir,spec}=jobFixture();mutate(ir,spec);assert.throws(()=>partitionedPendingJobPlan(ir,spec),/Unsupported/);
  }
 });
