@@ -21,3 +21,7 @@ Both generators now bind the protected window plan through the existing selected
 ## Composed HTTP witness prepared
 
 The existing protocol-selection probe additionally recognizes `TpccStockLevel`; previous Order-Status checks remain intact. The new branch of the probe uses the original independent Python `low_stock_count` oracle and real generated CRUD/API routes. It covers distinct keys, inclusive/exclusive numeric boundaries, gaps, local vs supplying warehouse, threshold equality, other district, zero, invalid/missing input, grant denial, inconsistent lookup and recovery. It has not been executed on either target yet. Planner and runtime descriptor checks ran in an isolated JS environment (19 assertions, including wrong OpenAPI threshold rejection); no generated application or PostgreSQL execution is claimed. No new CI workflow.
+
+## Preflight and CI integration
+
+Passport's standalone verifier now includes the new planner and its reviewed local dependency; JHipster explicitly blocks this operation instead of silently claiming support. Existing protocol-selection acceptance uses the composed Stock-Level + Order-Status candidate (same Order-Status assertions) and the separate help desk selection witness. The exact new diff selects protected collections, selected reads, protocol selection and RealWorld HTTP regressions on the existing matrix. Unrelated changes or full requests keep the conservative fallback. No additional workflow or credit check. Full compilation and SQL acceptance pending.

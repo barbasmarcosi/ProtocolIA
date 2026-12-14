@@ -6,8 +6,8 @@ using ProtocolIA.Domain;
 // CustomerSelection, OrderResult and the Order-Status route are copied as they
 // are; only ProtocolIA decorators are added, plus the 401/403/409 errors every
 // protected selection declares. Create/get/list operations seed synthetic data.
-// Two read transactions are bound in the candidate IR. The new Stock-Level
-// operation is intentionally refused by HTTP adapters until runtime binding.
+// Two read transactions are bound to the same candidate and protected runtime.
+// Real PostgreSQL acceptance is required before promoting this candidate.
 // New-Order, Payment and Delivery stay unbound.
 @service(#{title:"TPC-C 5.11 — Stock-Level and Order-Status candidate"})
 namespace TpccStockLevel {
