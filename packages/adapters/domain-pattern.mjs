@@ -1,4 +1,4 @@
-const literal=c=>typeof c==='string'&&/^[A-Za-z0-9 .'-]$/.test(c);
+const literal=c=>typeof c==='string'&&/^[A-Za-z0-9_ .'-]$/.test(c);
 const alnum=c=>typeof c==='string'&&/^[A-Za-z0-9]$/.test(c);
 const block=c=>/[A-Z]/.test(c)?'upper':/[a-z]/.test(c)?'lower':'digit';
 function bounds(pattern){

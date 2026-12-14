@@ -29,7 +29,7 @@ export function authenticationSessionSql(spec){
  CHECK (last_seen>=issued_at AND last_seen<=absolute_until),
  CHECK (absolute_until=issued_at+${absolute}),
  CHECK ((revoked_at IS NULL AND revoke_reason IS NULL) OR
- (revoked_at IS NOT NULL AND revoked_at>=last_seen AND revoke_reason IN ('idle','absolute','credential','logout')))
+ (revoked_at IS NOT NULL AND revoked_at>=last_seen AND revoke_reason IN ('idle','absolute','credential','logout','identity')))
  );`,
  `CREATE INDEX pia_auth_session_account ON public.protocolia_auth_session(account_id);`,
  `CREATE INDEX pia_auth_session_expiry ON public.protocolia_auth_session(absolute_until);`,
@@ -44,7 +44,7 @@ export function authenticationSessionSql(spec){
  kind text NOT NULL CHECK (
  (subject='authentication' AND kind IN ('success','failure','blocked')) OR
  (subject IN ('account','origin') AND kind IN ('locked','banned','released')) OR
- (subject='session' AND kind IN ('idle','absolute','credential','logout'))),
+ (subject='session' AND kind IN ('idle','absolute','credential','logout','identity'))),
  CHECK (account_id IS NOT NULL OR origin_digest IS NOT NULL)
  );`,
  `REVOKE ALL ON TABLE public.protocolia_auth_session,public.protocolia_auth_event FROM PUBLIC;`,

@@ -2,6 +2,7 @@
  * the legacy self-registration / uniform-capability account runtime.
  */
 import {authenticationSessionSql} from "./authentication-session-sql.mjs";
+import {supportsDomainPattern} from "./domain-pattern.mjs";
 const fail=m=>{throw Error("Unsupported managed identity: "+m);};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);
@@ -23,7 +24,7 @@ export function bindManagedIdentity(ir){
     e.fields.some(f=>!clean(f)||!id(f.name))||!unique(e.fields.map(f=>q(f.name))))fail("identity fields");
  const f=n=>e.fields.find(f=>f.name===n),pk=f(e.publicIdentity),login=f(a.login),role=f(s.roleField),enabled=f(s.enabledField);
  if(!pk||pk.type!=="string"||!pk.unique||pk.minLength!==36||pk.maxLength!==36||pk.pattern||pk.choices||
-    !login||login.type!=="string"||!login.unique||!Number.isInteger(login.minLength)||!Number.isInteger(login.maxLength)||login.minLength<1||login.maxLength>120||login.maxLength<login.minLength||login.choices||
+    !login||login.type!=="string"||!login.unique||!Number.isInteger(login.minLength)||!Number.isInteger(login.maxLength)||login.minLength<1||login.maxLength>120||login.maxLength<login.minLength||login.choices||login.pattern!==undefined&&!supportsDomainPattern(login)||
     !role||role.type!=="string"||role.unique||role.pattern||!Array.isArray(role.choices)||!role.choices.length||!role.choices.every(x=>roleName(x.value))||!unique(role.choices.map(x=>x.value))||
     !enabled||enabled.type!=="int32"||enabled.min!==0||enabled.max!==1||enabled.unique||enabled.pattern||enabled.choices)fail("closed identity field types");
  if(!Array.isArray(s.roles)||!s.roles.length||s.roles.length>20||s.roles.some(r=>!shape(r,"capabilities,role")||!roleName(r.role)||!Array.isArray(r.capabilities)||!r.capabilities.length||!unique(r.capabilities)||!r.capabilities.every(x=>grant(x)&&a.capabilities.includes(x)))||

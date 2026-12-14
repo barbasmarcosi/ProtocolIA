@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {bindManagedIdentity,assertManagedIdentityLoginSchema} from "../../packages/adapters/managed-identity-plan.mjs";
+import {managedIdentitySql} from "../../packages/adapters/managed-identity-sql.mjs";
 const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
 function fixture(){
  const entity={name:"Member",publicIdentity:"code",account:{login:"login",scheme:"Bearer",identityMode:"generated",capabilities:["accounts.manage","record.read","record.write"]},fields:[
@@ -34,4 +35,20 @@ test("login publishes only opaque token, not MID, role, enabled state or interna
  assert.deepEqual(assertManagedIdentityLoginSchema(ir,api).passwordBounds,{min:6,max:20});
  ep.responses["200"].content["application/json"].schema=object({token:{type:"string",minLength:43,maxLength:43},login:{type:"string"}});
  assert.throws(()=>assertManagedIdentityLoginSchema(ir,api),/Unsupported/);
+});
+
+test("managed SQL checks live role, revokes prior sessions and provisions only via admin session",()=>{
+ const ir=fixture(),object=properties=>({type:"object",properties,required:Object.keys(properties)});
+ const api={paths:{"/api/login":{post:{requestBody:{required:true,content:{"application/json":{schema:object({login:{type:"string",minLength:6,maxLength:20,pattern:"^[A-Za-z_-]+$"},password:{type:"string",minLength:6,maxLength:20}})}}},responses:{"200":{content:{"application/json":{schema:object({token:{type:"string",minLength:43,maxLength:43}})}}},"400":{},"401":{}}}}}};
+ const p=managedIdentitySql(ir,api),ddl=p.schema.join("\n");
+ assert.deepEqual(p.lockOrder,["identity","credential","attempt-account","attempt-origin","session"]);
+ assert.match(ddl,/SELECT "enabled","role" INTO v_active,v_role FROM public\."member" WHERE "code"=v_account FOR SHARE/);
+ assert.match(ddl,/WHEN 'reader' THEN '\["record.read"\]'::jsonb/);
+ assert.match(ddl,/revoke_reason='identity'/);
+ assert.match(ddl,/AFTER UPDATE OF "role","enabled"/);
+ assert.match(ddl,/\(decision->'capabilities'\) \? 'accounts.manage'/);
+ assert.match(ddl,/INSERT INTO public\."member"\("code","login","role","enabled"\)/);
+ assert.match(ddl,/INSERT INTO public\.protocolia_identity_event/);
+ assert.doesNotMatch(ddl,/SECURITY DEFINER/);
+ assert.throws(()=>{ir.entities[0].fields[1].pattern=".*";managedIdentitySql(ir,api);},/Unsupported/);
 });
