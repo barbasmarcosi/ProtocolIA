@@ -198,7 +198,7 @@ const composedPersistencePaths=new Set([
 // financial changes. Exercise existing account and error witnesses plus
 // the new actor collision / envelope / no-directory runtime witness.
 const accountEdgePaths=new Set([
- 'packages/adapters/jhipster/src/index.ts',
+ 'packages/adapters/jhipster/src/index.ts','scripts/research/project-passport.mjs',
  'packages/adapters/account-profile.mjs','packages/compiler/src/index.ts',
  'packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/account-ui.mjs',
  'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs',
