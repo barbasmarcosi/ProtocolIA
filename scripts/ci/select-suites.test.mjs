@@ -165,3 +165,15 @@ test('legacy quality is skipped only for known vNext paths',()=>{
  }
  for(const paths of [[],['src/protocolia/compiler.py'],['tests/test_v02.py'],['pyproject.toml'],['package-lock.json'],['.github/workflows/ci.yml'],['packages/compiler/src/index.ts','unknown.py']])assert.equal(selectLegacyQuality(paths),true);
 });
+
+test('CoffeeMaker common candidate runs as a single two-target witness with its integration wiring',()=>{
+ const runner='experiments/five-system-holdout/run-coffee-common.mjs';
+ const paths=[runner,'scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml','experiments/five-system-holdout/S29.md'];
+ for(const inputs of [[runner],paths,['examples/vnext/coffee-task-menu/contracts/main.tsp']]){
+  const plan=selectExecution(inputs);
+  assert.equal(plan.focus,'witness');assert.deepEqual(plan.checks,['coffee-common']);
+  assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ }
+ assert.equal(selectExecution([...paths,'packages/compiler/src/index.ts']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

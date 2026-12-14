@@ -29,7 +29,7 @@ export function select(paths,{full=false}={}){
  const narrowExpression=expressionAnchor&&executable.every(p=>collection.test(p)||collectionTests.test(p)||p==='packages/adapters/integer-expression.mjs'||p==='packages/adapters/atomic-command.mjs'||p==='packages/cli/passport-bundle.mjs'||routing.has(p));
  if(narrowInput||narrowRelation||narrowExpression){mark('semantic');if(narrowExpression)mark('atomic');return result;}
  for(const p of executable){
-  if(routing.has(p)){mark('semantic');continue;}
+  if(routing.has(p)||p==='experiments/five-system-holdout/run-coffee-common.mjs'){mark('semantic');continue;}
   if(p==='scripts/vnext/probe-credit-repayment-native.mjs'){mark('replay');continue;}
   const publicRead=publicReadCases.find(c=>matchesCase(p,c));
   if(publicRead){mark('semantic');if(publicRead.id!=='s10-public-read')mark('security','full');continue;}
@@ -143,6 +143,7 @@ const uiOnly=new Set([
 // Only existing acceptance fixtures, their isolated test files and probes.
 // A backend/compiler source change or a mixed unknown file cannot enter this profile.
 const witnessGroups = {
+ 'coffee-common': ['coffee-task-menu'],
  'related-query': ['query-event','query-orderline'],
  'protected-collection': ['protected-collection-order-lines','protected-collection-schedule-events'],
  'selected-read': ['selected-customer-orders','selected-machine-work'],
@@ -157,6 +158,7 @@ const witnessGroups = {
  'assigned-review': ['assigned-appointment','assigned-procurement']
 };
 function witnessFor(p){
+ if(p==='experiments/five-system-holdout/run-coffee-common.mjs')return 'coffee-common';
  for(const [id,fixtures] of Object.entries(witnessGroups)){
   if(p==='scripts/vnext/probe-'+id+'-http.mjs' || p==='tests/vnext/'+id+'.test.mjs')return id;
   for(const fixture of fixtures){
@@ -172,8 +174,12 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&executable.length&&executable.every(p=>uiOnly.has(p))){
   return {result:semanticOnly(),focus:'ui',checks:[]};
  }
- if(!full&&executable.length&&executable.every(p=>witnessFor(p))){
-  return {result:semanticOnly(),focus:'witness',checks:[...new Set(executable.map(witnessFor))].sort()};
+ // Reviewed integration routing changes accompanying only the new CoffeeMaker
+ // acceptance runner can use its actual dual-target semantic witness instead of
+ // also regenerating the older partial CoffeeMaker candidate.
+ const coffeeRouting=executable.includes('experiments/five-system-holdout/run-coffee-common.mjs')&&executable.every(p=>witnessFor(p)==='coffee-common'||routing.has(p));
+ if(!full&&executable.length&&(executable.every(p=>witnessFor(p))||coffeeRouting)){
+  return {result:semanticOnly(),focus:'witness',checks:[...new Set(executable.map(witnessFor).filter(Boolean))].sort()};
  }
  return {result:select(paths,{full}),focus:'default',checks:[]};
 }

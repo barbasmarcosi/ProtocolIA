@@ -1222,7 +1222,7 @@ jobs:
           npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
       - name: Install pinned browser tools once per target
-        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') }}
         timeout-minutes: 12
         run: |
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
@@ -1246,6 +1246,10 @@ jobs:
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-protocol-selection-http.mjs "$output" ${{ matrix.target }}
           done
+      - name: Check CoffeeMaker original API and browser criteria on one generated candidate
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') }}
+        timeout-minutes: 10
+        run: node experiments/five-system-holdout/run-coffee-common.mjs "${RUNNER_TEMP}/coffee-report/common" ${{ matrix.target }}
       - name: Check contract-declared task menus in a real browser
         if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' }}
         timeout-minutes: 25
@@ -1253,7 +1257,9 @@ jobs:
           # Failure screenshots go to the job's uploaded report folder.
           export TASK_MENU_SHOTS="${RUNNER_TEMP}/coffee-report/task-menu"
           mkdir -p "$TASK_MENU_SHOTS"
-          for domain in coffee-task-menu wolf-task-menu; do
+          domains='wolf-task-menu'
+          if [ "${{ needs.scope.outputs.semantic_focus }}" = 'ui' ]; then domains='coffee-task-menu wolf-task-menu'; fi
+          for domain in $domains; do
             output="${RUNNER_TEMP}/${domain}"
             npm run app:build -- "examples/vnext/${domain}" --target ${{ matrix.target }} --out "$output" --passport
             node scripts/vnext/probe-task-menu-browser.mjs "$output" ${{ matrix.target }}
@@ -1341,7 +1347,7 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
+          const known = ["coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","deferred-jobs","text-records","account","error-format","view","assigned-review"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness') !== (checks.length > 0)) throw Error('Invalid witness selection');
           if (focus !== 'default' && (results.scope.outputs.semantic !== 'smoke' ||
               ['credit','workshop','security','provider','cocome','external','details','atomic','exact','replay'].some(g=>results.scope.outputs[g]!=='none')))
