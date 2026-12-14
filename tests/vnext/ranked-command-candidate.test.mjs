@@ -110,6 +110,7 @@ test("original nested request mapping, closed input and exact response projectio
  assert.match(sql.ddl,/REVOKE ALL ON FUNCTION/);
  assert.match(sql.ddl,/current_setting\('transaction_isolation'\) = 'serializable'/);
  assert.match(sql.ddl,/row_number\(\) OVER/);
+ assert.match(sql.ddl,/::numeric::integer/);
  assert.match(sql.ddl,/FOR v_locked IN SELECT .*FOR UPDATE/);
  assert.match(sql.ddl,/WITH changed AS \(UPDATE/);
  assert.match(sql.ddl,/WITH created AS \(INSERT INTO "history"/);

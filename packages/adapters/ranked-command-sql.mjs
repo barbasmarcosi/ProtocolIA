@@ -42,7 +42,7 @@ export function rankedCommandSql(ir,name,api){
  for(const a of p.parameters){
   const m=w.amountBindings.find(b=>b.name===a.name),s="("+text(m.path)+")",v=amounts.get(a.name);
   const whole=a.precision-a.scale;
-  const pattern="^-?(0|[1-9][0-9]{0,"+Math.max(0,whole-1)+"})"+(a.scale?"(\\.[0-9]{1,"+a.scale+"})?":"")+"$";
+  const pattern="^-?(0|[1-9][0-9]{0,"+Math.max(0,whole-1)+"})"+(a.scale?"([.][0-9]{1,"+a.scale+"})?":"")+"$";
   lines.push(assertion("char_length("+s+") <= "+(a.precision+a.scale+3)+" AND "+s+" ~ "+literal(pattern),"P0400","Invalid exact amount"));
   lines.push(v+" := "+s+"::numeric;");
   lines.push(assertion(v+" BETWEEN "+a.min+" AND "+a.max,"P0400","Amount bounds"));
@@ -55,7 +55,7 @@ export function rankedCommandSql(ir,name,api){
     const a=r.alternatives[i],names=a.parameters.map(x=>x.name);
     const predicate=bindings.map(b=>"("+path(b.path)+") IS "+(names.includes(b.name)?"NOT ":"")+"NULL").join(" AND ");
     lines.push((i?"ELSIF ":"IF ")+predicate+" THEN");
-    const args=a.parameters.map(x=>"("+text(bindings.find(b=>b.name===x.name).path)+")"+(x.type==="int32"?"::integer":""));
+    const args=a.parameters.map(x=>"("+text(bindings.find(b=>b.name===x.name).path)+")"+(x.type==="int32"?"::numeric::integer":""));
     lines.push("SELECT identity,matched INTO "+v+",v_count FROM ("+replace(a.nest,args)+") AS chosen;");
     lines.push(assertion("FOUND AND "+v+" IS NOT NULL","P0404","Selection missing"));
     if(a.position==="only")lines.push(assertion("v_count = 1","P0409","Selection ambiguous"));
