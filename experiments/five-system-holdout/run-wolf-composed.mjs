@@ -89,11 +89,19 @@ try{
  assert.deepEqual(rows.map(c=>c.id),rubric.map(c=>c.id));
  const counts=Object.fromEntries(['PASS','FAIL','NOT_RUN','BLOCKED_BUILD'].map(status=>[status,rows.filter(c=>c.status===status).length]));
  const composition=run.status===0&&logs.split(/\r?\n/).filter(l=>l==='WOLF_COMPOSITION_PASS').length===1;
+ let browser=null;
+ if(existsSync(join(app,'protocolia-build.json'))){
+  const browserRun=spawnSync(process.execPath,['scripts/vnext/probe-task-menu-browser.mjs',app,target],{encoding:'utf8',timeout:360000,maxBuffer:16*1024*1024});
+  const browserLog=(browserRun.stdout??'')+'\n'+(browserRun.stderr??'')+(browserRun.error?'\n'+String(browserRun.error):'');
+  writeFileSync(join(root,'browser.log'),browserLog);process.stdout.write(browserLog);
+  browser={exit:browserRun.status,passed:browserRun.status===0&&browserLog.includes('TASK_MENU_PASS '),scope:'composed menu, file picker and download, clock display; not full frozen browser rubric'};
+ }
  const ir=join(app,'protocolia-contract-ir.json');
- const result={engine,target,candidate,inputs:Object.fromEntries([sourcePath,rubricPath,candidate+'/contracts/main.tsp',candidate+'/tspconfig.yaml'].map(p=>[p,sha(p)])),irSha256:existsSync(ir)?sha(ir):null,counts,criteria:rows,build:report?.build??null,composition,runnerExit:run.status,fullSystem:'NOT_APPROVED'};
+ const result={engine,target,candidate,inputs:Object.fromEntries([sourcePath,rubricPath,candidate+'/contracts/main.tsp',candidate+'/tspconfig.yaml'].map(p=>[p,sha(p)])),irSha256:existsSync(ir)?sha(ir):null,counts,criteria:rows,build:report?.build??null,composition,browser,runnerExit:run.status,fullSystem:'NOT_APPROVED'};
  writeFileSync(join(root,'wolf-composed.json'),JSON.stringify(result,null,2)+'\n');
  console.log('WOLF_COMPOSED '+JSON.stringify({engine,target,counts,composition,runnerExit:run.status,failures:rows.filter(c=>c.status==='FAIL').map(c=>({id:c.id,reason:c.reason}))}));
  assert.equal(run.status,0,'Harness did not complete');
  assert.deepEqual(counts,{PASS:18,FAIL:0,NOT_RUN:10,BLOCKED_BUILD:0},'Original API criteria must pass; browser criteria remain ungraded');
  assert.ok(composition,'Composition witness did not complete');
+ assert.ok(browser?.passed,'Composed browser witness did not complete');
 }finally{rmSync(scratch,{recursive:true,force:true});}
