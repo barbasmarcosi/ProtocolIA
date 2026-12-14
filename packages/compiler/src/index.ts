@@ -16,6 +16,7 @@ import { bindProtectedCollections } from "../../adapters/protected-collection.mj
 import { selectedReadPlans } from "../../adapters/selected-read.mjs";
 import { windowedDistinctAggregatePlans } from "../../adapters/windowed-distinct-aggregate.mjs";
 import { rankedWirePlan,assertRankedWireSchemas } from "../../adapters/ranked-command-wire.mjs";
+import { bindRankedCollectionCommand,assertRankedCollectionSchemas } from "../../adapters/ranked-collection-command.mjs";
 import { deferredPlans } from "../../adapters/deferred-jobs.mjs";
 import { versionedDocuments } from "../../adapters/versioning.mjs";
 import { resetPlans } from "../../adapters/document-reset.mjs";
@@ -32,7 +33,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -537,7 +538,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
   }
   const operations: IrOperation[] = [];
-  const rankedModels=new Map<string,{input:Model;output:Model;source:Operation}>();
+  const rankedModels=new Map<string,{input:Model;output:Model;source:Operation;kind:"rankedTransaction"|"rankedCollectionTransaction"}>();
   const relevant = ops.filter((x)=> namespaces.has(x.namespace));
   const declared = new Map(entities.map((x)=>[x.name,x]));
   const sourceOperations=new Map<string,Operation>();
@@ -944,19 +945,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind:"view"},capability:cap.name,responseMapping,statuses});continue;
     }
     const rankedMeta=metadata(p,"rankedTransaction",op) as unknown as string[]|undefined;
-    if(rankedMeta!==undefined&&kind!=="rankedTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
-    if(kind==="rankedTransaction"){
+    const collectionMeta=metadata(p,"rankedCollectionTransaction",op) as unknown as string[]|undefined;
+    if(rankedMeta!==undefined&&kind!=="rankedTransaction"||collectionMeta!==undefined&&kind!=="rankedCollectionTransaction"){reject("invalid-ranked-transaction",op.name+" requires matching behavior",op);continue;}
+    if(kind==="rankedTransaction"||kind==="rankedCollectionTransaction"){
+      const meta=kind==="rankedTransaction"?rankedMeta:collectionMeta;
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       const input=http.parameters.body?.bodyKind==="single"&&http.parameters.body.type.kind==="Model"?http.parameters.body.type:undefined;
       const output=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
       try{
-        if(!rankedMeta||rankedMeta.length!==1||diagnostics.length||http.verb!=="post"||!input?.name||output?.kind!=="Model"||
+        if(!meta||meta.length!==1||diagnostics.length||http.verb!=="post"||!input?.name||output?.kind!=="Model"||
            http.parameters.parameters.length||op.parameters.properties.size!==1||responseMapping||cap.name==="public"||
-           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!=="200,400,401,403,404,409")throw Error("protected POST and exact declared status set");
-        const spec:unknown=JSON.parse(rankedMeta[0]);
-        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"rankedTransaction",spec},capability:cap.name,statuses,request:input.name});
-        rankedModels.set(op.name,{input,output,source:op});
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||statuses.join(",")!==(kind==="rankedTransaction"?"200,400,401,403,404,409":"200,400,401,403,409"))throw Error("protected POST and exact declared status set");
+        const spec:unknown=JSON.parse(meta[0]);
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind,spec},capability:cap.name,statuses,request:input.name});
+        rankedModels.set(op.name,{input,output,source:op,kind});
       }catch(e){reject("invalid-ranked-transaction",op.name+" "+String(e),op);}
       continue;
     }
@@ -3502,11 +3505,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-deferred",String(e),models[0]);}
   // Validate the same closed schema shape against TypeSpec before the OpenAPI
   // emitter, and again against the emitted OpenAPI at generation.
-  const rankedShape=(m:Model,depth=0):unknown=>{
+  const rankedShape=(m:Model,depth=0,collections=false):unknown=>{
     if(depth>2||m.indexer||m.baseModel)throw Error("plain bounded model");
     const properties:Record<string,unknown>=Object.create(null);
     for(const prop of m.properties.values()){
-      if(prop.type.kind==="Model"){properties[prop.name]=rankedShape(prop.type,depth+1);continue;}
+      if(prop.type.kind==="Model"){
+        if(collections&&prop.type.name==="Array"&&prop.type.indexer?.value?.kind==="Model"){
+          const min=getMinItems(p,prop),max=getMaxItems(p,prop);
+          properties[prop.name]={type:"array",items:rankedShape(prop.type.indexer.value,depth+1,collections),...(min===undefined?{}:{minItems:min}),...(max===undefined?{}:{maxItems:max})};
+        }else properties[prop.name]=rankedShape(prop.type,depth+1,collections);
+        continue;
+      }
       const f=typeOfField(prop);
       if(!f||f.nullable||f.choices||getPattern(p,prop)!==undefined)throw Error("plain scalar "+prop.name);
       const enc=getEncode(p,prop);
@@ -3522,7 +3531,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     return {type:"object",properties:{...properties},required:[...m.properties.values()].filter(p=>!p.optional).map(p=>p.name)};
   };
   for(const [name,model] of rankedModels)try{
-    assertRankedWireSchemas(rankedWirePlan({entities,operations},name),rankedShape(model.input),rankedShape(model.output));
+    if(model.kind==="rankedTransaction")assertRankedWireSchemas(rankedWirePlan({entities,operations},name),rankedShape(model.input),rankedShape(model.output));
+    else assertRankedCollectionSchemas(bindRankedCollectionCommand({entities,operations},name),rankedShape(model.input,0,true),rankedShape(model.output,0,true));
   }catch(e){reject("invalid-ranked-transaction",name+" "+String(e),model.source);}
   try{windowedDistinctAggregatePlans({entities,operations});}
   catch(e){reject("invalid-windowed-aggregate",String(e),models[0]);}

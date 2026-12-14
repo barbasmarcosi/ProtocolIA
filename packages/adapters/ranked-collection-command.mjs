@@ -43,7 +43,7 @@ function responseSchema(plan,raw,resolve){
   }else scalar(props[key],v);
  }
 }
-export function rankedAuthoredCollectionSql(ir,name,api){
+export function bindRankedCollectionCommand(ir,name){
  const ops=ir.operations.filter(o=>o.name===name),op=ops[0];
  if(ops.length!==1||!id(name)||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia")||op.path.startsWith("/api/auth")||
     typeof op.request!=="string"||!grant(op.capability)||!exact(op.behavior,["kind","spec"])||op.behavior.kind!=="rankedCollectionTransaction"||
@@ -53,6 +53,15 @@ export function rankedAuthoredCollectionSql(ir,name,api){
  const plan=rankedAuthoredCollectionPlan({...ir,operations:ir.operations.filter(o=>o!==op)},op.behavior.spec);
  if(!plan.result||plan.created.find(x=>x.alias===op.behavior.spec.result.header.alias)?.entity!==op.entity||
     [...plan.requiredReads,...plan.requiredWrites].includes(op.capability))fail("command authority or response anchor");
+ return plan;
+}
+export function assertRankedCollectionSchemas(plan,request,response,resolve=x=>x){
+ assertRankedSequenceCollectionRequest(plan.transaction,request,resolve);
+ responseSchema(plan,response,resolve);
+ return plan;
+}
+export function rankedAuthoredCollectionSql(ir,name,api){
+ const plan=bindRankedCollectionCommand(ir,name),op=ir.operations.find(o=>o.name===name);
  const ep=api.paths?.[op.path]?.post;
  const resolve=v=>{
   if(!v?.$ref)return v;
@@ -60,8 +69,7 @@ export function rankedAuthoredCollectionSql(ir,name,api){
   if(!s||s.$ref||!exact(v,["$ref"]))fail("schema reference");return s;
  };
  if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||!exact(ep.responses,op.statuses.map(String)))fail("HTTP schema");
- assertRankedSequenceCollectionRequest(plan.transaction,ep.requestBody.content?.["application/json"]?.schema,resolve);
- responseSchema(plan,ep.responses["200"]?.content?.["application/json"]?.schema,resolve);
+ assertRankedCollectionSchemas(plan,ep.requestBody.content?.["application/json"]?.schema,ep.responses["200"]?.content?.["application/json"]?.schema,resolve);
  const fn="pia_ranked_collection_"+name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
  if(fn.length>63||!/^pia_ranked_collection_[a-z0-9_]+$/.test(fn))fail("function name");
  const q='public."'+fn+'"';
