@@ -110,8 +110,8 @@ function referenceTogether(context: DecoratorContext, target: Model,
   context.program.stateMap($lib.stateKeys.referenceTogether).set(target,{local,entity,remote,...(mode===undefined?{}:{mode})});
 }
 
-function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number): void {
-  context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order})});
+function uiTask(context: DecoratorContext, target: Operation, label: string, order?: number, mode?: string): void {
+  context.program.stateMap($lib.stateKeys.uiTask).set(target,{label,...(order===undefined?{}:{order}),...(mode===undefined?{}:{mode})});
 }
 
 function resetScope(context: DecoratorContext, target: Operation, child: string, reference: string): void {
@@ -137,8 +137,8 @@ function maxCardinality(context: DecoratorContext, target: Model, maximum: numbe
 }
 
 function nonOverlapping(context: DecoratorContext, target: Model,
-  partition: string, start: string, endExclusive: string, group?: string, members?: string): void {
-  context.program.stateMap($lib.stateKeys.nonOverlapping).set(target,{partition,start,endExclusive,...(group===undefined?{}:{group}),...(members===undefined?{}:{members})});
+  partition: string, start: string, endExclusive: string, group?: string, members?: string, absentMember?: string): void {
+  context.program.stateMap($lib.stateKeys.nonOverlapping).set(target,{partition,start,endExclusive,...(group===undefined?{}:{group}),...(members===undefined?{}:{members}),...(absentMember===undefined?{}:{absentMember})});
 }
 
 function uniqueWhen(context: DecoratorContext, target: Model,

@@ -771,11 +771,12 @@ public class DomainRuntime {
       var field=e.fields().stream().filter(f->f.name().equals(spec.name())).findFirst().orElse(null);
       String raw=values[i];
       if(field==null)return null;
-      if("hhmm".equals(spec.codec())){
-        if(!raw.matches("[0-9]{4}"))return null;
-        int h=Integer.parseInt(raw.substring(0,2)),m=Integer.parseInt(raw.substring(2));
+      if("hhmm".equals(spec.codec())||"hhmmInclusiveEnd".equals(spec.codec())){
+        // Numeric HHMM source records may omit leading zeroes; output stays four digits.
+        if(!raw.matches("[0-9]{1,4}"))return null;
+        int digits=Integer.parseInt(raw),h=digits/100,m=digits%100;
         if(h>23||m>59)return null;
-        record.put(spec.name(),h*60+m);
+        record.put(spec.name(),h*60+m+("hhmmInclusiveEnd".equals(spec.codec())?1:0));
       }else if(field.type().equals("int32")){
         if(!raw.matches("-?[0-9]{1,10}"))return null;
         long n=Long.parseLong(raw);
@@ -846,7 +847,7 @@ public class DomainRuntime {
         for(int i=0;i<section.columns().size();i++){
           Object v=row.get("c"+i);
           if(v==null){values.add(null);continue;}
-          if("hhmm".equals(section.columns().get(i).codec())){int n=((Number)v).intValue();values.add(String.format("%02d%02d",n/60,n%60));}
+          if("hhmm".equals(section.columns().get(i).codec())||"hhmmInclusiveEnd".equals(section.columns().get(i).codec())){int n=((Number)v).intValue()-("hhmmInclusiveEnd".equals(section.columns().get(i).codec())?1:0);values.add(String.format(java.util.Locale.ROOT,"%02d%02d",n/60,n%60));}
           else values.add(String.valueOf(v));
         }
         // Absent trailing values are left out; an absent value inside the line stays empty.

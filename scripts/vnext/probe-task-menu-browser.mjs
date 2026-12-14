@@ -21,6 +21,7 @@ const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'
 const declared=ir.operations.filter(o=>o.uiTask).sort((a,b)=>a.uiTask.order-b.uiTask.order||(a.uiTask.label<b.uiTask.label?-1:1));
 const names=new Set(declared.map(o=>o.name));
 const domain=names.has('purchase')?'coffee':names.has('finalSchedule')?'wolf':null;
+const composed=ir.namespace==='WolfComposed';
 assert.ok(domain,'unexpected task contract '+ir.namespace);
 const project='pia_taskmenu_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-taskmenu-'));
@@ -88,7 +89,8 @@ try{
     await page.getByTestId('username').fill(env['PROTOCOLIA_'+user+'_USERNAME']);
     await page.getByTestId('password').fill(env['PROTOCOLIA_'+user+'_PASSWORD']);
     await page.getByRole('button',{name:'Entrar',exact:true}).click();
-    await page.getByRole('navigation',{name:'Secciones de la aplicación'}).waitFor();
+    if(composed&&role!=='READER')await page.getByTestId('nav-home').waitFor();
+    else await page.getByRole('navigation',{name:'Secciones de la aplicación'}).waitFor();
     await page.waitForLoadState('networkidle');
     pages.push(page);
     return page;
@@ -114,6 +116,54 @@ try{
 
   // Generic: per-role menus follow capabilities, and the server stays authoritative.
   const manager=await login('MANAGER');
+  if(composed){
+    let dialog=manager.getByTestId('task-dialog-importCatalog');
+    await dialog.waitFor(); // Declared startup import on an empty catalog, not a menu click.
+    // Inject only the host's missing-file error. A subsequent valid file uses
+    // Chromium's actual FileReader with the existing server importer.
+    async function missingFile(){
+      await manager.evaluate(()=>{
+        const read=FileReader.prototype.readAsText;
+        FileReader.prototype.readAsText=function(){
+          FileReader.prototype.readAsText=read;
+          Object.defineProperty(this,'error',{value:new DOMException('File disappeared','NotFoundError')});
+          queueMicrotask(()=>this.onerror?.(new Event('error')));
+        };
+      });
+      await dialog.getByTestId('task-import-file').setInputFiles({name:'missing.txt',mimeType:'text/plain',buffer:Buffer.from('cannot be read')});
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/No se encuentra el archivo/);
+      assert.equal(await dialog.getByTestId('task-import').inputValue(),'');
+      assert.equal((await api('GET','/api/courses?limit=1&offset=0')).data.total,0);
+    }
+    await missingFile();
+    await dialog.getByRole('button',{name:'Salir',exact:true}).click();
+    await manager.getByTestId('username').waitFor();
+    assert.equal(await dialog.count(),0);
+    await manager.getByTestId('username').fill(env.PROTOCOLIA_MANAGER_USERNAME);
+    await manager.getByTestId('password').fill(env.PROTOCOLIA_MANAGER_PASSWORD);
+    await manager.getByRole('button',{name:'Entrar',exact:true}).click();
+    await dialog.waitFor();
+    await missingFile(); // Retry in the same startup dialog.
+      await dialog.getByTestId('task-import-file').setInputFiles({name:'catalog.txt',mimeType:'text/plain',buffer:Buffer.from([
+        'CSC 216,Software Development Fundamentals,001,3,sesmith5,MW,1000,1114',
+        'CSC 226,Discrete Mathematics,002,4,tmbarnes,TH,1300,1414',
+        'CSC 230,Arranged course,001,3,teacher,A',
+        'CSC 216,Duplicate course section,002,3,teacher,F,1000,1114',
+        'CSC 231,Overlapping course,001,3,teacher,M,1114,1200','invalid'
+      ].join('\n'))});
+      await manager.waitForFunction(()=>document.querySelector('[data-testid="task-import"]')?.value.includes('Arranged course'));
+      await dialog.getByRole('button',{name:'Revisar'}).click();
+      await dialog.getByRole('button',{name:'Confirmar'}).click();
+      await dialog.getByTestId('task-import-summary').waitFor();
+      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Creados: 5/);
+      assert.match(await dialog.getByTestId('task-import-summary').innerText(),/Salteados: 1/);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();
+      await backHome(manager,'Importar catálogo');
+    assert.equal((await api('GET','/api/courses?limit=1&offset=0')).data.total,5);
+    ok('Wolf startup import handles missing file, exit and retry with real valid file');
+    console.log('WOLF_BROWSER_CRITERION UC1.file');
+  }
   const managerCaps=await me('MANAGER'),readerCaps=await me('READER');
   assert.ok(Array.isArray(managerCaps)&&Array.isArray(readerCaps));
   assert.deepEqual(await menuLabels(manager),visibleFor(managerCaps));
@@ -305,32 +355,107 @@ try{
 
   if(domain==='wolf'){
     const page=manager;
-    assert.equal((await api('POST','/api/courses',{code:'C1',courseName:'CSC216',section:'001',title:'Software Development Fundamentals',credits:3,instructor:'sesmith5',meetingDays:'MW',startMinute:600,endExclusive:675})).status,201);
-    assert.equal((await api('POST','/api/courses',{code:'C2',courseName:'CSC226',section:'002',title:'Discrete Mathematics',credits:4,instructor:'tmbarnes',meetingDays:'TH',startMinute:780,endExclusive:855})).status,201);
+    const firstCourse=composed?'CSC 216-001':'C1',secondCourse=composed?'CSC 226-002':'C2';
+    const firstName=composed?'CSC 216':'CSC216',secondName=composed?'CSC 226':'CSC226';
+    let dialog;
+    if(composed){
+      await start(page,'Ver catálogo');
+      await page.getByTestId('open-detail-'+firstCourse).click();
+      const detail=page.getByTestId('detail-dialog');
+      const visible=await detail.innerText();
+      for(const value of [firstName,'001','Software Development Fundamentals','sesmith5','10:00AM','11:14AM'])assert.ok(visible.includes(value),value);
+      await detail.getByRole('button',{name:'Cerrar detalle'}).click();
+      await page.getByTestId('open-detail-CSC 230-001').click();
+      const arrangedDetail=await detail.innerText();assert.match(arrangedDetail,/Arranged course/);assert.match(arrangedDetail,/\bA\b/);
+      assert.ok(await detail.locator('dd').filter({hasText:/^Sin dato$/}).count()>=2);
+      await detail.getByRole('button',{name:'Cerrar detalle'}).click();
+      await page.getByTestId('nav-home').click();
+      await backHome(page);
+      ok('Wolf composed catalog file, validation and clock detail');
+      console.log('WOLF_BROWSER_CRITERION UC3.ui');
+    }else{
+      assert.equal((await api('POST','/api/courses',{code:'C1',courseName:'CSC216',section:'001',title:'Software Development Fundamentals',credits:3,instructor:'sesmith5',meetingDays:'MW',startMinute:600,endExclusive:675})).status,201);
+      assert.equal((await api('POST','/api/courses',{code:'C2',courseName:'CSC226',section:'002',title:'Discrete Mathematics',credits:4,instructor:'tmbarnes',meetingDays:'TH',startMinute:780,endExclusive:855})).status,201);
+    }
     await start(page,'Crear horario');
-    let dialog=page.getByTestId('create-dialog');
+    dialog=page.getByTestId('create-dialog');
     await dialog.getByTestId('create-code').fill('S1');await dialog.getByTestId('create-title').fill('Otoño');
     await dialog.getByRole('button',{name:'Crear',exact:true}).click();
     await backHome(page,'Crear horario');
-    for(const [code,course,name] of [['SC1','C1','CSC216'],['SC2','C2','CSC226']]){
+    for(const [code,course,name] of [['SC1',firstCourse,firstName],['SC2',secondCourse,secondName]]){
       await start(page,'Agregar curso al horario');
       dialog=page.getByTestId('create-dialog');
       await dialog.getByTestId('create-code').fill(code);
       await dialog.getByTestId('create-scheduleCode').click();await page.getByRole('option',{name:/S1/}).click();
       await dialog.getByTestId('create-courseCode').click();await page.getByRole('option',{name:new RegExp(course)}).click();
-      await dialog.getByTestId('create-courseName').fill(name);
+      if(composed)assert.equal(await dialog.getByTestId('create-courseName').count(),0,'canonical name is derived');
+      else await dialog.getByTestId('create-courseName').fill(name);
       await dialog.getByRole('button',{name:'Crear',exact:true}).click();
       await backHome(page,'Agregar curso al horario');
+    }
+    if(composed){
+      // Different section of the same course and overlapping different course:
+      // real backend conflicts must remain visible and leave the form open.
+      await start(page,'Agregar curso al horario');
+      dialog=page.getByTestId('create-dialog');
+      await dialog.getByTestId('create-code').fill('SC3');
+      await dialog.getByTestId('create-scheduleCode').click();await page.getByRole('option',{name:/S1/}).click();
+      for(const code of ['CSC 216-002','CSC 231-001']){
+        await dialog.getByTestId('create-courseCode').click();await page.getByRole('option',{name:code,exact:true}).click();
+        await dialog.getByRole('button',{name:'Crear',exact:true}).click();
+        await dialog.getByRole('alert').first().waitFor();
+        assert.match(await dialog.getByRole('alert').first().innerText(),/Conflicto/i);
+        assert.ok(await dialog.isVisible());
+        assert.equal((await api('GET','/api/scheduled-courses/SC3')).status,404);
+      }
+      await dialog.getByTestId('create-courseCode').click();await page.getByRole('option',{name:'CSC 230-001',exact:true}).click();
+      await dialog.getByRole('button',{name:'Crear',exact:true}).click();
+      await backHome(page,'Agregar curso al horario');
+      assert.equal((await api('GET','/api/scheduled-courses/SC3')).data.courseName,'CSC 230');
+      // Remove arranged course through the menu to restore the final-view scenario.
+      await start(page,'Quitar curso');
+      await page.getByTestId('open-detail-SC3').click();
+      await page.getByTestId('detail-dialog').getByRole('button',{name:'Eliminar',exact:true}).click();
+      await backHome(page,'Quitar curso');
+      console.log('WOLF_BROWSER_CRITERION UC4.ui');
     }
     await start(page,'Agregar evento');
     dialog=page.getByTestId('create-dialog');
     await dialog.getByTestId('create-code').fill('E1');
     await dialog.getByTestId('create-scheduleCode').click();await page.getByRole('option',{name:/S1/}).click();
     await dialog.getByTestId('create-title').fill('Tutoría');await dialog.getByTestId('create-meetingDays').fill('F');
-    await dialog.getByTestId('create-startMinute').fill('900');await dialog.getByTestId('create-endExclusive').fill('960');
+    await dialog.getByTestId('create-startMinute').fill(composed?'15:00':'900');await dialog.getByTestId('create-endExclusive').fill(composed?'15:59':'960');
     await dialog.getByRole('button',{name:'Crear',exact:true}).click();
     await backHome(page,'Agregar evento');
     ok('schedule, two courses and an event created from the menu');
+    if(composed){
+      const e=(await api('GET','/api/events/E1')).data;assert.deepEqual([e.startMinute,e.endExclusive],[900,960]);
+      await start(page,'Agregar evento');
+      dialog=page.getByTestId('create-dialog');
+      await dialog.getByTestId('create-code').fill('E3');
+      await dialog.getByTestId('create-scheduleCode').click();await page.getByRole('option',{name:/S1/}).click();
+      await dialog.getByTestId('create-title').fill('Evento en conflicto');
+      await dialog.getByTestId('create-meetingDays').fill('M');
+      await dialog.getByTestId('create-startMinute').fill('11:14');
+      await dialog.getByTestId('create-endExclusive').fill('11:00');
+      await dialog.getByRole('button',{name:'Crear',exact:true}).click();
+      await dialog.getByRole('alert').first().waitFor();
+      assert.ok(await dialog.isVisible());
+      assert.equal((await api('GET','/api/events/E3')).status,404);
+      await dialog.getByTestId('create-endExclusive').fill('11:30');
+      await dialog.getByRole('button',{name:'Crear',exact:true}).click();
+      await dialog.getByRole('alert').first().waitFor();
+      assert.match(await dialog.getByRole('alert').first().innerText(),/Conflicto/i);
+      assert.equal((await api('GET','/api/events/E3')).status,404);
+      await dialog.getByTestId('create-meetingDays').fill('T');
+      await dialog.getByRole('button',{name:'Crear',exact:true}).click();
+      await backHome(page,'Agregar evento');
+      assert.equal((await api('GET','/api/events/E3')).status,200);
+      await start(page,'Quitar evento');
+      await page.getByTestId('open-detail-E3').click();
+      await page.getByTestId('detail-dialog').getByRole('button',{name:'Eliminar',exact:true}).click();
+      await backHome(page,'Quitar evento');
+    }
     await start(page,'Cambiar título');
     await page.getByTestId('task-banner').waitFor();
     await page.getByTestId('open-detail-S1').click();
@@ -365,13 +490,79 @@ try{
     await dialog.getByRole('button',{name:'Consultar'}).click();
     const result=dialog.getByTestId('task-result');await result.waitFor();
     const text=await result.innerText();
-    assert.match(text,/Otoño 2026/);assert.match(text,/CSC216/);assert.doesNotMatch(text,/CSC226/);
+    assert.match(text,/Otoño 2026/);assert.ok(text.includes(firstName));assert.ok(!text.includes(secondName));
+    if(composed){assert.match(text,/10:00AM/);assert.match(text,/11:14AM/);assert.match(text,/3:00PM/);assert.match(text,/3:59PM/);}
     assert.match(text,/Tutoría/);assert.doesNotMatch(text,/Laboratorio/);assert.match(text,/Total credits\s*3/i);
     assert.equal(await result.getByRole('table').count(),2);
     await axe(page,'task result dialog');
     await dialog.getByRole('button',{name:'Cerrar'}).click();
     await backHome(page);
     ok('final view rendered from the response (missing input, 404 and nested tables)');
+    if(composed)for(const id of ['UC2.ui','UC5.ui','UC6.ui','UC7.ui','UC9.ui'])console.log('WOLF_BROWSER_CRITERION '+id);
+    if(composed){
+      const before=(await api('GET','/api/schedules/S1/final')).data;
+      // Playwright cannot operate native OS file dialogs. Inject their return
+      // values/errors only; successful writes use Chromium's real OPFS handle.
+      await page.evaluate(()=>{
+        window.__wolfSaveAttempts=0;window.__wolfAbortCalls=0;
+        Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:async options=>{
+          if(!options.suggestedName.endsWith('.txt'))throw Error('missing filename');
+          const attempt=++window.__wolfSaveAttempts;
+          if(attempt===1)return {name:'wolf.txt',createWritable:async()=>({
+            write:async()=>{throw new DOMException('Write denied','NotAllowedError');},
+            abort:async()=>{window.__wolfAbortCalls++;}
+          })};
+          if(attempt===2)throw new DOMException('Canceled','AbortError');
+          const dir=await navigator.storage.getDirectory();
+          return await dir.getFileHandle('wolf.txt',{create:true});
+        }});
+      });
+      await start(page,'Exportar horario');
+      dialog=page.getByTestId('task-dialog-exportSchedule');
+      await dialog.getByTestId('task-input-code').fill('NOPE');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/No existe/);
+      assert.equal(await page.evaluate(()=>window.__wolfSaveAttempts),0);
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      const save=dialog.getByTestId('task-save-file');await save.waitFor();
+      await save.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/No se pudo guardar/);
+      assert.equal(await page.evaluate(()=>window.__wolfAbortCalls),1);
+      await save.click();
+      await dialog.getByRole('alert').waitFor();
+      assert.match(await dialog.getByRole('alert').innerText(),/Guardado cancelado/);
+      assert.deepEqual((await api('GET','/api/schedules/S1/final')).data,before);
+      await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();await backHome(page);
+      await start(page,'Exportar horario');
+      dialog=page.getByTestId('task-dialog-exportSchedule');
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      await dialog.getByTestId('task-save-file').click();
+      await dialog.getByTestId('task-download').waitFor();
+      assert.match(await dialog.getByTestId('task-message').innerText(),/Archivo guardado/);
+      const exported=await page.evaluate(async()=>{
+        const dir=await navigator.storage.getDirectory();
+        return await (await (await dir.getFileHandle('wolf.txt')).getFile()).text();
+      });
+      assert.equal(exported,['CSC 216,001,Software Development Fundamentals,3,sesmith5,MW,1000,1114','Tutoría,F,1500,1559'].join('\n')+'\n');
+      assert.deepEqual((await api('GET','/api/schedules/S1/final')).data,before);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();await backHome(page,'Exportar horario');
+      // Unsupported-browser fallback remains a real download, never claims a disk write.
+      await page.evaluate(()=>Object.defineProperty(window,'showSaveFilePicker',{configurable:true,value:undefined}));
+      await start(page,'Exportar horario');dialog=page.getByTestId('task-dialog-exportSchedule');
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Preparar archivo'}).click();
+      const [download]=await Promise.all([page.waitForEvent('download'),dialog.getByTestId('task-save-file').click()]);
+      assert.equal(readFileSync(await download.path(),'utf8'),exported);
+      await dialog.getByTestId('task-download').waitFor();
+      assert.match(await dialog.getByTestId('task-message').innerText(),/Descarga iniciada/);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();await backHome(page,'Exportar horario');
+      ok('Wolf export handles host write failure, abort, retry, real file write and browser download fallback');
+      console.log('WOLF_BROWSER_CRITERION UC10.file');
+    }
     // Runner: a write asks for review before applying, then returns with a notice.
     await start(page,'Reiniciar horario');
     dialog=page.getByTestId('task-dialog-reset');await dialog.waitFor();
@@ -387,6 +578,17 @@ try{
     const final=(await api('GET','/api/schedules/S1/final')).data?.schedule;
     assert.deepEqual([final?.title,final?.courses?.length,final?.events?.length,final?.totalCredits],['My Schedule',0,0,0]);
     ok('reset reviewed, applied once and returned');
+    if(composed){
+      await start(page,'Ver horario final');
+      dialog=page.getByTestId('task-dialog-finalSchedule');
+      await dialog.getByTestId('task-input-code').fill('S1');
+      await dialog.getByRole('button',{name:'Consultar'}).click();
+      const empty=dialog.getByTestId('task-result');await empty.waitFor();
+      assert.match(await empty.innerText(),/My Schedule/);
+      assert.equal(await empty.getByText('Sin elementos.',{exact:true}).count(),2);
+      await dialog.getByRole('button',{name:'Cerrar'}).click();await backHome(page);
+      console.log('WOLF_BROWSER_CRITERION UC8.ui');
+    }
     // The reader can run the read-only view from its own menu.
     await start(reader,'Ver horario final');
     dialog=reader.getByTestId('task-dialog-finalSchedule');

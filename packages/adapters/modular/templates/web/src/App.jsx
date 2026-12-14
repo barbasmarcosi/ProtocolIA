@@ -52,6 +52,28 @@ function cellText(value){
   const states={draft:"Borrador",closed:"Cerrado",active:"Activo",cancelled:"Cancelado"};
   return states[String(value)]??String(value);
 }
+const isClockControl=control=>control==="clockMinute"||control==="clockInclusiveEnd";
+function clockMinute(control,value){
+  if(!isClockControl(control)||value===null||value===undefined||value==="")return null;
+  const n=Number(value)-(control==="clockInclusiveEnd"?1:0);
+  return Number.isInteger(n)&&n>=0&&n<=1439?n:null;
+}
+function clockInput(control,value){
+  const n=clockMinute(control,value);
+  return n===null?"":String(Math.floor(n/60)).padStart(2,"0")+":"+String(n%60).padStart(2,"0");
+}
+function clockWire(control,value){
+  if(!value)return "";
+  const [h,m]=value.split(":").map(Number);
+  if(!Number.isInteger(h)||!Number.isInteger(m)||h<0||h>23||m<0||m>59)return "";
+  return String(h*60+m+(control==="clockInclusiveEnd"?1:0));
+}
+function clockDisplay(control,value){
+  const n=clockMinute(control,value);
+  if(n===null)return null;
+  const h=Math.floor(n/60);
+  return (h%12||12)+":"+String(n%60).padStart(2,"0")+(h<12?"AM":"PM");
+}
 function relationshipName(field,value,referenceOptions){
   const ref=referenceOptions[field.name]?.find(item=>String(item.key)===String(value));
   return ref?.displayName??cellText(value);
@@ -59,7 +81,7 @@ function relationshipName(field,value,referenceOptions){
 function displayCell(field,value,referenceOptions){
   if(!field.reference){
     const choice=field.choices?.find(option=>option.value===value);
-    return choice?choice.label:cellText(value);
+    return choice?choice.label:(clockDisplay(field.uiControl,value)??cellText(value));
   }
   const name=relationshipName(field,value,referenceOptions);
   if(name===cellText(value))return name;
@@ -217,7 +239,7 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
 }
 function createEmpty(fields){
   return Object.fromEntries(fields.filter(f=>!f.ownerManaged&&!f.serverDerived&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(field=>[field.name,
-    field.initial??(field.type==="int32"&&field.required?0:"")]));
+    field.initial??(field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
 }
 function normalizePayload(fields,values){
   const result={};
@@ -1108,13 +1130,15 @@ function FormField({field,value,onChange,choices,referenceState,pickerOpen=false
         placeholder={field.uiPlaceholder??undefined} maxLength={field.maxLength??undefined}
         aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         value={value??""} onChange={event=>onChange(field.name,event.target.value)}/>:
-      <input data-testid={"create-"+field.name} type={field.type==="int32"?"number":isMonthField(field)?"month":"text"}
+      <input data-testid={"create-"+field.name} type={isClockControl(field.uiControl)?"time":field.type==="int32"?"number":isMonthField(field)?"month":"text"}
         inputMode={field.type==="decimal"?"decimal":undefined} autoComplete={field.type==="decimal"?"off":undefined} required={required}
         aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
         placeholder={field.uiPlaceholder??undefined}
-        min={field.min??undefined} max={field.max??undefined}
+        min={isClockControl(field.uiControl)?clockInput(field.uiControl,field.min):field.min??undefined}
+        max={isClockControl(field.uiControl)?clockInput(field.uiControl,field.max):field.max??undefined}
         maxLength={field.maxLength??undefined}
-        value={value??""} readOnly={field.initial!==undefined} onChange={event=>onChange(field.name,event.target.value)}/>}
+        value={isClockControl(field.uiControl)?clockInput(field.uiControl,value):value??""} readOnly={field.initial!==undefined}
+        onChange={event=>onChange(field.name,isClockControl(field.uiControl)?clockWire(field.uiControl,event.target.value):event.target.value)}/>}
     {field.uiHelp&&<span id={fieldId+"-hint"} className="field-hint field-help-copy">{field.uiHelp}</span>}
     {conditionallyRequired&&<span className="field-hint" role="note">Este campo es obligatorio por el estado seleccionado.</span>}
     {validationError&&<span id={fieldId+"-error"} className="field-hint error" role="alert">{validationError}</span>}
@@ -1330,6 +1354,7 @@ export default function App(){
   const [taskIntent,setTaskIntent]=useState(null);
   const [taskRunner,setTaskRunner]=useState(null);
   const [taskNotice,setTaskNotice]=useState("");
+  const [startupChecked,setStartupChecked]=useState(null);
   const homeHeading=useRef(null),returnedHome=useRef(false);
   // Generated session boundary: reject only the credential whose request failed.
   // Expiration decoded from JWT is an early UX hint, never proof of identity.
@@ -1461,6 +1486,30 @@ export default function App(){
     const op=r.operations?.[t.kind];
     return (op?.requiredCapabilities??[]).every(c=>capabilities.includes(c));
   });
+  // A startup import is an explicitly declared presentation task, never
+  // an authorization check. Only users holding both grants see it. Failed
+  // list requests do not get interpreted as an empty catalog.
+  const startupTask=tasks.find(t=>t.mode==="startupWhenEmpty");
+  const startupList=allResources.find(r=>r.entity.name===startupTask?.entity)?.operations?.listPage;
+  const startupEligible=Boolean(startupTask&&startupList&&capabilities.includes(startupList.capability));
+  const startupPending=Boolean(auth&&startupEligible&&startupChecked!==auth);
+  useEffect(()=>{
+    if(!startupPending)return;
+    let active=true;
+    const abort=new AbortController();
+    async function check(){
+      try{
+        const response=await authenticatedFetch(startupList.path+"?limit=1&offset=0",{headers:{Authorization:auth},cache:"no-store",signal:abort.signal});
+        const data=await response.json();
+        if(!response.ok||!Array.isArray(data.items)||!Number.isSafeInteger(data.total))throw Error("No se pudo consultar el catálogo.");
+        if(active&&data.total===0)setTaskRunner({...startupTask,startupRequired:true});
+      }catch(error){
+        if(active)setTaskNotice("No se pudo verificar si hay registros iniciales. Podés abrir la importación manualmente.");
+      }finally{if(active)setStartupChecked(auth);}
+    }
+    check();
+    return ()=>{active=false;abort.abort();};
+  },[startupPending,auth,startupTask?.name,startupList?.path]);
   const showHome=tasks.length>0&&taskHome;
   function startTask(t){
     setNotice("");setError("");setTaskNotice("");
@@ -2089,7 +2138,7 @@ export default function App(){
   function clearSession(){
     setBffCsrf("");
     listRequestEpoch.current++;
-    setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");
+    setTaskHome(true);setTaskIntent(null);setTaskRunner(null);setTaskNotice("");setStartupChecked(null);
     setAuth("");setCapabilities([]);setPassword("");setSelected(null);setDetailOpen(false);setCreating(false);setActivePicker("");setItems([]);setError("");setNotice("");setAuditItems([]);setAuditOffset(0);setLoginError("");
     setAccountMode("login");setAccountValues({});setAccountErrors({});
   }
@@ -2219,25 +2268,26 @@ export default function App(){
         key={auth+":"+r.entity.name} operations={r.operations} auth={auth} capabilities={capabilities}/>)}
       {((config.resources?.length??0)>1||tasks.length>0)&&<nav className="resource-nav" aria-label="Secciones de la aplicación">
         {tasks.length>0&&<button type="button" data-testid="nav-home" className={showHome?"":"ghost"}
-          aria-current={showHome?"page":undefined} onClick={leaveTask}>Inicio</button>}
+          aria-current={showHome?"page":undefined} disabled={startupPending} onClick={leaveTask}>Inicio</button>}
         {(config.resources??[]).map((r,i)=><button key={r.entity.name}
           className={!showHome&&resourceIndex===i?"":"ghost"}
-          aria-current={!showHome&&resourceIndex===i?"page":undefined}
+          aria-current={!showHome&&resourceIndex===i?"page":undefined} disabled={startupPending}
           onClick={()=>{setTaskIntent(null);setTaskHome(false);setTaskNotice("");selectResource(i);}}>{r.view||r.entity.name}</button>)}
       </nav>}
       {showHome?<section className="panel task-home" aria-labelledby="task-home-title" data-testid="task-home">
         <h2 id="task-home-title" ref={homeHeading} tabIndex={-1}>¿Qué querés hacer?</h2>
         {taskNotice&&<p className="message" role="status" data-testid="task-notice">{taskNotice}</p>}
+        {startupPending&&<p role="status">Verificando registros iniciales…</p>}
         <ul className="task-grid">{tasks.map(t=>{
           const r=allResources.find(x=>x.entity.name===t.entity);
-          return <li key={t.name}><button type="button" className="task-card" data-testid={"task-"+t.name} onClick={()=>startTask(t)}>
+          return <li key={t.name}><button type="button" className="task-card" data-testid={"task-"+t.name} disabled={startupPending} onClick={()=>startTask(t)}>
             <span className="task-card-label">{t.label}</span>
             {r&&<span className="task-card-area">{r.view||r.entity.name}</span>}
           </button></li>;
         })}</ul>
         {taskRunner&&<TaskRunner key={taskRunner.name} task={taskRunner} resources={allResources} auth={auth}
-          label={name=>label({name})} format={cellText}
-          onClose={()=>{setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
+          label={name=>label({name})} format={(value,path)=>clockDisplay(taskRunner.resultFormats?.[path],value)??cellText(value)}
+          onClose={()=>{if(taskRunner.startupRequired){logOut();return;}setTaskRunner(null);returnedHome.current=true;requestAnimationFrame(()=>homeHeading.current?.focus());}}
           onDone={message=>{const t=taskRunner;setTaskRunner(null);setTaskNotice(message?t.label+": listo. "+message:"");
             requestAnimationFrame(()=>homeHeading.current?.focus());}}/>}
       </section>:<>

@@ -52,15 +52,47 @@ export function accountUiManifest(ir){
   };
 }
 
+// Format only explicitly declared projection paths. Do not infer formats
+// from response key names: different entities may use the same key differently.
+function taskResultFormats(ir,op){
+  const result={};
+  const isClock=f=>f&&["clockMinute","clockInclusiveEnd"].includes(f.uiControl);
+  const entity=name=>ir.entities.find(e=>e.name===name);
+  function lookup(host,path){
+    let e=entity(host);
+    const pieces=path.split(".");
+    for(let i=0;i<pieces.length;i++){
+      const f=e?.fields.find(x=>x.name===pieces[i]);
+      if(i===pieces.length-1)return f;
+      e=entity(f?.reference?.target);
+    }
+  }
+  function fields(host,paths,prefix){
+    for(const path of paths??[]){
+      const f=lookup(host,path);
+      if(isClock(f))result[[...prefix,path.split(".").at(-1)].join(".")]=f.uiControl;
+    }
+  }
+  const mapping=op.responseMapping;
+  if(mapping&&!mapping.root&&!mapping.nested?.length){
+    const prefix=[mapping.envelope];
+    fields(op.entity,mapping.fields,prefix);
+    for(const col of mapping.collections??[])fields(col.child,col.fields,[...prefix,col.name]);
+  }
+  return result;
+}
+
 // S29b: the manifest entry of a menu task keeps the declarative data the
 // generic runner needs (delimited text import/export, related answer).
 export function uiTaskManifest(ir){
   return ir.operations.filter(op=>op.uiTask).map(op=>({
     name:op.name,label:op.uiTask.label,order:op.uiTask.order,entity:op.entity,
+    ...(op.uiTask.mode?{mode:op.uiTask.mode}:{}),
     kind:op.behavior.kind,capability:op.capability,method:op.method,path:op.path,
     behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
     ...(op.textRecords?{textRecords:op.textRecords}:{}),
     ...(op.textExport?{textExport:{sections:op.textExport.length}}:{}),
-    ...(op.respondWith?{respondWith:op.respondWith}:{})
+    ...(op.respondWith?{respondWith:op.respondWith}:{}),
+    ...(Object.keys(taskResultFormats(ir,op)).length?{resultFormats:taskResultFormats(ir,op)}:{})
   })).sort((a,b)=>a.order-b.order||(a.label<b.label?-1:a.label>b.label?1:0));
 }

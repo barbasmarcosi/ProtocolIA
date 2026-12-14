@@ -177,3 +177,42 @@ test('CoffeeMaker common candidate runs as a single two-target witness with its 
  assert.equal(selectExecution([...paths,'packages/compiler/src/index.ts']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('composed interval changes retain ordinary technical consumers and add their real witness',()=>{
+ const fixture='examples/vnext/wolf-composed/contracts/main.tsp',runner='experiments/five-system-holdout/run-wolf-composed.mjs';
+ const focused=selectExecution([fixture,runner]);
+ assert.equal(focused.focus,'witness');assert.deepEqual(focused.checks,['wolf-composed']);
+ const kernel=[fixture,runner,'packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs','packages/compiler/src/index.ts','tests/vnext/shared-interval.test.mjs'];
+ const p=selectExecution(kernel);assert.equal(p.focus,'default');assert.deepEqual(p.checks,['wolf-composed']);
+ assert.equal(p.result.semantic,'smoke');assert.equal(p.result.atomic,'smoke');assert.equal(p.result.credit,'none');
+ assert.equal(selectExecution([...kernel,'unknown.mjs']).result.credit,'full');
+ assert.deepEqual(selectExecution(kernel,{full:true}).checks,[]);
+ assert.ok(Object.values(selectExecution(kernel,{full:true}).result).every(x=>x==='full'));
+});
+
+test('bounded clock UI stack reuses the two complete candidates but cannot hide kernel changes',()=>{
+ const paths=['tests/vnext/clock-ui.test.mjs','packages/contracts/src/ir.ts','packages/contracts/src/index.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts','packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','examples/vnext/wolf-composed/contracts/main.tsp','experiments/five-system-holdout/run-wolf-composed.mjs','scripts/vnext/probe-task-menu-browser.mjs','.github/workflows/integration.yml','scripts/ci/select-suites.mjs'];
+ const plan=selectExecution(paths);
+ assert.equal(plan.focus,'witness');assert.deepEqual(plan.checks,['coffee-common','wolf-composed']);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'packages/adapters/interval-exclusion.mjs']).focus,'default');
+ assert.equal(selectExecution([...paths,'packages/adapters/nest/templates/main.ts']).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown.mjs']).result.credit,'full');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});
+
+test('reviewed composed persistence selects both complete systems and native atomic proof, never credit',()=>{
+ const paths=['packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs','tests/vnext/shared-interval.test.mjs','tests/vnext/clock-ui.test.mjs','experiments/five-system-holdout/run-wolf-composed.mjs','packages/contracts/src/ir.ts','packages/contracts/src/index.ts','packages/contracts/lib/main.tsp','packages/compiler/src/index.ts','packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/account-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/TaskRunner.jsx','scripts/vnext/probe-task-menu-browser.mjs','examples/vnext/wolf-composed/contracts/main.tsp','examples/vnext/wolf-composed/tspconfig.yaml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml','docs/CI.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'composition');
+ assert.deepEqual(p.checks,['coffee-common','wolf-composed']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke'],['atomic','smoke']]);
+ for(const extra of ['packages/adapters/modular/templates/SecurityConfig.java','packages/adapters/owner-scope.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs']){
+  assert.equal(selectExecution([...paths,extra]).focus,'default');
+ }
+ assert.equal(selectExecution([...paths,'examples/vnext/credit-foundation/contracts/main.tsp']).result.credit,'full');
+ assert.equal(selectExecution([...paths,'packages/adapters/modular/templates/SecurityConfig.java']).result.security,'full');
+ assert.equal(selectExecution([...paths,'unknown.mjs']).result.credit,'full');
+ assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
+ assert.equal(selectExecution(paths.filter(p=>p!=='tests/vnext/shared-interval.test.mjs')).focus,'default');
+});

@@ -43,7 +43,7 @@ export interface IrField {
   /** Display-only hints. Domain semantics and server validations remain authoritative. */
   uiLabel?: string;
   uiHelp?: string;
-  uiControl?: "month" | "textarea";
+  uiControl?: "month" | "textarea" | "clockMinute" | "clockInclusiveEnd";
   /** Presentation-only grouping of editable inputs. */
   uiSection?: string;
   /** Sample text only; never persisted as a default. */
@@ -66,7 +66,7 @@ export interface IrEntity {
   /** Maximum committed rows in the entity or in each referenced scope. */
   maxCardinality?: {maximum:number;scope?:string};
   /** Database-enforced pairwise disjoint half-open integer ranges in one partition. */
-  nonOverlapping?: {partition:string[];start:string;endExclusive:string;group?:string;members?:string};
+  nonOverlapping?: {partition:string[];start:string;endExclusive:string;group?:string;members?:string;absentMember?:string};
   /** Identity-anchored tuple must match one referenced row. */
   referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
   publicIdentity: string;
@@ -89,8 +89,8 @@ export interface IrOperation {
   /** S25: answer with this GET operation of the same key. */
   respondWith?: string;
   /** S27: delimited text import/export. */
-  textRecords?: {fields:{name:string;codec?:"hhmm"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list?:string;skipped?:string;request?:string};
-  textExport?: {child:string;reference:string;fields:{path:string;codec?:"hhmm"}[]}[];
+  textRecords?: {fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list?:string;skipped?:string;request?:string};
+  textExport?: {child:string;reference:string;fields:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[]}[];
   /** Request/response body wrapped in one named property. */
   requestEnvelope?: string;
   responseEnvelope?: string;
@@ -137,7 +137,7 @@ export interface IrOperation {
   };
   capability: string;
   /** Main task menu entry of the generated UI; presentation only. */
-  uiTask?: {label:string;order:number};
+  uiTask?: {label:string;order:number;mode?:"startupWhenEmpty"|"saveFile"};
   /** Strong If-Match revision required (versioned documents only). */
   precondition?: "ifMatch";
   request?: string;
