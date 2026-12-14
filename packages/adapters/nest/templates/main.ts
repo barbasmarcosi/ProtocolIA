@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -1457,6 +1457,12 @@ class RuntimeService{
     if(!slug)throw new Problem(400,"Alias source requires at least one ASCII letter or digit");
     return slug;
   }
+  private resourceAliasValue(value:unknown,id:string,prefixMax?:number):string{
+    const base=this.resourceSlug(value);
+    if(prefixMax===undefined)return base;
+    if(!Number.isInteger(prefixMax)||prefixMax<1||prefixMax>63||! /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(id))throw new Error("Invalid digest alias plan");
+    return base.slice(0,prefixMax).replace(/-+$/g,"")+"-"+createHash("sha256").update(id,"utf8").digest("hex");
+  }
   // Closed local-resource profile. The row lock from the write remains held
   // while the checked GET projection selects its immutable UUID. No response
   // can accidentally refer to a concurrently renamed or reused alias.
@@ -1498,6 +1504,11 @@ class RuntimeService{
         if(projected.rowCount!==1)throw new Error("Missing child projection");
         result=JSON.parse(projected.rows[0].result);
       }else{
+        if(this.entities.get(op.entity)?.resourceAlias?.ownerDenial==="forbidden"){
+          const child=await client.query("SELECT author_id FROM "+table+" WHERE parent_id=$1 AND child_id=$2 FOR UPDATE",[parent,id]);
+          if(child.rowCount!==1)throw new Problem(404,"Not found");
+          if(child.rows[0].author_id!==subject)throw new Problem(403,"Forbidden");
+        }
         const deleted=await client.query("DELETE FROM "+table+" WHERE parent_id=$1 AND child_id=$2 AND author_id=$3",[parent,id,subject]);
         if(deleted.rowCount!==1)throw new Problem(404,"Not found");
       }
@@ -1550,7 +1561,8 @@ class RuntimeService{
       await client.query("BEGIN");
       let id:string;
       if(create){
-        const enriched=validateInput(e,{...input,[e.publicIdentity]:randomUUID(),[a.field]:this.resourceSlug(input[a.source]),[owner.name]:subject},e.fields.map(f=>f.name),true);
+        const generatedId=randomUUID();
+        const enriched=validateInput(e,{...input,[e.publicIdentity]:generatedId,[a.field]:this.resourceAliasValue(input[a.source],generatedId,a.digestPrefixMax),[owner.name]:subject},e.fields.map(f=>f.name),true);
         const persisted=e.fields.filter(f=>!f.serverTimestamp),cols=persisted.map(f=>f.column);
         const inserted=await client.query("INSERT INTO "+e.table+" ("+cols.join(",")+") VALUES ("+cols.map((_,i)=>"$"+(i+1)).join(",")+") RETURNING "+e.identityColumn+" AS resource_id",persisted.map(f=>enriched[f.name]));
         id=inserted.rows[0].resource_id;
@@ -1561,8 +1573,10 @@ class RuntimeService{
         }
       }else{
         if(typeof key!=="string"||!key)throw new Problem(404,"Not found");
-        const locked=await client.query("SELECT "+e.identityColumn+" AS resource_id FROM "+e.table+" WHERE "+a.column+"=$1 AND "+owner.column+"=$2 FOR UPDATE",[key,subject]);
+        const disclose=a.ownerDenial==="forbidden";
+        const locked=await client.query("SELECT "+e.identityColumn+" AS resource_id,"+owner.column+" AS resource_owner FROM "+e.table+" WHERE "+a.column+"=$1"+(disclose?"":" AND "+owner.column+"=$2")+" FOR UPDATE",disclose?[key]:[key,subject]);
         if(locked.rowCount!==1)throw new Problem(404,"Not found");
+        if(locked.rows[0].resource_owner!==subject)throw new Problem(disclose?403:404,disclose?"Forbidden":"Not found");
         id=locked.rows[0].resource_id;
         let tagsChanged=false;
         if(hasTags&&tagPlan){
@@ -1578,7 +1592,7 @@ class RuntimeService{
         const fields=names.filter(n=>Object.hasOwn(input,n));
         const columns=fields.map(n=>e.fields.find(f=>f.name===n)!.column);
         const values=fields.map(n=>input[n]);
-        if(Object.hasOwn(input,a.source)){columns.push(a.column);values.push(this.resourceSlug(input[a.source]));}
+        if(Object.hasOwn(input,a.source)){columns.push(a.column);values.push(this.resourceAliasValue(input[a.source],id,a.digestPrefixMax));}
         const assignments=columns.map((c,i)=>c+"=$"+(i+1));
         if(tagsChanged)assignments.push("pia_tag_revision=pia_tag_revision+1");
         if(assignments.length){
@@ -2517,6 +2531,18 @@ class RuntimeService{
         // An owned row is deleted only by its owner (S26); others see 404.
         const owner=e.fields.find(f=>f.ownerManaged);
         if(owner&&!actor)throw new Problem(403,"Owner identity is required");
+        if(owner&&e.resourceAlias?.ownerDenial==="forbidden"){
+          const client=await this.sqlPool().connect();
+          try{
+            await client.query("BEGIN");
+            const row=await client.query("SELECT "+e.identityColumn+" AS resource_id,"+owner.column+" AS resource_owner FROM "+e.table+" WHERE "+e.resourceAlias.column+"=$1 FOR UPDATE",[key]);
+            if(row.rowCount!==1)throw new Problem(404,"Not found");
+            if(row.rows[0].resource_owner!==actor)throw new Problem(403,"Forbidden");
+            const deleted=await client.query("DELETE FROM "+e.table+" WHERE "+e.identityColumn+"=$1 AND "+owner.column+"=$2",[row.rows[0].resource_id,actor]);
+            if(deleted.rowCount!==1)throw new Problem(404,"Not found");
+            await client.query("COMMIT");return;
+          }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+        }
         const deleted=await this.sqlPool().query("DELETE FROM "+e.table+
           " WHERE "+(e.resourceAlias?.column??e.identityColumn)+"=$1"+(owner?" AND "+owner.column+"=$2":"")+" RETURNING "+e.identityColumn,owner?[key,actor]:[key]);
         if(!deleted.rowCount)throw new Problem(404,"Not found");

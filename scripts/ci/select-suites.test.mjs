@@ -252,6 +252,13 @@ test('original RealWorld acceptance runner selects only its generated candidate 
  assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
  assert.ok(Object.values(selectExecution(paths,{full:true}).result).every(v=>v==='full'));
 });
+test('public alias and owner policy runs previous-profile HTTP and original RealWorld only',()=>{
+ const paths=['packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/templates/main.ts','tests/vnext/resource-alias.test.mjs','examples/vnext/realworld-composed/contracts/main.tsp','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs'];
+ const plan=selectExecution(paths);
+ assert.deepEqual(plan.checks,['account','local-account-related','realworld-composed','realworld-original-http']);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'package-lock.json']).focus,'default');
+});
 test('active tag catalog and composed source exercise only relevant dual-target jobs',()=>{
  const paths=['packages/compiler/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','packages/adapters/public-read.mjs','packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/SecurityConfig.java','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/jhipster/src/index.ts','scripts/research/project-passport.mjs','tests/vnext/semantic-surface.test.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp','examples/vnext/realworld-composed/contracts/main.tsp','examples/vnext/realworld-composed/tspconfig.yaml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml'];
  const plan=selectExecution(paths);

@@ -4,7 +4,7 @@ namespace ProtocolIA.Domain {
   extern dec recipientIdentity(target: Model);
   extern dec entity(target: Model);
   extern dec publicIdentity(target: ModelProperty);
-  extern dec resourceAlias(target: Model, field: valueof string, source: valueof string);
+  extern dec resourceAlias(target: Model, field: valueof string, source: valueof string, mode?: valueof string, ownerDenial?: valueof string);
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);

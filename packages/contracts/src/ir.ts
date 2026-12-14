@@ -70,7 +70,7 @@ export interface IrEntity {
   /** Identity-anchored tuple must match one referenced row. */
   referenceTogether?: {local:string[];target:string;remote:string[];mode?:"derive"};
   /** S26c: server-generated stable UUID and a mutable, source-derived route alias. */
-  resourceAlias?: {field:string;source:string};
+  resourceAlias?: {field:string;source:string;mode?:"digestSuffix";ownerDenial?:"forbidden"};
   /** Optional ordered set of text labels accepted at resource creation. */
   resourceTags?: {name:string;maximum:number;maxLength:number};
   /** Directional local-account membership on a stable resource. */

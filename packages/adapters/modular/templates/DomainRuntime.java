@@ -1632,6 +1632,15 @@ public class DomainRuntime {
     if(slug.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Alias source requires at least one ASCII letter or digit");
     return slug;
   }
+  private static String resourceAliasValue(Object value,String id,int prefixMax){
+    String base=resourceSlug(value);
+    if(prefixMax==0)return base;
+    if(prefixMax<1||prefixMax>63||!id.matches("[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}"))throw new IllegalStateException("Invalid digest alias plan");
+    try{
+      byte[] digest=java.security.MessageDigest.getInstance("SHA-256").digest(id.getBytes(StandardCharsets.UTF_8));
+      return base.substring(0,Math.min(base.length(),prefixMax)).replaceAll("-+$","")+"-"+java.util.HexFormat.of().formatHex(digest);
+    }catch(java.security.NoSuchAlgorithmException ex){throw new IllegalStateException(ex);}
+  }
   // dispatch() owns the transaction. Write and projection use the same
   // connection and the immutable UUID returned by the guarded write.
   private ResponseEntity<Object> resourceChildrenOperation(Manifest.Op op,String key,String childKey,Map<String,Object> body,Map<String,String> query,Authentication user,HttpServletRequest request){
@@ -1664,6 +1673,12 @@ public class DomainRuntime {
     if(ids.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
     String parent=ids.get(0);
     if(!create){
+      var aliasPlan=Manifest.RESOURCE_ALIASES.get(op.entity());
+      if(aliasPlan!=null&&aliasPlan.forbiddenOwner()){
+        var child=jdbc.queryForList("SELECT author_id FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child FOR UPDATE",Map.of("parent",parent,"child",childId),String.class);
+        if(child.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(!subject.equals(child.get(0)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      }
       if(jdbc.update("DELETE FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child AND author_id=:subject",Map.of("parent",parent,"child",childId,"subject",subject))!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       return ResponseEntity.noContent().header("Cache-Control","no-store").header("Vary","Authorization").build();
     }
@@ -1715,8 +1730,9 @@ public class DomainRuntime {
     try{
       if(create){
         var enriched=new LinkedHashMap<String,Object>(body);
-        enriched.put(e.identity(),java.util.UUID.randomUUID().toString());
-        enriched.put(a.field(),resourceSlug(body.get(a.source())));
+        String generatedId=java.util.UUID.randomUUID().toString();
+        enriched.put(e.identity(),generatedId);
+        enriched.put(a.field(),resourceAliasValue(body.get(a.source()),generatedId,a.digestPrefixMax()));
         enriched.put(e.ownerField(),subject);
         validate(e,enriched,true,e.fields().stream().map(Manifest.Field::name).collect(java.util.stream.Collectors.toSet()));
         var params=new MapSqlParameterSource();
@@ -1730,9 +1746,10 @@ public class DomainRuntime {
       }else{
         if(key==null||key.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         var params=new MapSqlParameterSource().addValue("key",key).addValue("owner",subject);
-        var locked=jdbc.queryForList("SELECT "+e.identityColumn()+" FROM "+e.table()+" WHERE "+a.column()+"=:key AND "+e.ownerColumn()+"=:owner FOR UPDATE",params,String.class);
+        var locked=jdbc.queryForList("SELECT "+e.identityColumn()+" AS resource_id,"+e.ownerColumn()+" AS resource_owner FROM "+e.table()+" WHERE "+a.column()+"=:key"+(a.forbiddenOwner()?"":" AND "+e.ownerColumn()+"=:owner")+" FOR UPDATE",params);
         if(locked.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        id=locked.get(0);params.addValue("id",id);
+        if(!subject.equals(locked.get(0).get("resource_owner")))throw new ResponseStatusException(a.forbiddenOwner()?HttpStatus.FORBIDDEN:HttpStatus.NOT_FOUND);
+        id=(String)locked.get(0).get("resource_id");params.addValue("id",id);
         boolean tagsChanged=false;
         if(hasTags){
           var before=jdbc.queryForList("SELECT tag FROM "+tagPlan.link()+" WHERE resource_id=:id ORDER BY position",Map.of("id",id),String.class);
@@ -1748,7 +1765,7 @@ public class DomainRuntime {
           var f=e.fields().stream().filter(x->x.name().equals(n)).findFirst().orElseThrow();
           String p="v"+assignments.size();assignments.add(f.column()+"=:"+p);params.addValue(p,body.get(n));
         }
-        if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceSlug(body.get(a.source())));}
+        if(body.containsKey(a.source())){assignments.add(a.column()+"=:slug");params.addValue("slug",resourceAliasValue(body.get(a.source()),id,a.digestPrefixMax()));}
         if(tagsChanged)assignments.add("pia_tag_revision=pia_tag_revision+1");
         if(!assignments.isEmpty()&&jdbc.update("UPDATE "+e.table()+" SET "+String.join(",",assignments)+" WHERE "+e.identityColumn()+"=:id AND "+e.ownerColumn()+"=:owner",params)!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       }
@@ -2478,7 +2495,13 @@ public class DomainRuntime {
       try{
         // An owned row is deleted only by its owner (S26); others see 404.
         if(e.ownerField()!=null&&actor==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id)):
+        var aliasPlan=Manifest.RESOURCE_ALIASES.get(e.name());
+        if(e.ownerField()!=null&&aliasPlan!=null&&aliasPlan.forbiddenOwner()){
+          var row=jdbc.queryForList("SELECT "+e.identityColumn()+" AS resource_id,"+e.ownerColumn()+" AS resource_owner FROM "+e.table()+" WHERE "+aliasPlan.column()+"=:key FOR UPDATE",Map.of("key",id));
+          if(row.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+          if(!actor.getName().equals(row.get(0).get("resource_owner")))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+          affected=jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",row.get(0).get("resource_id"),"owner",actor.getName()));
+        }else affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id)):
           jdbc.update("DELETE FROM "+e.table()+" WHERE "+(Manifest.RESOURCE_ALIASES.containsKey(e.name())?Manifest.RESOURCE_ALIASES.get(e.name()).column():e.identityColumn())+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));
       }catch(DataIntegrityViolationException ex){
         if(constraintSqlState(ex,"23503"))

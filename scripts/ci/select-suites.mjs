@@ -242,6 +242,12 @@ export function selectExecution(paths,{full=false}={}){
     executable.every(p=>resourceAliasPaths.has(p)||composedPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related','realworld-composed']};
  }
+ // Explicit public-resource alias/owner policy; keep previous-profile HTTP
+ // regression and replay the original candidate without unrelated families.
+ const aliasPolicyAnchors=['packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/templates/main.ts','tests/vnext/resource-alias.test.mjs','examples/vnext/realworld-composed/contracts/main.tsp'];
+ if(!full&&aliasPolicyAnchors.every(p=>executable.includes(p))&&executable.every(p=>aliasPolicyAnchors.includes(p)||routing.has(p)||p===originalHttp)){
+  return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related','realworld-composed','realworld-original-http']};
+ }
  const resourceFilterAnchors=['packages/compiler/src/index.ts','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs','tests/vnext/resource-alias.test.mjs','scripts/vnext/probe-realworld-account-http.mjs','examples/vnext/local-account-related-read/contracts/main.tsp'];
  if(!full&&resourceFilterAnchors.every(p=>executable.includes(p))&&executable.every(p=>resourceFilterAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','local-account-related']};

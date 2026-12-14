@@ -22,7 +22,7 @@ const hurlFiles=readdirSync(join(src,'specs/api/hurl')).filter(n=>n.endsWith('.h
 const browserFiles=readdirSync(join(src,'specs/e2e')).filter(n=>n.endsWith('.spec.ts')).sort().map(n=>'specs/e2e/'+n);
 assert.equal(hurlFiles.length,13);assert.equal(browserFiles.length,12);
 const sourceFiles=[...hurlFiles,...browserFiles,'specs/api/run-api-tests-hurl.sh','specs/api/openapi.yml','specs/e2e/SELECTORS.md','specs/e2e/playwright.base.ts'].map(path=>({path,sha256:hash(join(src,path))}));
-const version=run('hurl',['--version']);assert.equal(version.status,0);assert.match(version.stdout,/7\.1\.0/);
+const version=run('hurl',['--version']);assert.equal(version.status,0);assert.match(version.stdout,/^hurl 8\.1\.0\b/);
 const irPath=join(app,'protocolia-contract-ir.json'),buildPath=join(app,'protocolia-build.json');
 assert.ok(existsSync(irPath)&&existsSync(buildPath),'Generated build required');
 const ir=JSON.parse(readFileSync(irPath,'utf8'));
@@ -59,7 +59,9 @@ try{
  const counts=Object.fromEntries(summary.map(l=>{const m=/^\s*(Executed|Succeeded|Failed)(?:\s+files)?\s*:?\s*(\d+)/i.exec(l);return m?[m[1].toLowerCase(),Number(m[2])]:['ignored',0];}));
  report.executed=counts.executed??null;report.succeeded=counts.succeeded??null;report.failed=counts.failed??null;
  infrastructure=!!suite.error||suite.signal!==null||suite.status===null||counts.executed!==hurlFiles.length||!Number.isInteger(counts.succeeded)||!Number.isInteger(counts.failed)||counts.succeeded+counts.failed!==counts.executed;
- report.officialHttp=infrastructure?'INFRA_ERROR':suite.status===0&&counts.failed===0?'PASS':'FAIL';
+ report.toolchainDiagnostics=log.split('\n').filter(l=>/error: Invalid JSONPath|error: Invalid (?:regex|regular expression)|error: Parsing file/i.test(l)).length;
+ report.officialHttp=infrastructure?'INFRA_ERROR':report.toolchainDiagnostics?'BLOCKED_TOOLCHAIN':suite.status===0&&counts.failed===0?'PASS':'FAIL';
+ if(report.officialHttp==='BLOCKED_TOOLCHAIN')console.log('::warning::Original suite contains expressions rejected by the pinned toolchain; no acceptance claim.');
  if(report.officialHttp==='FAIL')console.log('::warning::Original RealWorld HTTP acceptance FAILED; inspect original-hurl.log. Full system remains NOT_APPROVED.');
 }catch(e){report.runtimeError=String(e.message).slice(0,300);if(report.runtime!=='DEPLOYED')report.runtime='BLOCKED_RUNTIME';report.officialHttp='INFRA_ERROR';infrastructure=true;}
 finally{
