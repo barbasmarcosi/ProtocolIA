@@ -77,6 +77,8 @@ export function rankedAuthoredCollectionSql(ir,name,api){
   plan.structureSql,plan.rootSql,plan.headerSql,plan.loopStart,plan.perRowSql,plan.loopEnd,plan.resultSql,"RETURN v_result;"].join("\n");
  const ddl="CREATE FUNCTION "+q+"(p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia_collection$\nDECLARE\n"+plan.declarations.join(";\n")+";\nBEGIN\n"+body+"\nEND;\n$pia_collection$;\nREVOKE ALL ON FUNCTION "+q+"(jsonb) FROM PUBLIC;";
  return {functionName:fn,ddl,commandCapability:op.capability,requiredCapabilities:[...new Set([op.capability,...plan.requiredReads,...plan.requiredWrites])].sort(),
-  serverOwnedEntities:plan.serverOwnedEntities,isolation:"serializable",retry:{sqlstates:["40001","40P01"],maxAttempts:3,unknownCommit:"do-not-retry"},
+  serverOwnedEntities:plan.serverOwnedEntities,
+  coveredEntities:[...new Set([plan.transaction.sequence.entity,...plan.transaction.rootRoles.map(r=>r.entity),...plan.transaction.collection.roles.map(r=>r.entity),...plan.serverOwnedEntities])].sort(),
+  isolation:"serializable",retry:{sqlstates:["40001","40P01"],maxAttempts:3,unknownCommit:"do-not-retry"},
   errors:{P0400:400,P0409:409},nest:"SELECT "+q+"($1::jsonb) AS result",spring:"SELECT "+q+"(CAST(:input AS jsonb)) AS result"};
 }

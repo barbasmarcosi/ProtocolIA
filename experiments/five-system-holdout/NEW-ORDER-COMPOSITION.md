@@ -86,3 +86,5 @@ The new oracle and its unit test are now separate extension files; both original
 ## First native CI feedback
 
 PR #361 at 782edee5cdc7d46038b39204e0026921c838a977 failed before runtime in all three workflows. Quality job 151980730362 and Integration job 151980838273 report TS2451 (duplicate collectionMeta) and TS7053 (wrong inferred metadata union). Renamed only the new decorator metadata binding to rankedCollectionMeta; existing collection handling unchanged. Native validation still required. Credit jobs were skipped.
+
+Second native Quality run 49381851587 (job 151982339279) compiled successfully and reported 622/623 passing tests. Its sole failure was the legacy nine-resource generator gate in the new composed contract. Both generators now admit exactly nine resources only when a checked authored collection graph and checked companion command-owned rows cover them all. The existing >9 guard and unrelated hierarchical composition cases are unchanged. The TypeSpec/IR/Passport and SQL binding assertions preceding generation passed on the previous SHA. Full generated HTTP acceptance remains pending.

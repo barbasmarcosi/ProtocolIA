@@ -19,6 +19,7 @@ test("New-Order composes with Payment and both reads through TypeSpec and both g
  const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
  const api=JSON.parse(JSON.stringify(out.document)),p=rankedAuthoredCollectionSql(ir,"newOrder",api);
  assert.deepEqual(p.serverOwnedEntities,["OrderRecord","NewOrder","OrderLine"]);
+ assert.deepEqual(p.coveredEntities,["Customer","District","Item","NewOrder","OrderLine","OrderRecord","Stock","Warehouse"]);
  for(const route of ["/api/orders","/api/new-orders","/api/order-lines","/api/history"])assert.ok(!api.paths[route].post);
  const root=mkdtempSync(join(tmpdir(),"pia-ranked-collection-"));
  try{
