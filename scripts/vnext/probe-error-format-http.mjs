@@ -66,13 +66,20 @@ try{
   assert.deepEqual(created.json(),{article:{slug:'hello',title:'Hola',body:'primer texto'}});
   assert.deepEqual((await call('GET','/api/articles/hello',200)).json(),
     {slug:'hello',title:'Hola',body:'primer texto'});
-  // An operation without a declared body keeps the engine's own refusal shape.
-  const engine=await call('GET','/api/articles?limit=999',400).then(r=>r.json());
-  assert.equal(engine.statusCode,400);
-  assert.equal(engine.errors,undefined);
+  // These non-validation failures use the pre-S27c native exception path.
+  // Nest publishes statusCode; Spring's ResponseStatusException goes through
+  // Boot's default error response (status). InvalidInputField's separate
+  // statusCode handler is not involved in pagination, missing rows or grants.
+  // Keep the legacy target-specific body rather than changing the runtime to
+  // satisfy an assertion that originally assumed Nest's format.
+  const assertNativeError=(body,status)=>{
+    assert.equal(body[target==='nestjs'?'statusCode':'status'],status);
+    assert.equal(body.errors,undefined);
+  };
+  assertNativeError(await call('GET','/api/articles?limit=999',400).then(r=>r.json()),400);
   // Missing rows and authority refusals are unchanged (documented limit).
-  assert.equal((await call('GET','/api/articles/nope',404).then(r=>r.json())).statusCode,404);
-  assert.equal((await call('DELETE','/api/articles/hello',403,undefined,'READER').then(r=>r.json())).statusCode,403);
+  assertNativeError(await call('GET','/api/articles/nope',404).then(r=>r.json()),404);
+  assertNativeError(await call('DELETE','/api/articles/hello',403,undefined,'READER').then(r=>r.json()),403);
   await call('DELETE','/api/articles/hello',401,undefined,null);
   await call('DELETE','/api/articles/hello',204);
   console.log('ERROR_FORMAT_PASS '+target);
