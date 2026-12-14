@@ -89,7 +89,7 @@ export function partitionedPendingJobPlan(ir,spec,index=0){
   "END; RETURN 1;"
  ].join("\n");
  const workerSql="CREATE FUNCTION "+worker+"() RETURNS integer LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia_worker$\nDECLARE\n"+declarations.join(";\n")+";\nBEGIN\n"+work+"\nEND;\n$pia_worker$;\nREVOKE ALL ON FUNCTION "+worker+"() FROM PUBLIC;";
- return {profile:"partitioned-pending-job-candidate/v1",entity:e.name,functionName:fn,enqueueFunctionName:enqueue,requiredReads:reads,requiredWrites:plan.requiredWrites,
+ return {profile:"partitioned-pending-job-candidate/v1",entity:e.name,stateField:state.name,functionName:fn,enqueueFunctionName:enqueue,requiredReads:reads,requiredWrites:plan.requiredWrites,
   clientDenied:[pk.name,state.name,attempts.name,outcome.name],serverOwnedEntities:[e.name,...plan.serverOwnedEntities],
   request:{[j.scope]:{type:"string",minLength:b.minLength,maxLength:b.maxLength},[j.assignment]:{type:"integer",format:"int32",minimum:assignment.min,maximum:assignment.max}},
   response:{job:{type:"string",minLength:36,maxLength:36}},successStatus:202,

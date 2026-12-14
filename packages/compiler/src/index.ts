@@ -3305,6 +3305,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("audit-query-capability",page.name+" needs audited operations and a separate non-public audit capability",models.find(m=>m.name===entity.name)!);
     }
   }
+  // Only a successfully bound worker may own a lifecycle without HTTP transitions.
+  const pendingWorkerStates=new Map<string,string>();
+  for(const op of operations.filter(o=>o.behavior.kind==="partitionedPendingJob")){
+    try{
+      const plan=bindPartitionedPendingJob({entities,operations},op.name);
+      pendingWorkerStates.set(plan.entity,plan.stateField);
+    }catch(e){reject("invalid-ranked-transaction",op.name+" "+String(e),rankedModels.get(op.name)!.source);}
+  }
   for (const entity of entities) {
     for (const state of entity.fields.filter((x)=>x.initial !== undefined)) {
       const transitions=operations.filter((o)=>o.entity===entity.name &&
@@ -3328,7 +3336,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
       // S28: a job's state is moved by the job processor, not by transitions.
-      if (!transitions.length && entity.deferred?.state===state.name) continue;
+      if (!transitions.length && (entity.deferred?.state===state.name||pendingWorkerStates.get(entity.name)===state.name)) continue;
       if (!transitions.length) {
         reject("orphan-initial",entity.name+"."+state.name+" has @initial but no transitions",models.find((m)=>m.name===entity.name)!);
       }

@@ -20,7 +20,7 @@ test("all five logical TPC-C operations compile and generate a persistent serial
  const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});
  const api=JSON.parse(JSON.stringify(out.document)),p=rankedAuthoredCollectionSql(ir,"newOrder",api);
  const job=partitionedPendingJobSql(ir,"delivery",api);
- assert.equal(job.successStatus,202);assert.equal(job.ownerOperation,"newOrder");
+ assert.equal(job.successStatus,202);assert.equal(job.ownerOperation,"newOrder");assert.equal(job.stateField,"state");
  assert.equal(job.requiredCapabilities.includes("customers.write"),true);
  assert.equal(job.requiredCapabilities.includes("delivery-jobs.read"),true);
  assert.deepEqual(p.serverOwnedEntities,["OrderRecord","NewOrder","OrderLine"]);
