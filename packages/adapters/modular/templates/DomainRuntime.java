@@ -1009,8 +1009,10 @@ public class DomainRuntime {
       var row=known.isEmpty()?null:known.get(0);
       boolean match=AccountTokens.verify(password,row==null?null:(String)row.get("hash"));
       String token=match?AccountTokens.opaqueToken():null;
-      String json=jdbc.queryForObject("SELECT public.pia_managed_login(:id,:origin,:match,CAST(:epoch AS bigint),:digest)::text",
-        new MapSqlParameterSource("id",row==null?null:row.get("id")).addValue("origin",origin).addValue("match",match).addValue("epoch",row==null?null:row.get("epoch")).addValue("digest",token==null?null:AccountTokens.digest(token)),String.class);
+      String json;
+      try{json=jdbc.queryForObject("SELECT public.pia_managed_login(:id,:origin,:match,CAST(:epoch AS bigint),:digest)::text",
+        new MapSqlParameterSource("id",row==null?null:row.get("id")).addValue("origin",origin).addValue("match",match).addValue("epoch",row==null?null:row.get("epoch")).addValue("digest",token==null?null:AccountTokens.digest(token)),String.class);}
+      catch(DataAccessException error){if(constraintSqlState(error,"P0409"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Invalid credentials");throw error;}
       var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
       // Return rather than throw: dispatch's transaction must commit denials.
       if(!Boolean.TRUE.equals(decision.get("admitted"))||token==null)

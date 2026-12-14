@@ -2816,7 +2816,7 @@ class RuntimeService{
           const token=matches?b64url(randomBytes(32)):null;
           const digest=token?createHash("sha256").update(token,"ascii").digest("hex"):null;
           // Single autocommit statement; deny only after counters and audit commit.
-          const result=await this.sqlPool().query("SELECT public.pia_managed_login($1,$2,$3,$4::bigint,$5) AS decision",[row?.id??null,originDigest,matches,row?.epoch??null,digest]);
+          const result=await this.sqlPool().query("SELECT public.pia_managed_login($1,$2,$3,$4::bigint,$5) AS decision",[row?.id??null,originDigest,matches,row?.epoch??null,digest]).catch(error=>{if(error?.code==="P0409")throw new Problem(401,"Invalid credentials");throw error;});
           if(!result.rows[0]?.decision?.admitted||!token)throw new Problem(401,"Invalid credentials");
           respond(200,{[op.issueToken!]:token});return;
         }

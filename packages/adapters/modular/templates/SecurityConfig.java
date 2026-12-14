@@ -502,6 +502,7 @@ public class SecurityConfig {
       http.addFilterBefore(store.bffFilter(),BearerTokenAuthenticationFilter.class);
       http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
     }
+    if(Manifest.MANAGED_IDENTITY)http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
     return http.build();
   }
 }

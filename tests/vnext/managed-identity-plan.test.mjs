@@ -52,3 +52,20 @@ test("managed SQL checks live role, revokes prior sessions and provisions only v
  assert.doesNotMatch(ddl,/SECURITY DEFINER/);
  assert.throws(()=>{ir.entities[0].fields[1].pattern=".*";managedIdentitySql(ir,api);},/Unsupported/);
 });
+
+test("managed mutation pair binds admin authority and closed confirmation schema",()=>{
+ const ir=fixture(),e=ir.entities[0],object=properties=>({type:"object",properties,required:Object.keys(properties)});
+ e.account.capabilities.push("session.use");for(const r of e.managedIdentity.roles)r.capabilities.push("session.use");
+ ir.operations.push({name:"provision",entity:"Member",method:"POST",path:"/api/members",capability:"accounts.manage",statuses:[204,400,401,403,409],behavior:{kind:"managedProvision"}},
+ {name:"logout",entity:"Member",method:"POST",path:"/api/logout",capability:"session.use",statuses:[204,400,401,403],behavior:{kind:"managedLogout"}});
+ const login={type:"string",minLength:6,maxLength:20,pattern:"^[A-Za-z_-]+$"},password={type:"string",minLength:6,maxLength:20};
+ const body=properties=>({required:true,content:{"application/json":{schema:object(properties)}}});
+ const api={paths:{"/api/login":{post:{requestBody:body({login,password}),responses:{"200":{content:{"application/json":{schema:object({token:{type:"string",minLength:43,maxLength:43}})}}},"400":{},"401":{}}}},
+ "/api/members":{post:{requestBody:body({login,password,confirmPassword:password,role:{type:"string",enum:["admin","reader","writer"]},enabled:{type:"integer",minimum:0,maximum:1}}),responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}},
+ "/api/logout":{post:{responses:{"204":{},"400":{},"401":{},"403":{}}}}}};
+ const p=managedIdentitySql(ir,api);assert.equal(p.provisionOperation,"provision");assert.equal(p.logoutOperation,"logout");
+ ir.operations[1].capability="record.write";assert.throws(()=>bindManagedIdentity(ir),/Unsupported/);
+ ir.operations[1].capability="accounts.manage";delete api.paths["/api/members"].post.requestBody.content["application/json"].schema.properties.confirmPassword;
+ assert.throws(()=>assertManagedIdentityLoginSchema(ir,api),/Unsupported/);
+ assert.throws(()=>bindManagedIdentity({entities:[],operations:[{behavior:{kind:"managedLogout"}}]}),/Unsupported/);
+});
