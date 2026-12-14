@@ -61,7 +61,7 @@ function accountPassword(value:unknown):string{
 }
 
 type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -2669,6 +2669,7 @@ class RuntimeService{
         res.status(200).json(this.readResponse(op,data));return;
       }
       const session=await this.login(req);
+      if(this.entities.get(op.entity)?.localAccountOwner&&!session.localAccount)throw new Problem(401,"Account token required for resource ownership");
       if(['currentAccount','updateAccount'].includes(op.kind)){
         if(!session.localAccount)throw new Problem(401,'Account token required');
         if(Object.keys(req.query??{}).length)throw new Problem(400,'Unexpected query');

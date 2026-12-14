@@ -38,6 +38,25 @@ function assignedPlan(ir,entity){
     throw Error("Invalid assigned review scope "+entity.name);
   return {column:snake(reviewer.name),decide,read:read.capability};
 }
+// Narrow local-account owner FK: no arbitrary actor namespace or public account
+// directory. Existing owner-managed create/patch/delete behavior is reused.
+function localAccountOwner(ir,entity,field){
+  if(!field?.ownerManaged||!field.reference)return undefined;
+  const account=ir.entities.find(e=>e.name===field.reference.target),key=account?.fields.find(f=>f.name===account.publicIdentity);
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+  const reads=ops.filter(o=>["get","listPage"].includes(o.behavior.kind));
+  const profiles=ir.operations.filter(o=>o.entity===account?.name&&o.behavior.kind==="accountProfile"&&o.capability==="public");
+  if(field.ownerScope!=="writes"||account?.account?.identityMode!=="generated"||account===entity||
+    !key||key.type!=="string"||!key.required||key.nullable||!key.unique||key.minLength!==36||key.maxLength!==36||
+    field.reference.onDelete!=="restrict"||entity.fields.filter(f=>f.reference).length!==1||
+    entity.fields.some(f=>f.assignedReviewer||f.readCapability)||entity.account||
+    ops.some(o=>!["create","get","listPage","patchFields","delete"].includes(o.behavior.kind)||
+      (!["get","listPage"].includes(o.behavior.kind)&&!account.account.capabilities.includes(o.capability)))||
+    reads.length!==2||reads.some(o=>o.capability!=="public"||o.responseMapping?.related?.reference!==field.name||
+      o.responseMapping.fields?.includes(field.name)||profiles.filter(p=>p.accountProjection?.membership===o.responseMapping.related.principalField).length!==1))
+    throw Error("Invalid local account owner reference "+entity.name+"."+field.name);
+  return account;
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
   // S25: a relation junction's reference names the related row; it is not an
@@ -48,6 +67,7 @@ export function compileOwnerScopes(ir){
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
       if(relationField(entity,f))continue;
+      if(f.ownerManaged&&localAccountOwner(ir,entity,f))continue;
       const parent=entities.get(f.reference.target);
       const owner=entity.fields.find(x=>x.ownerManaged);
       const parentOwner=parent?.fields.find(x=>x.ownerManaged);
@@ -70,6 +90,7 @@ export function compileOwnerScopes(ir){
       continue;
     }
     const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+    const localAccount=localAccountOwner(ir,entity,field);
     const guarded=entity.fields.filter(f=>f.readCapability!==undefined),caps=new Set(operations.map(o=>o.capability));
     if(guarded.length>2||new Set(guarded.map(f=>f.readCapability)).size!==guarded.length||
       guarded.some(f=>!ident(f.name)||f.name===entity.publicIdentity||f.ownerManaged||
@@ -81,7 +102,7 @@ export function compileOwnerScopes(ir){
         caps.has(f.readCapability)||operations.some(o=>o.behavior.field===f.name)))
       throw Error("Invalid S1c field read scope "+entity.name);
     const counts=kind=>operations.filter(o=>o.behavior.kind===kind).length;
-    const ownRefs=entity.fields.filter(f=>f.reference&&!relationField(entity,f));
+    const ownRefs=entity.fields.filter(f=>f.reference&&!relationField(entity,f)&&!(localAccount&&f===field));
     const relation=ownRefs.length?(()=>{
       const f=ownRefs[0],parent=entities.get(f.reference.target);
       if(!parent)throw Error("Invalid S1d relation parent");
@@ -95,7 +116,7 @@ export function compileOwnerScopes(ir){
     const related=operations.some(o=>["relate","unrelate"].includes(o.behavior.kind));
     if(owners.length!==1||!ident(entity.name)||!ident(entity.publicIdentity)||
       !ident(field.name)||!field.required||field.nullable||field.unique||
-      field.type!=="string"||field.reference||field.choices||field.initial!==undefined||
+      field.type!=="string"||(field.reference&&!localAccount)||field.choices||field.initial!==undefined||
       field.computedSum||field.computedProduct||field.computedRoundedProduct||
       field.computedDiscountedTotal||field.requiredWhen||field.forbidWhen||
       (field.minLength??0)>1||(field.maxLength??255)<128||
@@ -132,7 +153,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(review?{review}:{}),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }

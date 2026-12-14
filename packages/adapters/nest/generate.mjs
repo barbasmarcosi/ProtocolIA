@@ -651,6 +651,7 @@ export function generate(ir,spec,out){
   const manifest={...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied})=>({entity,functionName,requiredWrites,clientDenied}))}:{}),...(account?{account}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
+    ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
     ...(ownerScopes.get(e.name)?.review?{review:ownerScopes.get(e.name).review}:{}),
     ...(ownerScopes.get(e.name)?.relation?{ownerRelation:ownerScopes.get(e.name).relation}:{}),
     ...(e.versioned?{versioned:true}:{}),

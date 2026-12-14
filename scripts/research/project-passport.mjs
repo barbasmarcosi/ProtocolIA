@@ -100,7 +100,7 @@ export function validateIr(ir){
   if(op.behavior.kind!=="reset")check(op.behavior.reset===undefined,"unexpected reset metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.fields.some(f=>f.assignedReviewer!==undefined)))compileOwnerScopes(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.fields.some(f=>f.assignedReviewer!==undefined||f.ownerManaged&&f.reference)))compileOwnerScopes(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];

@@ -463,7 +463,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       !/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/.test(f.readCapability??"")))
       reject("invalid-field-read-capability",m.name+" must use optional non-null scalar strings for sensitive owner fields",m);
     if(owners.length>1||owners.some(f=>f.name===identity.name||f.type!=="string"||!f.required||
-      f.nullable||f.unique||f.reference||f.initial!==undefined||f.choices||f.computedSum||
+      f.nullable||f.unique||(f.reference&&f.ownerScope!=="writes")||f.initial!==undefined||f.choices||f.computedSum||
       f.requiredWhen||f.forbidWhen||f.greaterThanField||f.pattern||
       (f.minLength??0)>1||(f.maxLength??255)<128))
       reject("invalid-owner-identity",m.name+" requires one dedicated required string owner field with maxLength >= 128",m);
@@ -519,6 +519,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const target=entities.find(x=>x.name===f.reference?.target);
       const own=entity.fields.some(x=>x.ownerManaged),parentOwn=target?.fields.some(x=>x.ownerManaged);
       if(!own&&!parentOwn)continue;
+      // An owner reference may bind directly to the immutable local account.
+      // The full operation/grant profile is validated after operation lowering.
+      if(f.ownerManaged&&f.ownerScope==="writes"&&target?.account?.identityMode==="generated"&&refs.length===1)continue;
       if(!own||!parentOwn||refs.length!==1||target!.fields.some(x=>x.reference)||
         f.ownerManaged||f.name===entity.publicIdentity||f.unique||f.initial!==undefined)
         reject("owner-cross-entity",entity.name+" supports only one required owner-scoped FK to a root owner-scoped parent",models.find(m=>m.name===entity.name)!);
@@ -3304,6 +3307,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{accountRelationshipPlans({entities,operations});}
   catch(e){reject("invalid-account-projection",String(e),models[0]);}
+  if(entities.some(e=>e.fields.some(f=>f.ownerManaged&&f.reference))){
+    try{compileOwnerScopes({entities,operations});}
+    catch(e){reject("invalid-local-account-owner",String(e),models[0]);}
+  }
   // Task menu entries (presentation only) for operations that have a UI form.
   const TASK_KINDS=new Set(["create","listPage","patchFields","patchTogether","transition","delete","reset","view","selectOne",
     "ownedCollectionDelete","ownedCollectionReplace","atomicBatchIncrement","atomicRelatedDecrement",

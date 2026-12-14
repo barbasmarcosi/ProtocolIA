@@ -103,7 +103,13 @@ try{
   if(contextual){
     const authorKey=sql("SELECT id FROM member WHERE username='acct_manager'");
     assert.match(authorKey,/^[0-9a-f-]{36}$/);
-    await call('POST','/api/catalog',201,{code:'entry-1',title:'A public entry',authorKey},basic,'Basic');
+    await call('POST','/api/catalog',401,{code:'entry-1',title:'A public entry'},basic,'Basic');
+    await call('POST','/api/catalog',400,{code:'entry-1',title:'A public entry',authorKey},signed.token);
+    await call('POST','/api/catalog',201,{code:'entry-1',title:'A public entry'},manager.token);
+    assert.equal(sql("SELECT author_key FROM catalog_entry WHERE code='entry-1'"),authorKey);
+    await call('PATCH','/api/catalog/entry-1/title',404,{title:'Not yours'},signed.token);
+    await call('DELETE','/api/catalog/entry-1',404,undefined,signed.token);
+    await call('PATCH','/api/catalog/entry-1/title',200,{title:'A public entry'},manager.token);
     const expected=following=>({title:'A public entry',author:{username:env.PROTOCOLIA_MANAGER_USERNAME,bio:null,image:null,following}});
     assert.deepEqual(await call('GET','/api/catalog/entry-1',200),{entry:expected(false)});
     assert.deepEqual(await call('GET','/api/catalog/entry-1',200,undefined,signed.token),{entry:expected(true)});
@@ -123,6 +129,11 @@ try{
   assert.equal(sql("SELECT count(*) FROM protocolia_account_relation_follow"),'0');
   await call('GET','/api/user',401,undefined,signed.token);
   assert.equal(sql("SELECT count(*) FROM protocolia_account_credential"),'1');
+  if(contextual){
+    assert.equal(sql("SELECT count(*) FROM catalog_entry WHERE code='entry-1'"),'1');
+    await call('DELETE','/api/catalog/entry-1',204,undefined,manager.token);
+    await call('GET','/api/catalog/entry-1',404);
+  }
   console.log((contextual?'LOCAL_ACCOUNT_RELATED_READ_PASS ':'REALWORLD_ACCOUNT_EDGE_PASS ')+target);
 }finally{
   if(started)run('down','--volumes','--remove-orphans');

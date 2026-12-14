@@ -5,7 +5,7 @@ using ProtocolIA.Domain;
 // Independent diagnostic, not an addition to the pinned RealWorld protocol.
 @service(#{title:"Local account nested public projection — diagnostic"})
 namespace LocalAccountRelatedRead {
- @entity @account("email","users.self","Token","generated")
+ @entity @account("email","users.self,catalog.write,catalog.title.write","Token","generated")
  model Member {
   @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
   @unique @minLength(1) @maxLength(40) username:string;
@@ -42,13 +42,14 @@ namespace LocalAccountRelatedRead {
  model Health {status:string;}
  @route("/health") @get @behavior("health","Member") @capability("public") op health():Health;
 
- // Administrative writes seed the diagnostic. Session-derived authorship is separate.
+ // Owner comes only from the verified account session; the FK is not writable.
  @entity model CatalogEntry {
   @publicIdentity @unique @minLength(1) @maxLength(40) code:string;
   @minLength(1) @maxLength(80) title:string;
-  @reference("Member","restrict") @minLength(36) @maxLength(36) authorKey:string;
+  @ownerIdentity("writes") @reference("Member","restrict") @minLength(1) @maxLength(128) authorKey:string;
  }
- model CatalogEntryInput {@minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string; @minLength(36) @maxLength(36) authorKey:string;}
+ model CatalogEntryInput {@minLength(1) @maxLength(40) code:string; @minLength(1) @maxLength(80) title:string;}
+ model TitleInput {@minLength(1) @maxLength(80) title:string;}
  model EntrySummary {title:string;author:Profile;}
  model EntryResponse {entry:EntrySummary;}
  model EntryPage {entries:EntrySummary[];entryCount:int32;}
@@ -59,6 +60,8 @@ namespace LocalAccountRelatedRead {
  op createCatalogEntry(@body input:CatalogEntryInput):{@statusCode _:201;@body result:CatalogEntry;}|GeneralInvalid|GeneralConflict|Unauthorized|Forbidden;
  @route("/api/catalog/{code}") @delete @behavior("delete","CatalogEntry") @capability("catalog.write")
  op deleteCatalogEntry(@path code:string):{@statusCode _:204;}|Missing|GeneralConflict|Unauthorized|Forbidden;
+ @route("/api/catalog/{code}/title") @patch @behavior("patchFields","CatalogEntry","title","title") @capability("catalog.title.write")
+ op updateCatalogTitle(@path code:string,@body input:TitleInput):CatalogEntry|Missing|GeneralInvalid|Unauthorized|Forbidden;
  @route("/api/catalog/{code}") @get @behavior("get","CatalogEntry") @readResponse("entry","title") @readRelated("author","authorKey","username,bio,image","following") @capability("public")
  op getCatalogEntry(@path code:string):EntryResponse|Missing|Unauthorized|Forbidden|GeneralInvalid;
  @route("/api/catalog") @get @behavior("listPage","CatalogEntry") @readResponse("entries","title","entryCount") @readRelated("author","authorKey","username,bio,image","following") @capability("public")

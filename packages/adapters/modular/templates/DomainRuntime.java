@@ -406,7 +406,7 @@ public class DomainRuntime {
       return accountSignUp(matched, accountOp, body, query);
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
     Manifest.Op authorized = matched;
-    if(Set.of("currentAccount","updateAccount").contains(authorized.kind())&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
+    if((Set.of("currentAccount","updateAccount").contains(authorized.kind())||(!authorized.capability().equals("public")&&Manifest.LOCAL_ACCOUNT_OWNERS.contains(authorized.entity())))&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if (!authorized.capability().equals("public") &&
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
