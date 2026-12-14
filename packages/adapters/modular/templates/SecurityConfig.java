@@ -371,7 +371,7 @@ public class SecurityConfig {
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
               request.getMethod().equals("GET")&&Manifest.OPS.stream().anyMatch(op->
                 op.method().equals("GET")&&op.capability().equals("public")&&
-                Set.of("get","listPage","accountProfile").contains(op.kind())&&
+                Set.of("get","listPage","accountProfile","resourceChildList").contains(op.kind())&&
                 request.getRequestURI().matches("^"+op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)")+"$"))).permitAll()
             // S26: account sign-up and sign-in are public.
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
