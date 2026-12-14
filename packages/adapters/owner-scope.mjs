@@ -66,7 +66,7 @@ function resourceAliasPlan(entity,operations,localAccount){
   const plain=f=>f&&f.type==="string"&&f.required&&!f.nullable&&!f.reference&&!f.ownerManaged&&!f.readCapability&&!f.pattern&&!f.choices&&f.initial===undefined&&!f.fixedInitial;
   const patches=operations.filter(o=>o.behavior.kind==="patchFields");
   if(!localAccount||!a||Object.keys(a).sort().join(",")!=="field,source"||!ident(a.field)||!ident(a.source)||
-    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias"].includes(k))||
+    Object.keys(entity).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags"].includes(k))||
     new Set([entity.publicIdentity,a.field,a.source]).size!==3||!plain(key)||!key.unique||key.minLength!==36||key.maxLength!==36||
     !plain(alias)||!alias.unique||alias.minLength!==1||!Number.isInteger(alias.maxLength)||alias.maxLength<1||alias.maxLength>128||
     !plain(source)||source.unique||source.minLength!==1||!Number.isInteger(source.maxLength)||source.maxLength<1||source.maxLength>alias.maxLength||
@@ -90,6 +90,10 @@ function resourceAliasPlan(entity,operations,localAccount){
       entity.fields.some(f=>!f.ownerManaged&&f.name!==entity.publicIdentity&&f.name!==a.field&&f.unique)||
       (o.editFields!==undefined&&o!==patches[0]))throw Error("Invalid projected resource mutation "+o.name);
   }
+  if(entity.resourceTags!==undefined){
+    const t=entity.resourceTags;
+    if(!t||Object.keys(t).sort().join(",")!=="maxLength,maximum,name"||!ident(t.name)||["constructor","prototype"].includes(t.name)||entity.fields.some(f=>f.name===t.name)||!Number.isInteger(t.maximum)||t.maximum<1||t.maximum>50||!Number.isInteger(t.maxLength)||t.maxLength<1||t.maxLength>128||!operations.find(o=>o.behavior.kind==="create")?.respondWith||!patches[0].respondWith||operations.filter(o=>["get","listPage"].includes(o.behavior.kind)).some(o=>o.responseMapping.related?.name===t.name||o.responseMapping.fields.includes(t.name)||o.responseMapping.collection||o.responseMapping.through||o.responseMapping.countRelation||o.responseMapping.principalMembership))throw Error("Invalid resource tags "+entity.name);
+  }
   return {field:a.field,column:snake(a.field),source:a.source};
 }
 // Both generators emit the same DB invariant as their ASCII slug normalizer.
@@ -100,8 +104,26 @@ export function resourceAliasConstraints(plan){
   if(!ident(col)||!ident(source))throw Error("Invalid resource alias SQL identifiers");
   return ["  CHECK ("+col+" = translate(btrim(regexp_replace("+source+" COLLATE \"C\", '[^A-Za-z0-9]+', '-', 'g'), '-'), 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', 'abcdefghijklmnopqrstuvwxyz'))"];
 }
+// Per-resource-type tag vocabulary and ordered many-to-many relation.
+export function resourceTagPlans(ir){
+  const plans=new Map(),tables=new Set(ir.entities.map(e=>snake(e.name)));
+  for(const e of ir.entities.filter(e=>e.resourceTags!==undefined)){
+    const t=e.resourceTags;
+    if(!t||!e.resourceAlias||!ident(e.name)||!ident(e.publicIdentity)||!ident(t.name)||!Number.isInteger(t.maximum)||t.maximum<1||t.maximum>50||!Number.isInteger(t.maxLength)||t.maxLength<1||t.maxLength>128)throw Error("Invalid resource tags "+e.name);
+    const table=snake(e.name),catalog="pia_tags_"+table,link="pia_tag_link_"+table;
+    if(catalog.length>63||link.length>63||tables.has(catalog)||tables.has(link))throw Error("Resource tag table collision "+e.name);
+    tables.add(catalog);tables.add(link);
+    plans.set(e.name,{...t,catalog,link,ddl:[
+      "CREATE TABLE "+catalog+" (tag VARCHAR("+t.maxLength+") COLLATE \"C\" PRIMARY KEY CHECK (char_length(btrim(tag)) > 0));",
+      "CREATE TABLE "+link+" (resource_id VARCHAR(36) NOT NULL REFERENCES "+table+"("+snake(e.publicIdentity)+") ON DELETE CASCADE, tag VARCHAR("+t.maxLength+") COLLATE \"C\" NOT NULL REFERENCES "+catalog+"(tag) ON DELETE RESTRICT, position INTEGER NOT NULL CHECK (position >= 0 AND position < "+t.maximum+"), PRIMARY KEY(resource_id,tag), UNIQUE(resource_id,position));",
+      "CREATE INDEX ON "+link+"(tag,resource_id);"
+    ]});
+  }
+  return plans;
+}
 export function compileOwnerScopes(ir){
   const result=new Map(),entities=new Map(ir.entities.map(e=>[e.name,e]));
+  const tagPlans=resourceTagPlans(ir);
   // S25: a relation junction's reference names the related row; it is not an
   // ownership chain (the junction stays private to its own owner).
   const relationField=(entity,f)=>ir.operations.some(o=>o.entity===entity.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
@@ -130,7 +152,7 @@ export function compileOwnerScopes(ir){
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
       if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined))throw Error("Resource edit fields require owner "+entity.name);
-      if(entity.resourceAlias!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
+      if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
@@ -200,7 +222,7 @@ export function compileOwnerScopes(ir){
         ![200,400,401,403,404].every(code=>patch.statuses.includes(code)))
         throw Error("Invalid S1b owner field patch "+entity.name);
     }
-    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
+    result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
 }

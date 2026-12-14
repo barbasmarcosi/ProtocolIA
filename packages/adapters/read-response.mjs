@@ -2,7 +2,7 @@ import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
 import {selfOnlyAccount} from "./account-profile.mjs";
-import {compileOwnerScopes} from "./owner-scope.mjs";
+import {compileOwnerScopes,resourceTagPlans} from "./owner-scope.mjs";
 // Closed, explicitly declared read response shape; never derives authority from wire names.
 const safe=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
 const fail=reason=>{throw Error("Unsupported read response mapping: "+reason);};
@@ -124,7 +124,7 @@ export function assertProjectedScalar(api,s,field){
 export const ordinaryField=f=>(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&!f.reference)&&(!f.ownerManaged||f.ownerScope==="writes")&&!f.readCapability&&
  (f.serverTimestamp===undefined||[true,"update"].includes(f.serverTimestamp)&&f.type==="utcDateTime"&&!f.nullable&&!f.unique&&!f.reference)&&
  Object.keys(f).every(k=>["name","type","required","nullable","unique","min","max","minLength","maxLength","pattern","uiLabel","uiHelp","uiPlaceholder","uiSection","reference","serverTimestamp",...(f.ownerScope==="writes"?["ownerManaged","ownerScope"]:[])].includes(k));
-const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias"].includes(k))&&e.fields.every(ordinaryField);
+const ordinaryEntity=e=>e&&Object.keys(e).every(k=>["name","publicIdentity","fields","maxCardinality","resourceAlias","resourceTags"].includes(k))&&e.fields.every(ordinaryField);
 const reads=(ir,e)=>ir.operations.filter(o=>o.entity===e.name&&["get","listPage"].includes(o.behavior?.kind));
 const pair=ops=>ops.length===2&&new Set(ops.map(o=>o.behavior.kind)).size===2&&ops.every(o=>o.capability==="public"&&o.method==="GET"&&o.responseMapping);
 const ident=v=>{if(!safe(v))fail("SQL identifier");return '"'+v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()+'"';};
@@ -250,7 +250,8 @@ function pagePlan(m,projection,from,key,filters,child,reference,through){
  return {nest:sql("$1","$2",i=>"$"+(i+3)),spring:sql(":limit",":offset",i=>":filter"+i),filters:filters.map(({parameter,minLength,maxLength})=>({parameter,minLength,maxLength}))};
 }
 export function relatedReadPlans(ir){
- if(ir.entities.some(e=>e.resourceAlias!==undefined))compileOwnerScopes(ir);
+ if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceTags!==undefined))compileOwnerScopes(ir);
+ const tagPlans=resourceTagPlans(ir);
  const plans=new Map(),edges=[],boundedChildren=new Set(),forwardPlans=new Map(),countProjections=new Map(),principalIssuers=new Set(),principalExpressions=new Map(),operationIssuers=new Map();
  const accountPlans=accountRelationshipPlans(ir).plans;
  for(const op of ir.operations){
@@ -310,7 +311,10 @@ export function relatedReadPlans(ir){
   countProjections.set(op.name,projection);
   edges.push({source:link.name,field:a.name,target:e.name});
  }
- const baseProjection=(op)=>objectSql(op.responseMapping.fields,"s",ir.entities.find(e=>e.name===op.entity))+(countProjections.get(op.name)??"");
+ const baseProjection=(op)=>{
+   const e=ir.entities.find(e=>e.name===op.entity),t=tagPlans.get(e.name);
+   return objectSql(op.responseMapping.fields,"s",e)+(countProjections.get(op.name)??"")+(t?" || jsonb_build_object("+literal(t.name)+",(SELECT COALESCE(jsonb_agg(j.tag ORDER BY j.position),'[]'::jsonb) FROM "+ident(t.link)+" j WHERE j.resource_id=s."+ident(e.publicIdentity)+"))":"");
+ };
  for(const op of ir.operations){
   const m=op.responseMapping,r=m?.related;
   if(r===undefined)continue;
@@ -502,6 +506,11 @@ export function assertProjectedFilterParameter(api,param,f){
   }));
  }
 }
+function assertResourceTagWire(api,s,t){
+ const v=resolve(api,s);
+ if(v?.type!=="array"||v.maxItems!==t.maximum||Object.keys(v).some(k=>!["type","items","maxItems","minItems","description","title"].includes(k))||(v.minItems??0)!==0)fail("resource tags wire shape");
+ scalar(api,v.items,"string");
+}
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
  for(const op of ir.operations.filter(o=>clockPatchAllowed(ir,o))){
@@ -551,7 +560,7 @@ export function assertReadResponseMappings(ir,api){
      op.method!==(selected?.source==="body"?"POST":"GET")||!["get","listPage",...(selected?["selectOne"]:[]),...(guarded?["view"]:[])].includes(op.behavior?.kind)||(selected?.source==="body"?typeof op.request!=="string":op.request!==undefined)||
      !op.statuses?.includes(200)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||
      new Set(m.fields).size!==m.fields.length||(page?(!safe(m.count)||m.count===m.envelope):m.count!==undefined)||
-     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+     !e||(!guarded&&(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
      ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
      e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
      ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))))))fail("operation or entity profile");
@@ -614,7 +623,8 @@ export function assertReadResponseMappings(ir,api){
    if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("array shape");
    record=arr.items;
   }
-  const fields=shape(api,record,[...m.fields,...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  const fields=shape(api,record,[...m.fields,...(e.resourceTags?[e.resourceTags.name]:[]),...(m.aggregates??[]).map(a=>a.name),...(m.collections??[]).map(c=>c.name),...(m.nested??[]).map(x=>x.name),...(m.related?[m.related.name]:[]),...(m.collection?[m.collection.name]:[]),...(m.through?[m.through.name]:[]),...(m.countRelation?[m.countRelation.name]:[]),...(m.principalMembership?[m.principalMembership.name]:[])]);
+  if(e.resourceTags)assertResourceTagWire(api,fields[e.resourceTags.name],e.resourceTags);
   if(m.principalMembership)scalar(api,fields[m.principalMembership.name],"boolean");
   if(m.countRelation)scalar(api,fields[m.countRelation.name],"integer");
   for(const n of m.fields){
@@ -696,7 +706,8 @@ export function assertReadResponseMappings(ir,api){
   const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()];
   const response=endpoint?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema;
   const root=shape(api,response,[m.envelope]);
-  const props=shape(api,root[m.envelope],[...m.fields,m.related.name]);
+  const props=shape(api,root[m.envelope],[...m.fields,m.related.name,...(e.resourceTags?[e.resourceTags.name]:[])]);
+  if(e.resourceTags)assertResourceTagWire(api,props[e.resourceTags.name],e.resourceTags);
   for(const n of m.fields)assertProjectedScalar(api,props[n],e.fields.find(f=>f.name===n));
   const account=ir.entities.find(x=>x.name===e.fields.find(f=>f.name===m.related.reference).reference.target);
   const nested=shape(api,props[m.related.name],[...m.related.fields,m.related.principalField]);
@@ -706,7 +717,9 @@ export function assertReadResponseMappings(ir,api){
   if(endpoint?.requestBody?.required!==true)fail("mutation body required");
   if(op.requestEnvelope)body=shape(api,body,[op.requestEnvelope])[op.requestEnvelope];
   const names=op.behavior.kind==="create"?e.fields.filter(f=>!f.ownerManaged&&!f.serverTimestamp&&f.name!==e.publicIdentity&&f.name!==e.resourceAlias.field).map(f=>f.name):op.editFields??[op.behavior.field];
-  const input=shape(api,body,names,op.editFields??[]);
+  const tags=op.behavior.kind==="create"?e.resourceTags:undefined;
+  const input=shape(api,body,[...names,...(tags?[tags.name]:[])],op.editFields??(tags?[tags.name]:[]));
+  if(tags)assertResourceTagWire(api,input[tags.name],tags);
   for(const n of names){const f=e.fields.find(x=>x.name===n),v=resolve(api,input[n]);if(v?.type!=="string"||v.minLength!==f.minLength||v.maxLength!==f.maxLength||v.nullable||v.anyOf||v.oneOf||v.allOf||v.pattern||v.enum)fail("mutation input bounds");}
  }
  return graph;
