@@ -435,6 +435,13 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&catalogAnchors.every(p=>executable.includes(p))&&executable.every(p=>catalogAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'transaction-log',checks:["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
  }
+ // Exact reviewed iTrust2 UC9/UC10 increment: two more catalog resources (drugs, ICD-10 codes) on the composed contract, a larger
+ // reviewed text bound for catalog values only (contextual records keep 500) and room for eight contextual resources per identity.
+ // The composed transaction-log probe runs all three catalogs natively; the reassignment and account witnesses cover the shared value and policy code.
+ const catalogResourceAnchors=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/managed-catalog.mjs","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-contextual-value.d.mts","packages/adapters/managed-contextual-value.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-catalog.test.mjs","tests/vnext/managed-contextual-policy.test.mjs","tests/vnext/managed-transaction-log.test.mjs"];
+ if(!full&&catalogResourceAnchors.every(p=>executable.includes(p))&&executable.every(p=>catalogResourceAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'transaction-log',checks:["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // run the composed candidate when its invariants or contract are touched.
  const wolf= !full&&executable.some(p=>wolfCandidate(p)||wolfKernel.has(p));
  return {result,focus:'default',checks:wolf?['wolf-composed']:[]};

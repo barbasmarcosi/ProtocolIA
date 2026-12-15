@@ -2,10 +2,10 @@
 
 Eighth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC5.md` S1, S2, E1; `TransactionType.java` codes 500–503; `APIHospitalController.java`). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC5 S1 (add), S2 (delete) and E1 (format errors), together with the view, list and edit that the source controller exposes, are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. The UI page for hospitals is NOT_RUN: the catalog is API-only, like the other managed resources.
+Status: UC5 S1 (add), S2 (delete) and E1 (format errors), together with the view, list and edit that the source controller exposes, are MERGED (PR #382, merge 4d3c0de) after VERIFIED_NATIVE probes on NestJS and modular Spring for the composed candidate. The UI page for hospitals is NOT_RUN: the catalog is API-only, like the other managed resources.
 
 ## Engine: a generic administered catalog
-`packages/adapters/managed-catalog.mjs` adds five families to the managed contextual policy: `catalog_create`, `catalog_view`, `catalog_list`, `catalog_edit` and `catalog_delete`. They are not specific to hospitals. Any managed contract can declare a catalog: a resource that belongs to no account, with an opaque generated identity, exactly one unique natural key, closed scalar fields and no reference. UC9 (drugs) and UC10 (ICD codes) are the next users.
+`packages/adapters/managed-catalog.mjs` adds five families to the managed contextual policy: `catalog_create`, `catalog_view`, `catalog_list`, `catalog_edit` and `catalog_delete`. They are not specific to hospitals. Any managed contract can declare a catalog: a resource that belongs to no account, with an opaque generated identity, exactly one unique natural key, closed scalar fields and no reference. UC9 (drugs) and UC10 (ICD codes) reuse it; see ITRUST-CATALOGS.md.
 
 - **Declaration:** `@behavior("managedCatalog<Family>",Entity)` and `@managedCatalog("{entity,operation[,maximum]}")` on a body-only `POST`. The compiler accepts only the exact status set of each family, a non-public capability and a success body except for delete.
 - **Binding:** every operation's capability must be held by some role of the managed identity. The resource carries only catalog operations, at most one per family, and must be created through its own create operation. The list is bounded (1–100).

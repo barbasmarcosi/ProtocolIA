@@ -32,6 +32,8 @@ export const CATALOG_FUNCTION_PATTERNS=Object.freeze(Object.fromEntries(Object.e
 const familyOf=o=>Object.keys(CATALOG_KINDS).find(f=>CATALOG_KINDS[f]===o.behavior?.kind);
 export const isCatalogOp=o=>familyOf(o)!==undefined||o[CATALOG_KEY]!==undefined;
 export const CATALOG_MAXIMUM=100;
+// Stored text bound for catalog values: reference descriptions (iTrust2 drugs allow 1024).
+export const CATALOG_TEXT_MAXIMUM=1024;
 
 // The record shape of a catalog entity: identity, natural key and scalar values.
 function catalogEntity(ir,name,identity){
@@ -44,7 +46,7 @@ function catalogEntity(ir,name,identity){
  if(others.some(f=>f.reference))fail("a catalog record references nothing");
  const keys=others.filter(f=>f.unique);
  if(keys.length!==1)fail("exactly one unique natural key");
- const values=others.map(f=>contextualValue(f.unique?{...f,unique:false}:f));
+ const values=others.map(f=>contextualValue(f.unique?{...f,unique:false}:f,CATALOG_TEXT_MAXIMUM));
  if(values.some(v=>!v))fail("closed scalar catalog fields");
  return {entity:e.name,key:e.publicIdentity,natural:keys[0].name,fields:values};
 }

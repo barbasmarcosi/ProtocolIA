@@ -174,6 +174,6 @@ test("several resources refuse shared routes, foreign resources and more than th
   i=>{op(i,"readCase").path="/api/records/read";},
   i=>{i.entities.push({...structuredClone(i.entities[1]),name:"Other"});},
   i=>{op(i,"approveCase").entity="Record";},
-  i=>{for(const n of ["Alpha","Beta","Gamma"]){i.entities.push({...structuredClone(i.entities[1]),name:n});i.operations.push({...structuredClone(op(i,"readCase")),name:"read"+n,entity:n,path:"/api/"+n.toLowerCase()+"/read",managedContextualRead:{...structuredClone(op(i,"readCase").managedContextualRead),entity:n,operation:"read"+n}});}}
+  i=>{for(const n of ["Alpha","Beta","Gamma","Delta","Epsilon","Zeta","Eta"]){i.entities.push({...structuredClone(i.entities[1]),name:n});i.operations.push({...structuredClone(op(i,"readCase")),name:"read"+n,entity:n,path:"/api/"+n.toLowerCase()+"/read",managedContextualRead:{...structuredClone(op(i,"readCase").managedContextualRead),entity:n,operation:"read"+n}});}}
  ]){const {ir}=twoResourceFixture();mutate(ir);assert.throws(()=>familySql(ir),/Unsupported/);}
 });
