@@ -89,6 +89,44 @@ Retain the original archive. Restoring data requires an explicit reviewed
 recovery procedure. app:test exercises a separate database and cannot prove
 preservation of the user's existing volume.
 
+## Rehearse recovery before restarting
+
+Run the recovery rehearsal after app:evolve:verified and before rebuilding the
+app service. The rehearsal starts the old application image recorded with the
+checkpoint, so that image must still exist. Rebuilding the service under the
+same image tag can remove it.
+
+```sh
+npm run app:db:stage -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --out /private/stage.json
+npm run app:db:stage:verify -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --out /private/stage.json
+npm run app:deploy:candidate -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --receipt /private/stage.json --image <stagedImageId from stage.json> --out /private/candidate.json
+npm run app:deploy:candidate:verify -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --receipt /private/stage.json --image <stagedImageId from stage.json> --out /private/candidate.json
+npm run app:deploy:recovery:drill -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --receipt /private/stage.json --candidate /private/candidate.json --out /private/recovery.json
+npm run app:deploy:recovery:verify -- /path/generated-app --checkpoint /private/before.dump --report /private/preflight.json --receipt /private/stage.json --candidate /private/candidate.json --out /private/recovery.json
+```
+
+The rehearsal restores the checkpoint into new disposable Compose projects. One
+runs the evolved app. The other runs the old image and must recover from an
+injected outage with the same rows. The live database is not touched. There is
+no command that restores a checkpoint over the live database or switches
+production traffic; that remains outside the supported profile.
+
+## Requirement list for owner acceptance
+
+examples/vnext/workshop-context/requirements.json lists nine requirements that
+cover every client operation of the workshop contract, and two open questions
+for the owner (a daily close, and settlement with a card or bank). Each entry is
+taken from the existing contract and is marked as pending owner confirmation.
+Pass it to the build so the Passport traces operations to it.
+
+```sh
+npm run app:build -- examples/vnext/workshop-itemized-guard --target nestjs --out /tmp/workshop-nest --passport --passport-requirements examples/vnext/workshop-context/requirements.json
+```
+
+The list is what the owner checks daily work against. It is not an acceptance:
+every requirement stays NOT_RUN in the Passport until the owner uses the
+application and confirms it.
+
 ## Older outputs with incomplete seals
 
 The workshop previously emitted operational SQL files that were absent from the
@@ -147,6 +185,11 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   was widened back afterwards. Rows were unchanged and the schema matched a fresh
   build at each step, on both targets, in
   https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
+- After the widened decimal maximum was applied, the recovery rehearsal above ran
+  on that populated workshop before the app was rebuilt. The old image recovered
+  from the injected outage on a restored copy, and the live database container and
+  rows were unchanged, on both targets, in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49610633431.
 
 These proofs cover the exercised changes:
 - a new optional, nullable field of any supported kind on an existing entity;
