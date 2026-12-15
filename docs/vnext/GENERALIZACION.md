@@ -1,6 +1,6 @@
 # ProtocolIA · Roadmap de generalización
 
-**Corte del 14 de diciembre de 2026 · [main 6b256bb](https://github.com/barbasmarcosi/ProtocolIA/commit/6b256bbfa57fc9ccf22f875a6194a3403996e7c6) · 3 de 5 sistemas con aceptación funcional individual (RealWorld con adaptación de origen SPA documentada) · S31 pendiente.** Actualización del 15 de diciembre: el SHA común de S31 quedó fijado en `58b4802` ([S31](../../experiments/five-system-holdout/S31.md)); el resultado por sistema se registra allí.
+**Corte del 14 de diciembre de 2026 · [main 6b256bb](https://github.com/barbasmarcosi/ProtocolIA/commit/6b256bbfa57fc9ccf22f875a6194a3403996e7c6) · 3 de 5 sistemas con aceptación funcional individual (RealWorld con adaptación de origen SPA documentada) · S31 pendiente.** Actualización del 15 de diciembre: el SHA común de S31 quedó fijado en `3981f26` ([S31](../../experiments/five-system-holdout/S31.md)); el resultado por sistema se registra allí.
 
 **Continuación activa:** TPC-C: cerrar Payment, después New-Order y Delivery. El tablero y el punto de continuación distinguen código integrado, evidencia funcional de ramas y trabajo todavía sin ejecutar. Las descripciones históricas de S21–S29 conservan su alcance original.
 
