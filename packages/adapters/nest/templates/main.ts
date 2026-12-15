@@ -141,6 +141,9 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCod
     return;
   }
   const pgError=error as {code?:string};
+  // A lost or unreachable database is a server-side outcome with an unknown
+  // commit state: answer 503, the same refusal as the Spring runtime.
+  if(databaseUnavailable(error)){res.setHeader("Cache-Control","no-store");res.status(503).json({statusCode:503,message:"Database unavailable"});return;}
   // S24 document revisions are decided by PostgreSQL triggers.
   if(pgError?.code==="PZ412"){res.status(412).json({statusCode:412,message:"Stale document revision"});return;}
   if(pgError?.code==="PZ428"){res.status(428).json({statusCode:428,message:"Document revision required"});return;}
@@ -151,6 +154,14 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCod
   const problem=new Problem(status,status===500?"Internal server error":"Database constraint violation");
   if(status!==500&&declaredErrorBody(declared,problem)){sendProblem(res,problem,declared,authCode);return;}
   res.status(status).json({statusCode:status,message:problem.message});
+}
+function databaseUnavailable(error:unknown):boolean{
+  for(let cause=error,depth=0;cause&&typeof cause==="object"&&depth<32;cause=(cause as {cause?:unknown}).cause,depth++){
+    const {code,message}=cause as {code?:unknown;message?:unknown};
+    if(typeof code==="string"&&(code.startsWith("08")||["57P01","57P02","57P03","ECONNREFUSED","ECONNRESET","EPIPE","ETIMEDOUT"].includes(code)))return true;
+    if(typeof message==="string"&&/^(Connection terminated|timeout exceeded when trying to connect)/.test(message))return true;
+  }
+  return false;
 }
 function isRecord(value:unknown):value is Record<string,unknown>{
   return !!value&&typeof value==="object"&&!Array.isArray(value);
