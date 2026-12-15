@@ -59,7 +59,7 @@ export function bindManagedContextualSurface(ir){
  if(new Set(edits.map(p=>snake(p.operation))).size!==edits.length)fail("unique SQL functions");
  return {edits,discoveryIr,discovery};
 }
-export function managedContextualEditSql(ir,name,{withTable=true}={}){
+export function managedContextualEditSql(ir,name,{withTable=true,auditOperations}={}){
  const surface=bindManagedContextualSurface(ir),p=surface.edits.find(x=>x.operation===name);
  if(!p)fail("unbound edit");
  const fn="pia_context_edit_"+snake(p.operation);
@@ -77,7 +77,7 @@ export function managedContextualEditSql(ir,name,{withTable=true}={}){
  const changed=p.fields.map(f=>"CASE WHEN "+current(f)+" IS DISTINCT FROM p_input->'values'->"+lit(f.name)+" THEN jsonb_build_array("+lit(f.name)+") ELSE '[]'::jsonb END").join("||");
  const set=p.fields.map(f=>q(f.name)+"="+contextualValueStored(f,"p_input->'values'")).join(",");
  const projection=p.projection.map(n=>lit(n)+",r."+q(n)).join(",");
- const auditCheck=surface.edits.map(e=>lit(e.operation)).join(",");
+ const auditCheck=(auditOperations??surface.edits.map(e=>e.operation)).map(lit).join(",");
  const schema=[
   ...(withTable?["CREATE TABLE public.protocolia_context_edit_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation IN ("+auditCheck+")), changed_fields jsonb NOT NULL CHECK(jsonb_typeof(changed_fields)='array'));",
    "REVOKE ALL ON TABLE public.protocolia_context_edit_event FROM PUBLIC;"]:[]),

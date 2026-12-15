@@ -87,10 +87,10 @@ export function generate(ir,spec,out){
   const managed=managedIdentitySql(ir,spec);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,spec):null;
   const contextualPolicy=managedContextualPolicySql(ir,spec),contextualPlans=contextualPolicy.plans;
-  const contextual=contextualPolicy.read,contextualTransitions=contextualPlans.transition,contextualCreates=contextualPlans.create,
+  const contextual=contextualPolicy.read,contextualReads=contextualPolicy.reads,contextualEntities=new Set(contextualPolicy.resources),contextualTransitions=contextualPlans.transition,contextualCreates=contextualPlans.create,
     contextualLists=contextualPlans.list,contextualEdits=contextualPlans.edit,contextualReassigns=contextualPlans.reassign;
   const transactionLog=managed?managedTransactionLogSql(ir):null;
-  if(managed&&(ir.entities.length!==1+(contextual?1:0)||ir.operations.length!==(managed.provisionOperation?4:2)+(managed.passwordChangeOperation?1:0)+(administration?4:0)+(contextual?1:0)+contextualTransitions.length+contextualCreates.length+contextualLists.length+contextualEdits.length+contextualReassigns.length+(transactionLog?1:0)||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated identity operations and health");
+  if(managed&&(ir.entities.length!==1+contextualEntities.size||ir.operations.length!==(managed.provisionOperation?4:2)+(managed.passwordChangeOperation?1:0)+(administration?4:0)+contextualReads.length+contextualTransitions.length+contextualCreates.length+contextualLists.length+contextualEdits.length+contextualReassigns.length+(transactionLog?1:0)||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated identity operations and health");
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
@@ -233,10 +233,11 @@ export function generate(ir,spec,out){
   for(const e of ir.entities){
     const rankedOwner=[...rankedCommands.values()].find(p=>p.serverOwnedEntity===e.name||p.serverOwnedEntities?.includes(e.name));
     const serverOwned=!!rankedOwner||!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
-    if(contextual?.entity===e.name){
-      if(!reads.includes(contextual.gate))reads.push(contextual.gate);
-      for(const p of [...contextualTransitions,...contextualCreates,...contextualEdits,...contextualReassigns])if(!writes.includes(p.gate))writes.push(p.gate);
-      for(const p of [contextual,...contextualTransitions,...contextualCreates,...contextualLists,...contextualEdits,...contextualReassigns]){
+    if(contextualEntities.has(e.name)){
+      const mine=p=>p.entity===e.name;
+      for(const p of contextualReads.filter(mine))if(!reads.includes(p.gate))reads.push(p.gate);
+      for(const p of [...contextualTransitions,...contextualCreates,...contextualEdits,...contextualReassigns].filter(mine))if(!writes.includes(p.gate))writes.push(p.gate);
+      for(const p of [...contextualReads,...contextualTransitions,...contextualCreates,...contextualLists,...contextualEdits,...contextualReassigns].filter(mine)){
         const op=ir.operations.find(o=>o.name===p.operation);
         compiled.push({name:op.name,entity:op.entity,method:op.method,path:op.path,kind:op.behavior.kind,capability:op.capability,...(op.errorBodies?{errorBodies:op.errorBodies}:{})});
       }
@@ -648,7 +649,7 @@ export function generate(ir,spec,out){
     // The only permitted writer is the guarded submit transition.
     // Managed identity is independently bound and has no generic read or
     // transition route; do not invent a maker-checker authority for it.
-    const checked=managed?.entity===e.name||contextual?.entity===e.name?false:auditedTransitionAuthority(ir,e,
+    const checked=managed?.entity===e.name||contextualEntities.has(e.name)?false:auditedTransitionAuthority(ir,e,
       (of("get",e.name)[0]??of("currentAccount",e.name)[0]).capability,of("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     schema.push("CREATE TABLE "+snake(e.name)+" (\n"+[...fields,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
@@ -692,12 +693,12 @@ export function generate(ir,spec,out){
     loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme,...(accountEntity.account.identityMode?{identityMode:accountEntity.account.identityMode}:{})}:undefined;
   if(accountEntity)schema.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
-  if(managed){schema.push(...managed.schema);if(administration)schema.push(...administration.schema);if(contextual)schema.push(...contextual.schema);for(const [index,p] of contextualTransitions.entries())schema.push(...(index===0?p.schema:p.schema.slice(2)));for(const p of contextualCreates)schema.push(...p.schema);for(const p of contextualLists)schema.push(...p.schema);for(const p of contextualEdits)schema.push(...p.schema);for(const p of contextualReassigns)schema.push(...p.schema);if(transactionLog)schema.push(...transactionLog.schema);for(const cap of accountEntity.account.capabilities)if(!reads.includes(cap)&&!writes.includes(cap)&&!audits.includes(cap)&&!assignments.includes(cap))reads.push(cap);}
+  if(managed){schema.push(...managed.schema);if(administration)schema.push(...administration.schema);for(const p of contextualReads)schema.push(...p.schema);for(const [index,p] of contextualTransitions.entries())schema.push(...(index===0?p.schema:p.schema.slice(2)));for(const p of contextualCreates)schema.push(...p.schema);for(const p of contextualLists)schema.push(...p.schema);for(const p of contextualEdits)schema.push(...p.schema);for(const p of contextualReassigns)schema.push(...p.schema);if(transactionLog)schema.push(...transactionLog.schema);for(const cap of accountEntity.account.capabilities)if(!reads.includes(cap)&&!writes.includes(cap)&&!audits.includes(cap)&&!assignments.includes(cap))reads.push(cap);}
   schema.push(...accountRelationships.schema);
   // S28: job processors (one PostgreSQL function per deferred entity).
   const deferred=allDeferred;
   for(const plan of deferred)schema.push(...plan.schema);
-  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied,isolation})=>({entity,functionName,requiredWrites,clientDenied,...(isolation?{isolation}:{})}))}:{}),...(account?{account}:{}),...(managed?{managedIdentity:{passwordMin:managed.passwordBounds.min,passwordMax:managed.passwordBounds.max,roleField:managed.roleField,enabledField:managed.enabledField,administration:managed.administration}}:{}),...(contextual?{managedContextReads:{[contextual.operation]:contextual.functionName}}:{}),...(contextualTransitions.length?{managedContextTransitions:Object.fromEntries(contextualTransitions.map(p=>[p.operation,p.functionName]))}:{}),...(contextualCreates.length?{managedContextCreates:Object.fromEntries(contextualCreates.map(p=>[p.operation,p.functionName]))}:{}),...(contextualLists.length?{managedContextLists:Object.fromEntries(contextualLists.map(p=>[p.operation,p.functionName])),...(transactionLog?{managedTransactionLogs:{[transactionLog.operation]:transactionLog.functionName}}:{})}:{}),...(contextualEdits.length?{managedContextEdits:Object.fromEntries(contextualEdits.map(p=>[p.operation,p.functionName]))}:{}),...(contextualReassigns.length?{managedContextReassigns:Object.fromEntries(contextualReassigns.map(p=>[p.operation,p.functionName]))}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
+  const manifest={...(publication?{uiPagePaths:publicationPagePaths(publication)}:{}),...(deferred.length?{deferred:deferred.map(({entity,functionName,requiredWrites,clientDenied,isolation})=>({entity,functionName,requiredWrites,clientDenied,...(isolation?{isolation}:{})}))}:{}),...(account?{account}:{}),...(managed?{managedIdentity:{passwordMin:managed.passwordBounds.min,passwordMax:managed.passwordBounds.max,roleField:managed.roleField,enabledField:managed.enabledField,administration:managed.administration}}:{}),...(contextualReads.length?{managedContextReads:Object.fromEntries(contextualReads.map(p=>[p.operation,p.functionName]))}:{}),...(contextualTransitions.length?{managedContextTransitions:Object.fromEntries(contextualTransitions.map(p=>[p.operation,p.functionName]))}:{}),...(contextualCreates.length?{managedContextCreates:Object.fromEntries(contextualCreates.map(p=>[p.operation,p.functionName]))}:{}),...(contextualLists.length?{managedContextLists:Object.fromEntries(contextualLists.map(p=>[p.operation,p.functionName])),...(transactionLog?{managedTransactionLogs:{[transactionLog.operation]:transactionLog.functionName}}:{})}:{}),...(contextualEdits.length?{managedContextEdits:Object.fromEntries(contextualEdits.map(p=>[p.operation,p.functionName]))}:{}),...(contextualReassigns.length?{managedContextReassigns:Object.fromEntries(contextualReassigns.map(p=>[p.operation,p.functionName]))}:{}),...(atomic?.readFunctions?{contextualReads:atomic.readFunctions}:{}),...(atomic?{atomicCommand:{name:atomic.commands[0].name,functionName:atomic.commands[0].functionName,parameters:atomic.commands[0].parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead},atomicCommands:atomic.commands.map(({name,functionName,parameters})=>({name,functionName,parameters,scopeColumns:atomic.scopeColumns,requiredRead:atomic.requiredRead}))}:{}),entities:ir.entities.map(e=>({name:e.name,table:snake(e.name),
     publicIdentity:e.publicIdentity,identityColumn:snake(e.publicIdentity),
     ...(derivedReferences.has(e.name)?{derivedReference:derivedReferences.get(e.name)}:{}),
     ...(ownerScopes.get(e.name)?.localAccount?{localAccountOwner:true}:{}),
@@ -756,7 +757,7 @@ export function generate(ir,spec,out){
   // Views and selections carry their own response shape and renderer, so they
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
-  const apiOnlyResources=ir.entities.filter(entity=>managed?.entity===entity.name||contextual?.entity===entity.name||selfOnlyAccount(ir,entity)||ir.operations.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const apiOnlyResources=ir.entities.filter(entity=>managed?.entity===entity.name||contextualEntities.has(entity.name)||selfOnlyAccount(ir,entity)||ir.operations.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=ir.entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ir.operations.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;

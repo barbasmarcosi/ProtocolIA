@@ -97,10 +97,10 @@ export function generate(ir, openapi, outDir) {
   const managed=managedIdentitySql(ir,openapi);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,openapi):null;
   const contextualPolicy=managedContextualPolicySql(ir,openapi),contextualPlans=contextualPolicy.plans;
-  const contextual=contextualPolicy.read,contextualTransitions=contextualPlans.transition,contextualCreates=contextualPlans.create,
+  const contextual=contextualPolicy.read,contextualReads=contextualPolicy.reads,contextualEntities=new Set(contextualPolicy.resources),contextualTransitions=contextualPlans.transition,contextualCreates=contextualPlans.create,
     contextualLists=contextualPlans.list,contextualEdits=contextualPlans.edit,contextualReassigns=contextualPlans.reassign;
   const transactionLog=managed?managedTransactionLogSql(ir):null;
-  if(managed&&(ir.entities.length!==1+(contextual?1:0)||ir.operations.length!==(managed.provisionOperation?4:2)+(managed.passwordChangeOperation?1:0)+(administration?4:0)+(contextual?1:0)+contextualTransitions.length+contextualCreates.length+contextualLists.length+contextualEdits.length+contextualReassigns.length+(transactionLog?1:0)||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated identity operations and health");
+  if(managed&&(ir.entities.length!==1+contextualEntities.size||ir.operations.length!==(managed.provisionOperation?4:2)+(managed.passwordChangeOperation?1:0)+(administration?4:0)+contextualReads.length+contextualTransitions.length+contextualCreates.length+contextualLists.length+contextualEdits.length+contextualReassigns.length+(transactionLog?1:0)||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated identity operations and health");
   const accountRelationships=accountRelationshipPlans(ir,openapi);
   const publication=publicationUiManifest(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
@@ -365,9 +365,10 @@ export function generate(ir, openapi, outDir) {
   for(const e of entities){
     const rankedOwner=[...rankedCommands.values()].find(p=>p.serverOwnedEntity===e.name||p.serverOwnedEntities?.includes(e.name));
     const serverOwned=!!rankedOwner||!!atomic||priced&&(priced.doc.name===e.name||priced.line.name===e.name||priced.receipt?.entity.name===e.name)||placement&&(placement.order.name===e.name||placement.line.name===e.name||placement.receipt?.entity.name===e.name);
-    if(contextual?.entity===e.name){
-      if(!readCaps.includes(contextual.gate))readCaps.push(contextual.gate);
-      for(const p of [...contextualTransitions,...contextualCreates,...contextualEdits,...contextualReassigns])if(!writeCaps.includes(p.gate))writeCaps.push(p.gate);
+    if(contextualEntities.has(e.name)){
+      const mine=p=>p.entity===e.name;
+      for(const p of contextualReads.filter(mine))if(!readCaps.includes(p.gate))readCaps.push(p.gate);
+      for(const p of [...contextualTransitions,...contextualCreates,...contextualEdits,...contextualReassigns].filter(mine))if(!writeCaps.includes(p.gate))writeCaps.push(p.gate);
       continue;
     }
     const managedEntity=managed?.entity===e.name;
@@ -576,7 +577,7 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,String> MANAGED_CONTEXT_REASSIGNS=java.util.Map.ofEntries("+contextualReassigns.map(p=>"java.util.Map.entry("+j(p.operation)+","+j(p.functionName)+")").join(",")+");",
     "  public static final java.util.Map<String,String> MANAGED_CONTEXT_CREATES=java.util.Map.ofEntries("+contextualCreates.map(p=>"java.util.Map.entry("+j(p.operation)+","+j(p.functionName)+")").join(",")+");",
     "  public static final java.util.Map<String,String> MANAGED_CONTEXT_TRANSITIONS=java.util.Map.ofEntries("+contextualTransitions.map(p=>"java.util.Map.entry("+j(p.operation)+","+j(p.functionName)+")").join(",")+");",
-    "  public static final java.util.Map<String,String> MANAGED_CONTEXT_READS="+(contextual?"java.util.Map.of("+j(contextual.operation)+","+j(contextual.functionName)+")":"java.util.Map.of()")+";",
+    "  public static final java.util.Map<String,String> MANAGED_CONTEXT_READS="+(contextualReads.length===1?"java.util.Map.of("+j(contextual.operation)+","+j(contextual.functionName)+")":contextualReads.length?"java.util.Map.ofEntries("+contextualReads.map(p=>"java.util.Map.entry("+j(p.operation)+","+j(p.functionName)+")").join(",")+")":"java.util.Map.of()")+";",
     "  public static final boolean MANAGED_IDENTITY="+String(!!managed)+";",
     "  public static final int MANAGED_PASSWORD_MIN="+(managed?.passwordBounds.min??0)+";",
     "  public static final int MANAGED_PASSWORD_MAX="+(managed?.passwordBounds.max??0)+";",
@@ -776,7 +777,7 @@ export function generate(ir, openapi, outDir) {
   // Views and selections carry their own response shape and renderer, so they
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
-  const apiOnlyResources=entities.filter(entity=>managed?.entity===entity.name||contextual?.entity===entity.name||selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const apiOnlyResources=entities.filter(entity=>managed?.entity===entity.name||contextualEntities.has(entity.name)||selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -895,7 +896,7 @@ export function generate(ir, openapi, outDir) {
     const versioned=ops.some(op=>op.entity===e.name&&op.behavior.createDetails?.versioned);
     // Managed identity is independently bound and has no generic read or
     // transition route; do not invent a maker-checker authority for it.
-    const checked=managed?.entity===e.name||contextual?.entity===e.name?false:auditedTransitionAuthority(ir,e,
+    const checked=managed?.entity===e.name||contextualEntities.has(e.name)?false:auditedTransitionAuthority(ir,e,
       (byKind("get",e.name)[0]??byKind("currentAccount",e.name)[0]).capability,byKind("create",e.name)[0]?.capability??(priced?.doc.name===e.name?priced.capability:undefined))?.makerChecker;
     sql.push("CREATE TABLE "+table+" (\n"+[...columns,...(checked?[
       "  protocolia_submitted_by VARCHAR(128) CHECK (char_length(btrim(protocolia_submitted_by)) > 0)"
@@ -911,7 +912,7 @@ export function generate(ir, openapi, outDir) {
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
   if(managed)sql.push(...managed.schema);
   if(administration)sql.push(...administration.schema);
-  if(contextual)sql.push(...contextual.schema);
+  for(const p of contextualReads)sql.push(...p.schema);
   for(const [index,p] of contextualTransitions.entries())sql.push(...(index===0?p.schema:p.schema.slice(2)));
   for(const p of contextualCreates)sql.push(...p.schema);
   for(const p of contextualLists)sql.push(...p.schema);

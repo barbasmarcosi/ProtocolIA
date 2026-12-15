@@ -115,3 +115,65 @@ test("the declarative model is deterministic, SQL-free and states authority, rol
  assert.deepEqual(row("requestRecord").authority.scope,[{capability:"record.self",reference:"subject"}]);
  assert.equal(managedContextualPolicyModel({entities:[],operations:[]}),null);
 });
+
+// A second resource governed by the same identity: the Record contract renamed to Case.
+function twoResourceFixture(){
+ const {ir}=reassignFixture(),identity=ir.entities[0];
+ const rename=s=>s.replaceAll("Record","Case").replaceAll("record.","case.").replaceAll("/api/records/","/api/cases/");
+ const caseEntity={...structuredClone(ir.entities[1]),name:"Case"};
+ const caseOps=ir.operations.filter(o=>o.entity==="Record").map(o=>JSON.parse(rename(JSON.stringify(o))));
+ identity.account.capabilities.push(...identity.account.capabilities.filter(c=>c.startsWith("record.")).map(rename));
+ for(const r of identity.managedIdentity.roles)r.capabilities.push(...r.capabilities.filter(c=>c.startsWith("record.")).map(rename));
+ ir.entities.push(caseEntity);ir.operations.push(...caseOps);
+ return {ir};
+}
+const familySql=ir=>{
+ const policy=bindManagedContextualPolicy(ir),plans={},peers=f=>policy.operations.filter(o=>o.family===f).map(o=>o.plan);
+ for(const e of policy.operations){
+  const f=MANAGED_CONTEXTUAL_FAMILIES.find(x=>x.family===e.family),done=(plans[e.family]??=[]);
+  done.push(f.sql(e.scopeIr,e.operation,!done.length,{operations:peers(e.family).map(p=>p.operation),edges:peers(e.family),maximum:Math.max(...peers(e.family).map(p=>p.maximum??0)),firstOfEntity:!done.some(p=>p.entity===e.plan.entity)}));
+ }
+ return {policy,plans};
+};
+
+test("one identity governs several contextual resources, each bound as its own slice",()=>{
+ const {ir}=twoResourceFixture(),{policy,plans}=familySql(ir);
+ assert.deepEqual(policy.resources,["Record","Case"]);
+ assert.equal(policy.operations.length,2*bindManagedContextualPolicy(reassignFixture().ir).operations.length);
+ for(const o of policy.operations){
+  assert.equal(o.plan.entity,o.operation.includes("Case")?"Case":"Record");
+  assert.deepEqual(o.scopeIr.entities.map(e=>e.name),["Member",o.plan.entity]);
+  assert.ok(o.scopeIr.operations.every(x=>!x.behavior.kind.startsWith("managedContext")||x.entity===o.plan.entity));
+ }
+ for(const [family,list] of Object.entries(plans)){
+  const tables=list.map(p=>p.schema.join("\n")).filter(s=>/CREATE TABLE public\.protocolia_context_/.test(s));
+  // Transitions keep their table on every plan; generators emit it once, from the first.
+  if(family==="transition"){assert.match(list[0].schema[0],/CREATE TABLE/);}
+  else assert.equal(tables.length,1,family);
+  const first=list[0].schema.find(s=>s.startsWith("CREATE TABLE"));
+  for(const p of list)assert.ok(first.includes("'"+p.operation+"'"),family+" audit check names "+p.operation);
+ }
+ const indexes=plans.list.flatMap(p=>p.schema.filter(s=>s.startsWith("CREATE INDEX")));
+ assert.ok(indexes.some(s=>s.includes("pia_ctx_list_record_"))&&indexes.some(s=>s.includes("pia_ctx_list_case_")));
+ assert.equal(new Set(indexes).size,indexes.length);
+ const fns=Object.values(plans).flat().map(p=>p.functionName);
+ assert.equal(new Set(fns).size,fns.length);
+ // The declarative model states each resource's own operations.
+ const model=managedContextualPolicyModel(ir);
+ assert.deepEqual([...new Set(model.operations.map(o=>o.entity))],["Record","Case"]);
+});
+
+test("a single resource keeps its SQL byte for byte through the policy",()=>{
+ const {ir}=reassignFixture(),policy=bindManagedContextualPolicy(ir);
+ assert.deepEqual(policy.resources,["Record"]);
+ assert.equal(policy.operations.every(o=>o.scopeIr===ir||o.scopeIr.entities===ir.entities),true);
+});
+
+test("several resources refuse shared routes, foreign resources and more than the bound",()=>{
+ for(const mutate of [
+  i=>{op(i,"readCase").path="/api/records/read";},
+  i=>{i.entities.push({...structuredClone(i.entities[1]),name:"Other"});},
+  i=>{op(i,"approveCase").entity="Record";},
+  i=>{for(const n of ["Alpha","Beta","Gamma"]){i.entities.push({...structuredClone(i.entities[1]),name:n});i.operations.push({...structuredClone(op(i,"readCase")),name:"read"+n,entity:n,path:"/api/"+n.toLowerCase()+"/read",managedContextualRead:{...structuredClone(op(i,"readCase").managedContextualRead),entity:n,operation:"read"+n}});}}
+ ]){const {ir}=twoResourceFixture();mutate(ir);assert.throws(()=>familySql(ir),/Unsupported/);}
+});

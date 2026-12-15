@@ -519,3 +519,12 @@ test('own password change reuses the transaction log witnesses and the managed i
  assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-identity-sql.mjs')).focus,'default');
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
 });
+
+test('several contextual resources reuse the composed contextual and transaction log witnesses',()=>{
+ const paths=["packages/adapters/managed-contextual-create.mjs","packages/adapters/managed-contextual-edit.d.mts","packages/adapters/managed-contextual-edit.mjs","packages/adapters/managed-contextual-list.d.mts","packages/adapters/managed-contextual-list.mjs","packages/adapters/managed-contextual-policy.d.mts","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-contextual-read.mjs","packages/adapters/managed-contextual-reassign.d.mts","packages/adapters/managed-contextual-reassign.mjs","packages/adapters/managed-contextual-transition.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/generate.mjs","tests/vnext/managed-contextual-policy.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'transaction-log');
+ assert.ok(["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list"].every(c=>result.checks.includes(c)));
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-read.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+});

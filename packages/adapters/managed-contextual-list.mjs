@@ -36,19 +36,20 @@ export function bindManagedContextualList(ir,spec){
  return {profile:"managed-contextual-list-candidate/v1",entity:read.entity,key:read.key,operation:op.name,gate:read.gate,
    rules:read.rules.map(r=>({...r})),fields:[...read.fields],maximum:spec.maximum,...(when?{when}:{}),readiness:"candidate-only"};
 }
-// withTable creates the shared audit table and indexes once; its operation check names every list of the contract.
-export function managedContextualListSql(ir,spec,{withTable=true}={}){
+// withTable creates the shared audit table once; withIndexes the resource indexes once per resource. The operation check names every list of the contract.
+export function managedContextualListSql(ir,spec,{withTable=true,withIndexes=withTable,auditOperations,auditMaximum}={}){
  const p=bindManagedContextualList(ir,spec),name="pia_context_list_"+snake(p.operation);
- const operations=ir.operations.filter(isList).map(o=>o.name);
+ const operations=auditOperations??ir.operations.filter(isList).map(o=>o.name);
  if(name.length>63)fail("SQL identifier length");
  const table="public."+q(p.entity),key=q(p.key),has=g=>"(decision->'capabilities') ? "+lit(g);
  const grant=p.rules.map(r=>"("+has(r.capability)+")").join(" OR ");
  const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ")+(p.when?") AND (r."+q(p.when.field)+"::text IN ("+p.when.values.map(lit).join(",")+")":"");
  const projection=p.fields.map(n=>lit(n)+",r."+q(n)).join(",");
- const table_=withTable?[
-  ...[...new Set(p.rules.map(r=>r.reference))].map((r,i)=>"CREATE INDEX "+q("pia_ctx_list_"+snake(p.entity)+"_"+i)+" ON "+table+" ("+q(r)+","+key+");"),
-  "CREATE TABLE public.protocolia_context_list_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation"+(operations.length===1?"="+lit(operations[0]):" IN ("+operations.map(lit).join(",")+")")+"), returned_count integer NOT NULL CHECK(returned_count BETWEEN 0 AND "+Math.max(...operations.map(n=>ir.operations.find(o=>o.name===n).managedContextualList?.maximum??p.maximum))+"), returned_keys jsonb NOT NULL CHECK(jsonb_typeof(returned_keys)='array' AND jsonb_array_length(returned_keys)=returned_count));",
-  "REVOKE ALL ON TABLE public.protocolia_context_list_event FROM PUBLIC;"]:[];
+ const table_=[
+  ...(withIndexes?[...new Set(p.rules.map(r=>r.reference))].map((r,i)=>"CREATE INDEX "+q("pia_ctx_list_"+snake(p.entity)+"_"+i)+" ON "+table+" ("+q(r)+","+key+");"):[]),
+  ...(withTable?[
+  "CREATE TABLE public.protocolia_context_list_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation"+(operations.length===1?"="+lit(operations[0]):" IN ("+operations.map(lit).join(",")+")")+"), returned_count integer NOT NULL CHECK(returned_count BETWEEN 0 AND "+(auditMaximum??Math.max(...operations.map(n=>ir.operations.find(o=>o.name===n).managedContextualList?.maximum??p.maximum)))+"), returned_keys jsonb NOT NULL CHECK(jsonb_typeof(returned_keys)='array' AND jsonb_array_length(returned_keys)=returned_count));",
+  "REVOKE ALL ON TABLE public.protocolia_context_list_event FROM PUBLIC;"]:[])];
  const schema=[...table_,
   "CREATE FUNCTION public."+name+"(p_digest text,p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\n"+
   "DECLARE decision jsonb; v_after text; v_limit integer; v_count integer:=0; v_next text; v_last text; v_records jsonb:='[]'::jsonb; v_keys jsonb:='[]'::jsonb; row_data record;\nBEGIN\n"+

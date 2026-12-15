@@ -56,7 +56,7 @@ export function bindManagedContextualRelations(ir){
  if(new Set(reassigns.map(p=>snake(p.operation))).size!==reassigns.length)fail("unique SQL functions");
  return {reassigns,surfaceIr,surface};
 }
-export function managedContextualReassignSql(ir,name,{withTable=true}={}){
+export function managedContextualReassignSql(ir,name,{withTable=true,auditOperations}={}){
  const relations=bindManagedContextualRelations(ir),p=relations.reassigns.find(x=>x.operation===name);
  if(!p)fail("unbound reassignment");
  const fn="pia_context_reassign_"+snake(p.operation);
@@ -65,7 +65,7 @@ export function managedContextualReassignSql(ir,name,{withTable=true}={}){
  const table="public."+q(p.entity),key=q(p.key),ref=q(p.reference),a=p.identity,accounts="public."+q(a.entity);
  const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ");
  const allowed=p.rules.map(r=>"("+has(r.capability)+")").join(" OR ");
- const auditCheck=relations.reassigns.map(e=>lit(e.operation)).join(",");
+ const auditCheck=(auditOperations??relations.reassigns.map(e=>e.operation)).map(lit).join(",");
  const schema=[
   ...(withTable?["CREATE TABLE public.protocolia_context_reassign_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation IN ("+auditCheck+")), from_id text NOT NULL CHECK(from_id ~ "+lit(uuid)+"), to_id text NOT NULL CHECK(to_id ~ "+lit(uuid)+"), CHECK(from_id<>to_id));",
    "REVOKE ALL ON TABLE public.protocolia_context_reassign_event FROM PUBLIC;"]:[]),
