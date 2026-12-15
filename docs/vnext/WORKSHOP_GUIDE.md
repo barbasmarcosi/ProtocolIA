@@ -141,6 +141,12 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   and no value was filled in. Once that vehicle was removed through the API, the
   field was made required with every other row unchanged, on both targets, in
   https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49592283467.
+- A vehicle was stored with an estimate of 1234.50. Lowering the estimate's
+  maximum to 1000.00 failed the rehearsal, and no estimate was changed. A 5000.00
+  maximum was then applied, and a request with 5000.01 was refused. The maximum
+  was widened back afterwards. Rows were unchanged and the schema matched a fresh
+  build at each step, on both targets, in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
 
 These proofs cover the exercised changes:
 - a new optional, nullable field of any supported kind on an existing entity;
@@ -148,6 +154,7 @@ These proofs cover the exercised changes:
 - moving operations to a new capability;
 - the maximum length of a text field;
 - the bounds of an integer field;
+- the bounds of an exact decimal field, with the same precision and scale;
 - making a field optional, or required when every stored row has a value.
 
 The following are still refused:
@@ -155,7 +162,8 @@ The following are still refused:
 - fields that give existing rows a value;
 - new references on existing entities (references must be required);
 - length, bound or required changes on identity, unique or reference fields;
-- decimal bound changes;
+- bound changes on a decimal that an operation or another field uses, such as
+  money totals and balances, and any change to a decimal's precision or scale;
 - any change that would rewrite stored values.
 Other changes must pass their own compatibility and preservation checks. Accessibility tools
 still report cases involving gradients, clipping and modal focus guards for
