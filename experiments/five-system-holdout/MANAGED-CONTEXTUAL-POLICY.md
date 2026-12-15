@@ -14,7 +14,7 @@ Phase D of the roadmap. Phases A–C left six contextual families (read, transit
 - **Generated code unchanged:** all six contextual candidates generated on both targets before and after the switch are byte-identical (local `diff -r`, 12 applications). The compiler's IR, OpenAPI and JHipster outputs for the six candidates are byte-identical too.
 - **Tests:** `npm run check:vnext` 683/683 including `tests/vnext/managed-contextual-policy.test.mjs`; Passport bundle and project Passport tests pass; focused CI selection tests pass.
 - **Build:** `npm run app:build -- examples/vnext/managed-contextual-reassign-candidate --target {nestjs,modular-spring} --passport` succeeds; Passport verify `PASS_PORTABLE_INTEGRITY_ONLY` with 11 files (9 before, plus the two policy documents). Contracts without contextual operations keep 9 files.
-- **Native:** the reassignment candidate, which binds all six families, is the CI witness for this focus; the local probe state is recorded in the PR.
+- **Native (local, both targets):** the reassignment candidate, which binds all six families, built from this branch with `--passport` and probed on disposable PostgreSQL 16: EXIT 0 on NestJS and modular Spring with the identity, administration, read, transition, create, list, edit and reassign markers. It is also the CI witness for this focus.
 
 ## Limits
 - The family modules still compose by layering internally; the policy table is the single place that names the layers and the only API consumers use, but the per-family validation is still per module.
