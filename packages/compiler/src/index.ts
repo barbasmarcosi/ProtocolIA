@@ -139,7 +139,7 @@ function report(p: Program, code: string, message: string, target: Type) {
   p.reportDiagnostic({code:"protocolia-" + code, severity:"error", message, target});
 }
 
-// PostgreSQL reserved key words (SQL Key Words appendix, "reserved" in PostgreSQL), which a column may not use unquoted.
+// PostgreSQL reserved key words (SQL Key Words appendix, "reserved" in PostgreSQL), which a table or column may not use unquoted.
 const SQL_RESERVED=new Set(("all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create "+
  "current_catalog current_date current_role current_time current_timestamp current_user default deferrable desc distinct do else end "+
  "except false fetch for foreign from grant group having in initially intersect into lateral leading limit localtime localtimestamp "+
@@ -162,6 +162,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
   const namespaces = new Set(models.map((m)=>m.namespace));
   const entities: IrEntity[] = [];
   for (const m of models) {
+    // An entity's table is its snake_case name, emitted unquoted by every target. A reserved word
+    // there compiles and generates but stops the app at its first migration, so refuse it here.
+    const table=m.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+    if (SQL_RESERVED.has(table))
+      reject("reserved-entity-name",m.name+" maps to the reserved SQL table name "+table+"; choose another entity name",m);
     const fields: IrField[] = [];
     const publicKeys: string[] = [];
     for (const prop of m.properties.values()) {

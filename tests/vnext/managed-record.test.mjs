@@ -330,3 +330,21 @@ test("a field named by a reserved SQL word is refused at compile time",()=>{
   }finally{rmSync(tmp,{recursive:true,force:true});}
  }
 });
+
+// S32 run 1: an entity named User compiled and generated, then both targets failed at `CREATE TABLE user (`.
+test("an entity whose table name is a reserved SQL word is refused at compile time",()=>{
+ const entity=source.match(/@entity\b[^{;]*?model (\w+) \{/)[1];
+ for(const name of ["User","Order","CurrentUser"]){
+  const tmp=mkdtempSync(join("examples/vnext",".reserved-"));
+  try{
+   cpSync(join(root,"contracts"),join(tmp,"contracts"),{recursive:true});
+   cpSync(join(root,"tspconfig.yaml"),join(tmp,"tspconfig.yaml"));
+   const mutated=source.replace(new RegExp("\\b"+entity+"\\b","g"),name);
+   assert.notEqual(mutated,source);
+   writeFileSync(join(tmp,"contracts/main.tsp"),mutated);
+   const r=spawnSync(join(process.cwd(),"node_modules/.bin/tsp"),["compile",tmp],{encoding:"utf8",timeout:120000});
+   assert.notEqual(r.status,0);
+   assert.match((r.stdout??"")+(r.stderr??""),/protocolia-reserved-entity-name/);
+  }finally{rmSync(tmp,{recursive:true,force:true});}
+ }
+});
