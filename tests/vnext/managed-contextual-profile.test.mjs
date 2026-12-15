@@ -99,7 +99,7 @@ test("profile OpenAPI must close the selector, both value objects and the projec
 });
 
 test("the policy carries profiles as two outer families, bound on their own resource",()=>{
- assert.deepEqual(MANAGED_CONTEXTUAL_FAMILIES.slice(-7,-5).map(f=>f.family),["profile","upsert"]);
+ assert.deepEqual(MANAGED_CONTEXTUAL_FAMILIES.slice(-11,-9).map(f=>f.family),["profile","upsert"]);
  const {ir}=fixture(),policy=bindManagedContextualPolicy(ir);
  assert.deepEqual(policy.resources,["Demographics"]);
  assert.deepEqual(policy.operations.map(o=>o.family+":"+o.operation),["profile:readOwnDemographics","profile:readPatientDemographics","upsert:saveOwnDemographics","upsert:savePatientDemographics"]);

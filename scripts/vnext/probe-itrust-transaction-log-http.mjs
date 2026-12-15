@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC8, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables, and the source TransactionType for office visits.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -502,6 +502,60 @@ try{
   assert.ok(sqlFails("INSERT INTO public.diagnosis_code(id,code,description) VALUES ('00000000-0000-4000-8000-000000000009','A00-1','Bad')"));
   void C;
   pass('icd_log');
+  // UC7: office visits are authored records. An HCP documents a visit of a patient at a catalog hospital (800); any HCP
+  // views (801) and edits it (802); the patient views (810) and lists (898) only their own visits; an HCP lists the visits
+  // they documented (897, a ProtocolIA code). The HCP is taken from the session, the patient must be an enabled patient.
+  const visitLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 800 AND 899");
+  const hcpOne=await sign('hcp_two'),patientOne=await sign('patient_one');
+  const missing='00000000-0000-4000-8000-00000000000f';
+  const visit={patient:PC,hospital:R,date:'2027-10-01T09:30',type:'general-checkup',notes:'Synthetic well check.',prescheduled:0};
+  for(const values of [{...visit,date:'2027-02-30T09:30'},{...visit,date:'2027-10-01T25:00'},{...visit,date:'2027-10-01 09:30'},{...visit,notes:'n'.repeat(501)},
+    {...visit,prescheduled:2},{...visit,type:'surgery'},{...visit,patient:'patient_one'},{...visit,hospital:'Rex Hospital'},{...visit,extra:'x'},(({notes,...v})=>v)(visit)])
+    await request('office-visits/create',400,{token:hcpCat,body:{values}});
+  await request('office-visits/create',400,{token:hcpCat,body:{values:visit,hcp:H2}});
+  await request('office-visits/create',401,{body:{values:visit}});
+  await request('office-visits/create',403,{token:patCat,body:{values:visit}});
+  await request('office-visits/create',403,{token:adminCat,body:{values:visit}});
+  await request('office-visits/create',409,{token:hcpCat,body:{values:{...visit,patient:H2}}});        // the subject is not a patient
+  await request('office-visits/create',409,{token:hcpCat,body:{values:{...visit,patient:missing}}});   // no such account
+  await request('office-visits/create',409,{token:hcpCat,body:{values:{...visit,hospital:missing}}});  // no such hospital
+  assert.equal(visitLog(),'');
+  const {code:V1,...v1}=await request('office-visits/create',201,{token:hcpCat,body:{values:visit}});           // 800 HC -> PC
+  assert.deepEqual(v1,{hcp:HC,...visit});
+  const other={...visit,patient:P1,date:'2027-10-02T14:00',type:'general-ophthalmology',notes:'',prescheduled:1};
+  const {code:V2}=await request('office-visits/create',201,{token:hcpOne,body:{values:other}});                 // 800 H2 -> P1
+  pass('visit_create');
+  assert.deepEqual(await request('office-visits/view',200,{token:hcpCat,body:{target:V1}}),{code:V1,hcp:HC,...visit});   // 801 HC -> PC
+  assert.deepEqual(await request('office-visits/view',200,{token:hcpOne,body:{target:V1}}),{code:V1,hcp:HC,...visit});   // 801 H2 -> PC: any HCP
+  await request('office-visits/view',403,{token:patCat,body:{target:V1}});
+  await request('office-visits/view',404,{token:hcpCat,body:{target:missing}});
+  assert.deepEqual(await request('office-visits/own/view',200,{token:patCat,body:{target:V1}}),{code:V1,hcp:HC,...visit}); // 810 PC -> HC
+  await request('office-visits/own/view',404,{token:patientOne,body:{target:V1}});                              // another patient's visit
+  await request('office-visits/own/view',403,{token:hcpCat,body:{target:V1}});
+  pass('visit_view');
+  assert.deepEqual((await request('office-visits/own',200,{token:patCat,body:{limit:50}})).records.map(r=>r.code),[V1]);    // 898
+  assert.deepEqual((await request('office-visits/documented',200,{token:hcpCat,body:{limit:50}})).records.map(r=>r.code),[V1]); // 897
+  assert.deepEqual((await request('office-visits/documented',200,{token:hcpOne,body:{limit:50}})).records.map(r=>r.code),[V2]); // 897
+  await request('office-visits/own',400,{token:patCat,body:{limit:51}});
+  await request('office-visits/documented',403,{token:patCat,body:{limit:5}});
+  pass('visit_list');
+  const revised={...visit,notes:'Synthetic well check, follow up in a year.',prescheduled:1};
+  await request('office-visits/edit',403,{token:patCat,body:{target:V1,expected:visit,values:revised}});
+  await request('office-visits/edit',404,{token:hcpOne,body:{target:missing,expected:visit,values:revised}});
+  await request('office-visits/edit',409,{token:hcpOne,body:{target:V1,expected:other,values:revised}});          // stale
+  await request('office-visits/edit',409,{token:hcpOne,body:{target:V1,expected:visit,values:{...revised,patient:H2}}}); // not a patient
+  await request('office-visits/edit',409,{token:hcpOne,body:{target:V1,expected:visit,values:{...revised,hospital:missing}}});
+  await request('office-visits/edit',400,{token:hcpOne,body:{target:V1,expected:visit,values:{...revised,date:'2027-13-01T09:30'}}});
+  assert.deepEqual(await request('office-visits/edit',200,{token:hcpOne,body:{target:V1,expected:visit,values:revised}}),{code:V1,hcp:HC,...revised}); // 802 H2 -> PC
+  pass('visit_edit');
+  assert.equal(visitLog(),['800:'+HC+':'+PC,'800:'+H2+':'+P1,'801:'+HC+':'+PC,'801:'+H2+':'+PC,'810:'+PC+':'+HC,'898:'+PC+':-','897:'+HC+':-','897:'+H2+':-','802:'+H2+':'+PC].join(','));
+  // UC3: the patient sees who viewed and changed their visit, newest first.
+  assert.deepEqual(strip(await log(patCat,{limit:6})).slice(0,6),[[802,H2,'hcp',PC],[898,PC,'patient',null],[810,PC,'patient',HC],[801,H2,'hcp',PC],[801,HC,'hcp',PC],[800,HC,'hcp',PC]]);
+  // A hospital that a visit names is kept: the restrictive reference decides (refused, so not logged).
+  await request('hospitals/delete',409,{token:adminCat,body:{target:R,expected:rex}});
+  assert.ok(sqlFails("INSERT INTO public.office_visit(code,patient,hcp,hospital,date,type,notes,prescheduled) VALUES ('00000000-0000-4000-8000-000000000008','"+PC+"','"+HC+"','"+missing+"','2027-10-01T09:30','general-checkup','',0)"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_context_record_view_event(at_seconds,actor_id,resource_id,operation) VALUES (1,'"+HC+"',NULL,'createOfficeVisit')"));
+  pass('visit_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

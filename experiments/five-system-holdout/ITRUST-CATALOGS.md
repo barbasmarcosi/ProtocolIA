@@ -2,7 +2,7 @@
 
 Ninth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`Drug.java`, `APIDrugController.java`, `ICDCode.java`, `APIICDCodeController.java`, `TransactionType.java` codes 900–903 and 1001–1005). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: the drug catalog (add, list, edit, delete) and the ICD-10 code catalog (add, view, list, edit, delete) are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. Their UI pages are NOT_RUN. Prescriptions and visit diagnoses, the other half of UC9 and UC10, depend on office visits (UC7–UC8) and remain PENDING.
+Status: the drug catalog (add, list, edit, delete) and the ICD-10 code catalog (add, view, list, edit, delete) are MERGED (PR #383, merge 186e929) after VERIFIED_NATIVE probes on NestJS and modular Spring for the composed candidate. Their UI pages are NOT_RUN. Prescriptions and visit diagnoses, the other half of UC9 and UC10, build on office visits (see ITRUST-OFFICE-VISITS.md) and remain PENDING.
 
 ## No new engine family
 Both catalogs reuse the generic administered catalog added for UC5 (see ITRUST-HOSPITALS.md). The contract declares two more resources and their operations; nothing in the engine names drugs or ICD codes. Two bounded engine changes were needed to fit them:
