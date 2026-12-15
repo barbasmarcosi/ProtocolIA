@@ -33,6 +33,44 @@ function compareDecimal(a,b){
   const units=v=>v.sign*BigInt(v.int+v.frac.padEnd(scale,"0"));
   const d=units(x)-units(y);return d<0n?-1:d>0n?1:0;
 }
+// I10: a backfilled field is a plain required value that clients enter; the
+// declared value must meet every constraint the new contract puts on it.
+const BACKFILL_FIELD_KEYS=new Set(["name","type","required","nullable","unique","min","max","decimal",
+  "minLength","maxLength","choices"]);
+function backfillProblem(field,backfill){
+  if(!field.required||field.nullable||field.unique||field.reference)
+    return "A backfilled field must be required, not nullable, not unique and not a reference";
+  if(Object.keys(field).some(key=>!BACKFILL_FIELD_KEYS.has(key)))
+    return "A backfilled field may carry only type, length, bound and choice constraints";
+  if(field.type==="string"){
+    const text=backfill.text;
+    if(text===undefined)return "A text field needs a quoted backfill value";
+    if(text.length<(field.minLength??0)||text.length>(field.maxLength??255)||
+       (field.minLength??0)>0&&!text.trim())return "The backfill value does not meet the field's length";
+    if(field.choices&&!field.choices.some(c=>c.value===text))return "The backfill value is not one of the field's choices";
+    return null;
+  }
+  if(field.choices)return "Unsupported backfill on a choice field of type "+field.type;
+  const number=backfill.number;
+  if(number===undefined)return "A number field needs a number backfill value";
+  if(field.type==="int32"){
+    if(!/^-?[0-9]{1,10}$/.test(number))return "The backfill value is not a whole number";
+    const n=Number(number);
+    if(n<-2147483648||n>2147483647||field.min!==undefined&&n<field.min||field.max!==undefined&&n>field.max)
+      return "The backfill value is outside the field's bounds";
+    return null;
+  }
+  if(field.type==="decimal"&&field.decimal){
+    const [whole,fraction=""]=number.replace(/^-/,"").split(".");
+    const {precision,scale,min,max}=field.decimal;
+    if(fraction.length>scale||whole.replace(/^0+(?=.)/,"").length>precision-scale)
+      return "The backfill value does not fit the decimal's precision and scale";
+    if(min!==undefined&&compareDecimal(number,min)<0||max!==undefined&&compareDecimal(number,max)>0)
+      return "The backfill value is outside the field's bounds";
+    return null;
+  }
+  return "Unsupported backfill type "+field.type;
+}
 // A decimal whose name an operation or another field refers to takes part in a
 // derived rule (money totals, balances, comparisons, audit); its bounds stay fixed.
 function decimalInUse(ir,entityName,fieldName){
@@ -65,7 +103,8 @@ const rangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="cha
 const decimalRangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeDecimalRange");
 const requiredOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeRequired");
 const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="renameField");
-const needsDerivedSql=plan=>renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const backfillOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addRequiredField");
+const needsDerivedSql=plan=>backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -100,7 +139,7 @@ function diffAtomicMetadata(oldIr,nextIr){
  if(!blockers.length)for(const f of added)changes.push({kind:'addField',entity:scope,field:structuredClone(f),atomicMetadata:true});
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
-export function diffContracts(oldIr,nextIr,{renames=[]}={}){
+export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
   if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>["atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind))))
     throw Error("UNSUPPORTED_BATCH_INCREMENT_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.maxCardinality!==undefined)))
@@ -134,6 +173,18 @@ export function diffContracts(oldIr,nextIr,{renames=[]}={}){
       continue;
     }
     activeRenames.push(r);
+  }
+  // I10: a new required field whose stored rows get one declared value. A
+  // backfill whose field the old contract already has was applied earlier.
+  const activeBackfills=[];
+  for(const f of backfills){
+    const oldEntity=before.get(f.entity),newEntity=after.get(f.entity);
+    const oldField=oldEntity?.fields.find(x=>x.name===f.field),newField=newEntity?.fields.find(x=>x.name===f.field);
+    if(oldField&&newField&&same(oldField,newField)&&newField.required)continue;
+    if(!oldEntity||oldField||!newField){
+      blockers.push("Backfill does not match the contracts: "+String(f.entity)+"."+String(f.field));continue;
+    }
+    activeBackfills.push(f);
   }
   for(const previous of oldIr.entities){
     const next=after.get(previous.name);
@@ -249,6 +300,16 @@ export function diffContracts(oldIr,nextIr,{renames=[]}={}){
     for(const field of next.fields){
       if(oldFields.has(field.name))continue;
       if(activeRenames.some(r=>r.entity===previous.name&&r.to===field.name))continue;
+      const backfill=activeBackfills.find(f=>f.entity===previous.name&&f.field===field.name);
+      if(backfill){
+        const problem=backfillProblem(field,backfill);
+        if(problem)blockers.push(problem+": "+previous.name+"."+field.name);
+        else changes.push({kind:"addRequiredField",entity:previous.name,field:structuredClone(field),
+          value:backfill.text??backfill.number,
+          clientImpact:"Requests without "+previous.name+"."+field.name+" are refused; every stored row gets "+
+            (backfill.text!==undefined?JSON.stringify(backfill.text):backfill.number)});
+        continue;
+      }
       if(field.initial!==undefined){
         if(field.type!=="string"||!field.required||field.nullable||field.unique||
            field.reference||!/^([a-z][a-z0-9_-]{0,63})$/.test(field.initial)||
@@ -469,7 +530,9 @@ export function diffContracts(oldIr,nextIr,{renames=[]}={}){
     blockers.push("A required/optional change must be its own evolution step");
   if(changes.some(c=>c.kind==="renameField")&&!changes.every(c=>c.kind==="renameField"))
     blockers.push("A field rename must be its own evolution step");
-  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField"]
+  if(changes.some(c=>c.kind==="addRequiredField")&&!changes.every(c=>c.kind==="addRequiredField"))
+    blockers.push("A required field with a backfill must be its own evolution step");
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField"]
      .some(kind=>changes.every(c=>c.kind===kind))){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
@@ -710,6 +773,33 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
       if(!create.request||!(next.components?.schemas?.[create.request]?.properties?.[change.field]))
         issues.push("A required field must be part of every create request: "+create.name);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="addRequiredField")){
+    // A required property appears in the entity and in its request models, listed
+    // as required in each; nothing else in those models may change.
+    const field=change.field.name;
+    const models=[change.entity,...new Set(nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request))];
+    let value;
+    for(const name of models){
+      const beforeModel=beforeSchemas[name],afterModel=nextSchemas[name];
+      const added=afterModel?.properties?.[field];
+      if(!added)continue;
+      if(beforeModel?.properties?.[field]||!(afterModel.required??[]).includes(field)||
+         value!==undefined&&!same(canonical(value),canonical(added))){
+        issues.push("Unexpected backfilled-field schema: "+name+"."+field);continue;
+      }
+      value??=added;
+      delete afterModel.properties[field];
+      const rest=afterModel.required.filter(f=>f!==field);
+      if(rest.length||beforeModel?.required)afterModel.required=rest;else delete afterModel.required;
+    }
+    if(value===undefined||!nextSchemas[change.entity]||beforeSchemas[change.entity]?.properties?.[field])
+      issues.push("Backfilled field missing from OpenAPI: "+change.entity+"."+field);
+    else gatherRefs(value);
+    for(const create of nextIr.operations.filter(o=>o.entity===change.entity&&o.behavior?.kind==="create"))
+      if(!create.request||!(newApi.components?.schemas?.[create.request]?.properties?.[field]))
+        issues.push("A required field must be part of every create request: "+create.name);
+  }
   for(const change of plan.changes.filter(c=>c.kind==="renameField")){
     // I9: only the property's name changes, in the entity and the request models of
     // its own operations. Put the old name back and the rest must be equal.
@@ -759,7 +849,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -1067,6 +1157,48 @@ export function renameChanges(beforeLines,afterLines,changes){
  * PostgreSQL against every stored row; a row without a value, or a blank one,
  * makes the whole step fail.
  */
+/**
+ * I10: the new schema may differ from the old one only by each backfilled
+ * column, whose line carries NOT NULL. The column is added without it, every
+ * stored row gets the declared value, and NOT NULL is then set, all in the one
+ * rehearsed transaction. Its checks apply to the value as it is written.
+ */
+export function backfillChanges(beforeLines,afterLines,changes){
+  const blockers=[];
+  const tables=[...new Set(changes.map(c=>snake(c.entity)))];
+  const relaxed=[...afterLines];
+  const columns=[];
+  for(const change of changes){
+    const table=snake(change.entity),column=snake(change.field.name);
+    let current=null,index=-1;
+    relaxed.forEach((line,i)=>{
+      const opened=line.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+      if(opened)current=opened[1];
+      else if(line===");")current=null;
+      else if(current===table&&line.startsWith("  "+column+" "))index=i;
+    });
+    if(index<0){blockers.push("Generated schema has no column for the backfilled field: "+change.entity+"."+change.field.name);continue;}
+    const line=relaxed[index];
+    if(line.split(" NOT NULL").length!==2||/\b(PRIMARY KEY|DEFAULT|GENERATED|REFERENCES|UNIQUE)\b/.test(line)){
+      blockers.push("Backfilled column is not a plain required column: "+table+"."+column);continue;
+    }
+    relaxed[index]=line.replace(" NOT NULL","");
+    columns.push({table,column,value:change.field.type==="string"?"'"+change.value+"'":change.value});
+  }
+  if(blockers.length)return {blockers,sql:[]};
+  const added=schemaInsertions(beforeLines,relaxed,{alteredTables:tables});
+  if(added.blockers.length)return added;
+  const sql=[];
+  for(const {table,column,value} of columns){
+    const prefix="ALTER TABLE "+table+" ADD COLUMN "+column+" ";
+    const statement=added.sql.filter(s=>s.startsWith(prefix));
+    if(statement.length!==1){blockers.push("Generated schema has no column for the backfilled field: "+table+"."+column);continue;}
+    sql.push(statement[0],"UPDATE "+table+" SET "+column+" = "+value+";","ALTER TABLE "+table+" ALTER COLUMN "+column+" SET NOT NULL;");
+  }
+  const others=added.sql.filter(s=>!columns.some(c=>s.startsWith("ALTER TABLE "+c.table+" ADD COLUMN "+c.column+" ")));
+  if(others.length)blockers.push("Generated schema changes more than the backfilled columns: "+others[0].slice(0,100));
+  return {blockers,sql:blockers.length?[]:sql};
+}
 export function requiredChanges(beforeLines,afterLines,changes){
   const blockers=[],sql=[];
   if(beforeLines.length!==afterLines.length)
@@ -1105,6 +1237,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(backfillOnly(plan))
+    return backfillChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(renameOnly(plan))
     return renameChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
@@ -1193,44 +1328,67 @@ function copyConsumer(oldDir,newDir){
     cpSync(from,to,{recursive:true,errorOnExist:true,force:false});
   }
 }
-// I9: the only evolution declaration a source project may carry. Strict: any
-// unknown key, malformed name or repeated field refuses the whole step.
-const evolutionName=/^[a-z][A-Za-z0-9]{0,62}$/;
+// I9/I10: the only evolution declarations a source project may carry. Strict: any
+// unknown key, malformed name, value or repeated field refuses the whole step.
+const evolutionName=/^[a-z][A-Za-z0-9]{0,62}$/,entityName=/^[A-Z][A-Za-z0-9]{0,62}$/;
+// A backfill value is plain text without quotes or a plain base-10 number.
+const backfillText=/^[A-Za-z0-9 _.,:-]{1,120}$/,backfillNumber=/^-?[0-9]{1,18}(\.[0-9]{1,12})?$/;
 export function evolutionDeclaration(value){
   const fail=detail=>{throw Error("INVALID_EVOLUTION_DECLARATION: "+detail);};
-  if(value===undefined)return {renames:[]};
+  if(value===undefined)return {renames:[],backfills:[]};
   if(!value||typeof value!=="object"||Array.isArray(value))fail("expected an object");
-  for(const key of Object.keys(value))if(key!=="renames")fail("unknown key "+key);
-  if(!Array.isArray(value.renames))fail("renames must be a list");
+  for(const key of Object.keys(value))if(key!=="renames"&&key!=="backfills")fail("unknown key "+key);
+  const renames=value.renames??[],backfills=value.backfills??[];
+  if(!Array.isArray(renames))fail("renames must be a list");
+  if(!Array.isArray(backfills))fail("backfills must be a list");
   const seen=new Set();
-  for(const r of value.renames){
+  const claim=(entity,name)=>{
+    if(seen.has(entity+"."+name))fail("field named in more than one declaration: "+entity+"."+name);
+    seen.add(entity+"."+name);
+  };
+  for(const r of renames){
     if(!r||typeof r!=="object"||Array.isArray(r))fail("each rename must be an object");
     const keys=Object.keys(r).sort().join(",");
     if(keys!=="entity,from,to")fail("each rename needs exactly entity, from and to");
-    if(typeof r.entity!=="string"||!/^[A-Z][A-Za-z0-9]{0,62}$/.test(r.entity))fail("invalid entity name");
+    if(typeof r.entity!=="string"||!entityName.test(r.entity))fail("invalid entity name");
     if(typeof r.from!=="string"||!evolutionName.test(r.from)||typeof r.to!=="string"||!evolutionName.test(r.to))
       fail("invalid field name in "+r.entity);
     if(r.from===r.to)fail("a field cannot be renamed to itself: "+r.entity+"."+r.from);
-    for(const name of [r.from,r.to]){
-      if(seen.has(r.entity+"."+name))fail("field named in more than one rename: "+r.entity+"."+name);
-      seen.add(r.entity+"."+name);
-    }
+    claim(r.entity,r.from);claim(r.entity,r.to);
   }
-  return {renames:value.renames.map(r=>({entity:r.entity,from:r.from,to:r.to}))};
+  for(const f of backfills){
+    if(!f||typeof f!=="object"||Array.isArray(f))fail("each backfill must be an object");
+    const keys=Object.keys(f).sort().join(",");
+    if(keys!=="entity,field,text"&&keys!=="entity,field,number")fail("each backfill needs exactly entity, field and one text or number value");
+    if(typeof f.entity!=="string"||!entityName.test(f.entity))fail("invalid entity name");
+    if(typeof f.field!=="string"||!evolutionName.test(f.field))fail("invalid field name in "+f.entity);
+    if(f.text!==undefined&&(typeof f.text!=="string"||!backfillText.test(f.text)||f.text.trim()!==f.text))
+      fail("invalid backfill text for "+f.entity+"."+f.field);
+    if(f.number!==undefined&&(typeof f.number!=="string"||!backfillNumber.test(f.number)))
+      fail("invalid backfill number for "+f.entity+"."+f.field);
+    claim(f.entity,f.field);
+  }
+  return {renames:renames.map(r=>({entity:r.entity,from:r.from,to:r.to})),
+    backfills:backfills.map(f=>({entity:f.entity,field:f.field,...(f.text!==undefined?{text:f.text}:{number:f.number})}))};
 }
-// The declaration is a comment line in the contract source, so it is part of
-// the sealed source snapshot and needs no compiler support:
+// The declarations are comment lines in the contract source, so they are part of
+// the sealed source snapshot and need no compiler support:
 //   // @protocolia-evolution rename Vehicle.modelName to modelLabel
+//   // @protocolia-evolution backfill Vehicle.colour with "not recorded"
+//   // @protocolia-evolution backfill Vehicle.doors with 4
 // Every line that names @protocolia-evolution must be exactly such a directive.
 export function evolutionDirectives(text){
-  const renames=[];
+  const renames=[],backfills=[];
   for(const line of String(text).split("\n")){
     if(!line.includes("@protocolia-evolution"))continue;
-    const match=/^\s*\/\/ @protocolia-evolution rename ([A-Za-z0-9]+)\.([A-Za-z0-9]+) to ([A-Za-z0-9]+)\s*$/.exec(line);
-    if(!match)throw Error("INVALID_EVOLUTION_DECLARATION: unrecognized directive: "+line.trim().slice(0,120));
-    renames.push({entity:match[1],from:match[2],to:match[3]});
+    const rename=/^\s*\/\/ @protocolia-evolution rename ([A-Za-z0-9]+)\.([A-Za-z0-9]+) to ([A-Za-z0-9]+)\s*$/.exec(line);
+    const backfill=/^\s*\/\/ @protocolia-evolution backfill ([A-Za-z0-9]+)\.([A-Za-z0-9]+) with (?:"([^"\\]*)"|(-?[0-9][0-9.]*))\s*$/.exec(line);
+    if(rename)renames.push({entity:rename[1],from:rename[2],to:rename[3]});
+    else if(backfill)backfills.push({entity:backfill[1],field:backfill[2],
+      ...(backfill[3]!==undefined?{text:backfill[3]}:{number:backfill[4]})});
+    else throw Error("INVALID_EVOLUTION_DECLARATION: unrecognized directive: "+line.trim().slice(0,120));
   }
-  return renames;
+  return {renames,backfills};
 }
 function readEvolutionDeclaration(project){
   const files=[];
@@ -1242,7 +1400,8 @@ function readEvolutionDeclaration(project){
     }
   };
   walk(join(project,"contracts"));
-  return evolutionDeclaration({renames:files.flatMap(file=>evolutionDirectives(readFileSync(file,"utf8")))});
+  const found=files.map(file=>evolutionDirectives(readFileSync(file,"utf8")));
+  return evolutionDeclaration({renames:found.flatMap(d=>d.renames),backfills:found.flatMap(d=>d.backfills)});
 }
 export async function evolve(action,projectPath,outputPath,options={}){
   if(!["plan","evolve"].includes(action)||!projectPath||!outputPath)
