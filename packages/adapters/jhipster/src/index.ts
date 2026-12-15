@@ -108,6 +108,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       managedRecordView: "Managed authored records require checked transactional runtime",
       managedRecordList: "Managed authored records require checked transactional runtime",
       managedRecordEdit: "Managed authored records require checked transactional runtime",
+      managedRecordDelete: "Managed authored records require checked transactional runtime",
       managedAdminView: "Managed identity administration requires the checked role and audit runtime",
       managedAdminList: "Managed identity administration requires the checked role and audit runtime",
       managedAdminUpdate: "Managed identity administration requires the checked role and audit runtime",

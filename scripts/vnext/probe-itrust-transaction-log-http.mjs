@@ -1,4 +1,4 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC10 (visit diagnoses), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
 // Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC8, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables, and the source TransactionType for office visits.
 import assert from 'node:assert/strict';
@@ -602,6 +602,63 @@ try{
   assert.ok(sqlFails("UPDATE public.office_visit SET height=0 WHERE code='"+I1.code+"'"));
   assert.ok(sqlFails("UPDATE public.office_visit SET household_smoking='smoke' WHERE code='"+I1.code+"'"));
   pass('metrics_log');
+  // UC10: diagnoses are child records of an office visit. An HCP diagnoses the visit's patient with a catalog ICD-10
+  // code (1009); the patient is copied from the visit, never chosen. Any HCP views one (1006), lists a visit's diagnoses
+  // (1007), edits (1010) and deletes (1011) one; the patient lists their own (1008).
+  const dxLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 1006 AND 1011");
+  const flu={visit:V1,icd:J,note:'Synthetic: rest and fluids.'};
+  await request('diagnoses/create',400,{token:hcpCat,body:{values:{...flu,patient:P1}}});            // the patient is not chosen
+  await request('diagnoses/create',400,{token:hcpCat,body:{values:{...flu,note:'n'.repeat(501)}}});
+  await request('diagnoses/create',400,{token:hcpCat,body:{values:{...flu,visit:'visit-one'}}});
+  await request('diagnoses/create',403,{token:patCat,body:{values:flu}});
+  await request('diagnoses/create',409,{token:hcpCat,body:{values:{...flu,visit:missing}}});           // no such visit
+  await request('diagnoses/create',409,{token:hcpCat,body:{values:{...flu,icd:Z}}});                   // a deleted code
+  assert.equal(dxLog(),'');
+  const {code:D1,...d1}=await request('diagnoses/create',201,{token:hcpCat,body:{values:flu}});                     // 1009 HC -> PC
+  assert.deepEqual(d1,{hcp:HC,patient:PC,...flu});
+  const plain={visit:V1,icd:C,note:''};
+  const {code:D2,...d2}=await request('diagnoses/create',201,{token:hcpOne,body:{values:plain}});                 // 1009 H2 -> PC
+  assert.deepEqual(d2,{hcp:H2,patient:PC,...plain});
+  const {code:D3,...d3}=await request('diagnoses/create',201,{token:hcpCat,body:{values:{visit:V2,icd:C,note:'Other patient.'}}}); // 1009 HC -> P1
+  assert.equal(d3.patient,P1);
+  pass('diagnosis_create');
+  assert.deepEqual(await request('diagnoses/view',200,{token:hcpOne,body:{target:D1}}),{code:D1,...d1});           // 1006 H2 -> PC
+  await request('diagnoses/view',403,{token:patCat,body:{target:D1}});
+  await request('diagnoses/view',404,{token:hcpOne,body:{target:missing}});
+  assert.deepEqual((await request('diagnoses/by-visit',200,{token:hcpCat,body:{visit:V1,limit:50}})).records.map(r=>r.code).sort(),[D1,D2].sort()); // 1007
+  const page=await request('diagnoses/by-visit',200,{token:hcpCat,body:{visit:V1,limit:1}});                     // 1007
+  assert.equal(page.records.length,1);assert.ok(page.next);
+  await request('diagnoses/by-visit',400,{token:hcpCat,body:{limit:5}});
+  await request('diagnoses/by-visit',403,{token:patCat,body:{visit:V1,limit:5}});
+  assert.deepEqual((await request('diagnoses/own',200,{token:patCat,body:{limit:50}})).records.map(r=>r.code).sort(),[D1,D2].sort()); // 1008
+  assert.deepEqual((await request('diagnoses/own',200,{token:patientOne,body:{limit:50}})).records.map(r=>r.code),[D3]);              // 1008
+  await request('diagnoses/own',403,{token:hcpCat,body:{limit:5}});
+  pass('diagnosis_view_list');
+  const revisedDx={...flu,icd:C,note:'Synthetic: revised.'};
+  await request('diagnoses/edit',403,{token:patCat,body:{target:D1,expected:flu,values:revisedDx}});
+  await request('diagnoses/edit',404,{token:hcpOne,body:{target:missing,expected:flu,values:revisedDx}});
+  await request('diagnoses/edit',409,{token:hcpOne,body:{target:D1,expected:{...flu,note:'x'},values:revisedDx}});   // stale
+  await request('diagnoses/edit',409,{token:hcpOne,body:{target:D1,expected:flu,values:{...revisedDx,visit:V2}}});   // a diagnosis stays on its visit
+  await request('diagnoses/edit',409,{token:hcpOne,body:{target:D1,expected:flu,values:{...revisedDx,icd:missing}}});
+  assert.deepEqual(await request('diagnoses/edit',200,{token:hcpOne,body:{target:D1,expected:flu,values:revisedDx}}),{code:D1,hcp:HC,patient:PC,...revisedDx}); // 1010 H2 -> PC
+  pass('diagnosis_edit');
+  await request('diagnoses/delete',403,{token:patCat,body:{target:D2,expected:plain}});
+  await request('diagnoses/delete',409,{token:hcpCat,body:{target:D2,expected:{...plain,note:'x'}}});            // stale
+  await request('diagnoses/delete',204,{token:hcpCat,body:{target:D2,expected:plain}});                           // 1011 HC -> PC
+  await request('diagnoses/delete',404,{token:hcpCat,body:{target:D2,expected:plain}});
+  await request('diagnoses/view',404,{token:hcpCat,body:{target:D2}});
+  // A code that a diagnosis names is kept, and a visit with diagnoses is kept (refused, so not logged).
+  await request('diagnosis-codes/delete',409,{token:adminCat,body:{target:C,expected:cholera}});
+  pass('diagnosis_delete');
+  assert.equal(dxLog(),['1009:'+HC+':'+PC,'1009:'+H2+':'+PC,'1009:'+HC+':'+P1,'1006:'+H2+':'+PC,'1007:'+HC+':-','1007:'+HC+':-','1008:'+PC+':-','1008:'+P1+':-','1010:'+H2+':'+PC,'1011:'+HC+':'+PC].join(','));
+  assert.deepEqual(strip(await log(patCat,{limit:4})),[[1011,HC,'hcp',PC],[1010,H2,'hcp',PC],[1008,PC,'patient',null],[1006,H2,'hcp',PC]]);
+  // The copied patient always equals the visit's: a direct change is refused, and a change of the visit's patient follows.
+  assert.ok(sqlFails("UPDATE public.diagnosis SET patient='"+P1+"' WHERE code='"+D1+"'"));
+  assert.ok(sqlFails("DELETE FROM public.office_visit WHERE code='"+V1+"'"));
+  sql("UPDATE public.office_visit SET patient='"+PC+"' WHERE code='"+V2+"'");
+  assert.equal(sql("SELECT patient FROM public.diagnosis WHERE code='"+D3+"'"),PC);
+  assert.ok(sqlFails("INSERT INTO public.protocolia_context_record_delete_event(at_seconds,actor_id,resource_id,operation) VALUES (1,'"+HC+"',NULL,'deleteOfficeVisit')"));
+  pass('diagnosis_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

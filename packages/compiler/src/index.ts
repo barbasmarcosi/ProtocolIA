@@ -37,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -961,9 +961,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
     // Authored records: one closed POST per family on a resource one account writes about another.
-    const recordKinds:Record<string,{statuses:string,success:number}>={
+    const recordKinds:Record<string,{statuses:string,success:number,body?:false}>={
       managedRecordCreate:{statuses:"201,400,401,403,409",success:201},managedRecordView:{statuses:"200,400,401,403,404",success:200},
-      managedRecordList:{statuses:"200,400,401,403",success:200},managedRecordEdit:{statuses:"200,400,401,403,404,409",success:200}};
+      managedRecordList:{statuses:"200,400,401,403",success:200},managedRecordEdit:{statuses:"200,400,401,403,404,409",success:200},
+      managedRecordDelete:{statuses:"204,400,401,403,404,409",success:204,body:false}};
     if(metadata(p,"managedRecord",op)!==undefined&&!recordKinds[kind]){reject("invalid-account-operation",op.name+" record metadata requires a record behavior",op);continue;}
     if(recordKinds[kind]){
       const [http,diagnostics]=getHttpOperation(p,op),c=recordKinds[kind];
@@ -974,7 +975,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(["managedContextualRead","managedContextualTransition","managedContextualCreate","managedContextualList","managedContextualEdit","managedContextualReassign","managedContextualProfile","managedContextualUpsert","managedCatalog"].some(k=>metadata(p,k,op)!==undefined)||
            diagnostics.length||!Array.isArray(specs)||specs.length!==1||typeof specs[0]!=="string"||http.verb!=="post"||http.path.includes("{")||
            http.parameters.parameters.length||http.parameters.body?.bodyKind!=="single"||cap.name==="public"||statuses.join(",")!==c.statuses||
-           !success||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed record operation");
+           (c.body===false?!!success:!success)||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed record operation");
         operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:kind as Kind},capability:cap.name,statuses,managedRecord:JSON.parse(specs[0])});continue;
       }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
