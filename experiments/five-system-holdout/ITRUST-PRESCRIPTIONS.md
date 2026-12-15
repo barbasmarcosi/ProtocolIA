@@ -2,7 +2,7 @@
 
 Thirteenth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC9.md`, `Prescription.java`, `PrescriptionForm.java`, `APIPrescriptionController.java`, `TransactionType` 910–914). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC9 S1–S5 (an HCP prescribes a catalog drug to the visit's patient with a dose, a start and an end date and a number of renewals), S6 (the patient lists their current and past prescriptions, read only) and the logged codes 910–914 are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. S7/S8 (the drug catalog) were done earlier (see ITRUST-CATALOGS.md). The UI page is NOT_RUN.
+Status: UC9 S1–S5 (an HCP prescribes a catalog drug to the visit's patient with a dose, a start and an end date and a number of renewals), S6 (the patient lists their current and past prescriptions, read only) and the logged codes 910–914 are MERGED (PR #387, merge 4bd3fda) after VERIFIED_NATIVE probes on NestJS and modular Spring for the composed candidate. S7/S8 (the drug catalog) were done earlier (see ITRUST-CATALOGS.md). The UI page is NOT_RUN.
 
 ## Engine: generic additions
 Nothing here names prescriptions or drugs; the contract declares them.
