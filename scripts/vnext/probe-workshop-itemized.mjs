@@ -1215,6 +1215,9 @@ try{
     assert.notEqual(refused.status,0,"A limit shorter than stored data must not pass the rehearsal");
     assert.match(refused.stdout+refused.stderr,/value too long for type character varying\(99\)/);
     assert.equal(existsSync(tooShort.report),false,"A refused rehearsal must not leave an approval report");
+    // The app kept running through the refused rehearsal; wait on its health check
+    // so the next request opens a fresh connection after the idle period.
+    await ready(base);
     const afterRefusal=snapshot();
     assert.equal((await status("/api/vehicles/EVO-PLATE-4",200)).modelName,longName);
     // The same limit that every stored row fits is applied, with every row unchanged.
@@ -1235,6 +1238,13 @@ try{
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_TEXT_LENGTH_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
+}catch(error){
+  // Keep the generated app's last log lines with the failure.
+  if(started)try{
+    console.error("PROTOCOLIA_PROBE_APP_STATE "+docker("ps","--all","--format","{{.Service}} {{.State}} {{.Status}}"));
+    console.error("PROTOCOLIA_PROBE_APP_LOGS\n"+docker("logs","--no-color","--tail","150","app"));
+  }catch(logError){console.error("PROTOCOLIA_PROBE_APP_LOGS_UNAVAILABLE "+logError.message);}
+  throw error;
 }finally{
   if(started)try{docker("down","--volumes","--remove-orphans");}
     catch(e){console.error("PROTOCOLIA_S2B_CLEANUP_FAILED "+e.message);process.exitCode=1;}
