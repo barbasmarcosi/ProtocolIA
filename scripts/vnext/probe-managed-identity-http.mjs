@@ -14,8 +14,9 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate'].includes(ir.namespace));
-const contextualCreate=ir.namespace==='ManagedContextualCreateCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate','ManagedContextualListCandidate'].includes(ir.namespace));
+const contextualList=ir.namespace==='ManagedContextualListCandidate';
+const contextualCreate=contextualList||ir.namespace==='ManagedContextualCreateCandidate';
 const transitions=contextualCreate||ir.namespace==='ManagedContextualTransitionCandidate';
 const contextual=transitions||ir.namespace==='ManagedContextualReadCandidate';
 const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
@@ -274,6 +275,79 @@ try{
      assert.equal(witnessSql("SELECT count(*) FROM public.protected_record"),"2");
      assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_create_event"),"2");
      console.log('MANAGED_CONTEXTUAL_CREATE_HTTP_PASS '+target+' server_owner=pass recipient_eligibility=pass closed_receipt=pass concurrent_create=pass rollback=pass composed_lifecycle=pass restart=pass');
+   }
+   if(contextualList){
+     // Relationship-scoped keyset discovery composed with the lifecycle above.
+     const listed=(token,body,status=200)=>request('records/list',status,{token,body});
+     const events=()=>Number(witnessSql("SELECT count(*) FROM public.protocolia_context_list_event"));
+     const lastEvent=()=>JSON.parse(witnessSql("SELECT json_build_object('actor',actor_id,'count',returned_count,'keys',returned_keys)::text FROM public.protocolia_context_list_event ORDER BY event_id DESC LIMIT 1"));
+     const visible=sql=>witnessSql("SELECT COALESCE(string_agg(code,',' ORDER BY code),'') FROM public.protected_record WHERE "+sql).split(',').filter(Boolean);
+     const projection=r=>{assert.deepEqual(Object.keys(r).sort(),['code','state','summary']);return r.code;};
+     // Exact audit of each returned page, including empty pages.
+     const page=async(token,body,actor)=>{const before=events(),result=await listed(token,body);
+       assert.deepEqual(Object.keys(result).filter(k=>k!=='next'),['records']);const keys=result.records.map(projection);
+       assert.equal(events(),before+1);assert.deepEqual(lastEvent(),{actor,count:keys.length,keys});
+       if(Object.hasOwn(result,'next'))assert.equal(result.next,keys.at(-1));return {keys,next:result.next,records:result.records};};
+     const walk=async(token,limit,actor)=>{const seen=[];let after;for(let i=0;i<20;i++){const p=await page(token,{limit,...(after?{after}:{})},actor);
+       assert.ok(p.keys.length<=limit);seen.push(...p.keys);if(!p.next)return seen;assert.equal(p.keys.length,limit);after=p.next;}throw Error('Unbounded page walk');};
+     await request('identity-admin/update',204,{token:current.token,body:{target:id('operator_two'),role:'hcp',enabled:1}});
+     const operatorTwo=(await sign('operator_two',patientPassword)).token;
+     const aliceNow=(await sign('subject_alice',patientPassword)).token;
+     for(let i=0;i<5;i++)await request('records/request',201,{token:aliceNow,body:{assigned,summary:'listed '+i,internalNote:'private listed '+i}});
+     const aliceKeys=visible("subject='"+subject+"'"),doctorKeys=visible("assigned='"+assigned+"'");
+     assert.equal(aliceKeys.length,6);assert.equal(doctorKeys.length,5);
+     // Stable set: complete, ordered, without duplicates at several page sizes.
+     for(const limit of [1,4,6,50]){const seen=await walk(aliceNow,limit,subject);assert.deepEqual(seen,aliceKeys);assert.equal(new Set(seen).size,seen.length);}
+     assert.deepEqual(await walk(bob,2,id('subject_bob')),visible("subject='"+id('subject_bob')+"'"));
+     assert.deepEqual(await walk(operatorTwo,50,id('operator_two')),visible("assigned='"+id('operator_two')+"'"));
+     // Authorized projection never contains server-only fields.
+     const full=await page(aliceNow,{limit:50},subject);
+     for(const r of full.records)assert.deepEqual(r,{code:r.code,summary:witnessSql("SELECT summary FROM public.protected_record WHERE code='"+r.code+"'"),state:witnessSql("SELECT state FROM public.protected_record WHERE code='"+r.code+"'")});
+     assert.ok(!JSON.stringify(full.records).includes('private'));
+     // A cursor is only an ordering boundary, never a grant.
+     const foreign=visible("subject='"+id('subject_bob')+"'")[0];
+     assert.deepEqual((await page(doctor,{limit:50,after:foreign},assigned)).keys,visible("assigned='"+assigned+"' AND code>'"+foreign+"'"));
+     assert.deepEqual((await page(doctor,{limit:50,after:'00000000-0000-4000-8000-000000000000'},assigned)).keys,doctorKeys);
+     assert.deepEqual((await page(doctor,{limit:50,after:'ffffffff-ffff-4fff-bfff-ffffffffffff'},assigned)).keys,[]);
+     // Same-role and empty-scope isolation, with audited empty page.
+     const third=await create('operator_three','hcp');
+     const thirdId=(await request('identity-admin/list',200,{token:current.token,body:{limit:100}})).records.find(x=>x.mid==='operator_three').code;
+     assert.deepEqual((await page(third,{limit:50},thirdId)).keys,[]);
+     // Relationship changes between pages are reauthorized on every page.
+     const first=await page(doctor,{limit:2},assigned);assert.deepEqual(first.keys,doctorKeys.slice(0,2));
+     witnessSql("UPDATE public.protected_record SET assigned='"+id('operator_two')+"' WHERE code='"+doctorKeys[2]+"'");
+     const second=await page(doctor,{limit:2,after:first.next},assigned);assert.deepEqual(second.keys,doctorKeys.slice(3,5));
+     assert.ok((await walk(operatorTwo,50,id('operator_two'))).includes(doctorKeys[2]));
+     // Bounded input contract; nothing is audited for rejected requests.
+     const rejected=events();
+     for(const body of [{},{limit:0},{limit:51},{limit:1000},{limit:'2'},{limit:1.5},{limit:-1},{limit:2,after:null},{limit:2,after:'subject_alice'},{limit:2,after:doctorKeys[0].toUpperCase()},{limit:2,actor:subject},{limit:2,filter:{subject}},{limit:2,assigned}])
+       await listed(doctor,body,400);
+     await listed(undefined,{limit:2},401);await listed(current.token,{limit:2},403);
+     assert.equal(events(),rejected);
+     for(const path of ['protected-records','protectedrecords','records'])
+       for(const method of ['GET','POST']){const r=await fetch(base+'/api/'+path,{method,headers:{Authorization:'Bearer '+doctor,'Content-Type':'application/json'},...(method==='POST'?{body:'{}'}:{})});
+         assert.ok([401,403,404,405].includes(r.status),'generic discovery route '+method+' '+path+' returned '+r.status);}
+     // Audit failure rolls back the page response and audit row.
+     witnessSql("CREATE FUNCTION public.pia_probe_list_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic listing rollback''; END;' ; CREATE TRIGGER pia_probe_list_failure BEFORE INSERT ON public.protocolia_context_list_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_list_failure()");
+     try{await listed(aliceNow,{limit:2},500);}finally{witnessSql("DROP TRIGGER pia_probe_list_failure ON public.protocolia_context_list_event; DROP FUNCTION public.pia_probe_list_failure()");}
+     assert.equal(events(),rejected);
+     // Session revocation: logout, disable and role change end discovery.
+     const extra=(await sign('subject_alice',patientPassword)).token;
+     await request('logout',204,{token:extra});await listed(extra,{limit:2},401);
+     await request('identity-admin/update',204,{token:current.token,body:{target:assigned,role:'hcp',enabled:0}});
+     await listed(doctor,{limit:2},401);
+     await request('identity-admin/update',204,{token:current.token,body:{target:assigned,role:'hcp',enabled:1}});
+     await listed(doctor,{limit:2},401);
+     await request('identity-admin/update',204,{token:current.token,body:{target:thirdId,role:'patient',enabled:1}});
+     await listed(third,{limit:2},401);
+     assert.equal(events(),rejected);
+     // Durable after restart: same session, same authorized membership.
+     docker('up','--detach','--force-recreate','app');await ready(base);
+     assert.deepEqual(await walk(aliceNow,4,subject),aliceKeys);
+     const doctorAgain=(await sign('operator_one',patientPassword)).token;
+     assert.deepEqual(await walk(doctorAgain,2,assigned),visible("assigned='"+assigned+"'"));
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_list_event e WHERE e.returned_count<>jsonb_array_length(e.returned_keys)"),"0");
+     console.log('MANAGED_CONTEXTUAL_LIST_HTTP_PASS '+target+' complete_pages=pass same_role_isolation=pass cursor_not_authority=pass relation_change=pass bounds=pass projection=pass exact_audit=pass audit_rollback=pass revocation=pass restart=pass');
    }
    console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
  }

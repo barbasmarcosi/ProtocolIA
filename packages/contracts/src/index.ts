@@ -31,6 +31,7 @@ export const $lib = createTypeSpecLibrary({
     managedContextualRead: {description:"Explicit role and relationship scoped read"},
     managedContextualTransition: {description:"Explicit guarded contextual state transition"},
     managedContextualCreate: {description:"Explicit server-owned contextual resource creation"},
+    managedContextualList: {description:"Bounded relationship-scoped resource discovery"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
@@ -277,6 +278,10 @@ function managedContextualTransition(context: DecoratorContext,target: Operation
 }
 function managedContextualCreate(context: DecoratorContext,target: Operation,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedContextualCreate);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedContextualList(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedContextualList);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function accountProjection(context: DecoratorContext,target: Operation,relation:string,lookup:string,fields:string,membership:string,envelope:string):void {
@@ -610,6 +615,7 @@ export const $decorators = {
     managedContextualRead,
     managedContextualTransition,
     managedContextualCreate,
+    managedContextualList,
     password,
     accountProjection,
     issueToken,
