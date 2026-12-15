@@ -599,6 +599,11 @@ test('regeneration and its populated-workshop probe select the migration family 
  assert.equal(select([...paths,'examples/vnext/credit-append-boundary/contracts/main.tsp']).credit,'full');
  assert.equal(select([...paths,'unknown.mjs']).credit,'full');
  assert.deepEqual(plan(paths,{full:true}),groups.map(g=>[g,'full']));
+ const guards=['packages/cli/database-preflight.mjs','packages/cli/evolution-approval.mjs','tests/vnext/database-preflight.test.mjs','tests/vnext/evolution-approval.test.mjs'];
+ assert.deepEqual(plan([...paths,...guards.slice(2)]),[['workshop','smoke']]);
+ assert.deepEqual(plan([...paths,...guards]),[['workshop','smoke'],['semantic','smoke'],['atomic','smoke']]);
+ for(const p of guards.slice(0,2))assert.deepEqual(plan([p]),[['semantic','smoke'],['atomic','smoke']],p+' alone is routed as before');
+ for(const p of guards.slice(2))assert.equal(select([p]).credit,'full',p+' alone keeps the fallback');
 });
 test('an unreviewed all-full fallback blocks execution before jobs, never a green skip',()=>{
  const unknown=selectExecution(['unknown-source.mjs']);

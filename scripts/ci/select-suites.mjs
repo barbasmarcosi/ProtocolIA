@@ -16,14 +16,23 @@ const sharedInput=new Set(['packages/contracts/src/ir.ts','packages/compiler/src
 // Regeneration has a dedicated native, dual-target migration witness on a
 // populated database. Keep this stable small family, not one profile per PR.
 const evolutionPaths=new Set(["packages/cli/regeneration.mjs","scripts/vnext/probe-workshop-itemized.mjs","tests/vnext/regeneration.test.mjs"]);
-const evolutionScope=paths=>paths.some(p=>evolutionPaths.has(p))&&paths.every(p=>evolutionPaths.has(p)||routing.has(p));
+// The checkpoint rehearsal and approval guards run inside that same witness on
+// every evolution step. They ride it only together with a regeneration change,
+// keeping their own selection too; alone they are routed as before.
+const evolutionGuards=new Set(["packages/cli/database-preflight.mjs","packages/cli/evolution-approval.mjs","tests/vnext/database-preflight.test.mjs","tests/vnext/evolution-approval.test.mjs"]);
+const evolutionScope=paths=>paths.some(p=>evolutionPaths.has(p))&&paths.every(p=>evolutionPaths.has(p)||evolutionGuards.has(p)||routing.has(p));
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
  const mark=(g,level='smoke')=>{if(ranks[level]>ranks[result[g]])result[g]=level;};
  const all=level=>groups.forEach(g=>mark(g,level));
  if(full)return result;
  const executable=paths.filter(p=>!nonExecutable(p));
- if(evolutionScope(executable)){mark('workshop');return result;}
+ if(evolutionScope(executable)){
+  mark('workshop');
+  // The guard modules keep the witnesses they select on their own as well.
+  if(executable.some(p=>p.startsWith('packages/cli/')&&evolutionGuards.has(p))){mark('semantic');mark('atomic');}
+  return result;
+ }
  const inputAnchor=executable.some(p=>/^packages\/adapters\/create-integer-bounds\.(mjs|d\.mts)$/.test(p));
  const relationAnchor=executable.some(p=>p==='packages/adapters/relation-selection.mjs');
  const expressionAnchor=executable.includes('packages/adapters/integer-expression.mjs');

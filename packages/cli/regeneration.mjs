@@ -158,9 +158,24 @@ export function diffContracts(oldIr,nextIr){
   const futureOperations=new Map(nextIr.operations.map(op=>[op.name,op]));
   if(previousOperations.size!==oldIr.operations.length||futureOperations.size!==nextIr.operations.length)
     blockers.push("Duplicate operation name");
+  const oldText=JSON.stringify(oldIr);
   for(const oldOp of oldIr.operations){
-    if(!same(oldOp,futureOperations.get(oldOp.name)))
-      blockers.push("Operation/routing/capability changed: "+oldOp.name);
+    const nextOp=futureOperations.get(oldOp.name);
+    if(same(oldOp,nextOp))continue;
+    // An operation may move to a capability that the old contract never named:
+    // no deployed account or scoped principal can hold it yet, so nobody gains
+    // access by name. Whether built-in roles gain access is checked against the
+    // generated authorization lists (authorizationChange).
+    if(nextOp&&same({...oldOp,capability:nextOp.capability},nextOp)){
+      const to=nextOp.capability;
+      if(!to||to==="public"||oldOp.capability==="public")
+        blockers.push("Opening or closing a public operation is refused: "+oldOp.name);
+      else if(!/^[a-z][a-z0-9_-]*(\.[a-z][a-z0-9_-]*)+$/.test(to)||oldText.includes(JSON.stringify(to)))
+        blockers.push("An operation may only move to a capability the old contract never named: "+oldOp.name);
+      else changes.push({kind:"changeCapability",operation:oldOp.name,from:oldOp.capability,to});
+      continue;
+    }
+    blockers.push("Operation/routing/capability changed: "+oldOp.name);
   }
   const additions=nextIr.operations.filter(op=>!previousOperations.has(op.name));
   const notificationChanges=changes.filter(c=>["addRecipientIdentity","addOverdueRule"].includes(c.kind));
@@ -310,7 +325,9 @@ export function diffContracts(oldIr,nextIr){
   // I1/I2: entities and fields whose SQL comes from the generator form one kind of
   // step. Behaviour changes with hand-reviewed SQL (states, patterns, new operations
   // on existing entities, notifications) keep their own steps.
-  if(!changes.every(structuralChange)){
+  if(changes.some(c=>c.kind==="changeCapability")&&!changes.every(c=>c.kind==="changeCapability"))
+    blockers.push("A capability change must be its own evolution step");
+  if(!changes.every(structuralChange)&&!changes.every(c=>c.kind==="changeCapability")){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
     for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
@@ -542,14 +559,65 @@ export function additiveSql(plan,nextIr){
   return [...additiveFields,...patternMigrations,...new Set(additiveIndexes),...notificationSql].join("\n");
 }
 // I1: the schema a generator produces for one contract, without building the app.
+async function generateInto(ir,openapi,target,temp){
+  const adapter=target==="nestjs"?"../adapters/nest/generate.mjs":
+    target==="modular-spring"?"../adapters/modular/generate.mjs":undefined;
+  if(!adapter)throw Error("Unsupported evolution target: "+target);
+  const {generate}=await import(adapter);
+  generate(structuredClone(ir),structuredClone(openapi),temp);
+}
+const CAPABILITY_LISTS=[["readCapabilities","READ_CAPABILITIES"],["writeCapabilities","WRITE_CAPABILITIES"],
+  ["auditCapabilities","AUDIT_CAPABILITIES"],["assignmentCapabilities","ASSIGN_CAPABILITIES"],
+  ["fieldReadCapabilities","FIELD_READ_CAPABILITIES"]];
+/** The capability lists the generated application grants its built-in roles from. */
+export async function generatedGrants(ir,openapi,target){
+  const temp=mkdtempSync(join(tmpdir(),"protocolia-grants-"));
+  try{
+    await generateInto(ir,openapi,target,temp);
+    const lists={};
+    if(target==="nestjs"){
+      const manifest=readJson(join(temp,"src/manifest.json"));
+      for(const [key] of CAPABILITY_LISTS)lists[key]=manifest[key]??[];
+    }else{
+      const java=readFileSync(join(temp,"src/main/java/dev/protocolia/modular/Manifest.java"),"utf8");
+      for(const [key,name] of CAPABILITY_LISTS){
+        const m=java.match(new RegExp("List<String> "+name+"=List\\.of\\(([^)]*)\\);"));
+        if(!m)throw Error("Generated manifest lacks "+name);
+        lists[key]=[...m[1].matchAll(/"((?:[^"\\]|\\.)*)"/g)].map(x=>x[1]);
+      }
+    }
+    return lists;
+  }finally{rmSync(temp,{recursive:true,force:true});}
+}
+/**
+ * Moving operations to new capabilities must not let any built-in role call
+ * anything it could not call before. The reader holds the read list; the manager
+ * holds every list. Tenant makers, whose reader also submits, are refused.
+ */
+export function authorizationChange(oldIr,oldGrants,newIr,newGrants){
+  const blockers=[];
+  for(const grants of [oldGrants,newGrants])
+    if(grants.writeCapabilities.some(c=>c.endsWith(".submit")))
+      blockers.push("Capability changes are not supported where the reader also submits");
+  const roles=grants=>({reader:new Set(grants.readCapabilities),
+    manager:new Set(CAPABILITY_LISTS.flatMap(([key])=>grants[key]))});
+  const before=roles(oldGrants),after=roles(newGrants);
+  const oldOps=new Map(oldIr.operations.map(op=>[op.name,op]));
+  for(const op of newIr.operations){
+    const old=oldOps.get(op.name);
+    if(!old)continue;
+    for(const role of ["reader","manager"]){
+      const could=old.capability==="public"||before[role].has(old.capability);
+      const can=op.capability==="public"||after[role].has(op.capability);
+      if(can&&!could)blockers.push("Capability change lets the "+role+" call "+op.name);
+    }
+  }
+  return {blockers:[...new Set(blockers)],before,after};
+}
 export async function generatedBaseline(ir,openapi,target){
   const temp=mkdtempSync(join(tmpdir(),"protocolia-baseline-"));
   try{
-    const adapter=target==="nestjs"?"../adapters/nest/generate.mjs":
-      target==="modular-spring"?"../adapters/modular/generate.mjs":undefined;
-    if(!adapter)throw Error("Unsupported evolution target: "+target);
-    const {generate}=await import(adapter);
-    generate(structuredClone(ir),structuredClone(openapi),temp);
+    await generateInto(ir,openapi,target,temp);
     const file=target==="nestjs"?join(temp,"src/schema.sql"):
       join(temp,"src/main/resources/db/migration/V1__contract_baseline.sql");
     const lines=readFileSync(file,"utf8").split("\n");
@@ -731,6 +799,18 @@ export async function evolve(action,projectPath,outputPath,options={}){
   const diff=diffContracts(oldIr,newIr);
   const nextOpenApi=readJson(join(project,"tsp-output/@typespec/openapi3/openapi.json"));
   diff.blockers.push(...validateOpenApiEvolution(oldOpenApi,nextOpenApi,oldIr,newIr,diff));
+  if(diff.changes.some(c=>c.kind==="changeCapability")&&diff.blockers.length===0){
+    const auth=authorizationChange(oldIr,await generatedGrants(oldIr,oldOpenApi,oldState.target),
+      newIr,await generatedGrants(newIr,nextOpenApi,oldState.target));
+    diff.blockers.push(...auth.blockers);
+    // Names no longer granted: accounts, tokens or scoped principals configured
+    // with them lose that access, and startup refuses scoped lists that name them.
+    diff.retiredCapabilities=[...auth.before.manager].filter(c=>!auth.after.manager.has(c)).sort();
+    if(diff.retiredCapabilities.length)
+      console.log("PROTOCOLIA_EVOLUTION_RETIRED_CAPABILITIES "+JSON.stringify({
+        capabilities:diff.retiredCapabilities,
+        note:"Reconfigure scoped principals and token issuers that name these before restart"}));
+  }
   if(needsDerivedSql(diff)&&diff.blockers.length===0){
     const derived=await derivedSchemaSql(oldIr,oldOpenApi,newIr,nextOpenApi,oldState.target,diff);
     diff.blockers.push(...derived.blockers);
@@ -759,7 +839,8 @@ export async function evolve(action,projectPath,outputPath,options={}){
     verifyEvolutionApproval({
       reportPath:options.reportPath,archivePath:options.archivePath,
       build:existingBuild,newIr,sql:additiveSql(diff,newIr),
-      changeCount:diff.changes.length
+      changeCount:diff.changes.length,
+      schemaless:diff.changes.length>0&&diff.changes.every(c=>c.kind==="changeCapability")
     });
   }else if(diff.changes.length){
     console.log("PROTOCOLIA_EVOLUTION_UNVERIFIED_DEV_MODE "+
