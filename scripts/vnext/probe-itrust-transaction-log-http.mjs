@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual transaction codes) and UC13 (own access log) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes) and UC13 (own access log) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC3 and UC13.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC6 and UC13 logging tables.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -77,11 +77,15 @@ try{
   const strip=page=>page.records.map(r=>[r.code,r.actor,r.actorRole,r.subject??null]);
   const today=new Date().toISOString().slice(0,10);
 
-  // UC13: an account with no activity has an empty log; the view itself is recorded afterwards.
-  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),"0");
-  assert.deepEqual(await log(p1,{limit:10}),{records:[]});
-  assert.equal(sql("SELECT code||'|'||operation||'|'||primary_id||'|'||coalesce(secondary_id,'-')||'|'||secondary_viewable FROM public.protocolia_transaction_log"),'1301|viewAccessLog|'+P1+'|-|false');
-  pass('empty_log');
+  // UC1/UC2: sign-ins and administrator provisioning are logged from the identity's own audit rows.
+  const identitySequence=()=>sql("SELECT string_agg(code||':'||coalesce(primary_id,'origin')||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE code<600");
+  assert.equal(identitySequence(),['2:'+admin+':-',...[P1,P2,H1,H2].map(x=>'100:'+admin+':'+x),'102:'+admin+':-',...[P1,P2,H1,H2].map(x=>'2:'+x+':-')].join(','));
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE origin_digest IS NOT NULL"),"0");
+  pass('identity_codes');
+  // UC13: the first view shows the caller's own sign-in only; provisioning about them is not visible to them. The view is recorded afterwards.
+  assert.deepEqual(strip(await log(p1,{limit:10})),[[2,P1,'patient',null]]);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code=1301 AND primary_id='"+P1+"'"),"1");
+  pass('first_view');
 
   // Every contextual operation records its own code; refused calls record nothing.
   const submit=(token,body,status)=>request('appointment-requests/request',status,{token,body});
@@ -102,7 +106,7 @@ try{
   await request('appointment-requests/upcoming',400,{token:p1,body:{limit:51}}); // refused: nothing
   const k4=(await submit(p2,{hcp:H2,appointmentType:'general-checkup',date:'2027-03-01T09:00',comments:'Other synthetic request'},201)).code; // 640 p2 -> h2
   await request('appointment-requests/approve',204,{token:h2,body:{target:k4}}); // 650 h2 -> p2
-  assert.equal(sql("SELECT string_agg(code||':'||operation,',' ORDER BY event_id) FROM public.protocolia_transaction_log"),
+  assert.equal(sql("SELECT string_agg(code||':'||operation,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE code>=600"),
     '1301:viewAccessLog,640:submitRequest,643:readRequest,643:readRequest,650:approveRequest,640:submitRequest,651:rejectRequest,640:submitRequest,642:withdrawRequest,641:listPendingRequests,611:listUpcomingAppointments,640:submitRequest,650:approveRequest');
   // The log and the per-family audit tables agree one to one.
   for(const family of ['create','read','transition','list'])
@@ -114,18 +118,19 @@ try{
   const own=await log(p1,{limit:50});
   assert.deepEqual(strip(own),[
     [611,P1,'patient',null],[641,P1,'patient',null],[642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],
-    [640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[1301,P1,'patient',null]
+    [640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[1301,P1,'patient',null],[2,P1,'patient',null]
   ]);
   for(let i=1;i<own.records.length;i++)assert.ok(own.records[i-1].event>own.records[i].event);
   for(const r of own.records)assert.match(r.at,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
   assert.equal(own.next,undefined);
   // The HCP sees their own actions and the patient's actions that name them, never other pairs.
   assert.deepEqual(strip(await log(h1,{limit:50})),[
-    [642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],[640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1]
+    [642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],[640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[2,H1,'hcp',null]
   ]);
-  assert.deepEqual(strip(await log(p2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2]]);
-  assert.deepEqual(strip(await log(h2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2]]);
-  assert.deepEqual(await log(adminToken,{limit:50}),{records:[]});
+  assert.deepEqual(strip(await log(p2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2],[2,P2,'patient',null]]);
+  assert.deepEqual(strip(await log(h2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2],[2,H2,'hcp',null]]);
+  // The administrator sees their own provisioning and directory entries, never the patients' or HCPs' activity.
+  assert.deepEqual(strip(await log(adminToken,{limit:50})),[[102,admin,'admin',null],...[H2,H1,P2,P1].map(x=>[100,admin,'admin',x]),[2,admin,'admin',null]]);
   pass('own_scope');pass('counterparty_scope');
 
   // The second view of p1 includes the first one; pages chain through `next`.
@@ -135,7 +140,7 @@ try{
   const page2=await log(p1,{limit:3,before:page1.next});
   assert.deepEqual(page2.records.map(r=>r.code),[642,640,651]);
   const tail=await log(p1,{limit:50,before:page2.next});
-  assert.deepEqual(tail.records.map(r=>r.code),[640,650,643,643,640,1301]);
+  assert.deepEqual(tail.records.map(r=>r.code),[640,650,643,643,640,1301,2]);
   assert.equal(tail.next,undefined);
   pass('pagination');
 
@@ -162,13 +167,38 @@ try{
   assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),before400);
   pass('closed_mapping');
 
+  // UC2: failed sign-ins belong to the account when it exists; an unknown login keeps only the origin digest and nobody reads it.
+  await request('login',401,{body:{mid:'patient_one',password:'wrong-password'}});
+  await request('login',401,{body:{mid:'nobody_here',password:'wrong-password'}});
+  const p1b=await sign('patient_one');
+  assert.deepEqual(strip(await log(p1b,{limit:2})),[[2,P1,'patient',null],[1,P1,'patient',null]]);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code=1 AND primary_id IS NULL AND origin_digest ~ '^[0-9a-f]{64}$'"),"1");
+  // Three failures lock the account (code 4); the lock entry and the failures belong to that account.
+  await request('identities',204,{token:adminToken,body:{mid:'locked_user',role:'patient',enabled:1,password,confirmPassword:password}});
+  const locked=(await request('identity-admin/list',200,{token:adminToken,body:{limit:100}})).records.find(x=>x.mid==='locked_user').code;
+  for(let i=0;i<3;i++)await request('login',401,{body:{mid:'locked_user',password:'wrong-password'}});
+  await request('login',401,{body:{mid:'locked_user',password}});
+  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE primary_id='"+locked+"'"),"1,1,1,4");
+  // Origin lockout and ban rows (5, 7) are written origin-only; exercised in a rolled-back transaction so the probe's own loopback origin stays usable.
+  const digest='a'.repeat(64);
+  assert.equal(sql("BEGIN; INSERT INTO public.protocolia_auth_event(at_seconds,origin_digest,subject,kind) VALUES (1,'"+digest+"','origin','locked'),(1,'"+digest+"','origin','banned'); SELECT string_agg(code||':'||coalesce(primary_id,'-')||':'||origin_digest,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE at_seconds=1; ROLLBACK;"),'5:-:'+digest+',7:-:'+digest);
+  // Administrator view and delete are logged with the touched account as secondary, not visible to it (UC1: not patient viewable).
+  await request('identity-admin/view',200,{token:adminToken,body:{target:P1}});
+  await request('identity-admin/delete',204,{token:adminToken,body:{target:locked}});
+  assert.deepEqual(strip(await log(adminToken,{limit:4})),[[103,admin,'admin',locked],[101,admin,'admin',P1],[102,admin,'admin',null],[100,admin,'admin',locked]]);
+  assert.deepEqual((await log(p1b,{limit:1})).records.map(r=>r.code),[1301]);
+  // Logout is the last entry a session writes.
+  await request('logout',204,{token:p1b});
+  assert.equal(sql("SELECT code||':'||primary_id FROM public.protocolia_transaction_log ORDER BY event_id DESC LIMIT 1"),'3:'+P1);
+  pass('failed_login');pass('lockout');pass('administration');pass('logout');
+
   // A revoked account loses the log with the same token; the log survives a restart.
   await request('identity-admin/update',204,{token:adminToken,body:{target:H1,role:'hcp',enabled:0}});
   await log(h1,{limit:5},401);
   const kept=sql("SELECT count(*) FROM public.protocolia_transaction_log");
   docker('up','--detach','--force-recreate','app');await ready(base);
   assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),kept);
-  assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,650,640]);
+  assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,650,640,2]);
   pass('revocation');pass('restart');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{

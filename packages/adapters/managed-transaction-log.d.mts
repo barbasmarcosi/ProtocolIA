@@ -1,5 +1,6 @@
 export interface ManagedTransactionLogEntry {operation:string;family:string;entity:string;key:string;code:number;secondary?:string[];secondaryViewable:boolean}
-export interface ManagedTransactionLogPlan {profile:string;operation:string;gate:string;code:number;maximum:number;identity:{entity:string;key:string;role:string};entries:ManagedTransactionLogEntry[];readiness:string}
+export interface ManagedTransactionLogIdentityEvent {event:string;source:"auth"|"identity";subject:string;kind:string;code:number;primary:"required"|"optional"|"none";secondary:boolean;secondaryViewable:boolean}
+export interface ManagedTransactionLogPlan {profile:string;operation:string;gate:string;code:number;maximum:number;identity:{entity:string;key:string;role:string};entries:ManagedTransactionLogEntry[];identityEvents:ManagedTransactionLogIdentityEvent[];readiness:string}
 export const TRANSACTION_LOG_FUNCTION:string;
 export function withoutTransactionLog<T extends {operations:unknown[]}>(ir:T):T;
 export function bindManagedTransactionLog(ir:unknown):ManagedTransactionLogPlan|null;

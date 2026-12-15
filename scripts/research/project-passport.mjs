@@ -168,6 +168,8 @@ function filesFor(ir,h,rs,rh,ds,dh){
   "| Code | Operation | Family | Secondary account | Visible to secondary |","|---|---|---|---|---|",
   "| "+[transactionLog.code,transactionLog.operation,"own-log read","—","no"].join(" | ")+" |",
   ...transactionLog.entries.map(e=>"| "+[e.code,e.operation,e.family,e.secondary?e.secondary.join(" or "):"—",e.secondaryViewable?"yes":"no"].join(" | ")+" |"),"",
+  ...(transactionLog.identityEvents?["## Identity events","","Written from the managed identity's own audit rows, in the same transaction.","","| Code | Event | Entry belongs to | Visible to secondary |","|---|---|---|---|",
+   ...transactionLog.identityEvents.map(e=>"| "+[e.code,e.event,e.primary==="required"?"the account":e.primary==="optional"?"the account when known, otherwise the origin digest":"the origin digest (no account reads it)",e.secondaryViewable?"yes":"no"].join(" | ")+" |"),""]:[]),
   "Every signed-in role reads its own entries through "+transactionLog.operation+" (gate "+transactionLog.gate+"): entries it made, and entries about it that are visible to it. Machine-readable form: transaction-log.json.",""]:null;
  const intro=[
   "# Project Passport — "+ir.namespace,"",
