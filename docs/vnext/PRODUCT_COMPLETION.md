@@ -102,7 +102,7 @@ states what clients will see. Both targets passed in
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
 These runs do not cover the following:
 - changes that migrate data by replacing stored values;
-- the evolution of computed rules or relations beyond adding a related entity.
+- the evolution of computed rules, or changes to an existing reference.
 
 The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs
@@ -121,7 +121,7 @@ Rows marked pending have no verified support yet.
 | New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
 | Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename, required field with a declared backfill | Verified on both targets |
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
-| Relations | A new related entity | Verified on both targets; changing an existing reference is pending |
+| Relations | A new related entity; a new required reference on an existing entity with a declared backfill target | Verified on both targets; changing an existing reference is pending |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
 | Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; decimals that money rules use and computed rules are pending |
 | Data migration | A declared backfill fills a new required field on every stored row; steps that replace stored values are refused | Backfill verified on both targets; rewriting stored values is pending |
@@ -150,6 +150,9 @@ A required field can be added to an entity with stored rows only when the
 contract declares, with a `// @protocolia-evolution backfill Entity.field with
 <value>` comment line, the value that every stored row gets. The value must
 meet the field's constraints, and no other stored value changes.
+A new required reference is added the same way: the declared value names a row
+that already exists in another entity of the old contract, the reference
+restricts deletion, and the foreign key is added after every row is filled.
 
 ## Latest bounded workshop verification (2026-12-01)
 

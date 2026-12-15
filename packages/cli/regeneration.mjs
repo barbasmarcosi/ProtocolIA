@@ -36,10 +36,19 @@ function compareDecimal(a,b){
 // I10: a backfilled field is a plain required value that clients enter; the
 // declared value must meet every constraint the new contract puts on it.
 const BACKFILL_FIELD_KEYS=new Set(["name","type","required","nullable","unique","min","max","decimal",
-  "minLength","maxLength","choices"]);
-function backfillProblem(field,backfill){
-  if(!field.required||field.nullable||field.unique||field.reference)
-    return "A backfilled field must be required, not nullable, not unique and not a reference";
+  "minLength","maxLength","choices","reference"]);
+// I11: a backfilled reference points every stored row at one row of an entity
+// the old contract already has; the foreign key is checked after the rows are
+// filled, so a value that names no stored row refuses the whole step.
+function backfillProblem(field,backfill,{entity,oldIr}={}){
+  if(!field.required||field.nullable||field.unique)
+    return "A backfilled field must be required, not nullable and not unique";
+  if(field.reference){
+    if(field.type!=="string"||field.reference.onDelete!=="restrict"||field.choices)
+      return "A backfilled reference must be a text reference that restricts deletion";
+    if(field.reference.target===entity||!oldIr?.entities?.some(e=>e.name===field.reference.target))
+      return "A backfilled reference must point to another entity the old contract already has";
+  }
   if(Object.keys(field).some(key=>!BACKFILL_FIELD_KEYS.has(key)))
     return "A backfilled field may carry only type, length, bound and choice constraints";
   if(field.type==="string"){
@@ -302,7 +311,7 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
       if(activeRenames.some(r=>r.entity===previous.name&&r.to===field.name))continue;
       const backfill=activeBackfills.find(f=>f.entity===previous.name&&f.field===field.name);
       if(backfill){
-        const problem=backfillProblem(field,backfill);
+        const problem=backfillProblem(field,backfill,{entity:previous.name,oldIr});
         if(problem)blockers.push(problem+": "+previous.name+"."+field.name);
         else changes.push({kind:"addRequiredField",entity:previous.name,field:structuredClone(field),
           value:backfill.text??backfill.number,
@@ -1183,7 +1192,8 @@ export function backfillChanges(beforeLines,afterLines,changes){
       blockers.push("Backfilled column is not a plain required column: "+table+"."+column);continue;
     }
     relaxed[index]=line.replace(" NOT NULL","");
-    columns.push({table,column,value:change.field.type==="string"?"'"+change.value+"'":change.value});
+    columns.push({table,column,reference:!!change.field.reference,
+      value:change.field.type==="string"?"'"+change.value+"'":change.value});
   }
   if(blockers.length)return {blockers,sql:[]};
   const added=schemaInsertions(beforeLines,relaxed,{alteredTables:tables});
@@ -1195,7 +1205,16 @@ export function backfillChanges(beforeLines,afterLines,changes){
     if(statement.length!==1){blockers.push("Generated schema has no column for the backfilled field: "+table+"."+column);continue;}
     sql.push(statement[0],"UPDATE "+table+" SET "+column+" = "+value+";","ALTER TABLE "+table+" ALTER COLUMN "+column+" SET NOT NULL;");
   }
-  const others=added.sql.filter(s=>!columns.some(c=>s.startsWith("ALTER TABLE "+c.table+" ADD COLUMN "+c.column+" ")));
+  // A reference's foreign key comes after the rows are filled, so it checks them.
+  const keyOf=c=>"ALTER TABLE "+c.table+" ADD CONSTRAINT fk_"+c.table+"_"+c.column+" FOREIGN KEY ("+c.column+") REFERENCES ";
+  for(const c of columns.filter(c=>c.reference)){
+    const keys=added.sql.filter(s=>s.startsWith(keyOf(c)));
+    if(keys.length!==1||!/ REFERENCES [a-z][a-z0-9_]* \([a-z][a-z0-9_]*\) ON DELETE RESTRICT;$/.test(keys[0]))
+      blockers.push("Generated schema has no foreign key for the backfilled reference: "+c.table+"."+c.column);
+    else sql.push(keys[0]);
+  }
+  const others=added.sql.filter(s=>!columns.some(c=>s.startsWith("ALTER TABLE "+c.table+" ADD COLUMN "+c.column+" ")||
+    c.reference&&s.startsWith(keyOf(c))));
   if(others.length)blockers.push("Generated schema changes more than the backfilled columns: "+others[0].slice(0,100));
   return {blockers,sql:blockers.length?[]:sql};
 }

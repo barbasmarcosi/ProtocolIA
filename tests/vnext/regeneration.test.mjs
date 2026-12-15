@@ -718,3 +718,45 @@ test("I10 accepts only the new required property in the entity and its request m
   assert.ok(validateOpenApiEvolution(api(false),missing,ir,ir,plan).length);
   assert.ok(validateOpenApiEvolution(api(false),api(false),ir,ir,plan).length);
 });
+
+// I11: a new required reference on an existing entity, every stored row pointed
+// at one declared row of an entity the old contract already has.
+const billing={name:"ownerCode",type:"string",required:true,nullable:false,unique:false,minLength:1,maxLength:40,
+  reference:{target:"Inspection",onDelete:"restrict"}};
+test("I11 plans a new required reference with a declared backfill target",()=>{
+  const declared={backfills:[{entity:"Equipment",field:"ownerCode",text:"INS-1"}]};
+  const plan=diffContracts(base,withRequired(base,billing),declared);
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  assert.equal(plan.changes[0].kind,"addRequiredField");
+  // A reference to its own entity, to an entity the old contract lacks, or that
+  // does not restrict deletion is refused.
+  const self={...billing,reference:{target:"Equipment",onDelete:"restrict"}};
+  assert.match(diffContracts(base,withRequired(base,self),declared).blockers.join(";"),/another entity/);
+  const newer=withRequired(base,{...billing,reference:{target:"Site",onDelete:"restrict"}});
+  newer.entities.push({name:"Site",publicIdentity:"code",fields:[{name:"code",type:"string",required:true,nullable:false,unique:true,maxLength:40}]});
+  assert.match(diffContracts(base,newer,declared).blockers.join(";"),/another entity|own evolution step/);
+  const cascade={...billing,reference:{target:"Inspection",onDelete:"cascade"}};
+  assert.match(diffContracts(base,withRequired(base,cascade),declared).blockers.join(";"),/restricts deletion/);
+  // Without the declaration a new reference is refused, as before.
+  assert.ok(diffContracts(base,withRequired(base,billing)).blockers.length);
+});
+test("I11 fills the rows before the foreign key checks them",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,","  name VARCHAR(80) NOT NULL",");",
+    "ALTER TABLE inspection ADD CONSTRAINT fk_inspection_equipment_code FOREIGN KEY (equipment_code) REFERENCES equipment (code) ON DELETE RESTRICT;"];
+  const after=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,","  name VARCHAR(80) NOT NULL,",
+    "  owner_code VARCHAR(40) NOT NULL CHECK (char_length(owner_code) >= 1)",");",
+    "ALTER TABLE equipment ADD CONSTRAINT fk_equipment_owner_code FOREIGN KEY (owner_code) REFERENCES inspection (number) ON DELETE RESTRICT;",
+    before[4]];
+  const changes=[{kind:"addRequiredField",entity:"Equipment",field:billing,value:"INS-1"}];
+  assert.deepEqual(backfillChanges(before,after,changes),{blockers:[],sql:[
+    "ALTER TABLE equipment ADD COLUMN owner_code VARCHAR(40) CHECK (char_length(owner_code) >= 1);",
+    "UPDATE equipment SET owner_code = 'INS-1';",
+    "ALTER TABLE equipment ALTER COLUMN owner_code SET NOT NULL;",
+    "ALTER TABLE equipment ADD CONSTRAINT fk_equipment_owner_code FOREIGN KEY (owner_code) REFERENCES inspection (number) ON DELETE RESTRICT;"]});
+  // A missing foreign key, or one that cascades, is refused.
+  assert.match(backfillChanges(before,after.filter((_,i)=>i!==5),changes).blockers.join(";"),/no foreign key/);
+  assert.ok(backfillChanges(before,after.map(l=>l.replace("ON DELETE RESTRICT;","ON DELETE CASCADE;")),changes).blockers.length);
+  // A plain backfilled field may not bring a foreign key with it.
+  const plain=[{kind:"addRequiredField",entity:"Equipment",field:{...billing,reference:undefined},value:"INS-1"}];
+  assert.match(backfillChanges(before,after,plain).blockers.join(";"),/more than the backfilled columns/);
+});
