@@ -55,6 +55,30 @@ async function ready(base){
 const basic=role=>'Basic '+Buffer.from(env['PROTOCOLIA_'+role+'_USERNAME']+':'+env['PROTOCOLIA_'+role+'_PASSWORD']).toString('base64');
 const cents=v=>{assert.match(v,/^-?[0-9]+\.[0-9]{2}$/);const [i,f]=v.replace('-','').split('.');return (v.startsWith('-')?-1n:1n)*(BigInt(i)*100n+BigInt(f));};
 let started=false;
+// TPC-C 5.11 clause 3.3.2 consistency conditions, read from the disposable
+// database by an independent query (not engine metadata). Each entry counts the
+// groups that break the condition. Condition 11 compares against the standard
+// initial population (3000 orders, 900 new orders per district), which this
+// synthetic fixture does not load, so it is not applicable here.
+const CONSISTENCY=[
+  ['1',"SELECT count(*) FROM public.warehouse w WHERE w.ytd<>(SELECT coalesce(sum(d.ytd),0) FROM public.district d WHERE d.warehouse=w.code)"],
+  ['2',"SELECT count(*) FROM public.district d WHERE d.next_order-1<>(SELECT coalesce(max(o.order_number),0) FROM public.order_record o WHERE o.district=d.code) OR EXISTS (SELECT 1 FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code WHERE o.district=d.code) AND d.next_order-1<>(SELECT max(o.order_number) FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code WHERE o.district=d.code)"],
+  ['3',"SELECT count(*) FROM (SELECT o.district FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code GROUP BY o.district HAVING max(o.order_number)-min(o.order_number)+1<>count(*)) x"],
+  ['4',"SELECT count(*) FROM public.district d WHERE (SELECT coalesce(sum(o.line_count),0) FROM public.order_record o WHERE o.district=d.code)<>(SELECT count(*) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.district=d.code)"],
+  ['5',"SELECT count(*) FROM public.order_record o WHERE (o.carrier IS NULL)<>EXISTS (SELECT 1 FROM public.new_order n WHERE n.order_code=o.code)"],
+  ['6',"SELECT count(*) FROM public.order_record o WHERE o.line_count<>(SELECT count(*) FROM public.order_line l WHERE l.order_code=o.code)"],
+  ['7',"SELECT count(*) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE (l.delivery_at IS NULL)<>(o.carrier IS NULL)"],
+  ['8',"SELECT count(*) FROM public.warehouse w WHERE w.ytd<>(SELECT coalesce(sum(h.amount),0) FROM public.history h JOIN public.district d ON d.code=h.paying_district WHERE d.warehouse=w.code)"],
+  ['9',"SELECT count(*) FROM public.district d WHERE d.ytd<>(SELECT coalesce(sum(h.amount),0) FROM public.history h WHERE h.paying_district=d.code)"],
+  ['10',"SELECT count(*) FROM public.customer c WHERE c.balance<>(SELECT coalesce(sum(l.amount),0) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.customer=c.code AND l.delivery_at IS NOT NULL)-(SELECT coalesce(sum(h.amount),0) FROM public.history h WHERE h.customer=c.code)"],
+  ['12',"SELECT count(*) FROM public.customer c WHERE c.balance+c.paid<>(SELECT coalesce(sum(l.amount),0) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.customer=c.code AND l.delivery_at IS NOT NULL)"]
+];
+const consistencyCounts=(prefix='')=>witnessSql(prefix+"SELECT "+CONSISTENCY.map(([,q])=>'('+q+')').join("||','||")+(prefix?"; ROLLBACK":"")).split('\n').filter(x=>/^[0-9]+(,[0-9]+)+$/.test(x)).map(x=>x.split(',').map(Number)).at(-1);
+function consistency(stage){
+  const counts=consistencyCounts();
+  assert.deepEqual(Object.fromEntries(CONSISTENCY.map(([n],i)=>[n,counts[i]])),Object.fromEntries(CONSISTENCY.map(([n])=>[n,0])),'TPC-C consistency '+stage);
+  console.log('TPC_C_CONSISTENCY_PASS '+target+' stage='+stage+' conditions='+CONSISTENCY.map(([n])=>n).join(',')+' not_applicable=11');
+}
 try{
   env.PROTOCOLIA_HOST_PORT=String(await freePort());writeEnv();
   started=true;docker('up','--detach','--build');
@@ -97,6 +121,7 @@ try{
     await create('districts',{code:'W1D'+n,warehouse:'W1',districtNumber:n,nextOrder:1,ytd:'0.00',tax:'0.0500'});
     if(n===2)await create('customers',{code:'C3',district:'W1D2',customerNumber:1,firstName:'BOB',lastName:'SMITH',balance:'0.00',paid:'0.00',paymentCount:0,credit:'GC',data:'initial',discount:'0.1000',deliveryCount:0});
   }
+  consistency('initial');
   const linesA=Array.from({length:5},()=>item('I1','W1',1));
   const linesB=Array.from({length:5},()=>item('I2','W1',2));
   const a=await submit(linesA),b=await submit(linesB),d=await submit(linesA,200,'MANAGER',{district:2});
@@ -177,6 +202,11 @@ try{
   assert.equal((await get('customers/C1')).deliveryCount,3);
   assert.equal((await get('customers/C3')).deliveryCount,2);
   assert.deepEqual(await pending(),[foreign.order.code]);
+  consistency('delivery');
+  // The checker is not vacuous: a one-cent warehouse drift, made and rolled back
+  // inside one witness transaction, breaks conditions 1 and 8 only.
+  assert.deepEqual(consistencyCounts("BEGIN; UPDATE public.warehouse SET ytd=ytd+0.01 WHERE code='W1'; "),[1,0,0,0,0,0,0,1,0,0,0]);
+  assert.deepEqual(consistencyCounts(),Array(CONSISTENCY.length).fill(0));
   console.log('PARTITIONED_DELIVERY_HTTP_PASS '+target+' persisted_restart=pass concurrent_jobs=2 rollback=pass failed_attempts=3');
   // Opt-in mixed witness: preserve the original independent acceptance path.
   // No timing assumption: allow either serial order for concurrent effects.
@@ -245,6 +275,7 @@ try{
     const latest=await readStatus();assert.equal(latest.order.code,created.order.code);
     assert.equal(cents(latest.total),5000n);assert.ok(latest.lines.every(l=>l.deliveryAt));
     assert.equal((await readLow()).lowStock,expectedLowAfter);
+    consistency('mixed');
     console.log('TPC_C_MIXED_HTTP_PASS '+target+' five_operations=5 concurrent=5 exact_balance=pass stock_window=pass');
   }
 
