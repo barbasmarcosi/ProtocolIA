@@ -11,7 +11,7 @@ Owner acceptance for daily workshop use remains pending.
 | --- | --- | --- |
 | Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
-| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break is refused on the checkpoint |
+| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231; a field made optional and then required again, CI 49592283467. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break, or a required field that a stored row lacks, is refused on the checkpoint |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
 | Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
@@ -87,6 +87,13 @@ the isolated rehearsal on the checkpoint, and nothing is applied. Both targets
 passed in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49569175435,
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49575478074 and
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49580598231.
+PR #407 makes the model name optional, then required again. A vehicle stored
+without a model makes the rehearsal for the required step fail, and no value is
+filled in for it. After that vehicle is removed through the API, the step is
+applied. Both targets passed in
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49592283467.
+That run also covers PR #408, which lets a generated NestJS app start with ten or
+more migrations; before it, the tenth migration stopped the app at startup.
 These runs do not cover the following:
 - changes that migrate data by replacing stored values;
 - decimal bound changes;
