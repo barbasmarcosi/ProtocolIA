@@ -29,7 +29,8 @@ const structuralChange=c=>["addEntity","addField","view"].includes(c.kind)||
   c.kind==="addOperation"&&c.newEntity===true;
 const lengthOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeMaxLength");
 const rangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeIntRange");
-const needsDerivedSql=plan=>lengthOnly(plan)||rangeOnly(plan)||
+const requiredOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeRequired");
+const needsDerivedSql=plan=>lengthOnly(plan)||rangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -138,6 +139,21 @@ export function diffContracts(oldIr,nextIr){
           else changes.push({kind:"changeIntRange",entity:previous.name,field:field.name,
             from:{min:field.min??null,max:field.max??null},to:{min:value.min??null,max:value.max??null},
             narrows:(value.min??-Infinity)>(field.min??-Infinity)||(value.max??Infinity)<(field.max??Infinity)});
+        }
+        else if(field.required===!value.required&&field.nullable===!value.nullable&&
+                field.required===!field.nullable&&
+                same({...field,required:false,nullable:false},{...value,required:false,nullable:false})){
+          // I7: an optional field becomes required, or the reverse. Making it required
+          // is checked against every stored row in one transaction and fails, changing
+          // nothing, while any row has no value; no value is ever filled in for a row.
+          // Making it optional leaves stored rows as they are. Either way clients see
+          // a different contract, which the plan states.
+          if(field.unique||field.reference||previous.publicIdentity===field.name)
+            blockers.push("Required change on an identity, unique or reference field needs a fresh build: "+
+              previous.name+"."+field.name);
+          else changes.push({kind:"changeRequired",entity:previous.name,field:field.name,required:value.required,
+            clientImpact:value.required?"Requests without "+previous.name+"."+field.name+" are refused":
+              "Responses may carry no value for "+previous.name+"."+field.name});
         }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
@@ -358,8 +374,10 @@ export function diffContracts(oldIr,nextIr){
     blockers.push("A text length change must be its own evolution step");
   if(changes.some(c=>c.kind==="changeIntRange")&&!changes.every(c=>c.kind==="changeIntRange"))
     blockers.push("An integer range change must be its own evolution step");
-  if(!changes.every(structuralChange)&&!changes.every(c=>c.kind==="changeCapability")&&
-     !changes.every(c=>c.kind==="changeMaxLength")&&!changes.every(c=>c.kind==="changeIntRange")){
+  if(changes.some(c=>c.kind==="changeRequired")&&!changes.every(c=>c.kind==="changeRequired"))
+    blockers.push("A required/optional change must be its own evolution step");
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeRequired"]
+     .some(kind=>changes.every(c=>c.kind===kind))){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
     for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
@@ -563,6 +581,42 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
     }
     if(!seen)issues.push("Integer range change missing from OpenAPI: "+change.entity+"."+change.field);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="changeRequired")){
+    // A required property is the optional one's non-null branch with the optional
+    // one's other keywords; only that shape and the model's required list may change.
+    const models=new Set([change.entity,...nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request)]);
+    const asRequired=value=>{
+      if(!Array.isArray(value?.anyOf))return value;
+      const branches=value.anyOf.filter(b=>!same(b,{type:"null"}));
+      if(branches.length!==1||value.anyOf.length!==2)return undefined;
+      const rest={...value};delete rest.anyOf;
+      return {...branches[0],...rest};
+    };
+    let seen=0;
+    for(const name of models){
+      const beforeModel=beforeSchemas[name],afterModel=nextSchemas[name];
+      const previous=beforeModel?.properties?.[change.field],value=afterModel?.properties?.[change.field];
+      if(!previous&&!value)continue;
+      const listed=model=>(model?.required??[]).includes(change.field);
+      const [optional,required]=change.required?[previous,value]:[value,previous];
+      if(!previous||!value||!Array.isArray(optional?.anyOf)||Array.isArray(required?.anyOf)||
+         !same(canonical(asRequired(optional)),canonical(required))||
+         listed(beforeModel)===change.required||listed(afterModel)!==change.required||
+         !same((beforeModel.required??[]).filter(f=>f!==change.field),(afterModel.required??[]).filter(f=>f!==change.field))){
+        issues.push("Unexpected required-field schema: "+name+"."+change.field);continue;
+      }
+      afterModel.properties[change.field]=structuredClone(previous);
+      const order=beforeModel.required??[];
+      if(order.length)afterModel.required=[...order];else delete afterModel.required;
+      seen++;
+    }
+    if(!seen)issues.push("Required change missing from OpenAPI: "+change.entity+"."+change.field);
+    // A field that becomes required must be writable by every create operation.
+    if(change.required)for(const create of nextIr.operations.filter(o=>o.entity===change.entity&&o.behavior?.kind==="create"))
+      if(!create.request||!(next.components?.schemas?.[create.request]?.properties?.[change.field]))
+        issues.push("A required field must be part of every create request: "+create.name);
+  }
   for(const name of reachableSchemas)delete nextSchemas[name];
   if(!same(canonical(oldApi),canonical(next)))
     issues.push("Undeclared OpenAPI model/validation/routing change");
@@ -589,7 +643,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||lengthOnly(plan)||rangeOnly(plan)))
+       !(plan.changes.every(structuralChange)||lengthOnly(plan)||rangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -849,7 +903,54 @@ export function rangeChanges(beforeLines,afterLines,changes){
   for(const key of expected.keys())blockers.push("Generated schema has no column for the range change: "+key);
   return {blockers,sql:blockers.length?[]:sql};
 }
+/**
+ * I7: the two generated schemas may differ only in NOT NULL, and for text in the
+ * check that a value is not blank, on the changed columns. Each difference
+ * becomes one statement. SET NOT NULL and the added check are validated by
+ * PostgreSQL against every stored row; a row without a value, or a blank one,
+ * makes the whole step fail.
+ */
+export function requiredChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  if(beforeLines.length!==afterLines.length)
+    return {blockers:["Generated schema changes more than required fields"],sql};
+  const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field),c]));
+  let table=null;
+  for(let i=0;i<beforeLines.length;i++){
+    const before=beforeLines[i],after=afterLines[i];
+    const opened=before.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened)table=opened[1];
+    else if(before===");")table=null;
+    if(before===after)continue;
+    const column=before.match(/^  ([a-z][a-z0-9_]*) /)?.[1];
+    const change=table&&column?expected.get(table+"."+column):undefined;
+    const blank=" CHECK (char_length(btrim("+column+")) > 0)";
+    const parts=line=>({notNull:/ NOT NULL\b/.test(line),blank:line.includes(blank),
+      rest:line.replace(/ NOT NULL\b/,"").replace(blank,"").replace(/,$/,"")});
+    const a=parts(before),b=parts(after);
+    if(!change||a.rest!==b.rest||/ NOT NULL\b/.test(a.rest)||a.notNull===change.required||b.notNull!==change.required||
+       /PRIMARY KEY|REFERENCES|UNIQUE/.test(a.rest)){
+      blockers.push("Generated schema changes more than required fields: "+(table??"")+" "+before.trim().slice(0,80));
+      continue;
+    }
+    expected.delete(table+"."+column);
+    sql.push("ALTER TABLE "+table+" ALTER COLUMN "+column+(change.required?" SET":" DROP")+" NOT NULL;");
+    if(a.blank&&!b.blank)
+      sql.push("DO $pia$ DECLARE found text; BEGIN SELECT k.conname INTO STRICT found FROM pg_constraint k "+
+        "JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=k.conkey[1] "+
+        "WHERE k.conrelid='"+table+"'::regclass AND k.contype='c' AND cardinality(k.conkey)=1 "+
+        "AND a.attname='"+column+"' AND pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\(char_length\\(btrim\\(' "+
+        "AND pg_get_constraintdef(k.oid) ~ '\\) > 0\\)\\)$'; "+
+        "EXECUTE format('ALTER TABLE "+table+" DROP CONSTRAINT %I',found); END $pia$;");
+    if(!a.blank&&b.blank)sql.push("ALTER TABLE "+table+" ADD"+blank+";");
+  }
+  for(const key of expected.keys())blockers.push("Generated schema has no column for the required change: "+key);
+  return {blockers,sql:blockers.length?[]:sql};
+}
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(requiredOnly(plan))
+    return requiredChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(rangeOnly(plan))
     return rangeChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
@@ -892,7 +993,7 @@ function migrations(folder,target){
     const root=join(folder,"src/migrations"),baseline=join(folder,"src/schema.sql");
     if(!existsSync(root)||!existsSync(baseline))throw Error("Missing Nest SQL baseline/migrations directory");
     const files=readdirSync(root);
-    if(files.some(name=>!/^V[2-9]\d*__[A-Za-z0-9_-]+\.sql$/.test(name)))
+    if(files.some(name=>!/^V(?:[2-9]|[1-9]\d+)__[A-Za-z0-9_-]+\.sql$/.test(name)))
       throw Error("Unknown Nest migration file; refusing evolution");
     const numbers=files.map(name=>Number(name.match(/^V(\d+)__/)[1])).sort((a,b)=>a-b);
     if(numbers.some((v,i)=>v!==i+2))throw Error("Non-sequential Nest migration versions");
