@@ -473,3 +473,73 @@ test("I7 accepts only the declared required change in the entity and its request
   const before=api(false);delete before.components.schemas.EquipmentCreate.properties.name;
   assert.match(validateOpenApiEvolution(before,unwritable,ir,ir,plan(true)).join(";"),/part of every create request/);
 });
+const priced=change(ir=>{ir.entities[0].fields.push({name:"cost",type:"decimal",required:false,nullable:true,unique:false,
+  decimal:{precision:10,scale:2,min:"0",max:"99999999.99"}});});
+test("I8 plans an exact decimal field's new bounds as its own step",()=>{
+  for(const [edit,to,narrows] of [
+    [d=>{d.max="5000.00";},{min:"0",max:"5000.00"},true],
+    [d=>{d.min="-10.5";},{min:"-10.5",max:"99999999.99"},false],
+    [d=>{delete d.max;},{min:"0",max:null},false],
+    [d=>{d.min="0.01";},{min:"0.01",max:"99999999.99"},true],
+    [d=>{d.max="99999999.990";},{min:"0",max:"99999999.990"},false]]){
+    const next=structuredClone(priced);edit(next.entities[0].fields[2].decimal);
+    const plan=diffContracts(priced,next);
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.equal(plan.changes.length,1);
+    const {clientImpact,...rest}=plan.changes[0];
+    assert.deepEqual(rest,{kind:"changeDecimalRange",entity:"Equipment",field:"cost",from:{min:"0",max:"99999999.99"},to,narrows});
+    assert.match(clientImpact,narrows?/are refused; OpenAPI does not show these bounds/:/now accepts/);
+    assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+  }
+  // Precision, scale, a mixed step, or any other change on the field is refused.
+  for(const edit of [ir=>{ir.entities[0].fields[2].decimal.scale=3;},
+    ir=>{ir.entities[0].fields[2].decimal.precision=12;},
+    ir=>{ir.entities[0].fields[2].decimal.max="1";ir.entities[0].fields[2].unique=true;}]){
+    const next=structuredClone(priced);edit(next);
+    assert.match(diffContracts(priced,next).blockers.join(";"),/Incompatible field/);
+  }
+  const mixed=structuredClone(priced);mixed.entities[0].fields[2].decimal.max="1";mixed.entities[0].fields[1].maxLength=90;
+  assert.match(diffContracts(priced,mixed).blockers.join(";"),/own evolution step/);
+  // A decimal that an operation or another field names keeps its bounds.
+  const used=structuredClone(priced);
+  used.operations.push({name:"tallyEquipment",entity:"Equipment",method:"POST",path:"/api/x",behavior:{kind:"create",audit:["cost"]}});
+  const usedNext=structuredClone(used);usedNext.entities[0].fields[2].decimal.max="1";
+  assert.match(diffContracts(used,usedNext).blockers.join(";"),/rule or operation uses/);
+  const sibling=structuredClone(priced);sibling.entities[0].fields.push({name:"total",type:"decimal",required:false,nullable:true,
+    unique:false,greaterThanField:"cost",decimal:{precision:10,scale:2}});
+  const siblingNext=structuredClone(sibling);siblingNext.entities[0].fields[2].decimal.max="1";
+  assert.match(diffContracts(sibling,siblingNext).blockers.join(";"),/rule or operation uses/);
+});
+test("I8 takes only the bound checks of the changed decimal columns from the generated schema",()=>{
+  const col=(min,max)=>"  cost NUMERIC(10,2) CHECK (cost::text NOT IN ('NaN','Infinity','-Infinity')) CHECK (scale(cost) <= 2)"+
+    (min===null?"":" CHECK (cost>="+min+")")+(max===null?"":" CHECK (cost<="+max+")")+",";
+  const lines=(min,max)=>["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",col(min,max),
+    "  hours INTEGER NOT NULL CHECK (hours>=0)",");"];
+  const changeOf=(from,to)=>[{kind:"changeDecimalRange",entity:"Equipment",field:"cost",from,to}];
+  const wide={min:"0",max:"99999999.99"};
+  const narrowed=rangeChanges(lines("0","99999999.99"),lines("0","5000.00"),changeOf(wide,{min:"0",max:"5000.00"}));
+  assert.deepEqual(narrowed.blockers,[]);
+  assert.equal(narrowed.sql.length,2);
+  assert.match(narrowed.sql[0],/^DO \$pia\$ .*'equipment'::regclass.*attname='cost'.*\^CHECK \\\(\\\(cost <= '.*DROP CONSTRAINT %I.*END \$pia\$;$/);
+  assert.equal(narrowed.sql[1],"ALTER TABLE equipment ADD CHECK (cost<=5000.00);");
+  assert.deepEqual(rangeChanges(lines("0",null),lines("0","10.5"),changeOf({min:"0",max:null},{min:"0",max:"10.5"})).sql,
+    ["ALTER TABLE equipment ADD CHECK (cost<=10.5);"]);
+  for(const wrong of [lines("0","5000.01"),lines("1","5000.00"),
+    lines("0","5000.00").map(l=>l.replace("scale(cost) <= 2","scale(cost) <= 3")),
+    lines("0","5000.00").map(l=>l.replace("hours>=0","hours>=1"))])
+    assert.ok(rangeChanges(lines("0","99999999.99"),wrong,changeOf(wide,{min:"0",max:"5000.00"})).blockers.length,wrong.join("|"));
+  // An integer change never matches a NUMERIC column, nor the reverse.
+  assert.ok(rangeChanges(lines("0","99999999.99"),lines("0","5000.00"),
+    [{kind:"changeIntRange",entity:"Equipment",field:"cost",from:wide,to:{min:"0",max:"5000.00"}}]).blockers.length);
+  assert.match(rangeChanges(lines("0","99999999.99"),lines("0","99999999.99"),changeOf(wide,{min:"0",max:"5000.00"})).blockers.join(";"),/no column/);
+});
+test("I8 leaves OpenAPI unchanged, since the decimal bounds are not part of it",()=>{
+  const plan={changes:[{kind:"changeDecimalRange",entity:"Equipment",field:"cost",from:{min:"0",max:"9"},to:{min:"0",max:"5"}}]};
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate"}]};
+  const api=()=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",properties:{cost:{type:"string",format:"decimal"}}},
+    EquipmentCreate:{type:"object",properties:{cost:{type:"string",format:"decimal"}}}}}});
+  assert.deepEqual(validateOpenApiEvolution(api(),api(),ir,ir,plan),[]);
+  const drift=api();drift.components.schemas.Equipment.properties.cost.pattern="^[0-9]+$";
+  assert.ok(validateOpenApiEvolution(api(),drift,ir,ir,plan).length);
+});
