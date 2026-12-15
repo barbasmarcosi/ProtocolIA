@@ -198,7 +198,27 @@ These proofs cover the exercised changes:
 - the maximum length of a text field;
 - the bounds of an integer field;
 - the bounds of an exact decimal field, with the same precision and scale;
-- making a field optional, or required when every stored row has a value.
+- making a field optional, or required when every stored row has a value;
+- renaming a field in place, declared in the contract (see below).
+
+To rename a field, change its name in the contract and add this comment line in
+the contract source, for example above the field:
+
+```
+// @protocolia-evolution rename Vehicle.modelName to modelLabel
+```
+
+The plan then shows one `ALTER TABLE ... RENAME COLUMN` statement and tells you
+what clients must change. Stored values stay in the renamed column. Without the
+line, the rename counts as a removed field and is refused. Any other line that
+names `@protocolia-evolution` is refused. The rename must be
+its own step, and the field must keep its type and constraints. Identity,
+unique and reference fields, and fields that a rule or operation names, keep
+their names. The line can stay in the contract after the step; a rename that is
+already applied changes nothing. `db:preflight` reads the renamed column under
+its old name, so its row digests still prove that every stored value is
+unchanged. The staged runtime rehearsal (`db:stage`) does not support a rename
+step yet and refuses it.
 
 The following are still refused:
 - required or unique new fields;

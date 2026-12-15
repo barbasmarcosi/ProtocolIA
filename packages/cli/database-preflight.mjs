@@ -47,8 +47,10 @@ export function preflightOptions(args){
 // sort the row digests (including duplicates) and stream the result to a
 // private temporary file. A second SHA-256 attests to the ordered multiset.
 // Unlike SUM(hashtextextended), no cancellation can hide two changed rows.
-function exactRowsDigest(container,table,columns,database="protocolia"){
-  const select=columns.map(quoted).join(",");
+// A column renamed in place is read under its new name and hashed under its
+// old one, so the digest still proves every stored value is unchanged.
+function exactRowsDigest(container,table,columns,database="protocolia",renamed={}){
+  const select=columns.map(c=>Object.hasOwn(renamed,c)?quoted(renamed[c])+" AS "+quoted(c):quoted(c)).join(",");
   const sql="COPY (SELECT h FROM (SELECT encode(sha256(convert_to("+
     "row_to_json(t)::text,'UTF8')),'hex') AS h FROM (SELECT "+select+
     " FROM "+quoted(table)+") t) hashes ORDER BY h) TO STDOUT";
@@ -110,14 +112,31 @@ export function tableSnapshot(container,database="protocolia"){
   }
   return {snapshot,totalRows};
 }
-export function verifyRows(container,before,database="protocolia"){
+// I9: the columns a rename step moves, taken only from the plan's own validated
+// RENAME COLUMN statements, one for each renameField change.
+export function renamedColumns(plan,sql){
+  const renames=plan.changes.filter(change=>change.kind==="renameField");
+  const map={};
+  if(!renames.length)return map;
+  const statements=sql.split("\n").map(line=>line.trim()).filter(Boolean);
+  const found=statements.map(line=>/^ALTER TABLE ([a-z_][a-z0-9_]*) RENAME COLUMN ([a-z_][a-z0-9_]*) TO ([a-z_][a-z0-9_]*);$/.exec(line));
+  if(found.some(match=>!match)||found.length!==renames.length)
+    deny("A rename step must contain only one RENAME COLUMN statement for each renamed field");
+  for(const [,table,from,to] of found){
+    map[table]??={};
+    if(Object.hasOwn(map[table],from)||Object.values(map[table]).includes(to))deny("Column renamed twice: "+table+"."+from);
+    map[table][from]=to;
+  }
+  return map;
+}
+export function verifyRows(container,before,database="protocolia",{renamed={}}={}){
   const current=queryCatalog(container,"SELECT tablename FROM pg_catalog.pg_tables "+
     "WHERE schemaname='public' ORDER BY tablename",database).split("\n").filter(Boolean);
   const oldTables=Object.keys(before.snapshot);
   for(const table of oldTables){
     if(!current.includes(table))deny("Existing table disappeared: "+table);
     const {columns,count,sha256}=before.snapshot[table];
-    const result=exactRowsDigest(container,table,columns,database);
+    const result=exactRowsDigest(container,table,columns,database,renamed[table]??{});
     if(result.count!==count||result.sha256!==sha256)
       deny("Existing row count/cryptographic digest differs after SQL: "+table);
   }
@@ -144,6 +163,7 @@ export async function preflightMigration(args){
     plan.changes.every(change=>change.kind==="changeCapability");
   if(!sql.trim()&&!schemaless)deny("No SQL schema migration to rehearse");
   if(sql.trim()&&schemaless)deny("A capability change must not produce SQL");
+  const renamed=renamedColumns(plan,sql);
   const sqlHash=sha256(sql);
   const id="pia_preflight_"+randomBytes(8).toString("hex");
   const temp=mkdtempSync(join(tmpdir(),"pia-preflight-"));
@@ -189,7 +209,7 @@ export async function preflightMigration(args){
     if(!schemaless)docker(["exec","-i",id,"psql","-X","-1","-v","ON_ERROR_STOP=1",
       "-U","protocolia","-d","protocolia","-f","-"],
       {input:sql+"\n",timeout:600000});
-    const preserved=verifyRows(id,before);
+    const preserved=verifyRows(id,before,"protocolia",{renamed});
     const report={schema:2,status:"pass",target:build.target,
       rowAttestation:"sha256-sorted-row-json-v1",
       sourceContractSha256:build.contractSha256,

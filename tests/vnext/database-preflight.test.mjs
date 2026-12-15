@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {preflightOptions} from "../../packages/cli/database-preflight.mjs";
+import {preflightOptions,renamedColumns} from "../../packages/cli/database-preflight.mjs";
 
 function fixture(){
   const root=mkdtempSync(join(tmpdir(),"pia-preflight-options-"));
@@ -39,4 +39,16 @@ test("v1.1 offline preflight does not treat a missing app or project as safe",()
     /DB preflight refused/);
   assert.throws(()=>preflightOptions([a[0],join(f.root,"missing"),...a.slice(2)]),
     /DB preflight refused/);
+});
+
+test("I9 preflight reads renamed columns only from the plan's own rename statements",()=>{
+  const plan={changes:[{kind:"renameField",entity:"Vehicle",from:"modelName",to:"modelLabel"}]};
+  const sql="ALTER TABLE vehicle RENAME COLUMN model_name TO model_label;";
+  assert.deepEqual(renamedColumns(plan,sql),{vehicle:{model_name:"model_label"}});
+  assert.deepEqual(renamedColumns({changes:[{kind:"addField"}]},"ALTER TABLE x ADD COLUMN y TEXT;"),{});
+  for(const wrong of ["",sql+"\nALTER TABLE vehicle ADD COLUMN extra TEXT;","ALTER TABLE vehicle RENAME COLUMN model_name TO model_label",
+    "ALTER TABLE \"vehicle\" RENAME COLUMN model_name TO model_label;"])
+    assert.throws(()=>renamedColumns(plan,wrong),/RENAME COLUMN/);
+  const twice={changes:[plan.changes[0],plan.changes[0]]};
+  assert.throws(()=>renamedColumns(twice,sql+"\n"+sql),/renamed twice/);
 });

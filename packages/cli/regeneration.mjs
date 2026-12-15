@@ -43,13 +43,29 @@ function decimalInUse(ir,entityName,fieldName){
     const rest={...f};delete rest.name;return JSON.stringify(rest).includes(quoted);
   }));
 }
+// I9: a field that an operation, another field or an entity rule names takes part in
+// behaviour; renaming it would change more than a column name.
+function fieldInUse(ir,entityName,fieldName){
+  // Values only: JSON keys and display text (view and ui* labels) are not references.
+  const names=(value,skip)=>{
+    if(typeof value==="string")return value===fieldName||value.endsWith("."+fieldName);
+    if(Array.isArray(value))return value.some(item=>names(item));
+    if(value&&typeof value==="object")
+      return Object.entries(value).some(([key,item])=>!skip?.includes(key)&&!/^ui[A-Z]/.test(key)&&names(item));
+    return false;
+  };
+  if((ir.operations??[]).some(op=>names(op,["name"])))return true;
+  return (ir.entities??[]).some(e=>names(e,["name","fields","view"])||
+    e.fields.some(f=>!(e.name===entityName&&f.name===fieldName)&&names(f,["name"])));
+}
 const structuralChange=c=>["addEntity","addField","view"].includes(c.kind)||
   c.kind==="addOperation"&&c.newEntity===true;
 const lengthOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeMaxLength");
 const rangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeIntRange");
 const decimalRangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeDecimalRange");
 const requiredOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeRequired");
-const needsDerivedSql=plan=>lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="renameField");
+const needsDerivedSql=plan=>renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -84,7 +100,7 @@ function diffAtomicMetadata(oldIr,nextIr){
  if(!blockers.length)for(const f of added)changes.push({kind:'addField',entity:scope,field:structuredClone(f),atomicMetadata:true});
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
-export function diffContracts(oldIr,nextIr){
+export function diffContracts(oldIr,nextIr,{renames=[]}={}){
   if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>["atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind))))
     throw Error("UNSUPPORTED_BATCH_INCREMENT_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.maxCardinality!==undefined)))
@@ -105,6 +121,20 @@ export function diffContracts(oldIr,nextIr){
   const after=new Map(nextIr.entities.map(e=>[e.name,e]));
   if(before.size!==oldIr.entities.length||after.size!==nextIr.entities.length)
     blockers.push("Duplicate entity");
+  // I9: field renames declared by @protocolia-evolution comments in the contract source.
+  // A rename is active when the old contract still has the old name and the new
+  // one only the new name. An entry an earlier step already applied changes nothing.
+  const activeRenames=[];
+  for(const r of renames){
+    const oldEntity=before.get(r?.entity),newEntity=after.get(r?.entity);
+    const has=(entity,name)=>!!entity?.fields.some(f=>f.name===name);
+    if(has(oldEntity,r.to)&&!has(oldEntity,r.from)&&has(newEntity,r.to)&&!has(newEntity,r.from))continue;
+    if(!has(oldEntity,r.from)||has(oldEntity,r.to)||!has(newEntity,r.to)||has(newEntity,r.from)){
+      blockers.push("Rename does not match the contracts: "+String(r?.entity)+"."+String(r?.from)+" to "+String(r?.to));
+      continue;
+    }
+    activeRenames.push(r);
+  }
   for(const previous of oldIr.entities){
     const next=after.get(previous.name);
     if(!next){blockers.push("Removed entity "+previous.name);continue;}
@@ -126,6 +156,21 @@ export function diffContracts(oldIr,nextIr){
     const oldFields=new Map(previous.fields.map(f=>[f.name,f]));
     const newFields=new Map(next.fields.map(f=>[f.name,f]));
     for(const field of previous.fields){
+      const rename=activeRenames.find(r=>r.entity===previous.name&&r.from===field.name);
+      if(rename){
+        const where=previous.name+"."+field.name;
+        if(!same({...field,name:rename.to},newFields.get(rename.to)))
+          blockers.push("A renamed field must keep its type and constraints: "+where);
+        else if(previous.publicIdentity===field.name||field.unique||field.reference)
+          blockers.push("Renaming an identity, unique or reference field needs a fresh build: "+where);
+        else if(ROW_MEANING_KEYS.some(key=>field[key]!==undefined)||
+                fieldInUse(oldIr,previous.name,field.name)||fieldInUse(nextIr,previous.name,rename.to))
+          blockers.push("Renaming a field that a rule or operation uses needs a fresh build: "+where);
+        else changes.push({kind:"renameField",entity:previous.name,from:field.name,to:rename.to,
+          clientImpact:"Clients must send and read "+previous.name+"."+rename.to+" instead of "+field.name+
+            "; stored values are kept"});
+        continue;
+      }
       const value=newFields.get(field.name);
       if(!value)blockers.push("Removed field "+previous.name+"."+field.name);
       else if(!same(field,value)){
@@ -203,6 +248,7 @@ export function diffContracts(oldIr,nextIr){
     }
     for(const field of next.fields){
       if(oldFields.has(field.name))continue;
+      if(activeRenames.some(r=>r.entity===previous.name&&r.to===field.name))continue;
       if(field.initial!==undefined){
         if(field.type!=="string"||!field.required||field.nullable||field.unique||
            field.reference||!/^([a-z][a-z0-9_-]{0,63})$/.test(field.initial)||
@@ -421,7 +467,9 @@ export function diffContracts(oldIr,nextIr){
     blockers.push("A decimal range change must be its own evolution step");
   if(changes.some(c=>c.kind==="changeRequired")&&!changes.every(c=>c.kind==="changeRequired"))
     blockers.push("A required/optional change must be its own evolution step");
-  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired"]
+  if(changes.some(c=>c.kind==="renameField")&&!changes.every(c=>c.kind==="renameField"))
+    blockers.push("A field rename must be its own evolution step");
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField"]
      .some(kind=>changes.every(c=>c.kind===kind))){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
@@ -662,6 +710,29 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
       if(!create.request||!(next.components?.schemas?.[create.request]?.properties?.[change.field]))
         issues.push("A required field must be part of every create request: "+create.name);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="renameField")){
+    // I9: only the property's name changes, in the entity and the request models of
+    // its own operations. Put the old name back and the rest must be equal.
+    const models=new Set([change.entity,...nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request)]);
+    let seen=0;
+    for(const name of models){
+      const beforeModel=beforeSchemas[name],afterModel=nextSchemas[name];
+      const previous=beforeModel?.properties?.[change.from],value=afterModel?.properties?.[change.to];
+      if(!previous&&!value)continue;
+      const renamed=list=>(list??[]).map(f=>f===change.from?change.to:f);
+      if(!previous||!value||!same(canonical(previous),canonical(value))||
+         beforeModel.properties[change.to]!==undefined||afterModel.properties[change.from]!==undefined||
+         !same(renamed(beforeModel.required),afterModel.required??[])){
+        issues.push("Unexpected renamed-field schema: "+name+"."+change.from+" to "+change.to);continue;
+      }
+      delete afterModel.properties[change.to];
+      afterModel.properties[change.from]=structuredClone(previous);
+      if(beforeModel.required)afterModel.required=[...beforeModel.required];
+      seen++;
+    }
+    if(!seen)issues.push("Field rename missing from OpenAPI: "+change.entity+"."+change.from);
+  }
   for(const name of reachableSchemas)delete nextSchemas[name];
   if(!same(canonical(oldApi),canonical(next)))
     issues.push("Undeclared OpenAPI model/validation/routing change");
@@ -688,7 +759,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -953,6 +1024,43 @@ export function rangeChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 /**
+ * I9: renaming a column in place. With the old column name replaced by the new one
+ * inside its own table, the old generated schema must be exactly the new one (line
+ * order and trailing commas aside, since columns are listed by name). Anything else
+ * the rename would touch, such as an index or a key, makes it a blocker. PostgreSQL
+ * keeps the column's values and moves its checks with it.
+ */
+export function renameChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  const renames=new Map();
+  for(const c of changes){
+    const table=snake(c.entity),from=snake(c.from),to=snake(c.to);
+    if(!renames.has(table))renames.set(table,[]);
+    renames.get(table).push({from,to});
+    sql.push("ALTER TABLE "+table+" RENAME COLUMN "+from+" TO "+to+";");
+  }
+  let table=null;
+  const moved=beforeLines.map(line=>{
+    const opened=line.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened){table=opened[1];return line;}
+    if(line===");"){table=null;return line;}
+    let next=line;
+    for(const r of (table&&renames.get(table))??[])
+      next=next.replace(new RegExp("\\b"+r.from+"\\b","g"),r.to);
+    return next;
+  });
+  const key=lines=>lines.map(line=>line.replace(/,$/,"")).sort();
+  const a=key(moved),b=key(afterLines);
+  const extra=a.filter(x=>!b.includes(x)),missing=b.filter(x=>!a.includes(x));
+  if(a.length!==b.length||extra.length||missing.length)
+    blockers.push("Generated schema changes more than a column name: "+
+      [...extra,...missing].map(x=>x.trim().slice(0,80)).slice(0,3).join(" | "));
+  for(const c of changes)
+    if(!afterLines.some(line=>new RegExp("^  "+snake(c.to)+" ").test(line)))
+      blockers.push("Generated schema has no column for the renamed field: "+c.entity+"."+c.to);
+  return {blockers,sql:blockers.length?[]:sql};
+}
+/**
  * I7: the two generated schemas may differ only in NOT NULL, and for text in the
  * check that a value is not blank, on the changed columns. Each difference
  * becomes one statement. SET NOT NULL and the added check are validated by
@@ -997,6 +1105,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(renameOnly(plan))
+    return renameChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(requiredOnly(plan))
     return requiredChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
@@ -1082,11 +1193,63 @@ function copyConsumer(oldDir,newDir){
     cpSync(from,to,{recursive:true,errorOnExist:true,force:false});
   }
 }
+// I9: the only evolution declaration a source project may carry. Strict: any
+// unknown key, malformed name or repeated field refuses the whole step.
+const evolutionName=/^[a-z][A-Za-z0-9]{0,62}$/;
+export function evolutionDeclaration(value){
+  const fail=detail=>{throw Error("INVALID_EVOLUTION_DECLARATION: "+detail);};
+  if(value===undefined)return {renames:[]};
+  if(!value||typeof value!=="object"||Array.isArray(value))fail("expected an object");
+  for(const key of Object.keys(value))if(key!=="renames")fail("unknown key "+key);
+  if(!Array.isArray(value.renames))fail("renames must be a list");
+  const seen=new Set();
+  for(const r of value.renames){
+    if(!r||typeof r!=="object"||Array.isArray(r))fail("each rename must be an object");
+    const keys=Object.keys(r).sort().join(",");
+    if(keys!=="entity,from,to")fail("each rename needs exactly entity, from and to");
+    if(typeof r.entity!=="string"||!/^[A-Z][A-Za-z0-9]{0,62}$/.test(r.entity))fail("invalid entity name");
+    if(typeof r.from!=="string"||!evolutionName.test(r.from)||typeof r.to!=="string"||!evolutionName.test(r.to))
+      fail("invalid field name in "+r.entity);
+    if(r.from===r.to)fail("a field cannot be renamed to itself: "+r.entity+"."+r.from);
+    for(const name of [r.from,r.to]){
+      if(seen.has(r.entity+"."+name))fail("field named in more than one rename: "+r.entity+"."+name);
+      seen.add(r.entity+"."+name);
+    }
+  }
+  return {renames:value.renames.map(r=>({entity:r.entity,from:r.from,to:r.to}))};
+}
+// The declaration is a comment line in the contract source, so it is part of
+// the sealed source snapshot and needs no compiler support:
+//   // @protocolia-evolution rename Vehicle.modelName to modelLabel
+// Every line that names @protocolia-evolution must be exactly such a directive.
+export function evolutionDirectives(text){
+  const renames=[];
+  for(const line of String(text).split("\n")){
+    if(!line.includes("@protocolia-evolution"))continue;
+    const match=/^\s*\/\/ @protocolia-evolution rename ([A-Za-z0-9]+)\.([A-Za-z0-9]+) to ([A-Za-z0-9]+)\s*$/.exec(line);
+    if(!match)throw Error("INVALID_EVOLUTION_DECLARATION: unrecognized directive: "+line.trim().slice(0,120));
+    renames.push({entity:match[1],from:match[2],to:match[3]});
+  }
+  return renames;
+}
+function readEvolutionDeclaration(project){
+  const files=[];
+  const walk=dir=>{
+    for(const entry of readdirSync(dir,{withFileTypes:true}).sort((x,y)=>x.name.localeCompare(y.name,"en"))){
+      const full=join(dir,entry.name);
+      if(entry.isDirectory())walk(full);
+      else if(entry.isFile()&&entry.name.endsWith(".tsp"))files.push(full);
+    }
+  };
+  walk(join(project,"contracts"));
+  return evolutionDeclaration({renames:files.flatMap(file=>evolutionDirectives(readFileSync(file,"utf8")))});
+}
 export async function evolve(action,projectPath,outputPath,options={}){
   if(!["plan","evolve"].includes(action)||!projectPath||!outputPath)
     throw Error("Usage: protocolia <plan|evolve> <TypeSpec-project> <generated-directory>");
   const project=resolve(projectPath),out=resolve(outputPath);
   if(!existsSync(join(project,"tspconfig.yaml")))throw Error("Missing source TypeSpec project");
+  const declaration=readEvolutionDeclaration(project);
   const oldState=preflight(out);
   const oldBuild=readJson(join(out,"protocolia-build.json"));
   const oldIr=contractFrom(out);
@@ -1095,7 +1258,7 @@ export async function evolve(action,projectPath,outputPath,options={}){
   run("npm",["run","build:vnext"],{cwd:repoRoot});
   run(join(repoRoot,"node_modules/.bin/tsp"),["compile",project],{cwd:repoRoot});
   const newIr=readJson(join(project,"tsp-output/@protocolia/compiler/ir.json"));
-  const diff=diffContracts(oldIr,newIr);
+  const diff=diffContracts(oldIr,newIr,declaration);
   const nextOpenApi=readJson(join(project,"tsp-output/@typespec/openapi3/openapi.json"));
   diff.blockers.push(...validateOpenApiEvolution(oldOpenApi,nextOpenApi,oldIr,newIr,diff));
   if(diff.changes.some(c=>c.kind==="changeCapability")&&diff.blockers.length===0){
