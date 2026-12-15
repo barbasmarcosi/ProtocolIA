@@ -170,6 +170,10 @@ function filesFor(ir,h,rs,rh,ds,dh){
   ...transactionLog.entries.map(e=>"| "+[e.code,e.operation,e.family,e.secondary?e.secondary.join(" or "):"—",e.secondaryViewable?"yes":"no"].join(" | ")+" |"),"",
   ...(transactionLog.identityEvents?["## Identity events","","Written from the managed identity's own audit rows, in the same transaction.","","| Code | Event | Entry belongs to | Visible to secondary |","|---|---|---|---|",
    ...transactionLog.identityEvents.map(e=>"| "+[e.code,e.event,e.primary==="required"?"the account":e.primary==="optional"?"the account when known, otherwise the origin digest":"the origin digest (no account reads it)",e.secondaryViewable?"yes":"no"].join(" | ")+" |"),""]:[]),
+  ...(transactionLog.notifications?["## Notifications","",
+   "Each listed event queues one message in the engine's outbox, in the same transaction, and logs it under its own code for the recipient. The address is the "+transactionLog.notifications.mailbox.address+" of the recipient's own "+transactionLog.notifications.mailbox.entity+" record (by "+transactionLog.notifications.mailbox.owner+"); without one the message is kept as unaddressed. The engine delivers nothing: the outbox is the record of what would be sent, and no message carries a credential.","",
+   "| Code | Message | Raised by | Recipient | Subject |","|---|---|---|---|---|",
+   ...transactionLog.notifications.rules.map(r=>"| "+[r.code,r.name,r.on.join(", "),r.recipient==="primary"?"the account of the entry":"the secondary account of the entry",r.subject].join(" | ")+" |"),""]:[]),
   "Every signed-in role reads its own entries through "+transactionLog.operation+" (gate "+transactionLog.gate+"): entries it made, and entries about it that are visible to it. Machine-readable form: transaction-log.json.",""]:null;
  const intro=[
   "# Project Passport — "+ir.namespace,"",
