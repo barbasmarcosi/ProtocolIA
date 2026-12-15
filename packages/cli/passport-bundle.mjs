@@ -91,9 +91,13 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
       ['import {bindManagedContextualLifecycle} from "./managed-contextual-create.mjs";',"managed-contextual-create.mjs"]
     ]},
-    {from:"../../packages/adapters/managed-contextual-edit.mjs",name:"managed-contextual-edit.mjs",direct:true,edges:[
+    {from:"../../packages/adapters/managed-contextual-edit.mjs",name:"managed-contextual-edit.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
       ['import {bindManagedContextualDiscovery} from "./managed-contextual-list.mjs";',"managed-contextual-list.mjs"]
+    ]},
+    {from:"../../packages/adapters/managed-contextual-reassign.mjs",name:"managed-contextual-reassign.mjs",direct:true,edges:[
+      ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
+      ['import {bindManagedContextualSurface} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"]
     ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},

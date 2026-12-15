@@ -431,7 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
-    if(Set.of("managedContextCreate","managedContextList","managedContextEdit").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
+    if(Set.of("managedContextCreate","managedContextList","managedContextEdit","managedContextReassign").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedProvision","managedLogout").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
@@ -1036,7 +1036,8 @@ public class DomainRuntime {
   private static final java.util.Map<String,ContextCommand> CONTEXT_COMMANDS=java.util.Map.of(
     "managedContextCreate",new ContextCommand(Manifest.MANAGED_CONTEXT_CREATES,"pia_context_create_[a-z][a-z0-9_]*",201,Set.of(400,401,403,409)),
     "managedContextList",new ContextCommand(Manifest.MANAGED_CONTEXT_LISTS,"pia_context_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403)),
-    "managedContextEdit",new ContextCommand(Manifest.MANAGED_CONTEXT_EDITS,"pia_context_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)));
+    "managedContextEdit",new ContextCommand(Manifest.MANAGED_CONTEXT_EDITS,"pia_context_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)),
+    "managedContextReassign",new ContextCommand(Manifest.MANAGED_CONTEXT_REASSIGNS,"pia_context_reassign_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409)));
   private ResponseEntity<Object> managedContextCommand(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     ContextCommand command=CONTEXT_COMMANDS.get(op.kind());
     String fn=command==null?null:command.functions().get(op.name()),header=request.getHeader("Authorization");
@@ -1046,7 +1047,7 @@ public class DomainRuntime {
     var mapper=new tools.jackson.databind.ObjectMapper();
     String json=jdbc.getJdbcTemplate().queryForObject("SELECT public."+fn+"(?,?::jsonb)::text",String.class,AccountTokens.digest(header.substring(7)),mapper.writeValueAsString(body));
     Map decision=mapper.readValue(json,Map.class);
-    if(Integer.valueOf(command.success()).equals(decision.get("status")))return ResponseEntity.status(command.success()).header("Cache-Control","no-store").body(decision.get("record"));
+    if(Integer.valueOf(command.success()).equals(decision.get("status")))return command.success()==204?ResponseEntity.noContent().header("Cache-Control","no-store").build():ResponseEntity.status(command.success()).header("Cache-Control","no-store").body(decision.get("record"));
     if(decision.get("status") instanceof Integer status&&command.denied().contains(status))return ResponseEntity.status(status).header("Cache-Control","no-store").body(Map.of("message","Contextual operation denied"));
     throw new IllegalStateException("Invalid contextual command decision");
   }

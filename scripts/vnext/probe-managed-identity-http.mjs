@@ -14,15 +14,16 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate','ManagedContextualListCandidate','ManagedContextualEditCandidate'].includes(ir.namespace));
-const contextualEdit=ir.namespace==='ManagedContextualEditCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate','ManagedContextualListCandidate','ManagedContextualEditCandidate','ManagedContextualReassignCandidate'].includes(ir.namespace));
+const contextualReassign=ir.namespace==='ManagedContextualReassignCandidate';
+const contextualEdit=contextualReassign||ir.namespace==='ManagedContextualEditCandidate';
 const contextualList=contextualEdit||ir.namespace==='ManagedContextualListCandidate';
 const contextualCreate=contextualList||ir.namespace==='ManagedContextualCreateCandidate';
 const transitions=contextualCreate||ir.namespace==='ManagedContextualTransitionCandidate';
 const contextual=transitions||ir.namespace==='ManagedContextualReadCandidate';
 const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
 const patientGrants=contextualEdit?['identity.patient','identity.session','record.amend','record.read','record.request','record.self']:contextualCreate?['identity.patient','identity.session','record.read','record.request','record.self']:contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
-const hcpGrants=transitions?['identity.hcp','identity.session','record.assigned','record.decide','record.read']:contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
+const hcpGrants=contextualReassign?['identity.hcp','identity.session','record.assigned','record.decide','record.read','record.reassign']:transitions?['identity.hcp','identity.session','record.assigned','record.decide','record.read']:contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
 const env={
@@ -427,6 +428,72 @@ try{
        assert.equal(row(target).summary,'after restart');
        assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_edit_event WHERE operation<>'amendRecord' OR jsonb_typeof(changed_fields)<>'array'"),"0");
        console.log('MANAGED_CONTEXTUAL_EDIT_HTTP_PASS '+process.argv[3]+' explicit_fields=pass compare_and_set=pass concurrent_writers=pass state_precondition=pass same_role_isolation=pass live_relationship=pass closed_input=pass no_generic_bypass=pass exact_audit=pass audit_rollback=pass revocation=pass restart=pass');
+       if(contextualReassign){
+         // Relationship handoff: compare-and-set on the current reference, eligible recipients only, fixed lock order.
+         const move=(token,body,status=204)=>request('records/reassign',status,{token,body});
+         const moves=()=>Number(witnessSql("SELECT count(*) FROM public.protocolia_context_reassign_event"));
+         const lastMove=()=>JSON.parse(witnessSql("SELECT json_build_object('actor',actor_id,'resource',resource_id,'from',from_id,'to',to_id)::text FROM public.protocolia_context_reassign_event ORDER BY event_id DESC LIMIT 1"));
+         const holder=code=>witnessSql("SELECT assigned FROM public.protected_record WHERE code='"+code+"'");
+         const bobId=id('subject_bob'),twoId=id('operator_two');
+         const bobNow=(await sign('subject_bob',patientPassword)).token;
+         for(let i=0;i<4;i++)await request('records/request',201,{token:bobNow,body:{assigned,summary:'handoff '+i,internalNote:'private handoff '+i}});
+         const [k1,k2,k3,k4]=visible("subject='"+bobId+"' AND assigned='"+assigned+"' AND state='pending'");assert.ok(k4);
+         const doctorNow=(await sign('operator_one',patientPassword)).token;
+         const start=moves();
+         await move(doctorNow,{target:k1,expected:assigned,to:twoId});
+         assert.equal(holder(k1),twoId);assert.equal(moves(),start+1);assert.deepEqual(lastMove(),{actor:assigned,resource:k1,from:assigned,to:twoId});
+         // The previous holder loses the scope; the recipient gains exactly the read scope.
+         await request('records/read',404,{token:doctorNow,body:{target:k1}});
+         assert.equal((await request('records/read',200,{token:operatorTwo,body:{target:k1}})).code,k1);
+         await move(doctorNow,{target:k1,expected:twoId,to:assigned},404);
+         // Stale expectation and no-op handoffs are conflicts.
+         await move(doctorNow,{target:k2,expected:twoId,to:twoId},409);
+         await move(doctorNow,{target:k2,expected:assigned,to:assigned},409);
+         // Only enabled identities in an eligible role can receive the reference.
+         const admin2=await sign('admin_test',pass);
+         await provision(admin2.token,204,{mid:'operator_four',role:'hcp'});
+         const fourId=(await request('identity-admin/list',200,{token:admin2.token,body:{limit:100}})).records.find(x=>x.mid==='operator_four').code;
+         await request('identity-admin/update',204,{token:admin2.token,body:{target:fourId,role:'hcp',enabled:0}});
+         for(const to of [bobId,admin,missing,fourId])await move(doctorNow,{target:k2,expected:assigned,to},409);
+         assert.equal(holder(k2),assigned);assert.equal(moves(),start+1);
+         // Foreign and missing resources answer 404 before any recipient information.
+         await move(operatorTwo,{target:k2,expected:assigned,to:missing},404);
+         await move(operatorTwo,{target:missing,expected:assigned,to:twoId},404);
+         await move(bobNow,{target:k2,expected:assigned,to:twoId},403);
+         await move(admin2.token,{target:k2,expected:assigned,to:twoId},403);
+         await move(undefined,{target:k2,expected:assigned,to:twoId},401);
+         // State precondition on the locked row.
+         await request('records/approve',204,{token:doctorNow,body:{target:k3}});
+         await move(doctorNow,{target:k3,expected:assigned,to:twoId},409);assert.equal(holder(k3),assigned);
+         // Concurrent handoffs with the same expectation: exactly one wins; the others re-evaluate the scope on the locked row and, having lost it, answer 404.
+         const outcomes=await Promise.all([twoId,subject,twoId].map(to=>fetch(base+'/api/records/reassign',{method:'POST',headers:{Authorization:'Bearer '+doctorNow,'Content-Type':'application/json'},body:JSON.stringify({target:k2,expected:assigned,to})}).then(r=>r.status)));
+         assert.deepEqual([...outcomes].sort(),[204,404,404]);
+         assert.ok([twoId,subject].includes(holder(k2)));assert.deepEqual(lastMove(),{actor:assigned,resource:k2,from:assigned,to:holder(k2)});
+         assert.equal(moves(),start+2);
+         // Closed input and no generic relation bypass.
+         const rejected=moves();
+         for(const body of [{},{target:k4,expected:assigned},{target:k4,to:twoId},{target:k4,expected:assigned,to:twoId,subject:bobId},{target:k4,expected:assigned,to:twoId,state:'approved'},
+           {target:k4,expected:assigned,to:'operator_two'},{target:k4,expected:assigned,to:twoId.toUpperCase()},{target:k4,expected:null,to:twoId},{target:k4,expected:assigned,to:7},{target:[k4],expected:assigned,to:twoId}])
+           await move(doctorNow,body,400);
+         for(const [method,path] of [['PATCH','records/'+k4],['PUT','records/'+k4],['PATCH','protected-records/'+k4],['PUT','protected-records/'+k4+'/assigned'],['POST','protected-records/'+k4+'/assigned'],['DELETE','protected-records/'+k4+'/assigned']]){
+           const r=await fetch(base+'/api/'+path,{method,headers:{Authorization:'Bearer '+doctorNow,'Content-Type':'application/json'},body:JSON.stringify({assigned:twoId,to:twoId})});
+           assert.ok([401,403,404,405].includes(r.status),'generic relation route '+method+' '+path+' returned '+r.status);}
+         assert.equal(holder(k4),assigned);assert.equal(moves(),rejected);
+         // Audit failure rolls back the handoff.
+         witnessSql("CREATE FUNCTION public.pia_probe_move_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic handoff rollback''; END;' ; CREATE TRIGGER pia_probe_move_failure BEFORE INSERT ON public.protocolia_context_reassign_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_move_failure()");
+         try{await move(doctorNow,{target:k4,expected:assigned,to:twoId},500);}
+         finally{witnessSql("DROP TRIGGER pia_probe_move_failure ON public.protocolia_context_reassign_event; DROP FUNCTION public.pia_probe_move_failure()");}
+         assert.equal(holder(k4),assigned);assert.equal(moves(),rejected);
+         // Durable after restart; revocation ends handoffs.
+         docker('up','--detach','--force-recreate','app');await ready(base);
+         assert.equal(holder(k1),twoId);
+         await move(doctorNow,{target:k4,expected:assigned,to:twoId});assert.equal(holder(k4),twoId);
+         await move(operatorTwo,{target:k4,expected:twoId,to:assigned});assert.equal(holder(k4),assigned);
+         await request('logout',204,{token:doctorNow});await move(doctorNow,{target:k4,expected:assigned,to:twoId},401);
+         assert.equal(holder(k4),assigned);
+         assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_reassign_event WHERE from_id=to_id OR operation<>'reassignRecord'"),"0");
+         console.log('MANAGED_CONTEXTUAL_REASSIGN_HTTP_PASS '+process.argv[3]+' handoff=pass scope_transfer=pass compare_and_set=pass eligible_recipient=pass no_existence_oracle=pass state_precondition=pass concurrent_handoff=pass closed_input=pass no_generic_bypass=pass exact_audit=pass audit_rollback=pass revocation=pass restart=pass');
+       }
      }
    }
    console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
