@@ -221,3 +221,18 @@ test("S2b compiler refuses missing linked source, missing field, spoofing and or
   negative("no itemization authorization",s=>s.replace(decorator,'@createDetails("ChargeLine","orderNumber","charges")'),/protocolia-invalid-create-details|protocolia-decimal-request-mismatch/);
   negative("extra row source",s=>s.replace('    amount: decimal;\n  }\n  model ChargeLineInput {','    amount: decimal;\n    @minValue(1) extra:int32;\n  }\n  model ChargeLineInput {'),/protocolia-invalid-create-details/);
 });
+test("Workshop requirements map every client operation and keep owner gaps unmapped",async()=>{
+  const {validatePassportInputs}=await import("../../scripts/research/project-passport.mjs");
+  const run=compile(fixture);
+  assert.equal(run.status,0,(run.stdout??"")+"\n"+(run.stderr??""));
+  const ir=JSON.parse(readFileSync(join(fixture,"tsp-output/@protocolia/compiler/ir.json"),"utf8"));
+  const mapPath=resolve("examples/vnext/workshop-context/requirements.json");
+  const map=JSON.parse(readFileSync(mapPath,"utf8"));
+  const source=validatePassportInputs(join(fixture,"tsp-output/@protocolia/compiler/ir.json"),mapPath);
+  assert.match(source.requirementsSha256,/^[0-9a-f]{64}$/);
+  const mapped=new Set(map.requirements.flatMap(r=>r.operations));
+  // Direct charge-line creation is refused at runtime (409) and health is not a business task.
+  assert.deepEqual(ir.operations.map(o=>o.name).filter(n=>!mapped.has(n)).sort(),["createChargeLine","health"]);
+  for(const r of map.requirements.filter(r=>r.origin==="agent_assumption"))assert.deepEqual(r.operations,[]);
+  assert.ok(map.requirements.filter(r=>r.origin==="trusted_existing_contract").every(r=>/owner confirmation pending/.test(r.text)));
+});
