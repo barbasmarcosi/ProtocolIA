@@ -23,7 +23,7 @@ export function bindManagedContextualList(ir,spec){
  if(!identity||lifecycle.profile.reads.length!==1||read.entity!==spec.entity||!lifecycle.creates.length)fail("matching protected lifecycle");
  if(op.capability==="public"||op.capability===identity.administration||op.capability!==read.gate)fail("same read authority, no independent listing bypass");
  return {profile:"managed-contextual-list-candidate/v1",entity:read.entity,key:read.key,operation:op.name,gate:read.gate,
-   rules:read.rules.map(r=>({...r})),fields:[...read.fields],maximum:spec.maximum,readiness:"internal-only"};
+   rules:read.rules.map(r=>({...r})),fields:[...read.fields],maximum:spec.maximum,readiness:"candidate-only"};
 }
 export function managedContextualListSql(ir,spec){
  const p=bindManagedContextualList(ir,spec),name="pia_context_list_"+snake(p.operation);
@@ -54,7 +54,7 @@ export function managedContextualListSql(ir,spec){
   " RETURN jsonb_build_object('status',200,'record',jsonb_strip_nulls(jsonb_build_object('records',v_records,'next',v_next)));\nEND; $pia$;",
   "REVOKE ALL ON FUNCTION public."+name+"(text,jsonb) FROM PUBLIC;"
  ];
- return {...p,schema,functionName:name,pending:["contract-and-wire-binding","dual-target-dispatch","native-keyset-isolation-and-audit","source-audit-mapping"]};
+ return {...p,schema,functionName:name,pending:["native-keyset-isolation-and-audit","source-audit-mapping"]};
 }
 
 export function bindManagedContextualDiscovery(ir){
