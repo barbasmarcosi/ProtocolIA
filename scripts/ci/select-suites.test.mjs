@@ -391,3 +391,14 @@ test('managed administration selects expanded identity and shared regressions wi
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('managed contextual read composes the identity and admin witness without credit families',()=>{
+ const paths=["examples/vnext/managed-contextual-read-candidate/contracts/main.tsp","examples/vnext/managed-contextual-read-candidate/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-contextual-read.d.mts","packages/adapters/managed-contextual-read.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-managed-identity-http.mjs","tests/vnext/managed-contextual-read.test.mjs","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'managed-contextual-read');
+ assert.deepEqual(result.checks,["managed-contextual-read","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-read.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

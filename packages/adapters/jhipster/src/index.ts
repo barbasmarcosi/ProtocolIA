@@ -87,6 +87,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       login: "Local account sign-in requires the ProtocolIA account runtime",
       managedProvision: "Managed identity provisioning requires checked administrator session",
       managedLogout: "Managed session revocation requires the persistent runtime",
+      managedContextRead: "Managed relationship authorization requires checked live SQL runtime",
       managedAdminView: "Managed identity administration requires the checked role and audit runtime",
       managedAdminList: "Managed identity administration requires the checked role and audit runtime",
       managedAdminUpdate: "Managed identity administration requires the checked role and audit runtime",

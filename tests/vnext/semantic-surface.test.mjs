@@ -10,7 +10,7 @@ const families = {
   projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails", "windowedDistinctAggregate"],
   lifecycle: ["reset", "transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
-  identity: ["login", "managedProvision", "managedLogout", "managedAdminView", "managedAdminList", "managedAdminUpdate", "managedAdminDelete", "currentAccount", "updateAccount", "accountProfile", "accountRelate", "accountUnrelate", "relate", "unrelate", "resourceRelate", "resourceUnrelate"],
+  identity: ["login", "managedProvision", "managedLogout", "managedContextRead", "managedAdminView", "managedAdminList", "managedAdminUpdate", "managedAdminDelete", "currentAccount", "updateAccount", "accountProfile", "accountRelate", "accountUnrelate", "relate", "unrelate", "resourceRelate", "resourceUnrelate"],
   transport: ["importRecords", "exportRecords"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview", "rankedTransaction", "rankedCollectionTransaction", "partitionedPendingJob"],
   boundedProfile: ["completedOrderDurationPage", "placeGroupedDocument", "groupedStockPage",

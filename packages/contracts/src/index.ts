@@ -28,6 +28,7 @@ export const $lib = createTypeSpecLibrary({
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
     account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
     managedIdentity: {description:"Candidate managed identity and role-specific session policy"},
+    managedContextualRead: {description:"Explicit role and relationship scoped read"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
@@ -262,6 +263,10 @@ function account(context: DecoratorContext, target: Model, login: string, capabi
 }
 function managedIdentity(context: DecoratorContext,target: Model,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedIdentity);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedContextualRead(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedContextualRead);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function accountProjection(context: DecoratorContext,target: Operation,relation:string,lookup:string,fields:string,membership:string,envelope:string):void {
@@ -592,6 +597,7 @@ export const $decorators = {
     readCollection,
     account,
     managedIdentity,
+    managedContextualRead,
     password,
     accountProjection,
     issueToken,

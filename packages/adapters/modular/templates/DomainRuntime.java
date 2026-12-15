@@ -431,6 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
+    if(matched.kind().equals("managedContextRead"))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedProvision","managedLogout").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
@@ -1028,6 +1029,17 @@ public class DomainRuntime {
     String id=(String)rows.get(0).get("id");
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
+  }
+  private ResponseEntity<Object> managedContextRead(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
+    String fn=Manifest.MANAGED_CONTEXT_READS.get(op.name()),header=request.getHeader("Authorization");
+    if(!Manifest.MANAGED_IDENTITY||fn==null||!fn.matches("pia_context_read_[a-z][a-z0-9_]*"))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))||header==null||!header.matches("Bearer [A-Za-z0-9_-]{43}"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(body==null||!query.isEmpty()||!body.keySet().equals(Set.of("target"))||!managedUuid(body.get("target")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    String json=jdbc.getJdbcTemplate().queryForObject("SELECT public."+fn+"(?,?)::text",String.class,AccountTokens.digest(header.substring(7)),body.get("target"));
+    Map decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+    if(Integer.valueOf(200).equals(decision.get("status")))return ResponseEntity.ok().header("Cache-Control","no-store").body(decision.get("record"));
+    if(decision.get("status") instanceof Integer status&&Set.of(400,401,403,404).contains(status))return ResponseEntity.status(status).header("Cache-Control","no-store").body(Map.of("message","Contextual read denied"));
+    throw new IllegalStateException("Invalid contextual decision");
   }
   private ResponseEntity<Object> managedAdministration(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     var a=Manifest.ACCOUNT;
