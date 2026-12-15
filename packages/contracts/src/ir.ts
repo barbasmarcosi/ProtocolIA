@@ -93,6 +93,7 @@ export interface IrOperation {
   path: string;
   /** Explicit managed role and relationship read descriptor; checked independently. */
   managedContextualRead?: unknown;
+  managedContextualTransition?: unknown;
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;
   /** Directional account relation and its explicitly published projection. */
@@ -110,7 +111,7 @@ export interface IrOperation {
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedContextRead" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedContextRead" | "managedContextTransition" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};

@@ -65,3 +65,23 @@ export function managedContextualTransitionSql(ir,spec){
  ];
  return {...p,schema,functionName:name,lockOrder:["identity","session","resource"],pending:["contract-and-wire-binding","dual-target-dispatch","native-concurrency-and-rollback","multiple-transitions","source-audit-mapping"]};
 }
+
+export function bindManagedContextualProfile(ir){
+ const candidates=ir.operations.filter(o=>o.behavior?.kind==="managedContextTransition"||o.managedContextualTransition!==undefined);
+ if(candidates.length>1||candidates.some(o=>o.behavior?.kind!=="managedContextTransition"||o.managedContextualTransition?.operation!==o.name||o.managedContextualRead!==undefined))fail("exact transition operation binding");
+ const transitions=candidates.map(o=>bindManagedContextualTransition(ir,o.managedContextualTransition));
+ const readIr=candidates.length?{...ir,operations:ir.operations.filter(o=>!candidates.includes(o))}:ir;
+ return {reads:bindManagedContextualReads(readIr),transitions,readIr};
+}
+export function assertManagedContextualTransitionSchema(ir,name,api){
+ const p=bindManagedContextualProfile(ir).transitions.find(x=>x.operation===name);
+ if(!p)fail("unbound transition");
+ const op=ir.operations.find(x=>x.name===name),ep=api.paths?.[op.path]?.post;
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(x.$ref);if(!m||!shape(x,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="204,400,401,403,404,409"||Object.keys(ep.responses["204"]?.content??{}).length)fail("closed transition HTTP response");
+ const s=resolve(ep.requestBody.content?.["application/json"]?.schema);
+ if(s?.type!=="object"||Object.keys(s.properties??{}).join(",")!=="target"||!Array.isArray(s.required)||s.required.join(",")!=="target"||s.additionalProperties!==undefined&&s.additionalProperties!==false)fail("closed transition selector");
+ const t=resolve(s.properties.target);
+ if(t?.type!=="string"||t.minLength!==36||t.maxLength!==36||t.pattern!=="^[0-9a-f-]+$")fail("opaque transition selector");
+ return p;
+}

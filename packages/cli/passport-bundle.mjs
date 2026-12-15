@@ -76,8 +76,12 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {authenticationSessionSql} from "./authentication-session-sql.mjs";',"authentication-session-sql.mjs"],
       ['import {supportsDomainPattern} from "./domain-pattern.mjs";',"domain-pattern.mjs"]
     ]},
-    {from:"../../packages/adapters/managed-contextual-read.mjs",name:"managed-contextual-read.mjs",direct:true,edges:[
+    {from:"../../packages/adapters/managed-contextual-read.mjs",name:"managed-contextual-read.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"]
+    ]},
+    {from:"../../packages/adapters/managed-contextual-transition.mjs",name:"managed-contextual-transition.mjs",direct:true,edges:[
+      ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
+      ['import {bindManagedContextualReads} from "./managed-contextual-read.mjs";',"managed-contextual-read.mjs"]
     ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
