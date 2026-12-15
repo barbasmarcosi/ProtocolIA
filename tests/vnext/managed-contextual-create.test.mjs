@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindManagedContextualCreate,managedContextualCreateSql} from "../../packages/adapters/managed-contextual-create.mjs";
+import {bindManagedContextualCreate,managedContextualCreateSql,bindManagedContextualLifecycle,assertManagedContextualCreateSchema} from "../../packages/adapters/managed-contextual-create.mjs";
 const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
 const uuid={minLength:36,maxLength:36};
 function fixture(){
@@ -53,4 +53,22 @@ test("contextual creation fails closed on forged ownership, state, input and gra
  (i,s)=>i.operations[3].path="/api/records/read",(i,s)=>i.operations.push({...i.operations[3],name:"generic",behavior:{kind:"create"}}),
  (i,s)=>i.entities[1].fields.find(f=>f.name==="summary").maxLength=501
  ]){const {ir,spec}=creationFixture();mutate(ir,spec);assert.throws(()=>bindManagedContextualCreate(ir,spec),/Unsupported/);}
+});
+
+test("creation receipt and input cannot expose or accept server-owned fields",()=>{
+ const {ir,spec}=creationFixture(),op=ir.operations[3];op.managedContextualCreate=spec;
+ const obj=properties=>({type:"object",properties,required:Object.keys(properties)});
+ const api={paths:{[op.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:obj({assigned:{type:"string",minLength:36,maxLength:36,pattern:"^[0-9a-f-]+$"},summary:{type:"string",minLength:1,maxLength:80},internalNote:{type:"string",minLength:1,maxLength:80}})}}},responses:{"201":{content:{"application/json":{schema:obj({code:{type:"string",minLength:36,maxLength:36}})}}},"400":{},"401":{},"403":{},"409":{}}}}}};
+ const p=bindManagedContextualLifecycle(ir);assert.equal(p.creates.length,1);assert.equal(p.profile.transitions.length,1);
+ assert.equal(assertManagedContextualCreateSchema(ir,op.name,api).key,"code");
+ for(const mutate of [
+ (i,a)=>delete i.operations[3].managedContextualCreate,
+ (i,a)=>i.operations[3].managedContextualCreate.operation="other",
+ (i,a)=>i.operations[3].managedContextualTransition={},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.subject={type:"string"},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.state={type:"string"},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.summary.maxLength=81,
+ (i,a)=>a.paths[op.path].post.responses["201"].content["application/json"].schema.properties.internalNote={type:"string"},
+ (i,a)=>delete a.paths[op.path].post.responses["409"]
+ ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualCreateSchema(i,op.name,a),/Unsupported/);}
 });
