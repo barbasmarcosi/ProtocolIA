@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC6, UC11, UC12, UC13 and UC14 logging tables.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC11, UC12, UC13 and UC14 logging tables.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -380,6 +380,65 @@ try{
   assert.ok(sqlFails("UPDATE public.protocolia_password_reset SET secret_hash='plain'"));
   assert.ok(sqlFails("INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES (1,'"+P2+"','unlocked')"));
   pass('reset_closed');
+  // UC5: hospitals are an administered catalog. The administrator creates, edits and deletes them (500, 502, 503); every
+  // signed-in role views (501) and lists them (599, a ProtocolIA code: iTrust2 does not log its list). Refused calls log nothing.
+  const adminCat=await sign('admin_test',fresh);                                   // the password set in UC11
+  for(const [mid,role] of [['catalog_hcp','hcp'],['catalog_patient','patient']])
+    await request('identities',204,{token:adminCat,body:{mid,role,enabled:1,password,confirmPassword:password}});
+  const catalogDirectory=(await request('identity-admin/list',200,{token:adminCat,body:{limit:100}})).records;
+  const HC=catalogDirectory.find(x=>x.mid==='catalog_hcp').code,PC=catalogDirectory.find(x=>x.mid==='catalog_patient').code;
+  const hcpCat=await sign('catalog_hcp'),patCat=await sign('catalog_patient');
+  const catalogLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 500 AND 599");
+  const general={name:'General Hospital',address:'123 Main St.',state:'NC',zip:'27606'},rex={name:"Rex Hospital",address:'4420 Lake Boone Trl',state:'NC',zip:'27607-6599'};
+  for(const values of [{...general,zip:'2760'},{...general,state:'ZZ'},{...general,name:'General #1'},{...general,address:''},{...general,extra:'x'}])
+    await request('hospitals/create',400,{token:adminCat,body:{values}});
+  await request('hospitals/create',400,{token:adminCat,body:{}});
+  await request('hospitals/create',400,{token:adminCat,body:{values:general,code:'00000000-0000-4000-8000-000000000009'}});
+  await request('hospitals/create',401,{body:{values:general}});
+  await request('hospitals/create',403,{token:hcpCat,body:{values:general}});
+  await request('hospitals/create',403,{token:patCat,body:{values:general}});
+  assert.equal(catalogLog(),'');
+  const {code:G,...g}=await request('hospitals/create',201,{token:adminCat,body:{values:general}});   // 500
+  assert.match(G,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);assert.deepEqual(g,general);
+  await request('hospitals/create',409,{token:adminCat,body:{values:{...rex,name:general.name}}});      // same name
+  const {code:R}=await request('hospitals/create',201,{token:adminCat,body:{values:rex}});            // 500
+  pass('catalog_create');
+  assert.deepEqual(await request('hospitals/view',200,{token:hcpCat,body:{target:G}}),{code:G,...general});  // 501
+  assert.deepEqual(await request('hospitals/view',200,{token:patCat,body:{target:R}}),{code:R,...rex});      // 501
+  await request('hospitals/view',404,{token:hcpCat,body:{target:'00000000-0000-4000-8000-00000000000f'}});
+  await request('hospitals/view',400,{token:hcpCat,body:{target:'General Hospital'}});
+  await request('hospitals/view',401,{body:{target:G}});
+  pass('catalog_view');
+  const first=await request('hospitals/list',200,{token:hcpCat,body:{limit:1}});                       // 599
+  assert.equal(first.records.length,1);assert.ok(first.next);
+  const second=await request('hospitals/list',200,{token:hcpCat,body:{limit:1,after:first.next}});    // 599
+  assert.equal(second.next,undefined);
+  assert.deepEqual([...first.records,...second.records].map(r=>r.code),[G,R].sort());
+  await request('hospitals/list',400,{token:hcpCat,body:{limit:51}});
+  await request('hospitals/list',400,{token:hcpCat,body:{limit:0}});
+  await request('hospitals/list',400,{token:hcpCat,body:{limit:5,after:'not-a-cursor'}});
+  pass('catalog_list');
+  const moved={...general,address:'125 Main St.'};
+  await request('hospitals/edit',403,{token:hcpCat,body:{target:G,expected:general,values:moved}});
+  await request('hospitals/edit',409,{token:adminCat,body:{target:G,expected:{...general,zip:'27699'},values:moved}});  // stale
+  await request('hospitals/edit',409,{token:adminCat,body:{target:G,expected:general,values:{...general,name:rex.name}}}); // name taken
+  await request('hospitals/edit',404,{token:adminCat,body:{target:'00000000-0000-4000-8000-00000000000f',expected:general,values:moved}});
+  await request('hospitals/edit',400,{token:adminCat,body:{target:G,expected:general,values:{...moved,zip:'abc'}}});
+  assert.deepEqual(await request('hospitals/edit',200,{token:adminCat,body:{target:G,expected:general,values:moved}}),{code:G,...moved}); // 502
+  pass('catalog_edit');
+  await request('hospitals/delete',403,{token:patCat,body:{target:R,expected:rex}});
+  await request('hospitals/delete',409,{token:adminCat,body:{target:G,expected:general}});            // stale: it was edited
+  await request('hospitals/delete',204,{token:adminCat,body:{target:G,expected:moved}});              // 503
+  await request('hospitals/delete',404,{token:adminCat,body:{target:G,expected:moved}});
+  await request('hospitals/view',404,{token:hcpCat,body:{target:G}});
+  pass('catalog_delete');
+  assert.equal(catalogLog(),['500:'+admin+':-','500:'+admin+':-','501:'+HC+':-','501:'+PC+':-','599:'+HC+':-','599:'+HC+':-','502:'+admin+':-','503:'+admin+':-'].join(','));
+  assert.deepEqual(strip(await log(patCat,{limit:2})),[[501,PC,'patient',null],[2,PC,'patient',null]]);
+  // The catalog audit tables and the natural key are closed in the database too.
+  assert.ok(sqlFails("INSERT INTO public.protocolia_context_catalog_create_event(at_seconds,actor_id,resource_id,operation) VALUES (1,'"+admin+"',NULL,'viewHospital')"));
+  assert.ok(sqlFails("INSERT INTO public.hospital(code,name,address,state,zip) VALUES ('00000000-0000-4000-8000-00000000000e','Rex Hospital','1 Main St.','NC','27606')"));
+  assert.ok(sqlFails("INSERT INTO public.hospital(code,name,address,state,zip) VALUES ('00000000-0000-4000-8000-00000000000d','Wake Hospital','1 Main St.','ZZ','27606')"));
+  pass('catalog_log');pass('catalog_closed');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
