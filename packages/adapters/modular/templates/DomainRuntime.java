@@ -152,9 +152,33 @@ public class DomainRuntime {
       super(status,"Validation failed");this.field=field;this.code=code;this.wireCode=wireCode;
     }
   }
+  // A lost or unreachable database is a server-side outcome with an unknown
+  // commit state. Answer it explicitly: rethrown, the driver's EOFException
+  // cause reads to Spring MVC as a client disconnect, and the request ends as
+  // an empty 200 that a client would take for an acknowledgement.
+  static boolean databaseUnavailable(Throwable ex){
+    int depth=0;
+    for(Throwable cause=ex;cause!=null&&depth<32;cause=cause.getCause(),depth++){
+      if(cause instanceof org.springframework.dao.DataAccessResourceFailureException||
+         cause instanceof org.springframework.transaction.CannotCreateTransactionException||
+         cause instanceof java.sql.SQLTransientConnectionException)return true;
+      if(cause instanceof java.sql.SQLException sql&&sql.getSQLState()!=null&&sql.getSQLState().startsWith("08"))return true;
+    }
+    return false;
+  }
+  static ResponseEntity<Map<String,Object>> databaseUnavailableResponse(){
+    return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE).header("Cache-Control","no-store")
+      .body(Map.of("statusCode",503,"message","Database unavailable"));
+  }
+  @ExceptionHandler(org.springframework.transaction.TransactionException.class)
+  ResponseEntity<Map<String,Object>> transactionUnavailable(org.springframework.transaction.TransactionException ex){
+    if(databaseUnavailable(ex))return databaseUnavailableResponse();
+    throw ex;
+  }
   // S24 document revisions are decided by PostgreSQL triggers.
   @ExceptionHandler(DataAccessException.class)
   ResponseEntity<Map<String,Object>> revision(DataAccessException ex){
+    if(databaseUnavailable(ex))return databaseUnavailableResponse();
     if(constraintSqlState(ex,"PZ412"))return ResponseEntity.status(412).body(Map.of("statusCode",412,"message","Stale document revision"));
     if(constraintSqlState(ex,"PZ428"))return ResponseEntity.status(428).body(Map.of("statusCode",428,"message","Document revision required"));
     throw ex;

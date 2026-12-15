@@ -1258,7 +1258,10 @@ jobs:
         run: |
           output="${RUNNER_TEMP}/tpcc-delivery-composed"
           npm run app:build -- examples/vnext/tpcc-delivery-composed --target ${{ matrix.target }} --out "$output" --passport
-          node scripts/vnext/probe-partitioned-pending-http.mjs "$output" ${{ matrix.target }} --mixed
+          # The terminal and durability audit runs only when TPC-C is the sole focus, or on full coverage.
+          audit=''
+          if [ "${{ needs.scope.outputs.security }}" = 'full' ] || [ "${{ needs.scope.outputs.semantic_checks }}" = 'partitioned-pending' ]; then audit='--audit'; fi
+          node scripts/vnext/probe-partitioned-pending-http.mjs "$output" ${{ matrix.target }} --mixed $audit
       - name: Check CoffeeMaker original API and browser criteria on one generated candidate
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') }}
         timeout-minutes: 10

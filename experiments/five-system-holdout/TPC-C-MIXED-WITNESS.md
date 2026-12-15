@@ -83,3 +83,33 @@ Observed locally (2026-12-15), same builds as above, on both targets with EXIT 0
 - modular Spring: `load_ms=43389`, then `stage=population-deck ... contention_retries=6`.
 
 One warehouse with a 92-card deck is still not a measured TPC-C run. There is no ramp-up, steady state or measurement interval, and no terminals, keying or think times, response-time limits, checkpoints or durability tests.
+
+## Emulated terminals
+With `--audit`, after the W3 population deck, the probe runs ten emulated terminals against W3, one per district, each drawing its own 23-card decks (two decks per terminal, 460 cards, seed 7). The card mix, the NURand constants and the time limits are the clause 5.2 and 2.x values as recalled; they were not checked against the pinned specification PDF, which this environment cannot download.
+- **Selection:** 60% of Payment and Order-Status customers are chosen by last name, with the run-time constant C=223 (load constant 157, so the delta is 66). Customer numbers use NURand(1023) with C=259 and items NURand(8191) with C=7911.
+- **Payment:** the paying district is random; the customer's district equals it 85% of the time and is otherwise another W3 district.
+- **New-Order:** 1% of orders carry an unused item and must be refused with a rollback; those cards are not resubmitted.
+- **Timing:** keying times 18/3/2/2/2 s and mean think times 12/12/10/5/5 s (negative exponential, truncated at ten times the mean), all compressed by a factor of 0.01.
+- **Oracle:** the order count and the next order numbers move by exactly the acknowledged New-Orders, the history count by the acknowledged Payments and the year-to-date total by their summed amounts. Conditions 1–10 and 12 must hold afterwards (`stage=terminals`).
+- **Limits:** the 90th percentile response time of each transaction type must stay within 5 s (20 s for Stock-Level), and 90% of deferred Delivery jobs must complete within 80 s of their acknowledgement.
+
+Recorded deviations: one warehouse instead of a scaled set, so every supply warehouse is local and Payment customers stay within W3; the 0.01 time compression; no ramp-up, steady state or measurement interval; and no throughput figure. No tpmC, price-performance or certification claim follows from this stage.
+
+## Durability
+The durability stage (`stage=durability`, one deck per terminal, seed 11) runs the same terminals while two failures are injected:
+- **database_kill:** after 60 cards the database container receives SIGKILL and is started again.
+- **app_kill:** after 150 cards the application container receives SIGKILL and is started again.
+
+While a failure is in effect the terminals count unacknowledged attempts and wait for health before continuing. Afterwards, every acknowledged order and history row must be present, every Delivery job must be done or failed, the order and history totals must lie between the acknowledged count and the acknowledged plus unacknowledged count, and conditions 1–10 and 12 must hold.
+
+The first local run on modular Spring failed: while the database was down, a Delivery request returned HTTP 200 with an empty body, which a client would take as an acknowledgement. The cause was in the engine. When the PostgreSQL connection breaks during a request, the driver's `EOFException` sits in the exception's cause chain. Spring's `DisconnectedClientHelper` reads that as a client disconnect, so the rethrown exception produced an empty response. The modular runtime now answers 503 "Database unavailable" with `Cache-Control: no-store` when the cause chain shows a lost or refused connection (SQLState class 08, `DataAccessResourceFailureException`, `CannotCreateTransactionException`, `SQLTransientConnectionException`). The NestJS runtime answers the same 503 for SQLState class 08, 57P01–57P03 and socket-level connection errors.
+
+These are fault-injection checks in one disposable environment. They are not the clause 3.5 durability tests: there is no checkpoint interval, no loss of storage media and no power failure.
+
+Observed locally (2026-12-15), with the engine fix, on both targets with EXIT 0:
+- NestJS: `TPC_C_TERMINALS_PASS nestjs warehouse=W3 terminals=10 cards=460 compression=0.01 contention_retries=68 rollbacks=1 by_last_name=125 p90_new_order_ms=116 p90_payment_ms=136 p90_order_status_ms=13 p90_delivery_ms=6 p90_stock_level_ms=9 p90_delivery_completion_ms=14956`, then `TPC_C_DURABILITY_PASS nestjs ... acknowledged_new_order=92 acknowledged_payment=90 acknowledged_delivery=8 lost=0 unacknowledged=20 recovery_ms_database_kill=42 recovery_ms_app_kill=87`.
+- modular Spring: `TPC_C_TERMINALS_PASS modular-spring ... contention_retries=21 rollbacks=1 by_last_name=125 p90_new_order_ms=627 p90_payment_ms=570 p90_order_status_ms=336 p90_delivery_ms=331 p90_stock_level_ms=460 p90_delivery_completion_ms=11571`, then `TPC_C_DURABILITY_PASS modular-spring ... acknowledged_new_order=91 acknowledged_payment=93 acknowledged_delivery=10 lost=0 unacknowledged=16 recovery_ms_database_kill=193 recovery_ms_app_kill=718`.
+
+The response times come from one shared machine with both runs in parallel. They show that the limits hold at this compressed load and say nothing about capacity.
+
+The CI step runs the audit only on full coverage or when TPC-C (`partitioned-pending`) is the only focused check, so other focused campaigns keep their shorter path.

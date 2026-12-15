@@ -9,8 +9,8 @@ import { resolve, join } from 'node:path';
 import { createServer } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-const mixed=process.argv[4]==='--mixed';
-if((process.argv.length!==4&&!(process.argv.length===5&&mixed))||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-partitioned-pending-http.mjs GENERATED_APP TARGET [--mixed]');
+const mixed=process.argv[4]==='--mixed',audit=mixed&&process.argv[5]==='--audit';
+if((process.argv.length!==4&&!(process.argv.length===5&&mixed)&&!(process.argv.length===6&&audit))||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-partitioned-pending-http.mjs GENERATED_APP TARGET [--mixed [--audit]]');
 const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
@@ -394,6 +394,155 @@ try{
     console.log('TPC_C_POPULATION_PASS '+target+' warehouse=W3 items=100000 stock=100000 customers=30000 orders=30000 new_orders=9000 condition_11=pass load_ms='+(Date.now()-t0));
     await runDeck({warehouse:'W3',homes:Array.from({length:10},(_,i)=>({district:i+1,code:'W3D'+(i+1)})),customers:3000,
       lineItem:quantity=>item('P'+(1+rand(100000)),'W3',quantity),lowMax:300,stage:'population-deck'});
+    // Opt-in audit over the populated warehouse W3: emulated terminals with keying
+    // and think times (stage terminals), then a durability run that kills the
+    // database and later the app process mid-load (stage durability). Times are
+    // the clause 5.2.5 means scaled by COMPRESSION, so the offered load is far
+    // above a conforming run; no throughput, scale or tpmC claim follows.
+    if(audit){
+      const COMPRESSION=0.01;
+      const KEYING={'new-order':18,payment:3,'order-status':2,delivery:2,'stock-level':2};
+      const THINK={'new-order':12,payment:12,'order-status':10,delivery:5,'stock-level':5};
+      const LIMIT={'new-order':5000,payment:5000,'order-status':5000,delivery:5000,'stock-level':20000};
+      const SYLLABLES=['BAR','OUGHT','ABLE','PRI','PRES','ESE','ANTI','CALLY','ATION','EING'];
+      const lastNameOf=v=>SYLLABLES[Math.floor(v/100)]+SYLLABLES[Math.floor(v/10)%10]+SYLLABLES[v%10];
+      // Run-time NURand constants. C_LAST differs from the load's 157 by 66
+      // (clause 2.1.6.1 range 65..119, excluding 96 and 112).
+      const C_LAST=223,C_ID=259,C_ITEM=7911;
+      const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+      const mulberry=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return ((t^t>>>14)>>>0)/4294967296;};
+      async function post(path,body){
+        const r=await fetch(base+'/api/'+path,{method:'POST',headers:{Authorization:basic('MANAGER'),'Content-Type':'application/json'},body:JSON.stringify(body)});
+        const text=await r.text();return {status:r.status,text};
+      }
+      async function healthy(limitMs=180000){
+        const until=Date.now()+limitMs;
+        while(Date.now()<until){
+          const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),2000);
+          try{if((await fetch(base+'/health',{signal:abort.signal})).status===200)return;}catch{}finally{clearTimeout(timer);}
+          await sleep(250);
+        }
+        throw Error('App did not become healthy again');
+      }
+      const percentile=(xs,p)=>{if(!xs.length)return 0;const s=[...xs].sort((a,b)=>a-b);return s[Math.min(s.length-1,Math.ceil(p*s.length)-1)];};
+      const warehouseCounts=()=>witnessSql("SELECT (SELECT count(*) FROM public.order_record o JOIN public.district d ON d.code=o.district WHERE d.warehouse='W3')||','||(SELECT count(*) FROM public.history h JOIN public.district d ON d.code=h.paying_district WHERE d.warehouse='W3')||','||(SELECT coalesce(sum(ytd),0) FROM public.district WHERE warehouse='W3')||','||(SELECT coalesce(sum(next_order),0) FROM public.district WHERE warehouse='W3')").split(',');
+      // Ten terminals, one per W3 district, each with its own shuffled decks.
+      // failures: [{after:cards issued in total, name, act}] fire once, in order.
+      async function terminals({stage,decks,seed,failures=[]}){
+        const tolerant=failures.length>0;
+        const stats={rt:Object.fromEntries(Object.keys(KEYING).map(k=>[k,[]])),contention:0,rollbacks:0,byName:0,unacknowledged:0};
+        const ack={newOrder:[],payment:[],delivery:[],amount:0n};
+        const watchers=[],completion=[];let issued=0,failing=Promise.resolve();
+        const events=failures.map(f=>({...f,fired:false,restoredAt:0,firstAck:0}));
+        const acknowledged=()=>{const now=Date.now();for(const e of events)if(e.restoredAt&&!e.firstAck&&now>=e.restoredAt)e.firstAck=now;};
+        async function issue(path,body,rollback){
+          for(let n=0;;n++){
+            let r;
+            try{r=await post(path,body);}catch(error){if(tolerant)return {ok:false};throw error;}
+            if(r.status===200||r.status===202)return {ok:true,json:JSON.parse(r.text)};
+            if(r.status===409&&rollback)return {ok:false,rollback:true};
+            if(r.status===409&&n<19){stats.contention++;await sleep(20*Math.min(n+1,10));continue;}
+            if(tolerant)return {ok:false};
+            throw Error(path+' '+r.status+' '+r.text.slice(0,300));
+          }
+        }
+        async function terminal(t){
+          const r=mulberry(seed*31+t),ri=(lo,hi)=>lo+Math.floor(r()*(hi-lo+1));
+          const nurand=(A,x,y,C)=>(((ri(0,A)|ri(x,y))+C)%(y-x+1))+x;
+          const district=t+1;
+          const select=(home=ri(1,10))=>{const d=home;if(ri(1,100)<=60){stats.byName++;return {warehouse:'W3',district:d,lastName:lastNameOf(nurand(255,0,999,C_LAST))};}return {warehouse:'W3',district:d,customerNumber:nurand(1023,1,3000,C_ID)};};
+          for(let k=0;k<decks;k++){
+            const deck=[...Array(10).fill('new-order'),...Array(10).fill('payment'),'order-status','delivery','stock-level'];
+            for(let i=deck.length-1;i>0;i--){const j=ri(0,i);[deck[i],deck[j]]=[deck[j],deck[i]];}
+            for(const kind of deck){
+              const count=++issued;
+              for(const e of events)if(!e.fired&&count>=e.after){e.fired=true;failing=failing.then(async()=>{await e.act();e.restoredAt=Date.now();});}
+              await sleep(KEYING[kind]*1000*COMPRESSION);
+              const started=Date.now();let outcome;
+              if(kind==='new-order'){
+                const lines=Array.from({length:ri(5,15)},()=>item('P'+nurand(8191,1,100000,C_ITEM),'W3',ri(1,10)));
+                const rollback=ri(1,100)===1;
+                // An unused item code, which must roll the whole order back (clause 2.4.1.4).
+                if(rollback){lines[lines.length-1]=item('P0','W3',1);stats.rollbacks++;}
+                outcome=await issue('new-order',{warehouse:'W3',district,customer:nurand(1023,1,3000,C_ID),lines},rollback);
+                if(rollback)assert.ok(!outcome.ok,'unused item accepted');
+                if(outcome.ok){assert.equal(outcome.json.lines.length,lines.length);ack.newOrder.push(outcome.json.order.code);}
+                else if(!outcome.rollback)stats.unacknowledged++;
+              }else if(kind==='payment'){
+                const paying=ri(1,10),customer=select(ri(1,100)<=85?paying:ri(1,10)),amount=(100+ri(0,499900)).toString().replace(/(..)$/,'.$1');
+                outcome=await issue('payment',{payingWarehouse:'W3',payingDistrict:paying,customer,amount});
+                if(outcome.ok){assert.equal(outcome.json.history.amount,amount);ack.payment.push(outcome.json.history.code);ack.amount+=cents(amount);}
+                else stats.unacknowledged++;
+              }else if(kind==='order-status'){
+                outcome=await issue('order-status',select());
+                if(outcome.ok)assert.ok(outcome.json.order&&outcome.json.lines.length>=5);else stats.unacknowledged++;
+              }else if(kind==='delivery'){
+                outcome=await issue('delivery',{warehouse:'W3',carrier:ri(1,10)});
+                if(outcome.ok){
+                  const job=outcome.json.job,queuedAt=Date.now();ack.delivery.push(job);
+                  watchers.push((async()=>{for(;;){
+                    let j;try{j=await get('delivery-jobs/'+job);}catch(error){if(!tolerant)throw error;await sleep(250);continue;}
+                    if(j.state==='done'){completion.push(Date.now()-queuedAt);return;}
+                    if(j.state==='failed'){if(!tolerant)throw Error('Delivery job failed '+job);return;}
+                    if(Date.now()-queuedAt>300000)throw Error('Delivery job did not settle '+job);
+                    await sleep(250);
+                  }})());
+                }else stats.unacknowledged++;
+              }else{
+                outcome=await issue('stock-level',{warehouse:'W3',district,threshold:ri(10,20)});
+                if(outcome.ok)assert.ok(Number.isInteger(outcome.json.lowStock)&&outcome.json.lowStock>=0&&outcome.json.lowStock<=300);else stats.unacknowledged++;
+              }
+              if(outcome.ok){stats.rt[kind].push(Date.now()-started);acknowledged();}
+              else if(tolerant&&!outcome.rollback){await failing;await healthy();}
+              await sleep(Math.min(-Math.log(1-r())*THINK[kind],10*THINK[kind])*1000*COMPRESSION);
+            }
+          }
+        }
+        const [ordersBefore,historyBefore,ytdBefore,nextBefore]=warehouseCounts();
+        await Promise.all(Array.from({length:10},(_,t)=>terminal(t)));
+        await failing;await healthy();
+        await Promise.all(watchers);
+        const [ordersAfter,historyAfter,ytdAfter,nextAfter]=warehouseCounts();
+        return {stats,ack,completion,events,delta:{orders:Number(ordersAfter)-Number(ordersBefore),history:Number(historyAfter)-Number(historyBefore),ytd:cents(ytdAfter)-cents(ytdBefore),next:Number(nextAfter)-Number(nextBefore)}};
+      }
+      const run=await terminals({stage:'terminals',decks:2,seed:7});
+      // Every acknowledged card is counted once; rollback cards leave no trace,
+      // not even a consumed order number.
+      assert.equal(run.delta.orders,run.ack.newOrder.length);
+      assert.equal(run.delta.next,run.ack.newOrder.length);
+      assert.equal(run.delta.history,run.ack.payment.length);
+      assert.equal(run.delta.ytd,run.ack.amount);
+      assert.equal(run.stats.unacknowledged,0);
+      consistency('terminals');
+      const p90=Object.fromEntries(Object.entries(run.stats.rt).map(([k,v])=>[k,percentile(v,0.9)]));
+      for(const [k,v] of Object.entries(p90)){assert.ok(run.stats.rt[k].length>0,k);assert.ok(v<=LIMIT[k],k+' p90 '+v+' ms');}
+      // Deferred Delivery: clause 2.7.2.2 bounds completion at 80 seconds.
+      assert.ok(percentile(run.completion,0.9)<=80000);
+      const total=Object.values(run.stats.rt).reduce((n,v)=>n+v.length,0)+run.stats.rollbacks;
+      assert.equal(total,10*2*23);
+      console.log('TPC_C_TERMINALS_PASS '+target+' warehouse=W3 terminals=10 cards='+total+' compression='+COMPRESSION+' contention_retries='+run.stats.contention+' rollbacks='+run.stats.rollbacks+' by_last_name='+run.stats.byName+' '+Object.entries(p90).map(([k,v])=>'p90_'+k.replace('-','_')+'_ms='+v).join(' ')+' p90_delivery_completion_ms='+percentile(run.completion,0.9));
+      // Durability: kill -9 the database after 60 cards and the app after 150,
+      // restart each, and require every acknowledged transaction to be present.
+      // Unacknowledged attempts may or may not have committed; the order count
+      // must lie between the acknowledged and the attempted New-Orders.
+      const failures=[
+        {after:60,name:'database_kill',act:async()=>{
+          docker('kill','-s','SIGKILL','db');await sleep(1000);docker('start','db');
+          for(let n=0;;n++){try{witnessSql('SELECT 1');break;}catch(error){if(n>120)throw error;await sleep(500);}}
+        }},
+        {after:150,name:'app_kill',act:async()=>{docker('kill','-s','SIGKILL','app');await sleep(1000);docker('start','app');await healthy();}}
+      ];
+      const durable=await terminals({stage:'durability',decks:1,seed:11,failures});
+      for(const e of durable.events){assert.ok(e.fired&&e.restoredAt,e.name);assert.ok(e.firstAck,e.name+' had no acknowledged card after recovery');}
+      const present=(table,codes)=>codes.length?Number(witnessSql('SELECT count(*) FROM public.'+table+' WHERE code IN ('+codes.map(c=>{assert.match(c,/^[0-9a-f-]{36}$/);return "'"+c+"'";}).join(',')+')')):0;
+      assert.equal(present('order_record',durable.ack.newOrder),durable.ack.newOrder.length);
+      assert.equal(present('history',durable.ack.payment),durable.ack.payment.length);
+      for(const job of durable.ack.delivery)assert.ok(['done','failed'].includes((await get('delivery-jobs/'+job)).state));
+      assert.ok(durable.delta.orders>=durable.ack.newOrder.length&&durable.delta.orders<=durable.ack.newOrder.length+durable.stats.unacknowledged);
+      assert.ok(durable.delta.history>=durable.ack.payment.length&&durable.delta.history<=durable.ack.payment.length+durable.stats.unacknowledged);
+      consistency('durability');
+      console.log('TPC_C_DURABILITY_PASS '+target+' warehouse=W3 failures='+durable.events.map(e=>e.name).join(',')+' acknowledged_new_order='+durable.ack.newOrder.length+' acknowledged_payment='+durable.ack.payment.length+' acknowledged_delivery='+durable.ack.delivery.length+' lost=0 unacknowledged='+durable.stats.unacknowledged+' '+durable.events.map(e=>'recovery_ms_'+e.name+'='+(e.firstAck-e.restoredAt)).join(' '));
+    }
   }
 
 }catch(error){
