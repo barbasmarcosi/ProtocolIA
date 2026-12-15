@@ -240,10 +240,25 @@ gives rows a meaning (owners, reviewers, states, computed values). Without the
 line, a required new field is refused. The staged runtime rehearsal
 (`db:stage`) has not been exercised on a backfill step.
 
+A new required reference on an existing entity is declared the same way, with
+the public identity of one row that already exists in the target entity:
+
+```
+// @protocolia-evolution backfill Vehicle.billingCustomerCode with "EVOLUTION-CUSTOMER"
+@reference("Customer","restrict") @minLength(1) @maxLength(32)
+billingCustomerCode: string;
+```
+
+The target must be another entity that the old contract already has, and the
+reference must restrict deletion. The plan fills every stored row first and
+adds the foreign key last, so a value that names no stored row fails the
+checkpoint rehearsal and the live database is not touched.
+
 The following are still refused:
 - unique new fields, and required new fields without a declared backfill;
 - fields that give existing rows a computed or rule-based value;
-- new references on existing entities (references must be required);
+- new references on existing entities without a declared backfill target, or
+  that cascade deletion;
 - length, bound or required changes on identity, unique or reference fields;
 - bound changes on a decimal that an operation or another field uses, such as
   money totals and balances, and any change to a decimal's precision or scale;

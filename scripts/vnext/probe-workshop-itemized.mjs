@@ -1530,6 +1530,71 @@ try{
     for(const plate of ["EVO-PLATE-14","EVO-PLATE-15"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS backfill "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REQUIRED_BACKFILL_EVOLUTION_PASS "+build.target);
+
+    // I11: a new required reference on an existing entity. Every stored vehicle is
+    // billed to one declared customer that already exists; the foreign key is added
+    // only after the rows are filled, and a target that does not exist is refused.
+    await status("/api/customers",201,{method:"POST",body:{customerCode:"EVOLUTION-BILLING",
+      name:"Synthetic billing",contactNote:"Disposable CI"}});
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-16",customerCode:"EVOLUTION-CUSTOMER",
+      modelLabel:"Billed synthetic",mileageKm:16,fuelType:"petrol"}});
+    const billedVehicles=Number(sql("SELECT count(*) FROM vehicle"));
+    const billingText=readFileSync(sourceFile,"utf8");
+    const billingField=target=>'\n    // @protocolia-evolution backfill Vehicle.billingCustomerCode with "'+target+'"'+
+      '\n    @reference("Customer","restrict") @minLength(1) @maxLength(32)\n    billingCustomerCode: string;';
+    const billingSource=target=>addFuel(addFuel(billingText,"Vehicle",billingField(target)),
+      "VehicleRequest","\n    @minLength(1) @maxLength(32) billingCustomerCode: string;");
+    writeFileSync(sourceFile,billingSource("EVOLUTION-CUSTOMER").replace(/\n    \/\/ @protocolia-evolution backfill Vehicle\.billingCustomerCode[^\n]*/,""));
+    const refusedBilling=spawnSync(process.execPath,["packages/cli/protocolia.mjs","plan",evolutionSource,root],{encoding:"utf8"});
+    assert.match(refusedBilling.stdout+refusedBilling.stderr,/New field must be optional, nullable and nonunique: Vehicle\.billingCustomerCode/);
+    const billingArchive=join(scratch,"workshop-reference.dump");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",billingArchive);
+    // A declared target with no stored customer cannot pass the rehearsal, and the
+    // live database is not touched.
+    writeFileSync(sourceFile,billingSource("EVOLUTION-NOBODY"));
+    const missingTarget=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",billingArchive,"--report",join(scratch,"preflight-reference-missing.json")],{encoding:"utf8"});
+    assert.notEqual(missingTarget.status,0,"A backfill to a customer that does not exist must fail the rehearsal");
+    assert.equal(sql("SELECT count(*) FROM information_schema.columns WHERE table_name='vehicle' AND column_name='billing_customer_code'"),"0");
+    writeFileSync(sourceFile,billingSource("EVOLUTION-CUSTOMER"));
+    const billingPlan=cli("plan",evolutionSource,root);
+    assert.ok(billingPlan.includes('"kind":"addRequiredField","entity":"Vehicle"'),billingPlan.slice(-3000));
+    const billingStatements=["UPDATE vehicle SET billing_customer_code = 'EVOLUTION-CUSTOMER';",
+      "ALTER TABLE vehicle ALTER COLUMN billing_customer_code SET NOT NULL;",
+      "ALTER TABLE vehicle ADD CONSTRAINT fk_vehicle_billing_customer_code FOREIGN KEY (billing_customer_code) REFERENCES customer (customer_code) ON DELETE RESTRICT;"];
+    for(const statement of billingStatements)assert.ok(billingPlan.includes(statement),statement+"\n"+billingPlan.slice(-3000));
+    assert.ok(billingPlan.indexOf(billingStatements[0])<billingPlan.indexOf(billingStatements[2]),"Rows are filled before the foreign key");
+    const billingReport=join(scratch,"preflight-reference.json");
+    cli("db:preflight",evolutionSource,root,"--checkpoint",billingArchive,"--report",billingReport);
+    const withoutBilling=state=>Object.fromEntries(Object.entries(state).map(([table,text])=>[table,
+      JSON.parse(text).map(row=>{
+        const copy={...row};
+        if(table==="vehicle")delete copy.billing_customer_code;
+        return JSON.stringify(Object.fromEntries(Object.keys(copy).sort().map(key=>[key,copy[key]])));
+      }).sort()]));
+    const beforeBilling=withoutBilling(snapshot());
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",billingArchive,"--report",billingReport);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(withoutBilling(snapshot()),beforeBilling,"A reference backfill must leave every other stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM vehicle"),String(billedVehicles));
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE billing_customer_code IS DISTINCT FROM 'EVOLUTION-CUSTOMER'"),"0");
+    assert.equal(sql("SELECT count(*) FROM pg_constraint WHERE conname='fk_vehicle_billing_customer_code' AND contype='f'"),"1");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-16",200)).billingCustomerCode,"EVOLUTION-CUSTOMER");
+    const billed={plate:"EVO-PLATE-17",customerCode:"EVOLUTION-CUSTOMER",modelLabel:"Billed elsewhere",mileageKm:17,fuelType:"petrol"};
+    await status("/api/vehicles",400,{method:"POST",body:billed});
+    const unknownBilling=await request("/api/vehicles",{method:"POST",
+      body:{...billed,billingCustomerCode:"EVOLUTION-NOBODY"}});
+    assert.ok([400,409].includes(unknownBilling.status),"Unknown billing customer must be refused, got "+unknownBilling.status);
+    await status("/api/vehicles",201,{method:"POST",body:{...billed,billingCustomerCode:"EVOLUTION-BILLING"}});
+    await status("/api/customers/EVOLUTION-BILLING",409,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    for(const plate of ["EVO-PLATE-16","EVO-PLATE-17"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    await status("/api/customers/EVOLUTION-BILLING",204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS reference-backfill "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REFERENCE_BACKFILL_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){
