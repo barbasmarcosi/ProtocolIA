@@ -39,7 +39,7 @@ export function bindManagedContextualCreate(ir,spec){
     !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength<f.minLength||f.maxLength>500)||
     entity.fields.length!==reserved.length+fields.length||new Set([...reserved,...spec.inputs]).size!==entity.fields.length)fail("complete closed creation field mapping");
  return {profile:"managed-contextual-create-candidate/v1",entity:entity.name,key:entity.publicIdentity,operation:op.name,gate:op.capability,readGate:read.gate,
-   actor:{...spec.actor},assignee:{...spec.assignee},initial:{...spec.initial},inputs:fields.map(f=>({name:f.name,min:f.minLength,max:f.maxLength})),identity:{entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField},eligible,readiness:"internal-only"};
+   actor:{...spec.actor},assignee:{...spec.assignee},initial:{...spec.initial},inputs:fields.map(f=>({name:f.name,min:f.minLength,max:f.maxLength})),identity:{entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField},eligible,readiness:"candidate-only"};
 }
 export function managedContextualCreateSql(ir,spec){
  const p=bindManagedContextualCreate(ir,spec),name="pia_context_create_"+snake(p.operation);
@@ -70,7 +70,7 @@ export function managedContextualCreateSql(ir,spec){
  " RETURN jsonb_build_object('status',201,'record',jsonb_build_object("+lit(p.key)+",v_key));\nEND; $pia$;",
  "REVOKE ALL ON FUNCTION public."+name+"(text,jsonb) FROM PUBLIC;"
  ];
- return {...p,schema,functionName:name,pending:["contract-and-wire-binding","dual-target-dispatch","native-concurrency-and-lock-order","native-rollback","source-audit-mapping"]};
+ return {...p,schema,functionName:name,pending:["native-concurrency-and-lock-order","native-rollback","source-audit-mapping"]};
 }
 
 export function bindManagedContextualLifecycle(ir){
