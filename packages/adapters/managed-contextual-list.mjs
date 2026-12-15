@@ -10,32 +10,46 @@ const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const q=n=>'"'+snake(n)+'"';
 const lit=s=>"'"+s.replaceAll("'","''")+"'";
 const uuid="^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+const MAX_LISTS=4;
+const isList=o=>o.behavior?.kind==="managedContextList"||o.managedContextualList!==undefined;
 export function bindManagedContextualList(ir,spec){
- if(!shape(spec,"entity,maximum,operation")||![spec.entity,spec.operation].every(id)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>100)fail("bounded descriptor");
+ if(!(shape(spec,"entity,maximum,operation")||shape(spec,"entity,maximum,operation,when"))||![spec.entity,spec.operation].every(id)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>100)fail("bounded descriptor");
  const op=ir.operations.find(o=>o.name===spec.operation);
  if(!op||op.entity!==spec.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
     !shape(op.behavior,"kind")||op.behavior.kind!=="managedContextList"||
     !Array.isArray(op.statuses)||[...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401,403"||
     op.password||op.issueToken||op.requestEnvelope||op.responseEnvelope||op.responseMapping||op.respondWith||
-    ir.operations.filter(o=>o.behavior?.kind==="managedContextList"||o.managedContextualList!==undefined).length!==1||
+    ir.operations.filter(isList).length>MAX_LISTS||
     ir.operations.some(o=>o!==op&&o.method===op.method&&o.path.split("/").length===op.path.split("/").length&&o.path.split("/").every((v,i)=>v.toLowerCase()===op.path.split("/")[i].toLowerCase()||v.startsWith("{"))))fail("closed protected list");
- const rest={...ir,operations:ir.operations.filter(o=>o!==op)},lifecycle=bindManagedContextualLifecycle(rest),read=lifecycle.profile.reads[0],identity=bindManagedIdentity(ir);
+ const rest={...ir,operations:ir.operations.filter(o=>!isList(o))},lifecycle=bindManagedContextualLifecycle(rest),read=lifecycle.profile.reads[0],identity=bindManagedIdentity(ir);
  if(!identity||lifecycle.profile.reads.length!==1||read.entity!==spec.entity||!lifecycle.creates.length)fail("matching protected lifecycle");
  if(op.capability==="public"||op.capability===identity.administration||op.capability!==read.gate)fail("same read authority, no independent listing bypass");
+ // An optional server-side filter on a declared choice field (for example the state of the request graph).
+ let when;
+ if(spec.when!==undefined){
+  const entity=ir.entities.find(e=>e.name===read.entity),field=entity?.fields.find(f=>f.name===spec.when?.field);
+  if(!shape(spec.when,"field,values")||!id(spec.when.field)||!field?.choices?.length||field.name===read.key||field.reference||field.nullable||!field.required||
+     !Array.isArray(spec.when.values)||!spec.when.values.length||spec.when.values.length>8||new Set(spec.when.values).size!==spec.when.values.length||
+     !spec.when.values.every(v=>typeof v==="string"&&field.choices.some(c=>c.value===v)))fail("declared choice filter");
+  when={field:field.name,values:[...spec.when.values]};
+ }
  return {profile:"managed-contextual-list-candidate/v1",entity:read.entity,key:read.key,operation:op.name,gate:read.gate,
-   rules:read.rules.map(r=>({...r})),fields:[...read.fields],maximum:spec.maximum,readiness:"candidate-only"};
+   rules:read.rules.map(r=>({...r})),fields:[...read.fields],maximum:spec.maximum,...(when?{when}:{}),readiness:"candidate-only"};
 }
-export function managedContextualListSql(ir,spec){
+// withTable creates the shared audit table and indexes once; its operation check names every list of the contract.
+export function managedContextualListSql(ir,spec,{withTable=true}={}){
  const p=bindManagedContextualList(ir,spec),name="pia_context_list_"+snake(p.operation);
+ const operations=ir.operations.filter(isList).map(o=>o.name);
  if(name.length>63)fail("SQL identifier length");
  const table="public."+q(p.entity),key=q(p.key),has=g=>"(decision->'capabilities') ? "+lit(g);
  const grant=p.rules.map(r=>"("+has(r.capability)+")").join(" OR ");
- const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ");
+ const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ")+(p.when?") AND (r."+q(p.when.field)+"::text IN ("+p.when.values.map(lit).join(",")+")":"");
  const projection=p.fields.map(n=>lit(n)+",r."+q(n)).join(",");
- const schema=[
+ const table_=withTable?[
   ...[...new Set(p.rules.map(r=>r.reference))].map((r,i)=>"CREATE INDEX "+q("pia_ctx_list_"+snake(p.entity)+"_"+i)+" ON "+table+" ("+q(r)+","+key+");"),
-  "CREATE TABLE public.protocolia_context_list_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation="+lit(p.operation)+"), returned_count integer NOT NULL CHECK(returned_count BETWEEN 0 AND "+p.maximum+"), returned_keys jsonb NOT NULL CHECK(jsonb_typeof(returned_keys)='array' AND jsonb_array_length(returned_keys)=returned_count));",
-  "REVOKE ALL ON TABLE public.protocolia_context_list_event FROM PUBLIC;",
+  "CREATE TABLE public.protocolia_context_list_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation"+(operations.length===1?"="+lit(operations[0]):" IN ("+operations.map(lit).join(",")+")")+"), returned_count integer NOT NULL CHECK(returned_count BETWEEN 0 AND "+Math.max(...operations.map(n=>ir.operations.find(o=>o.name===n).managedContextualList?.maximum??p.maximum))+"), returned_keys jsonb NOT NULL CHECK(jsonb_typeof(returned_keys)='array' AND jsonb_array_length(returned_keys)=returned_count));",
+  "REVOKE ALL ON TABLE public.protocolia_context_list_event FROM PUBLIC;"]:[];
+ const schema=[...table_,
   "CREATE FUNCTION public."+name+"(p_digest text,p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\n"+
   "DECLARE decision jsonb; v_after text; v_limit integer; v_count integer:=0; v_next text; v_last text; v_records jsonb:='[]'::jsonb; v_keys jsonb:='[]'::jsonb; row_data record;\nBEGIN\n"+
   " decision:=public.pia_managed_access(p_digest,false);\n"+
@@ -59,7 +73,7 @@ export function managedContextualListSql(ir,spec){
 
 export function bindManagedContextualDiscovery(ir){
  const candidates=ir.operations.filter(o=>o.behavior?.kind==="managedContextList"||o.managedContextualList!==undefined);
- if(candidates.length>1||candidates.some(o=>o.behavior?.kind!=="managedContextList"||o.managedContextualList?.operation!==o.name||o.managedContextualRead!==undefined||o.managedContextualTransition!==undefined||o.managedContextualCreate!==undefined))fail("exact list operation binding");
+ if(candidates.length>MAX_LISTS||candidates.some(o=>o.behavior?.kind!=="managedContextList"||o.managedContextualList?.operation!==o.name||o.managedContextualRead!==undefined||o.managedContextualTransition!==undefined||o.managedContextualCreate!==undefined))fail("exact list operation binding");
  const lists=candidates.map(o=>bindManagedContextualList(ir,o.managedContextualList));
  const lifecycleIr=candidates.length?{...ir,operations:ir.operations.filter(o=>!candidates.includes(o))}:ir;
  return {lists,lifecycleIr,lifecycle:bindManagedContextualLifecycle(lifecycleIr)};

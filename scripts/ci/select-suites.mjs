@@ -231,6 +231,11 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // Exact reviewed iTrust2 UC6 increment: state-filtered contextual lists and ':' as a portable pattern literal; the UC6 candidate runs create, filtered lists, decisions and withdrawal natively on both targets.
+ const itrustUc6Anchors=["examples/vnext/itrust-uc6-appointment-request/contracts/main.tsp","examples/vnext/itrust-uc6-appointment-request/tspconfig.yaml","packages/adapters/domain-pattern.mjs","packages/adapters/managed-contextual-list.d.mts","packages/adapters/managed-contextual-list.mjs","packages/adapters/managed-contextual-policy.mjs","scripts/vnext/probe-itrust-uc6-http.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/managed-contextual-list.test.mjs"];
+ if(!full&&itrustUc6Anchors.every(p=>executable.includes(p))&&executable.every(p=>itrustUc6Anchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'itrust-uc6',checks:["itrust-uc6","managed-contextual-reassign","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // Exact reviewed typed contextual values shared by create inputs and edit fields; the reassignment fixture runs create and edit natively on both targets.
  const managedValueAnchors=["packages/adapters/managed-contextual-create.d.mts","packages/adapters/managed-contextual-create.mjs","packages/adapters/managed-contextual-edit.mjs","packages/adapters/managed-contextual-value.d.mts","packages/adapters/managed-contextual-value.mjs","packages/cli/passport-bundle.mjs","tests/vnext/managed-contextual-create.test.mjs","tests/vnext/managed-contextual-edit.test.mjs"];
  if(!full&&managedValueAnchors.every(p=>executable.includes(p))&&executable.every(p=>managedValueAnchors.includes(p)||routing.has(p))){

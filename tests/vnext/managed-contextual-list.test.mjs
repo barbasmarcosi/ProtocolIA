@@ -86,3 +86,23 @@ test("page DTO preserves the exact bounded projection, cursor and optional next"
  (i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.required.push("next")
  ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualListSchema(i,op.name,a),/Unsupported/);}
 });
+
+test("several contextual lists filter on a declared choice field and share one audit table",()=>{
+ const {ir,spec}=listingFixture();ir.operations[4].managedContextualList={...spec};
+ const pending={entity:"Record",operation:"listPending",maximum:20,when:{field:"state",values:["pending"]}};
+ ir.operations.push({name:"listPending",entity:"Record",method:"POST",path:"/api/records/pending",capability:"record.read",statuses:[200,400,401,403],behavior:{kind:"managedContextList"},managedContextualList:pending});
+ const {lists}=bindManagedContextualDiscovery(ir);
+ assert.deepEqual(lists.map(l=>[l.operation,l.when??null]),[["listRecords",null],["listPending",{field:"state",values:["pending"]}]]);
+ const first=managedContextualListSql(ir,spec).schema.join("\n"),second=managedContextualListSql(ir,pending,{withTable:false}).schema.join("\n");
+ assert.match(first,/CHECK\(operation IN \('listRecords','listPending'\)\)/);
+ assert.match(first,/CHECK\(returned_count BETWEEN 0 AND 50\)/);
+ assert.doesNotMatch(first,/"state"::text IN/);
+ assert.doesNotMatch(second,/CREATE TABLE|CREATE INDEX/);
+ assert.match(second,/r\."assigned"=decision->>'account'\)\) AND \(r\."state"::text IN \('pending'\)\)/);
+ for(const mutate of [
+  w=>w.field="summary",w=>w.field="code",w=>w.field="subject",w=>w.values=[],w=>w.values=["pending","pending"],w=>w.values=["closed"],w=>w.extra=1
+ ]){const c=JSON.parse(JSON.stringify(pending));mutate(c.when);const i=JSON.parse(JSON.stringify(ir));i.operations[5].managedContextualList=c;assert.throws(()=>bindManagedContextualDiscovery(i),/Unsupported/);}
+ const many=JSON.parse(JSON.stringify(ir));
+ for(const n of ["a","b","c"])many.operations.push({...many.operations[5],name:"list"+n,path:"/api/records/"+n,managedContextualList:{...pending,operation:"list"+n}});
+ assert.throws(()=>bindManagedContextualDiscovery(many),/Unsupported/);
+});

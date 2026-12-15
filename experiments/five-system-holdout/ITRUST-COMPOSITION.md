@@ -57,3 +57,6 @@ Prepared isolated dual-target HTTP acceptance: operator seeds the first syntheti
 
 ## Native isolated identity evidence and startup correction
 Candidate 5a5b88e: Quality 49416109389 and Research 49416109431 passed; Integration 49416109654 failed only on Spring startup health. NestJS job 152104072267 emitted MANAGED_IDENTITY_HTTP_PASS and TPC_C_MIXED_HTTP_PASS. Spring job 152104072176 emitted TPC_C_MIXED_HTTP_PASS and compiled the managed candidate but did not reach health. Code inspection identifies the unconditional demo UserDetailsService opt-in guard, incompatible with the required managed-only demo-disabled environment. Managed accounts now receive an empty legacy user store, with Basic authentication still disabled and exclusive-mode checks unchanged. The probe now reports allowlisted startup failure classifications only. Spring startup correction remains unverified.
+
+## UC6 generated candidate
+UC6 now has a generated dual-target candidate with typed request inputs, scoped read, HCP decisions, patient withdrawal and state-filtered lists, natively probed on both targets. Deviations (withdrawal instead of delete, required comment, ISO-like date without calendar validation, three roles, no UC14 notification or UC3 log codes) are listed in ITRUST-UC6.md. It is not iTrust2 acceptance.
