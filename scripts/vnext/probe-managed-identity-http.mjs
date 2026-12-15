@@ -14,8 +14,11 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate'].includes(ir.namespace));
-const adminLifecycle=ir.namespace==='ManagedAdministrationCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate'].includes(ir.namespace));
+const contextual=ir.namespace==='ManagedContextualReadCandidate';
+const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
+const patientGrants=contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
+const hcpGrants=contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
 const env={
@@ -79,7 +82,7 @@ try{
  await provision(a.token,400,{confirmPassword:'different'});
  await provision(a.token,204);
  await provision(a.token,409);
- const p=await sign('patient_test',patientPassword);assert.deepEqual((await me(p.token)).capabilities,['identity.patient','identity.session']);
+ const p=await sign('patient_test',patientPassword);assert.deepEqual((await me(p.token)).capabilities,patientGrants);
  await provision(p.token,403,{mid:'unauthorized_test'});
  assert.equal(witnessSql("SELECT count(*) FROM public.identity"),"2");
  assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_identity_event WHERE kind='created'"),"1");
@@ -89,7 +92,7 @@ try{
  witnessSql("UPDATE public.identity SET role='hcp' WHERE mid='patient_test'");
  await me(p2.token,401);
  const p3=await sign('patient_test',patientPassword);
- assert.deepEqual((await me(p3.token)).capabilities,['identity.hcp','identity.session']);
+ assert.deepEqual((await me(p3.token)).capabilities,hcpGrants);
  witnessSql("UPDATE public.identity SET enabled=0 WHERE mid='patient_test'");
  await me(p3.token,401);
  witnessSql("UPDATE public.identity SET enabled=1 WHERE mid='patient_test'");
@@ -111,7 +114,7 @@ try{
  assert.equal(witnessSql("SELECT revoke_reason FROM public.protocolia_auth_session WHERE token_digest='"+sessionId+"'"),"idle");
  const p5=await sign('patient_test',patientPassword);
  docker('up','--detach','--force-recreate','app');await ready(base);
- assert.deepEqual((await me(p5.token)).capabilities,['identity.hcp','identity.session']);
+ assert.deepEqual((await me(p5.token)).capabilities,hcpGrants);
  await request('logout',204,{token:p5.token});await me(p5.token,401);
  if(adminLifecycle){
    const current=await sign('admin_test',pass);
@@ -142,13 +145,13 @@ try{
    try{await call('update',{target:patient.code,role:'patient',enabled:0},500);}
    finally{witnessSql("DROP TRIGGER pia_probe_audit_failure ON public.protocolia_identity_event; DROP FUNCTION public.pia_probe_audit_failure()");}
    assert.deepEqual(await call('view',{target:patient.code}),patient);
-   assert.deepEqual((await me(patientSession.token)).capabilities,['identity.hcp','identity.session']);
+   assert.deepEqual((await me(patientSession.token)).capabilities,hcpGrants);
    await call('update',{target:patient.code,role:'patient',enabled:0},204);
    await me(patientSession.token,401);
    assert.equal((await call('view',{target:patient.code})).enabled,0);
    await call('update',{target:patient.code,role:'patient',enabled:1},204);
    const revived=await sign('patient_test',patientPassword);await me(patientSession.token,401);
-   assert.deepEqual((await me(revived.token)).capabilities,['identity.patient','identity.session']);
+   assert.deepEqual((await me(revived.token)).capabilities,patientGrants);
    await call('delete',{target:patient.code},204);
    await me(revived.token,401);
    await call('view',{target:patient.code},404);
@@ -160,6 +163,44 @@ try{
    assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_identity_event WHERE kind='deleted' AND target_id='"+patient.code+"' AND actor_id='"+admin+"'"),"1");
    assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_identity_event WHERE kind='updated' AND target_id='"+patient.code+"'"),"2");
    console.log('MANAGED_ADMINISTRATION_HTTP_PASS '+target+' directory=pass authorization=pass rollback=pass role_revocation=pass deletion=pass audit=pass');
+ }
+ if(contextual){
+   const current=await sign('admin_test',pass);
+   const create=async(mid,role)=>{await provision(current.token,204,{mid,role});return (await sign(mid,patientPassword)).token;};
+   const alice=await create('subject_alice','patient'),bob=await create('subject_bob','patient'),doctor=await create('operator_one','hcp'),other=await create('operator_two','hcp');
+   const directory=await request('identity-admin/list',200,{token:current.token,body:{limit:100}});
+   const id=mid=>{const found=directory.records.find(x=>x.mid===mid);assert.match(found.code,/^[0-9a-f-]{36}$/);return found.code;};
+   const subject=id('subject_alice'),assigned=id('operator_one'),r1='10000000-0000-4000-8000-000000000001',r2='10000000-0000-4000-8000-000000000002',missing='10000000-0000-4000-8000-000000000003';
+   // Only synthetic fixture resource creation is SQL-seeded. There is no domain create endpoint.
+   witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two')");
+   const read=(token,key,status=200,extra={})=>request('records/read',status,{token,body:{target:key,...extra}});
+   const one={code:r1,summary:'visible one'},two={code:r2,summary:'visible two'};
+   assert.deepEqual(await read(alice,r1),one);assert.deepEqual(await read(doctor,r1),one);
+   assert.deepEqual(await read(bob,r2),two);assert.deepEqual(await read(other,r2),two);
+   await read(bob,r1,404);await read(other,r1,404);await read(alice,r2,404);await read(doctor,r2,404);
+   await read(alice,missing,404);await read(current.token,r1,403);await read(undefined,r1,401);
+   await read(alice,'subject_alice',400);await read(alice,r1,400,{actor:subject});await read(alice,r1,400,{summary:'injected'});
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_read_event"),"4");
+   assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_read_event WHERE actor_id='"+subject+"' AND resource_id='"+r1+"' AND operation='readRecord'"),"1");
+   // Reject account deletion while restrictive references remain.
+   await request('identity-admin/delete',409,{token:current.token,body:{target:subject}});
+   assert.deepEqual(await read(alice,r1),one);
+   // The same unrevoked token must reflect a changed resource relationship.
+   witnessSql("UPDATE public.protected_record SET assigned='"+id('operator_two')+"' WHERE code='"+r1+"'");
+   await read(doctor,r1,404);assert.deepEqual(await read(other,r1),one);
+   // Role changes and disable/re-enable must not preserve old authority.
+   await request('identity-admin/update',204,{token:current.token,body:{target:subject,role:'hcp',enabled:1}});
+   await read(alice,r1,401);const switched=await sign('subject_alice',patientPassword);await read(switched.token,r1,404);
+   await request('identity-admin/update',204,{token:current.token,body:{target:subject,role:'patient',enabled:1}});
+   const restored=await sign('subject_alice',patientPassword);await read(switched.token,r1,401);
+   assert.deepEqual(await read(restored.token,r1),one);
+   const before=Number(witnessSql("SELECT count(*) FROM public.protocolia_context_read_event"));
+   witnessSql("CREATE FUNCTION public.pia_probe_context_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic context rollback''; END;' ; CREATE TRIGGER pia_probe_context_failure BEFORE INSERT ON public.protocolia_context_read_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_context_failure()");
+   try{await read(restored.token,r1,500);}finally{witnessSql("DROP TRIGGER pia_probe_context_failure ON public.protocolia_context_read_event; DROP FUNCTION public.pia_probe_context_failure()");}
+   assert.equal(Number(witnessSql("SELECT count(*) FROM public.protocolia_context_read_event")),before);
+   docker('up','--detach','--force-recreate','app');await ready(base);
+   assert.deepEqual(await read(restored.token,r1),one);await read(doctor,r1,404);
+   console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
  }
  console.log('MANAGED_IDENTITY_HTTP_PASS '+target+' administrator=pass role_revocation=pass idle=pass account_origin_lockout=pass durable_restart=pass');
 }finally{

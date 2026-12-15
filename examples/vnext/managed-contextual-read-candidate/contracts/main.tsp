@@ -21,7 +21,21 @@ namespace ManagedContextualReadCandidate {
  op provision(@body input:ProvisionInput):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Conflict;
  @route("/api/logout") @post @behavior("managedLogout","Identity") @capability("identity.session")
  op logout():{@statusCode _:204;}|Invalid|Unauthorized|Forbidden;
- @entity model Record {
+ model AdminSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; }
+ model AdminUpdate { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
+ model AdminWindow { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") after?:string; @minValue(1) @maxValue(100) limit:int32; }
+ model AdminIdentity { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") code:string; @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
+ model AdminPage { @maxItems(100) records:AdminIdentity[]; @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") next?:string; }
+ @error model Missing {@statusCode _:404;message:string;}
+ @route("/api/identity-admin/view") @post @behavior("managedAdminView","Identity") @capability("accounts.manage")
+ op adminView(@body input:AdminSelector):AdminIdentity|Invalid|Unauthorized|Forbidden|Missing;
+ @route("/api/identity-admin/list") @post @behavior("managedAdminList","Identity") @capability("accounts.manage")
+ op adminList(@body input:AdminWindow):AdminPage|Invalid|Unauthorized|Forbidden;
+ @route("/api/identity-admin/update") @post @behavior("managedAdminUpdate","Identity") @capability("accounts.manage")
+ op adminUpdate(@body input:AdminUpdate):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/identity-admin/delete") @post @behavior("managedAdminDelete","Identity") @capability("accounts.manage")
+ op adminDelete(@body input:AdminSelector):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @entity model ProtectedRecord {
   @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
   @reference("Identity","restrict") @minLength(36) @maxLength(36) subject:string;
   @reference("Identity","restrict") @minLength(36) @maxLength(36) assigned:string;
@@ -30,9 +44,8 @@ namespace ManagedContextualReadCandidate {
  }
  model ContextSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; }
  model ContextRecord { @minLength(36) @maxLength(36) code:string; @minLength(1) @maxLength(80) summary:string; }
- @error model Missing {@statusCode _:404;message:string;}
- @route("/api/records/read") @post @behavior("managedContextRead","Record") @capability("record.read")
- @managedContextualRead("{\"entity\":\"Record\",\"operation\":\"readRecord\",\"fields\":[\"code\",\"summary\"],\"rules\":[{\"capability\":\"record.self\",\"reference\":\"subject\"},{\"capability\":\"record.assigned\",\"reference\":\"assigned\"}]}")
+ @route("/api/records/read") @post @behavior("managedContextRead","ProtectedRecord") @capability("record.read")
+ @managedContextualRead("{\"entity\":\"ProtectedRecord\",\"operation\":\"readRecord\",\"fields\":[\"code\",\"summary\"],\"rules\":[{\"capability\":\"record.self\",\"reference\":\"subject\"},{\"capability\":\"record.assigned\",\"reference\":\"assigned\"}]}")
  op readRecord(@body input:ContextSelector):ContextRecord|Invalid|Unauthorized|Forbidden|Missing;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;
