@@ -5,8 +5,10 @@ import {authenticationSessionSql} from "./authentication-session-sql.mjs";
 import {supportsDomainPattern} from "./domain-pattern.mjs";
 const adminKinds={managedAdminView:"200,400,401,403,404",managedAdminList:"200,400,401,403",managedAdminUpdate:"204,400,401,403,404,409",managedAdminDelete:"204,400,401,403,404,409"};
 const administrative=k=>Object.hasOwn(adminKinds,k);
-const managedOperation=k=>["managedProvision","managedLogout","managedPasswordChange","managedTransactionLog"].includes(k)||administrative(k);
+const managedOperation=k=>["managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedTransactionLog"].includes(k)||administrative(k);
 export const PASSWORD_CHANGE_FIELDS=Object.freeze(["currentPassword","newPassword","confirmPassword"]);
+// A reset by email: a temporary password valid for one hour and three wrong tries.
+export const PASSWORD_RESET=Object.freeze({ttlSeconds:3600,attempts:3,secretLength:16});
 const fail=m=>{throw Error("Unsupported managed identity: "+m);};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);
@@ -39,6 +41,7 @@ export function bindManagedIdentity(ir){
  // Only authentication and health at this stage. No anonymous signup,
  // generic identity directory, token-issuing currentAccount or patch path.
  const provisions=ops.filter(o=>o.behavior?.kind==="managedProvision"),logouts=ops.filter(o=>o.behavior?.kind==="managedLogout"),changes=ops.filter(o=>o.behavior?.kind==="managedPasswordChange");
+ const resetRequests=ops.filter(o=>o.behavior?.kind==="managedPasswordResetRequest"),resetCompletes=ops.filter(o=>o.behavior?.kind==="managedPasswordResetComplete");
  if(signIn.length!==1||provisions.length!==logouts.length||provisions.length>1||ops.some(o=>!["login","health"].includes(o.behavior?.kind)&&!managedOperation(o.behavior?.kind))||
     ir.operations.some(o=>o.entity!==e.name&&managedOperation(o.behavior?.kind)))fail("identity operation bypass");
  if(provisions.length){
@@ -53,7 +56,20 @@ export function bindManagedIdentity(ir){
   const change=changes[0];
   if(changes.length>1||change&&(!route(change,"204,400,401,403")||change.capability==="public"||change.capability===s.administration||!s.roles.every(r=>r.capabilities.includes(change.capability))||
      new Set([provision.path,logout.path,signIn[0].path,change.path]).size!==4))fail("managed password change authority");
- }else if(changes.length)fail("managed password change requires managed provisioning");
+ // A forgotten password is reset without a session: a public request mails a temporary password,
+  // and a public completion takes it in place of the current one. Both or neither, next to the own change.
+  if(resetRequests.length>1||resetCompletes.length>1||resetRequests.length!==resetCompletes.length)fail("managed password reset authority");
+  if(resetRequests.length){
+   const request=resetRequests[0],complete=resetCompletes[0];
+   if(!change||!route(request,"204,400,404,409")||!route(complete,"204,400,401,410")||request.capability!=="public"||complete.capability!=="public"||
+      new Set([provision.path,logout.path,signIn[0].path,change.path,request.path,complete.path]).size!==6)fail("managed password reset authority");
+   // The temporary password reaches the account only through a declared notification on the reset event.
+   // The transaction log binding enforces it too; a partial view without the log is checked there.
+   const log=ir.operations.find(o=>o.behavior?.kind==="managedTransactionLog")?.managedTransactionLog;
+   if(log!==undefined&&(!Array.isArray(log?.identity)||!log.identity.some(x=>x?.event==="credential.reset")||!Array.isArray(log?.notifications?.rules)||!log.notifications.rules.some(r=>Array.isArray(r?.on)&&r.on.includes("credential.reset"))))
+    fail("managed password reset requires a logged and notified credential.reset event");
+  }
+ }else if(changes.length||resetRequests.length||resetCompletes.length)fail("managed password change requires managed provisioning");
  const admin=ops.filter(o=>administrative(o.behavior?.kind));
  if(admin.length){
   if(provisions.length!==1||admin.length!==4||!unique(admin.map(o=>o.behavior.kind))||!unique(ops.map(o=>o.path))||
@@ -70,7 +86,7 @@ export function bindManagedIdentity(ir){
  const session=authenticationSessionSql(s.session);
  const roles=s.roles.map(r=>({role:r.role,capabilities:[...r.capabilities].sort()})).sort((a,b)=>a.role.localeCompare(b.role));
  return {profile:"managed-identity-candidate/v1",entity:e.name,identity:e.publicIdentity,login:a.login,roleField:s.roleField,enabledField:s.enabledField,
-  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),...(changes.length?{passwordChangeOperation:changes[0].name}:{}),
+  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),...(changes.length?{passwordChangeOperation:changes[0].name}:{}),...(resetRequests.length?{passwordResetRequestOperation:resetRequests[0].name,passwordResetCompleteOperation:resetCompletes[0].name,passwordReset:{...PASSWORD_RESET}}:{}),
   ...(admin.length?{adminOperations:Object.fromEntries(admin.map(o=>[o.behavior.kind,o.name]))}:{}),
   readiness:"candidate-only",pending:["administrative-provisioning","runtime-credential-verification","trusted-origin","session-dispatch","source-audit","native-acceptance"]};
 }
@@ -103,6 +119,15 @@ export function assertManagedIdentityLoginSchema(ir,api){
   if(!ch||ch.parameters?.length||ch.requestBody?.required!==true||Object.keys(ch.responses??{}).sort().join(",")!=="204,400,401,403"||ch.responses["204"]?.content)fail("managed password change HTTP schema");
   const props=object(ch.requestBody.content?.["application/json"]?.schema,PASSWORD_CHANGE_FIELDS);
   if(PASSWORD_CHANGE_FIELDS.some(n=>{const s=resolve(props[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;}))fail("managed password change field bounds");
+ }
+ if(plan.passwordResetRequestOperation){
+  const rq=api.paths?.[ir.operations.find(o=>o.name===plan.passwordResetRequestOperation).path]?.post,cp=api.paths?.[ir.operations.find(o=>o.name===plan.passwordResetCompleteOperation).path]?.post;
+  if(!rq||rq.parameters?.length||rq.requestBody?.required!==true||Object.keys(rq.responses??{}).sort().join(",")!=="204,400,404,409"||rq.responses["204"]?.content||
+     !cp||cp.parameters?.length||cp.requestBody?.required!==true||Object.keys(cp.responses??{}).sort().join(",")!=="204,400,401,410"||cp.responses["204"]?.content)fail("managed password reset HTTP schema");
+  const loginBounds=v=>{const l=resolve(v);return l?.type==="string"&&l.minLength===lf.minLength&&l.maxLength===lf.maxLength&&l.pattern===lf.pattern;};
+  const a=object(rq.requestBody.content?.["application/json"]?.schema,[plan.login]),b=object(cp.requestBody.content?.["application/json"]?.schema,[plan.login,...PASSWORD_CHANGE_FIELDS]);
+  if(!loginBounds(a[plan.login])||!loginBounds(b[plan.login])||PASSWORD_CHANGE_FIELDS.some(n=>{const s=resolve(b[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;})||
+     PASSWORD_RESET.secretLength<ps.minLength||PASSWORD_RESET.secretLength>ps.maxLength)fail("managed password reset field bounds");
  }
  if(plan.adminOperations){
   const identity=v=>{const x=resolve(v);return x?.type==="string"&&x.minLength===36&&x.maxLength===36&&x.pattern==="^[0-9a-f-]+$";};

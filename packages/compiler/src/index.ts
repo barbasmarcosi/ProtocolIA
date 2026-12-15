@@ -37,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -562,7 +562,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
     const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login","accountProfile","resourceChildList","resourceTagList"].includes(kind) && !signUp) {
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","managedPasswordResetRequest","managedPasswordResetComplete","accountProfile","resourceChildList","resourceTagList"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -1052,6 +1052,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
            Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed transaction log read");
         operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,managedTransactionLog:JSON.parse(specs[0])});continue;
       }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
+    }
+    // UC11 S2: the two public halves of a password reset, bound and checked by the managed identity plan.
+    if(kind==="managedPasswordResetRequest"||kind==="managedPasswordResetComplete"){
+      const [http,diagnostics]=getHttpOperation(p,op),request=kind==="managedPasswordResetRequest";
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      if(diagnostics.length||!entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||http.parameters.parameters.length||cap.name!=="public"||
+         Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
+         statuses.join(",")!==(request?"204,400,404,409":"204,400,401,410")||
+         http.parameters.body?.bodyKind!=="single"||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)){
+        reject("invalid-account-operation",op.name+" requires a declared public managed password reset",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
     }
     if(kind==="managedProvision"||kind==="managedLogout"||kind==="managedPasswordChange"){
       const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision",withBody=kind!=="managedLogout";
@@ -3640,6 +3652,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const [lo]=getHttpOperation(p,sourceOperations.get(managed.logoutOperation)!);
         paths[pr.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(pr.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}};
         paths[lo.path]={post:{responses:{"204":{},"400":{},"401":{},"403":{}}}};
+      }
+      if(managed.passwordResetRequestOperation){
+        for(const [name,codes] of [[managed.passwordResetRequestOperation,["204","400","404","409"]],[managed.passwordResetCompleteOperation!,["204","400","401","410"]]] as const){
+          const [rs]=getHttpOperation(p,sourceOperations.get(name)!);
+          paths[rs.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(rs.parameters.body?.type)}}},responses:Object.fromEntries(codes.map(c=>[c,{}]))}};
+        }
       }
       if(managed.passwordChangeOperation){
         const [ch]=getHttpOperation(p,sourceOperations.get(managed.passwordChangeOperation)!);

@@ -2,7 +2,7 @@
 
 Sixth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC14.md`, with UC6 S3, UC11 S1 and UC2 lockout). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC14 S1 (password change, UC11 S1 path), S2 (appointment request decision) and S3 (account lockout) are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate, as an outbox that records each message. Actual email delivery is NOT_RUN: the engine has no mail transport, and adding one would need an external service. The UC11 S2 (password reset) source of S1 is PENDING with UC11 S2 itself.
+Status: UC14 S1 (password change, UC11 S1 path), S2 (appointment request decision) and S3 (account lockout) are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate, as an outbox that records each message. Actual email delivery is NOT_RUN: the engine has no mail transport, and adding one would need an external service. The UC11 S2 (password reset) source of S1 is covered by the `passwordResetEmail` message (1405); see ITRUST-PASSWORD-RESET.md.
 
 ## What the candidate declares
 `examples/vnext/itrust-composed` adds an optional `notifications` block to its transaction log descriptor:
@@ -11,6 +11,7 @@ Status: UC14 S1 (password change, UC11 S1 path), S2 (appointment request decisio
 - `passwordChangeEmail` → code 1401, raised by `credential.changed`, to the account that changed its password.
 - `appointmentStatusEmail` → code 1402, raised by `approveRequest` and `rejectRequest`, to the secondary account of the entry (the patient).
 - `lockoutEmail` → code 1403, raised by `account.locked` and `account.banned`, to the locked account.
+- `passwordResetEmail` → code 1405, raised by `credential.reset`, to the account that asked for a reset (added with UC11 S2).
 
 ## Engine
 Notifications are part of the transaction log (`managed-transaction-log.mjs`) because they are raised by logged events:
@@ -37,4 +38,4 @@ Notifications are part of the transaction log (`managed-transaction-log.mjs`) be
 - **Body:** the outbox keeps a fixed subject per message and the recipient's account id (the MID), never a credential. There is no rendered body.
 - **Lockout** covers the account lock and ban rows the managed identity already audits; origin-only locks name no account and raise nothing.
 - **Logging:** UC14 marks the entries patient-viewable; here the recipient reads them as their own entries.
-- **Password reset** (UC11 S2) is not implemented yet, so S1 covers only the change path.
+- **Password reset** (UC11 S2) has its own message, `passwordResetEmail` (1405), raised by `credential.reset`; see ITRUST-PASSWORD-RESET.md.

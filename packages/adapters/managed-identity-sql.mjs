@@ -85,9 +85,11 @@ export function managedIdentitySql(ir,api){
  RETURN jsonb_build_object('admitted',true,'created',true);
  END; $pia$;`,
  `REVOKE ALL ON FUNCTION public.pia_managed_login(text,text,boolean,bigint,text),public.pia_managed_access(text,boolean),public.pia_managed_identity_revoke(),public.pia_managed_provision(text,text,text,integer,text) FROM PUBLIC;`,
- ...(change?passwordChangeSql(plan,tab,pk,change.capability):[])
+ ...(change?passwordChangeSql(plan,tab,pk,change.capability):[]),
+ ...(plan.passwordReset?passwordResetSql(plan,tab,pk,mid,active):[])
  ];
  return {...plan,schema,loginFunction:"pia_managed_login",accessFunction:"pia_managed_access",provisionFunction:"pia_managed_provision",...(change?{passwordChangeFunction:"pia_managed_password_change"}:{}),
+ ...(plan.passwordReset?{passwordResetRequestFunction:"pia_managed_password_reset_request",passwordResetCompleteFunction:"pia_managed_password_reset_complete"}:{}),
  lockOrder:["identity","credential","attempt-account","attempt-origin","session"],
  pending:["admin-wire-and-password-confirmation","bootstrap","disable-delete-operations","runtime-integration","source-audit-and-outbox","native-acceptance"]};
 }
@@ -99,10 +101,11 @@ export function managedIdentitySql(ir,api){
  * unchanged password returns normally, so the rejection commits before 400.
  */
 function passwordChangeSql(plan,tab,pk,gate){
+ const kinds=plan.passwordReset?"'changed','rejected','reset'":"'changed','rejected'";
  return [
  `CREATE TABLE public.protocolia_credential_event (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0),
- account_id text NOT NULL, kind text NOT NULL CHECK(kind IN ('changed','rejected'))
+ account_id text NOT NULL, kind text NOT NULL CHECK(kind IN (${kinds}))
  );`,
  `REVOKE ALL ON TABLE public.protocolia_credential_event FROM PUBLIC;`,
  `CREATE FUNCTION public.pia_managed_password_change(p_digest text,p_epoch bigint,p_match boolean,p_hash text)
@@ -128,5 +131,79 @@ function passwordChangeSql(plan,tab,pk,gate){
  RETURN jsonb_build_object('admitted',true,'changed',p_match);
  END; $pia$;`,
  `REVOKE ALL ON FUNCTION public.pia_managed_password_change(text,bigint,boolean,text) FROM PUBLIC;`
+ ];
+}
+
+/** A forgotten password is reset without a session (iTrust2 UC11 S2). The
+ * request stores one temporary password per account, hashed for the check and
+ * in clear only until it is used or replaced, so that a transport can deliver
+ * it with the queued notification of the credential.reset event. An unknown or
+ * disabled login answers 404 and an account without a mail address 409, as the
+ * source requires. The completion takes the temporary password in place of the
+ * current one: the runtime verifies it against the stored hash it read, and
+ * this function re-checks that hash under the identity, credential and reset
+ * locks. An expired temporary password is dropped (410); a wrong one counts a
+ * try and is dropped at the last one (401, recorded); a good one writes the new
+ * hash, which revokes every session, and drops the temporary password.
+ */
+function passwordResetSql(plan,tab,pk,mid,active){
+ const r=plan.passwordReset,hash="'^pbkdf2-sha256[$]600000[$][A-Za-z0-9+/]{22}==[$][A-Za-z0-9+/]{43}=$'",secret="'^[A-Za-z0-9]{"+r.secretLength+"}$'";
+ return [
+ `CREATE TABLE public.protocolia_password_reset (
+ account_id text PRIMARY KEY REFERENCES public.protocolia_account_credential(account_id) ON DELETE CASCADE,
+ at_seconds bigint NOT NULL CHECK(at_seconds>=0), expires_at bigint NOT NULL CHECK(expires_at=at_seconds+${r.ttlSeconds}),
+ secret_hash text NOT NULL CHECK(secret_hash ~ ${hash}),
+ delivery_secret text NULL CHECK(delivery_secret ~ ${secret}),
+ attempts integer NOT NULL DEFAULT 0 CHECK(attempts>=0 AND attempts<${r.attempts})
+ );`,
+ `REVOKE ALL ON TABLE public.protocolia_password_reset FROM PUBLIC;`,
+ `CREATE FUNCTION public.pia_managed_password_reset_request(p_login text,p_secret text,p_hash text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$
+ DECLARE v_account text; v_active integer; now_s bigint;
+ BEGIN
+ IF p_login IS NULL OR p_secret IS NULL OR p_secret !~ ${secret} OR p_hash IS NULL OR p_hash !~ ${hash}
+ THEN RAISE EXCEPTION USING ERRCODE='P0400',MESSAGE='Invalid password reset'; END IF;
+ SELECT ${pk}::text,${active} INTO v_account,v_active FROM ${tab} WHERE ${mid}=p_login FOR SHARE;
+ IF NOT FOUND OR v_active<>1 THEN RETURN jsonb_build_object('status',404); END IF;
+ PERFORM 1 FROM public.protocolia_account_credential WHERE account_id=v_account FOR UPDATE;
+ IF NOT FOUND THEN RETURN jsonb_build_object('status',404); END IF;
+ IF public.pia_notification_address(v_account) IS NULL THEN RETURN jsonb_build_object('status',409); END IF;
+ now_s:=floor(extract(epoch FROM clock_timestamp()))::bigint;
+ INSERT INTO public.protocolia_password_reset(account_id,at_seconds,expires_at,secret_hash,delivery_secret,attempts)
+ VALUES(v_account,now_s,now_s+${r.ttlSeconds},p_hash,p_secret,0)
+ ON CONFLICT (account_id) DO UPDATE SET at_seconds=EXCLUDED.at_seconds,expires_at=EXCLUDED.expires_at,
+ secret_hash=EXCLUDED.secret_hash,delivery_secret=EXCLUDED.delivery_secret,attempts=0;
+ INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES(now_s,v_account,'reset');
+ RETURN jsonb_build_object('status',204);
+ END; $pia$;`,
+ `CREATE FUNCTION public.pia_managed_password_reset_complete(p_login text,p_secret_hash text,p_match boolean,p_hash text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$
+ DECLARE v_account text; v_active integer; v_reset public.protocolia_password_reset%ROWTYPE; now_s bigint;
+ BEGIN
+ IF p_login IS NULL OR p_secret_hash IS NULL OR p_match IS NULL OR (NOT p_match AND p_hash IS NOT NULL) OR
+ (p_match AND (p_hash IS NULL OR p_hash !~ ${hash}))
+ THEN RAISE EXCEPTION USING ERRCODE='P0400',MESSAGE='Invalid password reset'; END IF;
+ SELECT ${pk}::text,${active} INTO v_account,v_active FROM ${tab} WHERE ${mid}=p_login FOR SHARE;
+ IF NOT FOUND OR v_active<>1 THEN RETURN jsonb_build_object('status',401); END IF;
+ PERFORM 1 FROM public.protocolia_account_credential WHERE account_id=v_account FOR UPDATE;
+ SELECT * INTO v_reset FROM public.protocolia_password_reset WHERE account_id=v_account FOR UPDATE;
+ IF NOT FOUND OR v_reset.secret_hash<>p_secret_hash THEN RETURN jsonb_build_object('status',401); END IF;
+ now_s:=floor(extract(epoch FROM clock_timestamp()))::bigint;
+ IF now_s>=v_reset.expires_at THEN
+  DELETE FROM public.protocolia_password_reset WHERE account_id=v_account;
+  RETURN jsonb_build_object('status',410);
+ END IF;
+ IF NOT p_match THEN
+  IF v_reset.attempts+1>=${r.attempts} THEN DELETE FROM public.protocolia_password_reset WHERE account_id=v_account;
+  ELSE UPDATE public.protocolia_password_reset SET attempts=attempts+1 WHERE account_id=v_account; END IF;
+  INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES(now_s,v_account,'rejected');
+  RETURN jsonb_build_object('status',401);
+ END IF;
+ UPDATE public.protocolia_account_credential SET password_hash=p_hash WHERE account_id=v_account;
+ DELETE FROM public.protocolia_password_reset WHERE account_id=v_account;
+ INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES(now_s,v_account,'changed');
+ RETURN jsonb_build_object('status',204);
+ END; $pia$;`,
+ `REVOKE ALL ON FUNCTION public.pia_managed_password_reset_request(text,text,text),public.pia_managed_password_reset_complete(text,text,boolean,text) FROM PUBLIC;`
  ];
 }

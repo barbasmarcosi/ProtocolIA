@@ -87,7 +87,7 @@ type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:s
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type Operation={rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -2902,6 +2902,44 @@ class RuntimeService{
         res.setHeader("Cache-Control","no-store");
         if(list){respond(200,{records:decision.records,...(decision.next===null?{}:{next:decision.next})});return;}
         if(view){respond(200,decision.record);return;}
+        res.status(204).end();return;
+      }
+      // UC11-style password reset without a session. The request stores a fresh
+      // temporary password (hashed, and in clear only for the outbox transport);
+      // the completion takes it in place of the current password. The SQL
+      // functions re-check everything under lock and record the outcome.
+      if(op.kind==="managedPasswordResetRequest"||op.kind==="managedPasswordResetComplete"){
+        const reset=spec.managedIdentity?.reset;
+        if(!spec.managedIdentity||!reset||!a||!accountEntity||op.entity!==a.entity||op.capability!=="public")throw new Problem(403,"Invalid managed operation");
+        const policy=spec.managedIdentity,raw=req.body,request=op.kind==="managedPasswordResetRequest",login=reset.login;
+        const keys=request?[login.field]:[login.field,"confirmPassword","currentPassword","newPassword"].sort();
+        const validLogin=(v:unknown)=>typeof v==="string"&&[...v].length>=login.min&&[...v].length<=login.max&&!v.includes("\u0000")&&(!login.pattern||new RegExp(login.pattern,"u").test(v));
+        const validPassword=(v:unknown)=>typeof v==="string"&&[...v].length>=policy.passwordMin&&[...v].length<=policy.passwordMax&&!v.includes("\u0000");
+        if(Object.keys(req.query??{}).length||!isRecord(raw)||Object.keys(raw).sort().join(",")!==keys.join(",")||!validLogin(raw[login.field])||
+           (!request&&["confirmPassword","currentPassword","newPassword"].some(k=>!validPassword(raw[k]))))throw new Problem(400,"Invalid password reset");
+        res.setHeader("Cache-Control","no-store");
+        const sqlState=(error:unknown)=>{const code=(error as {code?:string})?.code;if(code==="P0400")throw new Problem(400,"Invalid password reset");throw error;};
+        if(request){
+          const alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";let secret="";
+          while(secret.length<reset.secretLength){for(const b of randomBytes(32)){if(b<248&&secret.length<reset.secretLength)secret+=alphabet[b%62];}}
+          let decision:any;
+          try{decision=(await this.sqlPool().query("SELECT public.pia_managed_password_reset_request($1,$2,$3) AS decision",[raw[login.field],secret,await hashPassword(secret)])).rows[0]?.decision;}catch(error){sqlState(error);}
+          if(decision?.status===404)throw new Problem(404,"No user found with provided username.");
+          if(decision?.status===409)throw new Problem(409,"Unable to reset this account. Please contact an administrator");
+          if(decision?.status!==204)throw new Problem(500,"Password reset failed");
+          res.status(204).end();return;
+        }
+        const body=raw as Record<string,string>;
+        if(body.newPassword!==body.confirmPassword)throw new Problem(400,"Confirm new password by repeating it in the input field");
+        if(body.newPassword===body.currentPassword)throw new Problem(400,"New password must be different");
+        const row=(await this.sqlPool().query("SELECT r.secret_hash AS hash FROM protocolia_password_reset r JOIN "+a.table+" a ON a."+a.identityColumn+"::text=r.account_id WHERE a."+a.loginColumn+"=$1",[body[login.field]])).rows[0];
+        if(!row)throw new Problem(401,"Temporary password is not valid");
+        const matches=await verifyPassword(body.currentPassword,row.hash);
+        let decision:any;
+        try{decision=(await this.sqlPool().query("SELECT public.pia_managed_password_reset_complete($1,$2,$3,$4) AS decision",[body[login.field],row.hash,matches,matches?await hashPassword(body.newPassword):null])).rows[0]?.decision;}catch(error){sqlState(error);}
+        if(decision?.status===410)throw new Problem(410,"Your temporary password has expired. Please request another one");
+        if(decision?.status===401)throw new Problem(401,"Temporary password is not valid");
+        if(decision?.status!==204)throw new Problem(500,"Password reset failed");
         res.status(204).end();return;
       }
       // UC11-style own password change: verify the current password against the

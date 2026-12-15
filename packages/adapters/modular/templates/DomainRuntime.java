@@ -434,6 +434,7 @@ public class DomainRuntime {
     if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
+    if(Set.of("managedPasswordResetRequest","managedPasswordResetComplete").contains(matched.kind()))return managedPasswordReset(matched,body,query);
     if(Set.of("managedProvision","managedLogout","managedPasswordChange").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
@@ -1110,6 +1111,59 @@ public class DomainRuntime {
     return ResponseEntity.status(204).header("Cache-Control","no-store").build();
   }
   private static boolean managedUuid(Object value){return value instanceof String key&&key.matches("^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$");}
+  // UC11-style password reset without a session. The request stores a fresh
+  // temporary password (hashed, and in clear only for the outbox transport);
+  // the completion takes it in place of the current password. The SQL
+  // functions re-check everything under lock and record the outcome.
+  private ResponseEntity<Object> managedPasswordReset(Manifest.Op op,Map<String,Object> body,Map<String,String> query){
+    var a=Manifest.ACCOUNT;
+    if(!Manifest.MANAGED_IDENTITY||a==null||!a.entity().equals(op.entity())||!op.capability().equals("public")||Manifest.MANAGED_RESET_SECRET_LENGTH<=0)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    boolean request=op.kind().equals("managedPasswordResetRequest");
+    String loginField=Manifest.MANAGED_RESET_LOGIN;
+    Set<String> keys=request?Set.of(loginField):Set.of(loginField,"confirmPassword","currentPassword","newPassword");
+    java.util.function.Predicate<Object> validLogin=v->v instanceof String s&&s.codePointCount(0,s.length())>=Manifest.MANAGED_RESET_LOGIN_MIN&&s.codePointCount(0,s.length())<=Manifest.MANAGED_RESET_LOGIN_MAX&&s.indexOf(0)<0&&
+      (Manifest.MANAGED_RESET_LOGIN_PATTERN==null||java.util.regex.Pattern.compile(Manifest.MANAGED_RESET_LOGIN_PATTERN).matcher(s).find());
+    java.util.function.Predicate<Object> validPassword=v->v instanceof String s&&s.codePointCount(0,s.length())>=Manifest.MANAGED_PASSWORD_MIN&&s.codePointCount(0,s.length())<=Manifest.MANAGED_PASSWORD_MAX&&s.indexOf(0)<0;
+    if(!query.isEmpty()||body==null||!body.keySet().equals(keys)||!validLogin.test(body.get(loginField))||
+       !request&&Set.of("confirmPassword","currentPassword","newPassword").stream().anyMatch(k->!validPassword.test(body.get(k))))
+      return reply(400,"Invalid password reset");
+    String login=(String)body.get(loginField);
+    String json;
+    try{
+      if(request){
+        String alphabet="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789";
+        var random=new java.security.SecureRandom();var secret=new StringBuilder();
+        while(secret.length()<Manifest.MANAGED_RESET_SECRET_LENGTH){int b=random.nextInt(256);if(b<248)secret.append(alphabet.charAt(b%62));}
+        json=jdbc.queryForObject("SELECT public.pia_managed_password_reset_request(:login,:secret,:hash)::text",
+          new MapSqlParameterSource("login",login).addValue("secret",secret.toString()).addValue("hash",AccountTokens.hash(secret.toString())),String.class);
+      }else{
+        String current=(String)body.get("currentPassword"),next=(String)body.get("newPassword");
+        if(!next.equals(body.get("confirmPassword")))return reply(400,"Confirm new password by repeating it in the input field");
+        if(next.equals(current))return reply(400,"New password must be different");
+        var rows=jdbc.getJdbcTemplate().queryForList("SELECT r.secret_hash AS hash FROM protocolia_password_reset r JOIN "+a.table()+" a ON a."+a.identityColumn()+"::text=r.account_id WHERE a."+a.loginColumn()+"=?",login);
+        if(rows.isEmpty())return reply(401,"Temporary password is not valid");
+        String stored=(String)rows.get(0).get("hash");boolean matches=AccountTokens.verify(current,stored);
+        json=jdbc.queryForObject("SELECT public.pia_managed_password_reset_complete(:login,:stored,:matches,CAST(:hash AS text))::text",
+          new MapSqlParameterSource("login",login).addValue("stored",stored).addValue("matches",matches).addValue("hash",matches?AccountTokens.hash(next):null),String.class);
+      }
+    }catch(DataAccessException error){
+      if(constraintSqlState(error,"P0400"))return reply(400,"Invalid password reset");
+      throw error;
+    }
+    Object status=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class).get("status");
+    int code=status instanceof Number n?n.intValue():500;
+    return switch(code){
+      case 204->ResponseEntity.status(204).header("Cache-Control","no-store").build();
+      case 404->reply(404,"No user found with provided username.");
+      case 409->reply(409,"Unable to reset this account. Please contact an administrator");
+      case 401->reply(401,"Temporary password is not valid");
+      case 410->reply(410,"Your temporary password has expired. Please request another one");
+      default->throw new IllegalStateException("Password reset failed");
+    };
+  }
+  private static ResponseEntity<Object> reply(int status,String message){
+    return ResponseEntity.status(status).header("Cache-Control","no-store").body(Map.of("message",message));
+  }
   private ResponseEntity<Object> managedMutation(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     var a=Manifest.ACCOUNT;
     if(!Manifest.MANAGED_IDENTITY||a==null||!a.entity().equals(op.entity()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);

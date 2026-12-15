@@ -36,7 +36,8 @@ const AUTH_EVENTS={
 };
 // Administrative events: the administrator acts, the touched account is the secondary (none for a directory listing).
 // Own password change: the account that changed (or failed to change) its password.
-const CREDENTIAL_EVENTS=["credential.changed","credential.rejected"];
+// Password reset (UC11 S2): the account that asked for a temporary password.
+const CREDENTIAL_EVENTS=["credential.changed","credential.rejected","credential.reset"];
 const ADMIN_EVENTS={"identity.created":"managedProvision","identity.viewed":"managedAdminView","identity.listed":"managedAdminList","identity.updated":"managedAdminUpdate","identity.deleted":"managedAdminDelete"};
 
 const isLog=o=>o.behavior?.kind===KIND||o.managedTransactionLog!==undefined;
@@ -90,13 +91,16 @@ export function bindManagedTransactionLog(ir){
   }
   if(CREDENTIAL_EVENTS.includes(x.event)){
    if(!shape(x,"code,event"))fail("closed identity event "+x.event);
-   if(!identity.passwordChangeOperation)fail("identity event without its operation "+x.event);
+   if(!identity.passwordChangeOperation||x.event==="credential.reset"&&!identity.passwordResetRequestOperation)fail("identity event without its operation "+x.event);
    return {event:x.event,source:"credential",subject:"credential",kind:x.event.split(".")[1],code:x.code,primary:"required",secondary:false,secondaryViewable:false};
   }
   fail("unknown identity event "+x.event);
  });
  if(new Set(identityEvents.map(e=>e.event)).size!==identityEvents.length)fail("exact closed code mapping");
  const notifications=spec.notifications===undefined?null:bindNotifications(spec.notifications,ir,identity,entries,identityEvents);
+ // A password reset delivers its temporary password only through a notification on the reset event.
+ if(identity.passwordResetRequestOperation&&(!identityEvents.some(e=>e.event==="credential.reset")||!notifications?.rules.some(r=>r.on.includes("credential.reset"))))
+  fail("managed password reset requires a logged and notified credential.reset event");
  // Closed mapping: every contextual operation exactly once, every code distinct, the read's own code included.
  const codes=[spec.code,...entries.map(e=>e.code),...identityEvents.map(e=>e.code),...(notifications?.rules.map(r=>r.code)??[])];
  if(new Set(entries.map(e=>e.operation)).size!==entries.length||entries.length!==operations.length||new Set(codes).size!==codes.length)fail("exact closed code mapping");
@@ -204,6 +208,9 @@ const counterparty=names=>names.length===1?"r."+q(names[0]):"CASE "+names.map(n=
     "   "+ins("NEW.at_seconds",r.code,r.name,"v_recipient","NULL",false)+"\n  END IF;").join("\n")+
    "\n END IF;\n RETURN NULL;\nEND; $pia$;",
    "REVOKE ALL ON FUNCTION public.pia_notification_from_log() FROM PUBLIC;",
+   // The address a message to this account would go to, or NULL; a reset is refused without one.
+   "CREATE FUNCTION public.pia_notification_address(p_account text) RETURNS text LANGUAGE sql STABLE SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$ SELECT m."+q(mailbox.address)+" FROM public."+q(mailbox.entity)+" m WHERE m."+q(mailbox.owner)+"=p_account $pia$;",
+   "REVOKE ALL ON FUNCTION public.pia_notification_address(text) FROM PUBLIC;",
    "CREATE TRIGGER pia_notification_from_log AFTER INSERT ON public.protocolia_transaction_log FOR EACH ROW WHEN (NEW.operation IN ("+names.map(lit).join(",")+")) EXECUTE FUNCTION public.pia_notification_from_log();");
  }
  const has=g=>"(decision->'capabilities') ? "+lit(g);

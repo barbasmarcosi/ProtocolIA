@@ -378,10 +378,10 @@ public class SecurityConfig {
                 op.method().equals("GET")&&op.capability().equals("public")&&
                 Set.of("get","listPage","accountProfile","resourceChildList","resourceTagList").contains(op.kind())&&
                 request.getRequestURI().matches("^"+op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)")+"$"))).permitAll()
-            // S26: account sign-up and sign-in are public.
+            // S26: account sign-up and sign-in are public; so is a managed password reset (UC11 S2).
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
               request.getMethod().equals("POST")&&Manifest.OPS.stream().anyMatch(op->
-                op.capability().equals("public")&&(op.kind().equals("login")||op.kind().equals("create")&&
+                op.capability().equals("public")&&(op.kind().equals("login")||op.kind().equals("managedPasswordResetRequest")||op.kind().equals("managedPasswordResetComplete")||op.kind().equals("create")&&
                   Manifest.ACCOUNT_OPS.containsKey(op.name())&&Manifest.ACCOUNT_OPS.get(op.name()).password()!=null)&&
                 request.getRequestURI().equals(op.path()))).permitAll()
             .requestMatchers("/api/**").authenticated()
