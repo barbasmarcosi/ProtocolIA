@@ -993,7 +993,7 @@ function migrations(folder,target){
     const root=join(folder,"src/migrations"),baseline=join(folder,"src/schema.sql");
     if(!existsSync(root)||!existsSync(baseline))throw Error("Missing Nest SQL baseline/migrations directory");
     const files=readdirSync(root);
-    if(files.some(name=>!/^V[2-9]\d*__[A-Za-z0-9_-]+\.sql$/.test(name)))
+    if(files.some(name=>!/^V(?:[2-9]|[1-9]\d+)__[A-Za-z0-9_-]+\.sql$/.test(name)))
       throw Error("Unknown Nest migration file; refusing evolution");
     const numbers=files.map(name=>Number(name.match(/^V(\d+)__/)[1])).sort((a,b)=>a-b);
     if(numbers.some((v,i)=>v!==i+2))throw Error("Non-sequential Nest migration versions");
