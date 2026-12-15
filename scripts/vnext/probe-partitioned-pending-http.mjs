@@ -316,15 +316,16 @@ try{
       if(card.kind==='stock-level'){const l=await request('MANAGER','stock-level',200,{warehouse:'W1',district:card.home.district,threshold:card.threshold});assert.ok(Number.isInteger(l.lowStock)&&l.lowStock>=0&&l.lowStock<=2);return;}
       const status=await request('MANAGER','order-status',200,selection);assert.ok(status.order&&status.lines.length>=5);
     };
-    // A 409 "Transaction contention" is the generated app's refusal after its own
-    // serialization retries; the client resubmits the same card (at most eight
-    // times) and the oracle counts each card once, so a refused attempt must leave
-    // no trace.
+    // A 409 is the generated app's refusal after its own three serialization
+    // attempts ("Transaction contention"; Spring's default error body hides the
+    // reason). Every drawn input is valid, so the client resubmits the same card,
+    // at most twenty times with a growing pause, and the oracle counts each card once: a refused attempt
+    // must leave no trace.
     let contention=0;
     const resubmit=async card=>{
       for(let n=0;;n++){
         try{return await run(card);}
-        catch(e){if(n<7&&/"Transaction contention"/.test(String(e?.message))){contention++;await new Promise(r=>setTimeout(r,20+rand(80)));continue;}throw e;}
+        catch(e){if(n<19&&e?.actual===409){contention++;await new Promise(r=>setTimeout(r,(20+rand(80))*Math.min(n+1,10)));continue;}throw e;}
       }
     };
     await Promise.all(Array.from({length:6},async()=>{while(next<cards.length)await resubmit(cards[next++]);}));

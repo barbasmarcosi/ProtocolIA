@@ -37,3 +37,20 @@ Condition 11 is not applicable. It compares the order and new-order counts with 
 The pinned specification PDF could not be downloaded in the authoring environment (the network proxy refuses tpc.org), so the condition text was not compared with the pinned bytes during this increment. That comparison remains open.
 
 Observed locally (2026-12-15, disposable PostgreSQL 16 via Compose), on fresh builds with `--passport` and `--mixed`: `TPC_C_CONSISTENCY_PASS <target> stage=initial|delivery|mixed conditions=1,2,3,4,5,6,7,8,9,10,12 not_applicable=11` on both NestJS and modular Spring, with EXIT 0, followed by the unchanged `PARTITIONED_DELIVERY_HTTP_PASS` and `TPC_C_MIXED_HTTP_PASS` lines. This is a consistency witness for a small synthetic run, not TPC-C scale, terminal mix, durability audit or certification.
+
+## Bounded card deck
+After the mixed witness, the probe draws four shuffled decks of 23 cards: 10 New-Order, 10 Payment, and one each of Order-Status, Delivery and Stock-Level. That is 92 transactions, drawn by six concurrent clients with fixed seeded inputs:
+- **New-Order:** 5–15 lines of the two items, quantity 1–10, about one line in ten from the remote warehouse.
+- **Payment:** 1.00–5000.00, paid in the other home district about 15% of the time.
+- **Delivery:** a random carrier, and every queued job is awaited.
+- **Order-Status and Stock-Level:** a random home district, and a threshold of 10–20 for Stock-Level.
+
+The oracle is independent of the engine. The new order count, the history row count and the warehouse's district year-to-date total must move by exactly what the drawn cards imply, and conditions 1–10 and 12 must hold afterwards (`stage=deck`).
+
+A 409 is the generated app's refusal after its own three serializable attempts. NestJS returns "Transaction contention" in the body; Spring's default error body hides the reason. Every drawn input is valid, so the client resubmits the same card, up to twenty times with a growing pause, and the oracle counts each card once. The consistency conditions then show that no refused attempt left a trace. The probe reports the resubmission count.
+
+Observed locally (2026-12-15), same builds as above:
+- NestJS: `TPC_C_DECK_HTTP_PASS nestjs cards=92 clients=6 contention_retries=55 new_order=40 payment=40 order_status=4 delivery=4 stock_level=4`, and 60 resubmissions on a second run.
+- modular Spring: `contention_retries=6`.
+
+NestJS refused about ten times as often under the same load. That is recorded as an observation, not explained or tuned here. The deck has no keying or think time, no response-time limits, no scale factor and no throughput figure. It is not the TPC-C workload, and no tpmC or certification claim follows from it.
