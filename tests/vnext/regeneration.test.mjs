@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -187,16 +187,21 @@ test("I1 plans a new related entity and its operations as an entity addition",()
   assert.equal(plan.changes[1].newEntity,true);
   // The SQL must come from the generator, never from a guess.
   assert.throws(()=>additiveSql(plan),/derived from the generator/);
-  assert.equal(additiveSql({...plan,entitySql:["CREATE TABLE service_reminder (\n  x INTEGER\n);"]}),
+  assert.equal(additiveSql({...plan,derivedSql:["CREATE TABLE service_reminder (\n  x INTEGER\n);"]}),
     "CREATE TABLE service_reminder (\n  x INTEGER\n);");
 });
 test("I1 refuses mixing an entity addition with other changes, and colliding tables",()=>{
-  const mixed=diffContracts(base,change(ir=>{
+  // Schema-only changes travel together: all of their SQL comes from the generator.
+  const together=diffContracts(base,change(ir=>{
     ir.entities.push(structuredClone(reminder));
     ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20});
   }));
+  assert.equal(together.compatible,true,JSON.stringify(together.blockers));
+  const mixed=diffContracts(base,change(ir=>{
+    ir.entities.push(structuredClone(reminder));
+    ir.operations.push({...structuredClone(ir.operations[0]),name:"secondLookup",path:ir.operations[0].path+"/second"});
+  }));
   assert.equal(mixed.compatible,false);
-  assert.match(mixed.blockers.join(";"),/own evolution step/);
   const internal=diffContracts(base,change(ir=>ir.entities.push({...structuredClone(reminder),name:"ProtocoliaAuditEvent"})));
   assert.match(internal.blockers.join(";"),/collides/);
   const existingOpChange=diffContracts(base,change(ir=>{
@@ -222,7 +227,55 @@ test("I1 takes only whole statements that create or constrain the new table",()=
     "ALTER TABLE equipment ADD CONSTRAINT x CHECK (code <> 'service_reminder');",
     "DROP TABLE equipment;"]){
     const r=entityInsertions(before,[...after,extra],["service_reminder"]);
-    assert.match(r.blockers.join(";"),/outside the new entity/,extra);
+    assert.match(r.blockers.join(";"),/outside the evolved tables/,extra);
     assert.deepEqual(r.sql,[]);
   }
+});
+
+test("I2 turns new elements of an existing table into ALTER TABLE ADD",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY",");",
+    "CREATE TABLE inspection (","  number VARCHAR(40) PRIMARY KEY,","  status VARCHAR(20)",");"];
+  const after=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY",");",
+    "CREATE TABLE inspection (","  number VARCHAR(40) PRIMARY KEY,","  status VARCHAR(20),",
+    "  severity VARCHAR(10),","  amount NUMERIC(12,2),","  backup_code VARCHAR(40),",
+    "  CONSTRAINT ck_inspection_severity CHECK (severity IN ('low', 'high'))",");",
+    "ALTER TABLE inspection ADD CONSTRAINT fk_inspection_backup_code FOREIGN KEY (backup_code) REFERENCES equipment (code) ON DELETE RESTRICT;",
+    'CREATE INDEX IF NOT EXISTS idx_pia_2 ON "inspection" ("backup_code");'];
+  const ok=schemaInsertions(before,after,{alteredTables:["inspection"]});
+  assert.deepEqual(ok.blockers,[]);
+  assert.deepEqual(ok.sql,[
+    "ALTER TABLE inspection ADD COLUMN severity VARCHAR(10);",
+    "ALTER TABLE inspection ADD COLUMN amount NUMERIC(12,2);",
+    "ALTER TABLE inspection ADD COLUMN backup_code VARCHAR(40);",
+    "ALTER TABLE inspection ADD CONSTRAINT ck_inspection_severity CHECK (severity IN ('low', 'high'));",
+    after[11]+"\n"+after[12]]);
+  // A table the plan does not alter, a column that needs a value, or a dropped line is refused.
+  assert.match(schemaInsertions(before,after,{alteredTables:["equipment"]}).blockers.join(";"),/does not alter|outside/);
+  for(const line of ["  severity VARCHAR(10) NOT NULL","  severity VARCHAR(10) DEFAULT 'low'","  severity BIGSERIAL PRIMARY KEY"]){
+    const r=schemaInsertions(before,after.map(l=>l==="  severity VARCHAR(10),"?line+",":l),{alteredTables:["inspection"]});
+    assert.match(r.blockers.join(";"),/needs? a value|would need a value/,line);
+    assert.deepEqual(r.sql,[]);
+  }
+  assert.match(schemaInsertions(before,after.filter(l=>l!=="  status VARCHAR(20),"),{alteredTables:["inspection"]}).blockers.join(";"),/Existing generated schema changes/);
+  // A foreign key on a table that gains no field is not this evolution's.
+  const foreign="ALTER TABLE equipment ADD CONSTRAINT fk_equipment_x FOREIGN KEY (x) REFERENCES inspection (number);";
+  assert.match(schemaInsertions(before,[...after,foreign],{alteredTables:["inspection"]}).blockers.join(";"),/outside the evolved tables/);
+});
+test("I2 plans new optional fields of any supported kind, and refuses ones that change existing rows",()=>{
+  const field=extra=>change(ir=>ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20,...extra}));
+  for(const extra of [{choices:["a","b"]},{type:"decimal",decimal:{precision:12,scale:2},maxLength:undefined}]){
+    const plan=diffContracts(base,field(extra));
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.equal(plan.changes[0].derived,true);
+    assert.throws(()=>additiveSql(plan),/derived from the generator/);
+  }
+  assert.equal(diffContracts(base,field({})).changes[0].derived,undefined);
+  for(const [extra,message] of [[{required:true,nullable:false},/optional, nullable/],[{unique:true},/optional, nullable/],
+    [{initial:"a"},/initial|existing rows/],[{serverTimestamp:true},/existing rows/],[{computedSum:["a"]},/existing rows/]]){
+    assert.match(diffContracts(base,field(extra)).blockers.join(";"),message,JSON.stringify(extra));
+  }
+  const mixed=diffContracts(base,change(ir=>{
+    ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20,choices:["a"]});
+    ir.operations[0].capability="public";}));
+  assert.equal(mixed.compatible,false);
 });

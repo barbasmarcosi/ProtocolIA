@@ -25,6 +25,19 @@ const safeName=value=> {
 const snake=value=>safeName(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function describe(field){return field.name+":"+field.type;}
+const structuralChange=c=>["addEntity","addField","view"].includes(c.kind)||
+  c.kind==="addOperation"&&c.newEntity===true;
+const needsDerivedSql=plan=>plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
+const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
+  "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
+  "account","managedIdentity","deferred"];
+const LEGACY_FIELD_KEYS=new Set(["name","type","required","nullable","unique","min","max","minLength",
+  "maxLength","pattern","uiLabel","uiHelp","uiControl","uiSection","uiPlaceholder"]);
+// Fields that the hand-written fieldDdl expresses completely; any other new field
+// takes its SQL from the generator.
+const legacyField=field=>["string","int32","utcDateTime"].includes(field.type)&&
+  Object.keys(field).every(key=>LEGACY_FIELD_KEYS.has(key))&&
+  (field.pattern===undefined||safeMonthPattern(field));
 const atomicOps=ir=>ir?.operations?.filter(o=>o.behavior?.kind==='atomicCommand'||o.behavior?.atomicCommand!==undefined)??[];
 function diffAtomicMetadata(oldIr,nextIr){
  const blockers=[],changes=[];
@@ -111,19 +124,26 @@ export function diffContracts(oldIr,nextIr){
            (field.maxLength??255)<field.initial.length)
           blockers.push("Invalid required initial-state addition: "+previous.name+"."+field.name);
         else changes.push({kind:"addInitialState",entity:previous.name,field:structuredClone(field)});
-      }else if(field.required||!field.nullable||field.unique||field.reference)
-        blockers.push("New field must be optional, nullable, nonunique and non-reference: "+
+      }else if(field.required||!field.nullable||field.unique)
+        blockers.push("New field must be optional, nullable and nonunique: "+
           previous.name+"."+field.name);
-      else if(!["string","int32","utcDateTime"].includes(field.type))
+      else if(ROW_MEANING_KEYS.some(key=>field[key]!==undefined))
+        // Owners, reviewers, defaults and computed values would give existing rows a
+        // meaning or a value nobody entered. They need a fresh build.
+        blockers.push("New field would change existing rows' meaning or values: "+describe(field));
+      else if(!["string","int32","utcDateTime","decimal"].includes(field.type))
         blockers.push("Unsupported new type "+describe(field));
+      else if(field.reference&&!nextIr.entities.some(e=>e.name===field.reference.target))
+        blockers.push("New reference to an unknown entity: "+previous.name+"."+field.name);
       else{
         safeName(field.name);
-        changes.push({kind:"addField",entity:previous.name,field:structuredClone(field)});
+        changes.push({kind:"addField",entity:previous.name,field:structuredClone(field),
+          ...(legacyField(field)?{}:{derived:true})});
       }
     }
   }
   // I1: a new entity gets a new, empty table. Its DDL is taken from the generator
-  // itself (entityAdditionSql), so the evolved schema matches a fresh build.
+  // itself (derivedSchemaSql), so the evolved schema matches a fresh build.
   const oldTables=new Set(oldIr.entities.map(e=>snake(e.name)));
   const addedEntities=new Set();
   for(const next of nextIr.entities){
@@ -165,9 +185,6 @@ export function diffContracts(oldIr,nextIr){
   const initialStates=changes.filter(c=>c.kind==="addInitialState");
   for(const op of additions.filter(op=>addedEntities.has(op.entity)))
     changes.push({kind:"addOperation",entity:op.entity,operation:structuredClone(op),newEntity:true});
-  if(addedEntities.size&&changes.some(c=>c.kind!=="addEntity"&&
-     !(c.kind==="addOperation"&&c.newEntity)&&c.kind!=="view"))
-    blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
   for(const op of additions.filter(op=>!addedEntities.has(op.entity))){
     const field=initialStates.find(c=>c.entity===op.entity&&c.field.name===op.behavior.field);
     const b=op.behavior,release=b.release;
@@ -289,6 +306,15 @@ export function diffContracts(oldIr,nextIr){
       c.entity===state.entity&&c.operation.behavior.field===state.field.name);
     if(itsOperations.length!==1)blockers.push("Required initial-state addition must have one safe cancellation transition: "+
       state.entity+"."+state.field.name);
+  }
+  // I1/I2: entities and fields whose SQL comes from the generator form one kind of
+  // step. Behaviour changes with hand-reviewed SQL (states, patterns, new operations
+  // on existing entities, notifications) keep their own steps.
+  if(!changes.every(structuralChange)){
+    if(addedEntities.size)
+      blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
+    for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
+      blockers.push("This new field must be added in its own evolution step: "+c.entity+"."+c.field.name);
   }
   return {compatible:blockers.length===0,changes,blockers};
 }
@@ -416,6 +442,8 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
       issues.push("Added field does not match entity and create-request OpenAPI: "+entity+"."+field);
       continue;
     }
+    // A new choice list may bring its own named schema with it.
+    if(change.derived)gatherRefs(entityValue);
     delete nextSchemas[entity].properties[field];
     delete nextSchemas[request].properties[field];
   }
@@ -474,10 +502,10 @@ function fieldDdl(field){
 }
 export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
-  if(plan.changes.some(c=>c.kind==="addEntity")){
-    if(!Array.isArray(plan.entitySql)||!plan.entitySql.length)
-      throw Error("Entity addition SQL was not derived from the generator");
-    return plan.entitySql.join("\n");
+  if(needsDerivedSql(plan)){
+    if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||!plan.changes.every(structuralChange))
+      throw Error("Entity or field SQL was not derived from the generator");
+    return plan.derivedSql.join("\n");
   }
   const additiveFields=plan.changes.filter(x=>["addField","addInitialState"].includes(x.kind))
     .map(x=>{
@@ -533,41 +561,96 @@ export async function generatedBaseline(ir,openapi,target){
 }
 /**
  * The schema of the existing contract must reappear, line for line and in order,
- * inside the schema of the new contract. Every inserted run must be whole
- * statements that name a new table. Those runs, in order, are the migration, so an
- * upgraded database ends with exactly the schema a fresh build would create.
+ * inside the schema of the new contract (a comma that only separates table
+ * elements is ignored). Inserted lines become the migration:
+ * - whole statements that create or constrain a new table, as they are;
+ * - a new element inside an existing table's CREATE TABLE, as ALTER TABLE ADD;
+ * - a foreign key or index of a table that gains a field.
+ * Anything else blocks the plan, so the upgraded database ends with exactly the
+ * schema a fresh build of the new contract creates.
  */
-export function entityInsertions(beforeLines,afterLines,tables){
-  const blockers=[],runs=[];
+export function schemaInsertions(beforeLines,afterLines,{newTables=[],alteredTables=[]}={}){
+  const blockers=[],sql=[];
+  const parse=lines=>{
+    let table=null;
+    return lines.map(raw=>{
+      const opened=raw.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+      if(opened){table=opened[1];return {raw,text:raw,head:opened[1],table:null};}
+      if(table&&raw===");"){const t=table;table=null;return {raw,text:raw,close:t,table:null};}
+      if(table)return {raw,text:raw.replace(/,$/,"").trimEnd(),table};
+      return {raw,text:raw,table:null};
+    });
+  };
+  const before=parse(beforeLines),after=parse(afterLines);
   let i=0,run=[];
-  const names=[...tables];
+  const runs=[];
   const close=()=>{if(run.length){runs.push(run);run=[];}};
-  for(const line of afterLines){
-    if(i<beforeLines.length&&line===beforeLines[i]){close();i++;}
+  for(const line of after){
+    const want=before[i];
+    if(want&&line.text===want.text&&line.table===want.table){close();i++;}
     else run.push(line);
   }
   close();
-  if(i!==beforeLines.length)
-    return {blockers:["Existing generated schema changes when the entity is added; use a fresh build"],sql:[]};
-  const own=line=>names.some(t=>line.startsWith("CREATE TABLE "+t+" (")||
-    line.startsWith("ALTER TABLE "+t+" ")||line.startsWith('ALTER TABLE "'+t+'" ')||
-    /^CREATE (UNIQUE )?INDEX /.test(line)&&(line.includes(" ON "+t+" ")||line.includes(' ON "'+t+'" ')));
+  if(i!==before.length)
+    return {blockers:["Existing generated schema changes; this evolution needs a fresh build"],sql:[]};
+  const isNew=t=>newTables.includes(t),isAltered=t=>alteredTables.includes(t);
+  const tableOf=line=>line.match(/^ALTER TABLE "?([a-z][a-z0-9_]*)"? /)?.[1]??
+    line.match(/^CREATE (?:UNIQUE )?INDEX .* ON "?([a-z][a-z0-9_]*)"? /)?.[1];
   for(const r of runs){
-    // Each statement starts at column one; table columns are indented and ");" closes a table.
-    const heads=r.filter(line=>line!==");"&&!line.startsWith(" "));
-    if(!heads.length||!/;$/.test(r[r.length-1])||heads.some(line=>!own(line)))
-      blockers.push("Generated schema adds statements outside the new entity's own table: "+
-        (heads.find(line=>!own(line))??r[0]).slice(0,100));
+    if(r.every(line=>line.table!==null)){
+      // New elements of an existing table.
+      const table=r[0].table;
+      if(!r.every(line=>line.table===table)||!isAltered(table)){
+        blockers.push("Generated schema changes a table that this evolution does not alter: "+table);continue;
+      }
+      for(const line of r){
+        const element=line.text.trim();
+        if(/^(CONSTRAINT|CHECK|UNIQUE|FOREIGN KEY) /.test(element))
+          sql.push("ALTER TABLE "+table+" ADD "+element+";");
+        else if(/\b(NOT NULL|PRIMARY KEY|DEFAULT|GENERATED|REFERENCES)\b/.test(element)||
+                !/^[a-z][a-z0-9_]* /.test(element))
+          blockers.push("New column would need a value for existing rows: "+table+"."+element.split(" ")[0]);
+        else sql.push("ALTER TABLE "+table+" ADD COLUMN "+element+";");
+      }
+      continue;
+    }
+    // Whole statements: each starts at column one and ends with ";".
+    const heads=r.filter(line=>line.table===null&&line.close===undefined).map(line=>line.raw);
+    const last=r[r.length-1].raw;
+    const own=line=>{
+      if(line.startsWith("CREATE TABLE ")){
+        const t=line.slice(13,-2);return isNew(t);
+      }
+      const t=tableOf(line);
+      if(!t)return false;
+      if(isNew(t))return /^(ALTER TABLE \S+ ADD CONSTRAINT |CREATE (UNIQUE )?INDEX )/.test(line);
+      // A table that gains a field may gain that field's foreign key or index.
+      return isAltered(t)&&/^(ALTER TABLE \S+ ADD CONSTRAINT fk_|CREATE (UNIQUE )?INDEX )/.test(line);
+    };
+    if(r.some(line=>line.table!==null&&!isNew(line.table))||!heads.length||!/;$/.test(last)||heads.some(line=>!own(line))){
+      blockers.push("Generated schema adds statements outside the evolved tables: "+
+        (heads.find(line=>!own(line))??r[0].raw).slice(0,100));
+      continue;
+    }
+    sql.push(r.map(line=>line.raw).join("\n"));
   }
-  return {blockers,sql:blockers.length?[]:runs.map(r=>r.join("\n"))};
+  return {blockers,sql:blockers.length?[]:sql};
 }
-export async function entityAdditionSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
-  const tables=plan.changes.filter(c=>c.kind==="addEntity").map(c=>c.table);
-  const result=entityInsertions(await generatedBaseline(oldIr,oldOpenApi,target),
-    await generatedBaseline(newIr,newOpenApi,target),tables);
-  for(const table of tables)
+export const entityInsertions=(beforeLines,afterLines,tables)=>
+  schemaInsertions(beforeLines,afterLines,{newTables:[...tables]});
+export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  const newTables=plan.changes.filter(c=>c.kind==="addEntity").map(c=>c.table);
+  const alteredTables=[...new Set(plan.changes.filter(c=>c.kind==="addField").map(c=>snake(c.entity)))];
+  const result=schemaInsertions(await generatedBaseline(oldIr,oldOpenApi,target),
+    await generatedBaseline(newIr,newOpenApi,target),{newTables,alteredTables});
+  for(const table of newTables)
     if(!result.sql.some(s=>s.startsWith("CREATE TABLE "+table+" (")))
       result.blockers.push("Generated schema has no table for the new entity: "+table);
+  for(const c of plan.changes.filter(c=>c.kind==="addField")){
+    const prefix="ALTER TABLE "+snake(c.entity)+" ADD COLUMN "+snake(c.field.name)+" ";
+    if(!result.sql.some(s=>s.startsWith(prefix)))
+      result.blockers.push("Generated schema has no column for the new field: "+c.entity+"."+c.field.name);
+  }
   return result;
 }
 function run(command,args,options={}){
@@ -648,10 +731,10 @@ export async function evolve(action,projectPath,outputPath,options={}){
   const diff=diffContracts(oldIr,newIr);
   const nextOpenApi=readJson(join(project,"tsp-output/@typespec/openapi3/openapi.json"));
   diff.blockers.push(...validateOpenApiEvolution(oldOpenApi,nextOpenApi,oldIr,newIr,diff));
-  if(diff.changes.some(c=>c.kind==="addEntity")&&diff.blockers.length===0){
-    const entity=await entityAdditionSql(oldIr,oldOpenApi,newIr,nextOpenApi,oldState.target,diff);
-    diff.blockers.push(...entity.blockers);
-    if(!entity.blockers.length)diff.entitySql=entity.sql;
+  if(needsDerivedSql(diff)&&diff.blockers.length===0){
+    const derived=await derivedSchemaSql(oldIr,oldOpenApi,newIr,nextOpenApi,oldState.target,diff);
+    diff.blockers.push(...derived.blockers);
+    if(!derived.blockers.length)diff.derivedSql=derived.sql;
   }
   diff.compatible=diff.blockers.length===0;
   console.log("PROTOCOLIA_EVOLUTION_PLAN "+JSON.stringify(diff));
