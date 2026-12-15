@@ -1478,6 +1478,58 @@ try{
     for(const plate of ["EVO-PLATE-12","EVO-PLATE-13"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS rename "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_FIELD_RENAME_EVOLUTION_PASS "+build.target);
+
+    // I10: a new required vehicle field. Every stored row gets the value the owner
+    // declared with @protocolia-evolution backfill; nothing else changes.
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-14",customerCode:"EVOLUTION-CUSTOMER",
+      modelLabel:"Backfilled synthetic",mileageKm:14}});
+    const storedVehicles=Number(sql("SELECT count(*) FROM vehicle"));
+    assert.ok(storedVehicles>0,"stored vehicles");
+    const fuelText=readFileSync(sourceFile,"utf8");
+    const addFuel=(text,model,line)=>{
+      const pattern=new RegExp("(\\n  model "+model+" \\{[^}]*?)(\\n  \\})");
+      assert.match(text,pattern,model);
+      return text.replace(pattern,"$1"+line+"$2");
+    };
+    const undeclaredFuel=addFuel(addFuel(fuelText,"Vehicle","\n    @minLength(1) @maxLength(20)\n    fuelType: string;"),
+      "VehicleRequest","\n    @minLength(1) @maxLength(20) fuelType: string;");
+    writeFileSync(sourceFile,undeclaredFuel);
+    const refusedFuel=spawnSync(process.execPath,["packages/cli/protocolia.mjs","plan",evolutionSource,root],{encoding:"utf8"});
+    assert.match(refusedFuel.stdout+refusedFuel.stderr,/New field must be optional, nullable and nonunique: Vehicle\.fuelType/);
+    writeFileSync(sourceFile,undeclaredFuel.replace("\n    @minLength(1) @maxLength(20)\n    fuelType: string;",
+      '\n    // @protocolia-evolution backfill Vehicle.fuelType with "not recorded"\n    @minLength(1) @maxLength(20)\n    fuelType: string;'));
+    const fuelPlan=cli("plan",evolutionSource,root);
+    assert.ok(fuelPlan.includes('"kind":"addRequiredField","entity":"Vehicle"'),fuelPlan.slice(-3000));
+    assert.match(fuelPlan,/Requests without Vehicle\.fuelType are refused; every stored row gets \\"not recorded\\"/);
+    for(const statement of ["UPDATE vehicle SET fuel_type = 'not recorded';","ALTER TABLE vehicle ALTER COLUMN fuel_type SET NOT NULL;"])
+      assert.ok(fuelPlan.includes(statement),statement+"\n"+fuelPlan.slice(-3000));
+    const fuelArchive=join(scratch,"workshop-backfill.dump"),fuelReport=join(scratch,"preflight-backfill.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",fuelArchive);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",fuelArchive,"--report",fuelReport);
+    const withoutFuel=state=>Object.fromEntries(Object.entries(state).map(([table,text])=>[table,
+      JSON.parse(text).map(row=>{
+        const copy={...row};
+        if(table==="vehicle")delete copy.fuel_type;
+        return JSON.stringify(Object.fromEntries(Object.keys(copy).sort().map(key=>[key,copy[key]])));
+      }).sort()]));
+    const beforeFuel=withoutFuel(snapshot());
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",fuelArchive,"--report",fuelReport);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(withoutFuel(snapshot()),beforeFuel,"A backfill must leave every other stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM vehicle"),String(storedVehicles));
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE fuel_type IS DISTINCT FROM 'not recorded'"),"0");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-14",200)).fuelType,"not recorded");
+    await status("/api/vehicles",400,{method:"POST",body:{plate:"EVO-PLATE-15",customerCode:"EVOLUTION-CUSTOMER",
+      modelLabel:"No fuel",mileageKm:15}});
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-15",customerCode:"EVOLUTION-CUSTOMER",
+      modelLabel:"Diesel synthetic",mileageKm:15,fuelType:"diesel"}});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    for(const plate of ["EVO-PLATE-14","EVO-PLATE-15"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS backfill "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REQUIRED_BACKFILL_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){

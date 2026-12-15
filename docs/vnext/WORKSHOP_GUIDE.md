@@ -199,7 +199,9 @@ These proofs cover the exercised changes:
 - the bounds of an integer field;
 - the bounds of an exact decimal field, with the same precision and scale;
 - making a field optional, or required when every stored row has a value;
-- renaming a field in place, declared in the contract (see below).
+- renaming a field in place, declared in the contract (see below);
+- a new required text, whole-number or exact decimal field, when the contract
+  declares the value that every stored row gets (see below).
 
 To rename a field, change its name in the contract and add this comment line in
 the contract source, for example above the field:
@@ -220,9 +222,27 @@ its old name, so its row digests still prove that every stored value is
 unchanged. The staged runtime rehearsal (`db:stage`) does not support a rename
 step yet and refuses it.
 
+To add a required field to an entity that already has rows, declare the value
+that every stored row gets, with a comment line in the contract:
+
+```
+// @protocolia-evolution backfill Vehicle.fuelType with "not recorded"
+// @protocolia-evolution backfill Vehicle.doors with 4
+```
+
+Text values are quoted and may use letters, digits, spaces and `_ . , : -`;
+numbers are plain base-10. The value must meet the field's length, bounds,
+precision and choices. The plan adds the column, sets every stored row to the
+value and then makes the column required, in one transaction that the
+checkpoint rehearsal runs first; any other stored value stays as it was. The
+field must be its own step, not unique, not a reference and carry no rule that
+gives rows a meaning (owners, reviewers, states, computed values). Without the
+line, a required new field is refused. The staged runtime rehearsal
+(`db:stage`) has not been exercised on a backfill step.
+
 The following are still refused:
-- required or unique new fields;
-- fields that give existing rows a value;
+- unique new fields, and required new fields without a declared backfill;
+- fields that give existing rows a computed or rule-based value;
 - new references on existing entities (references must be required);
 - length, bound or required changes on identity, unique or reference fields;
 - bound changes on a decimal that an operation or another field uses, such as

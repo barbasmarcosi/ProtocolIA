@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -581,18 +581,19 @@ test("I9 plans a declared field rename as its own step",()=>{
   assert.match(planRename(ruled).blockers.join(";"),/rule or operation uses/);
 });
 test("I9 reads only a strict evolution declaration",()=>{
-  assert.deepEqual(evolutionDeclaration(undefined),{renames:[]});
+  assert.deepEqual(evolutionDeclaration(undefined),{renames:[],backfills:[]});
+  assert.deepEqual(evolutionDeclaration({}),{renames:[],backfills:[]});
   assert.deepEqual(evolutionDeclaration({renames:[{to:"label",entity:"Equipment",from:"name"}]}),
-    {renames:[{entity:"Equipment",from:"name",to:"label"}]});
-  for(const bad of [null,[],{},{renames:{}},{renames:[],note:"x"},{renames:[{entity:"Equipment",from:"name"}]},
+    {renames:[{entity:"Equipment",from:"name",to:"label"}],backfills:[]});
+  for(const bad of [null,[],{renames:{}},{renames:[],note:"x"},{renames:[{entity:"Equipment",from:"name"}]},
     {renames:[{entity:"Equipment",from:"name",to:"label",extra:1}]},{renames:[{entity:"equipment",from:"name",to:"label"}]},
     {renames:[{entity:"Equipment",from:"Name",to:"label"}]},{renames:[{entity:"Equipment",from:"name",to:"name"}]},
     {renames:[{entity:"Equipment",from:"name",to:"label"},{entity:"Equipment",from:"label",to:"title"}]},
     {renames:[{entity:"Equipment",from:"name",to:"a-b"}]}])
     assert.throws(()=>evolutionDeclaration(bad),/INVALID_EVOLUTION_DECLARATION/,JSON.stringify(bad));
   const source=["model Vehicle {","  // @protocolia-evolution rename Vehicle.modelName to modelLabel","  modelLabel: string;","}"].join("\n");
-  assert.deepEqual(evolutionDirectives(source),[{entity:"Vehicle",from:"modelName",to:"modelLabel"}]);
-  assert.deepEqual(evolutionDirectives("model Vehicle { plate: string; }"),[]);
+  assert.deepEqual(evolutionDirectives(source),{renames:[{entity:"Vehicle",from:"modelName",to:"modelLabel"}],backfills:[]});
+  assert.deepEqual(evolutionDirectives("model Vehicle { plate: string; }"),{renames:[],backfills:[]});
   for(const bad of ["// @protocolia-evolution rename Vehicle.modelName modelLabel","// @protocolia-evolution drop Vehicle.modelName",
     "model X {} // @protocolia-evolution rename Vehicle.modelName to modelLabel","// @protocolia-evolution rename Vehicle.model_name to modelLabel"])
     assert.throws(()=>evolutionDirectives(bad),/INVALID_EVOLUTION_DECLARATION/,bad);
@@ -628,4 +629,92 @@ test("I9 accepts only the renamed property in the entity and its request models"
   const optional=api("label");optional.components.schemas.Equipment.required=["code"];
   assert.ok(validateOpenApiEvolution(api("name"),optional,ir,ir,plan).length);
   assert.ok(validateOpenApiEvolution(api("name"),api("name"),ir,ir,plan).length);
+});
+
+// I10: a new required field whose stored rows get one declared value.
+const withRequired=(ir,field)=>{const next=structuredClone(ir);next.entities[0].fields.push(field);return next;};
+const colour={name:"colour",type:"string",required:true,nullable:false,unique:false,minLength:1,maxLength:20};
+test("I10 reads backfill directives and declarations strictly",()=>{
+  const source=['  // @protocolia-evolution backfill Vehicle.colour with "not recorded"','  // @protocolia-evolution backfill Vehicle.doors with 4',
+    '  // @protocolia-evolution backfill Vehicle.price with -12.50'].join("\n");
+  assert.deepEqual(evolutionDirectives(source),{renames:[],backfills:[{entity:"Vehicle",field:"colour",text:"not recorded"},
+    {entity:"Vehicle",field:"doors",number:"4"},{entity:"Vehicle",field:"price",number:"-12.50"}]});
+  for(const bad of ['// @protocolia-evolution backfill Vehicle.colour with red','// @protocolia-evolution backfill Vehicle.colour "red"',
+    '// @protocolia-evolution backfill Vehicle.colour with "a\\"b"'])
+    assert.throws(()=>evolutionDirectives(bad),/INVALID_EVOLUTION_DECLARATION/,bad);
+  for(const bad of [{backfills:[{entity:"Vehicle",field:"colour"}]},{backfills:[{entity:"Vehicle",field:"colour",text:"x",number:"1"}]},
+    {backfills:[{entity:"Vehicle",field:"colour",text:"it's"}]},{backfills:[{entity:"Vehicle",field:"colour",text:" padded"}]},
+    {backfills:[{entity:"Vehicle",field:"doors",number:"4."}]},{backfills:[{entity:"Vehicle",field:"doors",number:"1e3"}]},
+    {backfills:[{entity:"Vehicle",field:"colour",text:"a"},{entity:"Vehicle",field:"colour",text:"b"}]},
+    {renames:[{entity:"Vehicle",from:"colour",to:"tint"}],backfills:[{entity:"Vehicle",field:"tint",text:"b"}]}])
+    assert.throws(()=>evolutionDeclaration(bad),/INVALID_EVOLUTION_DECLARATION/,JSON.stringify(bad));
+});
+test("I10 plans a required field with a declared backfill as its own step",()=>{
+  const next=withRequired(base,colour);
+  const declared={backfills:[{entity:"Equipment",field:"colour",text:"not recorded"}]};
+  const plan=diffContracts(base,next,declared);
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  const {clientImpact,...rest}=plan.changes[0];
+  assert.deepEqual(rest,{kind:"addRequiredField",entity:"Equipment",field:colour,value:"not recorded"});
+  assert.match(clientImpact,/Requests without Equipment.colour are refused; every stored row gets "not recorded"/);
+  assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+  // Without the declaration a required new field is refused, as before.
+  assert.match(diffContracts(base,next).blockers.join(";"),/must be optional/);
+  // Once applied, the declaration left in the contract changes nothing.
+  assert.deepEqual(diffContracts(next,next,declared).changes,[]);
+  assert.match(diffContracts(base,base,declared).blockers.join(";"),/Backfill does not match/);
+  // The value must meet the field's constraints.
+  const bad=(field,value)=>diffContracts(base,withRequired(base,field),{backfills:[{entity:"Equipment",field:field.name,...value}]}).blockers.join(";");
+  assert.match(bad(colour,{text:"far too long for twenty"}),/length/);
+  assert.match(bad(colour,{number:"3"}),/quoted backfill/);
+  assert.match(bad({...colour,choices:[{value:"red",label:"Red"}]},{text:"blue"}),/choices/);
+  const doors={name:"doors",type:"int32",required:true,nullable:false,unique:false,min:2,max:5};
+  assert.equal(bad(doors,{number:"4"}),"");
+  assert.match(bad(doors,{number:"9"}),/bounds/);
+  assert.match(bad(doors,{number:"4.5"}),/whole number/);
+  const price={name:"price",type:"decimal",required:true,nullable:false,unique:false,decimal:{precision:6,scale:2,min:"0.00",max:"9999.99"}};
+  assert.equal(bad(price,{number:"12.50"}),"");
+  assert.match(bad(price,{number:"12.505"}),/precision and scale/);
+  assert.match(bad(price,{number:"-1"}),/bounds/);
+  // Only plain required values: not unique, not a reference, nothing that gives rows meaning.
+  assert.match(bad({...colour,unique:true},{text:"x"}),/not unique/);
+  assert.match(bad({...colour,ownerManaged:true},{text:"x"}),/only type, length/);
+  assert.match(bad({...colour,required:false,nullable:true},{text:"x"}),/must be required/);
+  // Another change in the same step is refused.
+  const mixed=withRequired(base,colour);mixed.entities[0].view="Other";
+  assert.match(diffContracts(base,mixed,declared).blockers.join(";"),/own evolution step/);
+});
+test("I10 adds the column, fills stored rows and then sets NOT NULL",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,","  name VARCHAR(80) NOT NULL",");"];
+  const after=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  colour VARCHAR(20) NOT NULL CHECK (char_length(btrim(colour)) > 0),","  name VARCHAR(80) NOT NULL",");"];
+  const changes=[{kind:"addRequiredField",entity:"Equipment",field:colour,value:"not recorded"}];
+  assert.deepEqual(backfillChanges(before,after,changes),{blockers:[],sql:[
+    "ALTER TABLE equipment ADD COLUMN colour VARCHAR(20) CHECK (char_length(btrim(colour)) > 0);",
+    "UPDATE equipment SET colour = 'not recorded';",
+    "ALTER TABLE equipment ALTER COLUMN colour SET NOT NULL;"]});
+  const number=[{kind:"addRequiredField",entity:"Equipment",field:{name:"doors",type:"int32"},value:"4"}];
+  const doors=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,","  doors INTEGER NOT NULL CHECK (doors >= 2),","  name VARCHAR(80) NOT NULL",");"];
+  assert.deepEqual(backfillChanges(before,doors,number).sql[1],"UPDATE equipment SET doors = 4;");
+  // Anything else in the generated schema is more than the backfilled column.
+  assert.ok(backfillChanges(before,[...after,"CREATE INDEX equipment_colour ON equipment (colour);"],changes).blockers.length);
+  assert.ok(backfillChanges(before,after.map(l=>l.replace("name VARCHAR(80)","name VARCHAR(90)")),changes).blockers.length);
+  assert.match(backfillChanges(before,before,changes).blockers.join(";"),/no column/);
+  assert.match(backfillChanges(before,after.map(l=>l.replace("NOT NULL CHECK","NOT NULL DEFAULT 'x' CHECK")),changes).blockers.join(";"),/plain required/);
+});
+test("I10 accepts only the new required property in the entity and its request models",()=>{
+  const plan={changes:[{kind:"addRequiredField",entity:"Equipment",field:colour,value:"not recorded"}]};
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate",behavior:{kind:"create"}}]};
+  const api=withColour=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",properties:{code:{type:"string"},...(withColour?{colour:{type:"string",maxLength:20}}:{})},required:["code",...(withColour?["colour"]:[])]},
+    EquipmentCreate:{type:"object",properties:{code:{type:"string"},...(withColour?{colour:{type:"string",maxLength:20}}:{})},required:["code",...(withColour?["colour"]:[])]}}}});
+  assert.deepEqual(validateOpenApiEvolution(api(false),api(true),ir,ir,plan),[]);
+  const optional=api(true);optional.components.schemas.EquipmentCreate.required=["code"];
+  assert.ok(validateOpenApiEvolution(api(false),optional,ir,ir,plan).length);
+  const drift=api(true);drift.components.schemas.EquipmentCreate.properties.colour.maxLength=30;
+  assert.ok(validateOpenApiEvolution(api(false),drift,ir,ir,plan).length);
+  const missing=api(true);delete missing.components.schemas.EquipmentCreate.properties.colour;
+  missing.components.schemas.EquipmentCreate.required=["code"];
+  assert.ok(validateOpenApiEvolution(api(false),missing,ir,ir,plan).length);
+  assert.ok(validateOpenApiEvolution(api(false),api(false),ir,ir,plan).length);
 });
