@@ -1,0 +1,176 @@
+// iTrust2 UC3 (contextual transaction codes) and UC13 (own access log) HTTP acceptance on a generated backend.
+// Real disposable PostgreSQL; synthetic identities and data only.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC3 and UC13.
+import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { randomBytes, pbkdf2Sync } from 'node:crypto';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { resolve, join } from 'node:path';
+import { createServer } from 'node:net';
+
+if(process.argv.length!==4||!['nestjs','modular-spring'].includes(process.argv[3]))throw Error('Usage: node probe-itrust-transaction-log-http.mjs GENERATED_APP TARGET');
+const root=resolve(process.argv[2]),target=process.argv[3];
+assert.equal(JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8')).target,target);
+assert.equal(JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8')).namespace,'ITrustComposed');
+const project='pia_tlog_'+randomBytes(8).toString('hex'),scratch=mkdtempSync(join(tmpdir(),'pia-tlog-'));
+const env={
+  PROTOCOLIA_AUTH_MODE:'demo',PROTOCOLIA_ALLOW_DEMO_AUTH:'false',
+  PROTOCOLIA_ACCOUNT_SECRET:randomBytes(32).toString('hex'),
+  PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_MANAGER_USERNAME:'protocol_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_READER_USERNAME:'protocol_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex')
+};
+const secrets=()=>Object.entries(env).filter(([k])=>k.endsWith('PASSWORD')||k.endsWith('SECRET')).map(([,v])=>v);
+const redact=t=>secrets().reduce((s,v)=>s.replaceAll(v,'[redacted]'),t);
+const compose=(...args)=>['compose','--project-name',project,'--env-file',join(scratch,'env'),...args];
+function docker(...args){
+  const r=spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
+  if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+redact((r.stderr||r.error?.message||'').slice(-1800)));
+}
+function sql(text){
+  const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-q','-f','-'),
+    {cwd:root,env:{...process.env,...env},input:text+'\n',encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+  if(r.error||r.status!==0)throw Error('Witness SQL failed: '+redact(r.stderr||r.error?.message||''));
+  return r.stdout.trim();
+}
+function sqlFails(text){
+  const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-q','-f','-'),
+    {cwd:root,env:{...process.env,...env},input:text+'\n',encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+  if(r.error)throw r.error;
+  return r.status!==0;
+}
+const freePort=()=>new Promise((ok,ko)=>{const s=createServer();s.once('error',ko);s.listen(0,'127.0.0.1',()=>{const p=s.address().port;s.close(e=>e?ko(e):ok(p));});});
+async function ready(base){
+  for(let i=0;i<180;i++){
+    try{if((await fetch(base+'/health',{signal:AbortSignal.timeout(2000)})).status===200)return;}catch{}
+    await new Promise(r=>setTimeout(r,1000));
+  }
+  throw Error('Generated app not healthy');
+}
+const admin='00000000-0000-4000-8000-000000000001',adminPass='synthetic-admin-pass',password='synthetic-user';
+const hash=p=>{const salt=randomBytes(16);return 'pbkdf2-sha256$600000$'+salt.toString('base64')+'$'+pbkdf2Sync(p,salt,600000,32,'sha256').toString('base64');};
+const checks=[];
+const pass=name=>checks.push(name);
+let started=false;
+try{
+  env.PROTOCOLIA_HOST_PORT=String(await freePort());
+  writeFileSync(join(scratch,'env'),Object.entries(env).map(([k,v])=>k+'='+v).join('\n'),{mode:0o600});
+  started=true;docker('up','--detach','--build');
+  const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;await ready(base);
+  sql("INSERT INTO public.identity(code,mid,role,enabled) VALUES ('"+admin+"','admin_test','admin',1); INSERT INTO public.protocolia_account_credential(account_id,password_hash) VALUES ('"+admin+"','"+hash(adminPass)+"')");
+  async function request(path,status,{token,body}={}){
+    const r=await fetch(base+'/api/'+path,{method:'POST',headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body===undefined?{}:{'Content-Type':'application/json'})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const raw=await r.text();assert.equal(r.status,status,path+' '+JSON.stringify(body??null)+' returned '+r.status+' '+raw.slice(0,300));
+    if(status===204){assert.equal(raw,'');return null;}
+    return status>=400?null:JSON.parse(raw);
+  }
+  const sign=async(mid,p=password)=>(await request('login',200,{body:{mid,password:p}})).token;
+  const adminToken=await sign('admin_test',adminPass);
+  for(const [mid,role] of [['patient_one','patient'],['patient_two','patient'],['hcp_one','hcp'],['hcp_two','hcp']])
+    await request('identities',204,{token:adminToken,body:{mid,role,enabled:1,password,confirmPassword:password}});
+  const directory=await request('identity-admin/list',200,{token:adminToken,body:{limit:100}});
+  const id=mid=>directory.records.find(x=>x.mid===mid).code;
+  const P1=id('patient_one'),P2=id('patient_two'),H1=id('hcp_one'),H2=id('hcp_two');
+  const p1=await sign('patient_one'),p2=await sign('patient_two'),h1=await sign('hcp_one'),h2=await sign('hcp_two');
+  const log=(token,body,status=200)=>request('access-log',status,{token,body});
+  const strip=page=>page.records.map(r=>[r.code,r.actor,r.actorRole,r.subject??null]);
+  const today=new Date().toISOString().slice(0,10);
+
+  // UC13: an account with no activity has an empty log; the view itself is recorded afterwards.
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),"0");
+  assert.deepEqual(await log(p1,{limit:10}),{records:[]});
+  assert.equal(sql("SELECT code||'|'||operation||'|'||primary_id||'|'||coalesce(secondary_id,'-')||'|'||secondary_viewable FROM public.protocolia_transaction_log"),'1301|viewAccessLog|'+P1+'|-|false');
+  pass('empty_log');
+
+  // Every contextual operation records its own code; refused calls record nothing.
+  const submit=(token,body,status)=>request('appointment-requests/request',status,{token,body});
+  const valid={hcp:H1,appointmentType:'general-checkup',date:'2027-02-01T10:30',comments:'Synthetic yearly checkup'};
+  const k1=(await submit(p1,valid,201)).code;                                   // 640 p1 -> h1
+  await request('appointment-requests/read',200,{token:h1,body:{target:k1}});    // 643 h1 -> p1
+  await request('appointment-requests/read',200,{token:p1,body:{target:k1}});    // 643 p1 -> h1
+  await request('appointment-requests/read',404,{token:h2,body:{target:k1}});    // refused: nothing
+  await request('appointment-requests/approve',403,{token:p1,body:{target:k1}}); // refused: nothing
+  await request('appointment-requests/approve',204,{token:h1,body:{target:k1}}); // 650 h1 -> p1
+  await request('appointment-requests/approve',409,{token:h1,body:{target:k1}}); // refused: nothing
+  const k2=(await submit(p1,{...valid,date:'2027-02-03T15:45'},201)).code;      // 640 p1 -> h1
+  await request('appointment-requests/reject',204,{token:h1,body:{target:k2}});  // 651 h1 -> p1
+  const k3=(await submit(p1,{...valid,date:'2027-02-05T08:00'},201)).code;      // 640 p1 -> h1
+  await request('appointment-requests/withdraw',204,{token:p1,body:{target:k3}});// 642 p1 -> h1
+  await request('appointment-requests/pending',200,{token:p1,body:{limit:5}});   // 641 p1
+  await request('appointment-requests/upcoming',200,{token:p1,body:{limit:5}});  // 611 p1
+  await request('appointment-requests/upcoming',400,{token:p1,body:{limit:51}}); // refused: nothing
+  const k4=(await submit(p2,{hcp:H2,appointmentType:'general-checkup',date:'2027-03-01T09:00',comments:'Other synthetic request'},201)).code; // 640 p2 -> h2
+  await request('appointment-requests/approve',204,{token:h2,body:{target:k4}}); // 650 h2 -> p2
+  assert.equal(sql("SELECT string_agg(code||':'||operation,',' ORDER BY event_id) FROM public.protocolia_transaction_log"),
+    '1301:viewAccessLog,640:submitRequest,643:readRequest,643:readRequest,650:approveRequest,640:submitRequest,651:rejectRequest,640:submitRequest,642:withdrawRequest,641:listPendingRequests,611:listUpcomingAppointments,640:submitRequest,650:approveRequest');
+  // The log and the per-family audit tables agree one to one.
+  for(const family of ['create','read','transition','list'])
+    assert.equal(sql("SELECT count(*) FROM public.protocolia_context_"+family+"_event e WHERE NOT EXISTS (SELECT 1 FROM public.protocolia_transaction_log l WHERE l.operation=e.operation AND l.primary_id=e.actor_id AND l.at_seconds=e.at_seconds)"),"0");
+  assert.equal(sql("SELECT (SELECT count(*) FROM public.protocolia_context_create_event)+(SELECT count(*) FROM public.protocolia_context_read_event)+(SELECT count(*) FROM public.protocolia_context_transition_event)+(SELECT count(*) FROM public.protocolia_context_list_event)"),"12");
+  pass('codes');pass('refusals_unlogged');
+
+  // UC13: a patient sees their own entries and the HCP actions taken on their requests, newest first.
+  const own=await log(p1,{limit:50});
+  assert.deepEqual(strip(own),[
+    [611,P1,'patient',null],[641,P1,'patient',null],[642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],
+    [640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[1301,P1,'patient',null]
+  ]);
+  for(let i=1;i<own.records.length;i++)assert.ok(own.records[i-1].event>own.records[i].event);
+  for(const r of own.records)assert.match(r.at,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
+  assert.equal(own.next,undefined);
+  // The HCP sees their own actions and the patient's actions that name them, never other pairs.
+  assert.deepEqual(strip(await log(h1,{limit:50})),[
+    [642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],[640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1]
+  ]);
+  assert.deepEqual(strip(await log(p2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2]]);
+  assert.deepEqual(strip(await log(h2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2]]);
+  assert.deepEqual(await log(adminToken,{limit:50}),{records:[]});
+  pass('own_scope');pass('counterparty_scope');
+
+  // The second view of p1 includes the first one; pages chain through `next`.
+  const page1=await log(p1,{limit:3});
+  assert.deepEqual(page1.records.map(r=>r.code),[1301,611,641]);
+  assert.equal(page1.next,page1.records[2].event);
+  const page2=await log(p1,{limit:3,before:page1.next});
+  assert.deepEqual(page2.records.map(r=>r.code),[642,640,651]);
+  const tail=await log(p1,{limit:50,before:page2.next});
+  assert.deepEqual(tail.records.map(r=>r.code),[640,650,643,643,640,1301]);
+  assert.equal(tail.next,undefined);
+  pass('pagination');
+
+  // Date window: inclusive UTC days; invalid or reversed windows are refused before anything is logged.
+  assert.ok((await log(p1,{limit:50,from:today,to:today})).records.length>=11);
+  assert.deepEqual(await log(p1,{limit:5,from:'2099-01-01'}),{records:[]});
+  assert.deepEqual(await log(p1,{limit:5,to:'2000-01-01'}),{records:[]});
+  const before400=sql("SELECT count(*) FROM public.protocolia_transaction_log");
+  for(const bad of [
+    {},{limit:0},{limit:51},{limit:'5'},{limit:2.5},{limit:5,extra:true},{limit:5,before:0},{limit:5,before:2147483648},{limit:5,before:'9'},
+    {limit:5,from:'2027-02-30'},{limit:5,from:'2027-2-01'},{limit:5,to:'20270201'},{limit:5,to:20270201},{limit:5,from:'2027-02-02',to:'2027-02-01'}
+  ])await log(p1,bad,400);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),before400);
+  await log(undefined,{limit:5},401);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),before400);
+  pass('date_window');pass('invalid_windows');pass('unauthenticated');
+
+  // Log entries share the audited operation's transaction: an audit row rolled back takes its log entry with it.
+  assert.equal(sql("BEGIN; INSERT INTO public.protocolia_context_list_event(at_seconds,actor_id,operation,returned_count,returned_keys) VALUES (1,'"+P1+"','listPendingRequests',0,'[]'::jsonb); SELECT count(*) FROM public.protocolia_transaction_log WHERE at_seconds=1 AND code=641; ROLLBACK;"),"1");
+  // The log only accepts the declared (code, operation, counterparty) tuples.
+  assert.ok(sqlFails("INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,640,'submitRequest','"+P1+"',NULL,true)"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,999,'submitRequest','"+P1+"','"+H1+"',true)"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,641,'listPendingRequests','"+P1+"','"+H1+"',true)"));
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),before400);
+  pass('closed_mapping');
+
+  // A revoked account loses the log with the same token; the log survives a restart.
+  await request('identity-admin/update',204,{token:adminToken,body:{target:H1,role:'hcp',enabled:0}});
+  await log(h1,{limit:5},401);
+  const kept=sql("SELECT count(*) FROM public.protocolia_transaction_log");
+  docker('up','--detach','--force-recreate','app');await ready(base);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),kept);
+  assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,650,640]);
+  pass('revocation');pass('restart');
+  console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
+}finally{
+  try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
+}

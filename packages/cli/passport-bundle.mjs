@@ -112,6 +112,10 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"],
       ['import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";',"managed-contextual-reassign.mjs"]
     ]},
+    {from:"../../packages/adapters/managed-transaction-log.mjs",name:"managed-transaction-log.mjs",direct:true,edges:[
+      ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
+      ['import {bindManagedContextualPolicy} from "./managed-contextual-policy.mjs";',"managed-contextual-policy.mjs"]
+    ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},

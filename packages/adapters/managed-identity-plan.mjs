@@ -5,7 +5,7 @@ import {authenticationSessionSql} from "./authentication-session-sql.mjs";
 import {supportsDomainPattern} from "./domain-pattern.mjs";
 const adminKinds={managedAdminView:"200,400,401,403,404",managedAdminList:"200,400,401,403",managedAdminUpdate:"204,400,401,403,404,409",managedAdminDelete:"204,400,401,403,404,409"};
 const administrative=k=>Object.hasOwn(adminKinds,k);
-const managedOperation=k=>["managedProvision","managedLogout"].includes(k)||administrative(k);
+const managedOperation=k=>["managedProvision","managedLogout","managedTransactionLog"].includes(k)||administrative(k);
 const fail=m=>{throw Error("Unsupported managed identity: "+m);};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);

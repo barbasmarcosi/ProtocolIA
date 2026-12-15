@@ -32,6 +32,7 @@ export const $lib = createTypeSpecLibrary({
     managedContextualTransition: {description:"Explicit guarded contextual state transition"},
     managedContextualCreate: {description:"Explicit server-owned contextual resource creation"},
     managedContextualList: {description:"Bounded relationship-scoped resource discovery"},
+    managedTransactionLog: {description:"Closed transaction code mapping and own-log read"},
     managedContextualEdit: {description:"Explicit relationship-scoped attribute edit"},
     managedContextualReassign: {description:"Relationship-scoped reassignment of one identity reference"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
@@ -284,6 +285,10 @@ function managedContextualCreate(context: DecoratorContext,target: Operation,spe
 }
 function managedContextualList(context: DecoratorContext,target: Operation,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedContextualList);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedTransactionLog(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedTransactionLog);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function managedContextualEdit(context: DecoratorContext,target: Operation,spec: string):void {
@@ -626,6 +631,7 @@ export const $decorators = {
     managedContextualTransition,
     managedContextualCreate,
     managedContextualList,
+    managedTransactionLog,
     managedContextualEdit,
     managedContextualReassign,
     password,

@@ -490,3 +490,14 @@ test('the iTrust2 UC6 increment runs its own candidate plus the contextual list 
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('the iTrust2 transaction log increment runs the composed candidate plus the identity and contextual witnesses',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","examples/vnext/itrust-composed/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-identity-plan.mjs","packages/adapters/managed-transaction-log.d.mts","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'transaction-log');
+ assert.deepEqual(result.checks,["itrust-transaction-log","itrust-uc6","managed-identity","managed-administration","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-itrust-transaction-log-http.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});
