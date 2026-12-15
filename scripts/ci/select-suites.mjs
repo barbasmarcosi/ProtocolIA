@@ -236,6 +236,11 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&transactionLogAnchors.every(p=>executable.includes(p))&&executable.every(p=>transactionLogAnchors.includes(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'transaction-log',checks:["itrust-transaction-log","itrust-uc6","managed-identity","managed-administration","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
  }
+ // Identity events in the same log (UC1/UC2 codes): the same composed candidate and witnesses.
+ const transactionLogIdentityAnchors=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/managed-transaction-log.d.mts","packages/adapters/managed-transaction-log.mjs","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-transaction-log.test.mjs"];
+ if(!full&&transactionLogIdentityAnchors.every(p=>executable.includes(p))&&executable.every(p=>transactionLogIdentityAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'transaction-log',checks:["itrust-transaction-log","itrust-uc6","managed-identity","managed-administration","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // Exact reviewed iTrust2 UC6 increment: state-filtered contextual lists and ':' as a portable pattern literal; the UC6 candidate runs create, filtered lists, decisions and withdrawal natively on both targets.
  const itrustUc6Anchors=["examples/vnext/itrust-uc6-appointment-request/contracts/main.tsp","examples/vnext/itrust-uc6-appointment-request/tspconfig.yaml","packages/adapters/domain-pattern.mjs","packages/adapters/managed-contextual-list.d.mts","packages/adapters/managed-contextual-list.mjs","packages/adapters/managed-contextual-policy.mjs","scripts/vnext/probe-itrust-uc6-http.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/managed-contextual-list.test.mjs"];
  if(!full&&itrustUc6Anchors.every(p=>executable.includes(p))&&executable.every(p=>itrustUc6Anchors.includes(p)||routing.has(p))){

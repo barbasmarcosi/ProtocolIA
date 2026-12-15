@@ -40,8 +40,8 @@ test("closed code mapping covers every contextual operation once with its counte
 test("triggers write the log inside the audited transaction and the view reads own or visible entries",()=>{
  const p=managedTransactionLogSql(built.ir),ddl=p.schema.join("\n");
  assert.match(ddl,/CREATE TABLE public\.protocolia_transaction_log/);
- assert.match(ddl,/code=643 AND operation='readRequest' AND secondary_id IS NOT NULL AND secondary_viewable=true/);
- assert.match(ddl,/code=1301 AND operation='viewAccessLog' AND secondary_id IS NULL AND secondary_viewable=false/);
+ assert.match(ddl,/code=643 AND operation='readRequest' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NOT NULL AND secondary_viewable=true/);
+ assert.match(ddl,/code=1301 AND operation='viewAccessLog' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NULL AND secondary_viewable=false/);
  for(const family of ["read","transition","create","list"])
   assert.match(ddl,new RegExp("AFTER INSERT ON public\\.protocolia_context_"+family+"_event FOR EACH ROW"));
  assert.doesNotMatch(ddl,/protocolia_context_(edit|reassign)_event/);
@@ -51,7 +51,7 @@ test("triggers write the log inside the audited transaction and the view reads o
  assert.match(ddl,/ORDER BY l\.event_id DESC LIMIT v_limit\+1/);
  assert.match(ddl,/v_to<v_from THEN RETURN jsonb_build_object\('status',400\)/);
  assert.match(ddl,/to_char\(v_from,'YYYY-MM-DD'\) IS DISTINCT FROM/);
- assert.match(ddl,/VALUES\(floor\(extract\(epoch FROM clock_timestamp\(\)\)\)::bigint,1301,'viewAccessLog',v_account,NULL,false\)/);
+ assert.match(ddl,/VALUES\(floor\(extract\(epoch FROM clock_timestamp\(\)\)\)::bigint,1301,'viewAccessLog',v_account,NULL,false,NULL\)/);
  assert.match(ddl,/REVOKE ALL ON TABLE public\.protocolia_transaction_log FROM PUBLIC/);
  assert.doesNotMatch(ddl,/SECURITY DEFINER|password_hash|SELECT \*/);
 });
@@ -84,6 +84,46 @@ test("refuse open, partial, ambiguous or privileged logs",()=>{
   [ir=>log(ir).entity="AppointmentRequest",/identity operation bypass|closed protected log read/],
   [ir=>ir.operations.push({...structuredClone(log(ir)),name:"viewAgain",path:"/api/again",managedTransactionLog:{...spec(ir),operation:"viewAgain"}}),/one exact log operation/],
  ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
+});
+
+test("identity events map the managed identity's own audit rows, with origin-only rows readable by nobody",()=>{
+ const p=managedTransactionLogSql(built.ir),ddl=p.schema.join("\n");
+ assert.deepEqual(p.identityEvents.map(e=>[e.code,e.event,e.primary,e.secondary]),[
+  [1,"authentication.failure","optional",false],[2,"authentication.success","required",false],[3,"session.logout","required",false],
+  [4,"account.locked","required",false],[5,"origin.locked","none",false],[6,"account.banned","required",false],[7,"origin.banned","none",false],
+  [100,"identity.created","required",true],[101,"identity.viewed","required",true],[102,"identity.listed","required",false],
+  [103,"identity.deleted","required",true],[104,"identity.updated","required",true]]);
+ assert.match(ddl,/AFTER INSERT ON public\.protocolia_auth_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_auth\(\)/);
+ assert.match(ddl,/AFTER INSERT ON public\.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_identity\(\)/);
+ assert.match(ddl,/CHECK\(primary_id IS NOT NULL OR origin_digest IS NOT NULL\)/);
+ assert.match(ddl,/\(code=5 AND operation='origin\.locked' AND primary_id IS NULL AND secondary_id IS NULL AND secondary_viewable=false\)/);
+ assert.match(ddl,/\(code=1 AND operation='authentication\.failure' AND secondary_id IS NULL AND secondary_viewable=false\)/);
+ assert.match(ddl,/\(code=640 AND operation='submitRequest' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NOT NULL AND secondary_viewable=true\)/);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,1,'authentication\.failure',NEW\.account_id,NULL,false,CASE WHEN NEW\.account_id IS NULL THEN NEW\.origin_digest END\)/);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,7,'origin\.banned',NULL,NULL,false,NEW\.origin_digest\)/);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,102,'identity\.listed',NEW\.actor_id,NULL,false,NULL\)/);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,103,'identity\.deleted',NEW\.actor_id,NEW\.target_id,false,NULL\)/);
+ // Unmapped session endings (idle, absolute, credential, identity) stay in the internal audit only.
+ assert.doesNotMatch(ddl,/NEW\.kind='idle'|NEW\.kind='absolute'/);
+ assert.deepEqual(managedTransactionLogModel(built.ir).identityEvents.map(e=>e.code),[1,2,3,4,5,6,7,100,101,102,103,104]);
+ const events=ir=>log(ir).managedTransactionLog.identity;
+ for(const [mutate,reason] of [
+  [ir=>events(ir).push({event:"authentication.failure",code:8}),/exact closed code mapping/],
+  [ir=>events(ir)[0].code=1301,/exact closed code mapping/],
+  [ir=>events(ir)[1].code=640,/exact closed code mapping/],
+  [ir=>events(ir).push({event:"session.forever",code:9}),/unknown identity event/],
+  [ir=>events(ir).push({event:"identity.created.twice",code:9}),/closed identity event|unknown identity event/],
+  [ir=>events(ir)[0].secondaryViewable=true,/closed identity event/],
+  [ir=>{delete events(ir).find(e=>e.event==="identity.viewed").secondaryViewable;},/closed identity event/],
+  [ir=>events(ir).find(e=>e.event==="identity.listed").secondaryViewable=true,/visibility without a secondary account/],
+  [ir=>events(ir).find(e=>e.event==="identity.updated").code=0,/closed identity event/],
+  [ir=>{log(ir).managedTransactionLog.identity=[];},/bounded identity events/],
+  [ir=>{log(ir).managedTransactionLog.identity={};},/bounded identity events/],
+ ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
+ const without=clone();delete log(without).managedTransactionLog.identity;
+ const plain=managedTransactionLogSql(without);
+ assert.deepEqual(plain.identityEvents,[]);
+ assert.doesNotMatch(plain.schema.join("\n"),/protocolia_auth_event|protocolia_identity_event/);
 });
 
 test("the HTTP schema of the log read is closed and bounded",()=>{

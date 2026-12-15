@@ -501,3 +501,12 @@ test('the iTrust2 transaction log increment runs the composed candidate plus the
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('identity events in the transaction log reuse the transaction log witnesses',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/managed-transaction-log.d.mts","packages/adapters/managed-transaction-log.mjs","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-transaction-log.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'transaction-log');
+ assert.deepEqual(result.checks,["itrust-transaction-log","itrust-uc6","managed-identity","managed-administration","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='tests/vnext/managed-transaction-log.test.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+});

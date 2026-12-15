@@ -24,6 +24,16 @@ const date="^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
 const KIND="managedTransactionLog";
 const AUDITED=["read","transition","create","list","edit","reassign"];
 export const TRANSACTION_LOG_FUNCTION="pia_transaction_log_view";
+// Identity events the managed identity already audits, by the audit row that records them.
+// primary: who the entry belongs to (the account, the account when known, or nobody for origin-only rows).
+const AUTH_EVENTS={
+ "authentication.success":"required","authentication.failure":"optional","authentication.blocked":"optional",
+ "account.locked":"required","account.banned":"required","account.released":"required",
+ "origin.locked":"none","origin.banned":"none","origin.released":"none",
+ "session.idle":"required","session.absolute":"required","session.credential":"required","session.logout":"required","session.identity":"required"
+};
+// Administrative events: the administrator acts, the touched account is the secondary (none for a directory listing).
+const ADMIN_EVENTS={"identity.created":"managedProvision","identity.viewed":"managedAdminView","identity.listed":"managedAdminList","identity.updated":"managedAdminUpdate","identity.deleted":"managedAdminDelete"};
 
 const isLog=o=>o.behavior?.kind===KIND||o.managedTransactionLog!==undefined;
 export const withoutTransactionLog=ir=>({...ir,operations:ir.operations.filter(o=>!isLog(o))});
@@ -33,7 +43,7 @@ export function bindManagedTransactionLog(ir){
  if(!ops.length)return null;
  const op=ops[0],spec=op.managedTransactionLog;
  if(ops.length!==1||op.behavior?.kind!==KIND||!shape(op.behavior,"kind")||spec?.operation!==op.name)fail("one exact log operation");
- if(!shape(spec,"code,entries,maximum,operation")||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
+ if(!(shape(spec,"code,entries,maximum,operation")||shape(spec,"code,entries,identity,maximum,operation"))||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
     !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>40)fail("bounded descriptor");
  const identity=bindManagedIdentity(ir);
  if(!identity||op.entity!==identity.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
@@ -58,23 +68,43 @@ export function bindManagedTransactionLog(ir){
   }else if(x.secondaryViewable)fail("visibility without a secondary account for "+x.operation);
   return {operation:x.operation,family:bound.family,entity:bound.plan.entity,key:entity(bound.plan.entity).publicIdentity??bound.plan.key,code:x.code,...(secondary?{secondary}:{}),secondaryViewable:x.secondaryViewable};
  });
+ // Identity events are optional and each maps to the audit row the managed identity already writes.
+ if(spec.identity!==undefined&&(!Array.isArray(spec.identity)||!spec.identity.length||spec.identity.length>20))fail("bounded identity events");
+ const identityEvents=(spec.identity??[]).map(x=>{
+  if(!x||!id(String(x.event??"").replace(".","_"))||!code(x.code))fail("closed identity event");
+  if(Object.hasOwn(AUTH_EVENTS,x.event)){
+   if(!shape(x,"code,event"))fail("closed identity event "+x.event);
+   const [subject,kind]=x.event.split(".");
+   return {event:x.event,source:"auth",subject,kind,code:x.code,primary:AUTH_EVENTS[x.event],secondary:false,secondaryViewable:false};
+  }
+  if(Object.hasOwn(ADMIN_EVENTS,x.event)){
+   if(!shape(x,"code,event,secondaryViewable")||typeof x.secondaryViewable!=="boolean")fail("closed identity event "+x.event);
+   const kind=x.event.split(".")[1],declared=kind==="created"?identity.provisionOperation:identity.adminOperations?.[ADMIN_EVENTS[x.event]];
+   if(!declared)fail("identity event without its operation "+x.event);
+   if(kind==="listed"&&x.secondaryViewable)fail("visibility without a secondary account for "+x.event);
+   return {event:x.event,source:"identity",subject:"identity",kind,code:x.code,primary:"required",secondary:kind!=="listed",secondaryViewable:x.secondaryViewable};
+  }
+  fail("unknown identity event "+x.event);
+ });
+ if(new Set(identityEvents.map(e=>e.event)).size!==identityEvents.length)fail("exact closed code mapping");
  // Closed mapping: every contextual operation exactly once, every code distinct, the read's own code included.
- const codes=[spec.code,...entries.map(e=>e.code)];
+ const codes=[spec.code,...entries.map(e=>e.code),...identityEvents.map(e=>e.code)];
  if(new Set(entries.map(e=>e.operation)).size!==entries.length||entries.length!==operations.length||new Set(codes).size!==codes.length)fail("exact closed code mapping");
  for(const e of entries)if(!e.key||!id(e.key))fail("record key for "+e.operation);
  return {profile:"managed-transaction-log-candidate/v1",operation:op.name,gate:op.capability,code:spec.code,maximum:spec.maximum,
   identity:{entity:identity.entity,key:identity.identity,role:identity.roleField},
-  entries:entries.sort((a,b)=>a.code-b.code),readiness:"candidate-only"};
+  entries:entries.sort((a,b)=>a.code-b.code),identityEvents:identityEvents.sort((a,b)=>a.code-b.code),readiness:"candidate-only"};
 }
 
 export function managedTransactionLogSql(ir){
  const p=bindManagedTransactionLog(ir);
  if(!p)return null;
- const ins=(at,c,operation,primary,secondary,viewable)=>"INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES("+[at,c,lit(operation),primary,secondary,viewable].join(",")+");";
+ const ins=(at,c,operation,primary,secondary,viewable,origin="NULL")=>"INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable,origin_digest) VALUES("+[at,c,lit(operation),primary,secondary,viewable,origin].join(",")+");";
  const operations=[p.operation,...p.entries.map(e=>e.operation)];
  const schema=[
-  "CREATE TABLE public.protocolia_transaction_log (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), code integer NOT NULL, operation text NOT NULL, primary_id text NOT NULL CHECK(primary_id ~ "+lit(uuid)+"), secondary_id text NULL CHECK(secondary_id ~ "+lit(uuid)+"), secondary_viewable boolean NOT NULL, CHECK ("+
-   [[p.code,p.operation,false,false],...p.entries.map(e=>[e.code,e.operation,!!e.secondary,e.secondaryViewable])].map(([c,o,s,v])=>"(code="+c+" AND operation="+lit(o)+" AND secondary_id IS "+(s?"NOT ":"")+"NULL AND secondary_viewable="+v+")").join(" OR ")+"));",
+  "CREATE TABLE public.protocolia_transaction_log (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), code integer NOT NULL, operation text NOT NULL, primary_id text NULL CHECK(primary_id ~ "+lit(uuid)+"), secondary_id text NULL CHECK(secondary_id ~ "+lit(uuid)+"), secondary_viewable boolean NOT NULL, origin_digest text NULL CHECK(origin_digest ~ '^[0-9a-f]{64}$'), CHECK(primary_id IS NOT NULL OR origin_digest IS NOT NULL), CHECK ("+
+   [[p.code,p.operation,"required",false,false],...p.entries.map(e=>[e.code,e.operation,"required",!!e.secondary,e.secondaryViewable]),...p.identityEvents.map(e=>[e.code,e.event,e.primary,e.secondary,e.secondaryViewable])]
+    .map(([c,o,pr,s,v])=>"(code="+c+" AND operation="+lit(o)+(pr==="required"?" AND primary_id IS NOT NULL AND origin_digest IS NULL":pr==="none"?" AND primary_id IS NULL":"")+" AND secondary_id IS "+(s?"NOT ":"")+"NULL AND secondary_viewable="+v+")").join(" OR ")+"));",
   "REVOKE ALL ON TABLE public.protocolia_transaction_log FROM PUBLIC;",
   "CREATE INDEX pia_transaction_log_primary ON public.protocolia_transaction_log (primary_id,event_id);",
   "CREATE INDEX pia_transaction_log_secondary ON public.protocolia_transaction_log (secondary_id,event_id) WHERE secondary_viewable;"
@@ -91,6 +121,27 @@ const counterparty=names=>names.length===1?"r."+q(names[0]):"CASE "+names.map(n=
    "\n ELSE RAISE EXCEPTION USING ERRCODE='P0001',MESSAGE='Unlogged contextual operation';\n END IF;\n RETURN NULL;\nEND; $pia$;",
    "REVOKE ALL ON FUNCTION public."+fn+"() FROM PUBLIC;",
    "CREATE TRIGGER "+fn+" AFTER INSERT ON public.protocolia_context_"+family+"_event FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
+ }
+ // Authentication and session events: the entry belongs to the account when the audit row names one; origin-only rows keep the origin digest and are visible to nobody.
+ const auth=p.identityEvents.filter(e=>e.source==="auth");
+ if(auth.length){
+  schema.push("CREATE FUNCTION public.pia_transaction_log_from_auth() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nBEGIN\n"+
+   auth.map((e,i)=>" "+(i?"ELSIF":"IF")+" NEW.subject="+lit(e.subject)+" AND NEW.kind="+lit(e.kind)+" THEN "+
+    (e.primary==="none"?ins("NEW.at_seconds",e.code,e.event,"NULL","NULL",false,"NEW.origin_digest"):
+     e.primary==="optional"?ins("NEW.at_seconds",e.code,e.event,"NEW.account_id","NULL",false,"CASE WHEN NEW.account_id IS NULL THEN NEW.origin_digest END"):
+     ins("NEW.at_seconds",e.code,e.event,"NEW.account_id","NULL",false))).join("\n")+
+   "\n END IF;\n RETURN NULL;\nEND; $pia$;",
+   "REVOKE ALL ON FUNCTION public.pia_transaction_log_from_auth() FROM PUBLIC;",
+   "CREATE TRIGGER pia_transaction_log_from_auth AFTER INSERT ON public.protocolia_auth_event FOR EACH ROW EXECUTE FUNCTION public.pia_transaction_log_from_auth();");
+ }
+ // Administrative events: the administrator is the primary account, the touched account the secondary.
+ const admin=p.identityEvents.filter(e=>e.source==="identity");
+ if(admin.length){
+  schema.push("CREATE FUNCTION public.pia_transaction_log_from_identity() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nBEGIN\n"+
+   admin.map((e,i)=>" "+(i?"ELSIF":"IF")+" NEW.kind="+lit(e.kind)+" THEN "+ins("NEW.at_seconds",e.code,e.event,"NEW.actor_id",e.secondary?"NEW.target_id":"NULL",e.secondaryViewable)).join("\n")+
+   "\n END IF;\n RETURN NULL;\nEND; $pia$;",
+   "REVOKE ALL ON FUNCTION public.pia_transaction_log_from_identity() FROM PUBLIC;",
+   "CREATE TRIGGER pia_transaction_log_from_identity AFTER INSERT ON public.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public.pia_transaction_log_from_identity();");
  }
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const day=v=>"(extract(epoch FROM ("+v+")::timestamp AT TIME ZONE 'UTC'))::bigint";
@@ -153,5 +204,6 @@ export function managedTransactionLogModel(ir){
  const p=bindManagedTransactionLog(ir);
  if(!p)return null;
  return {version:"managed-transaction-log/v1",operation:p.operation,gate:p.gate,code:p.code,maximum:p.maximum,
-  entries:p.entries.map(e=>({operation:e.operation,family:e.family,code:e.code,...(e.secondary?{secondary:[...e.secondary]}:{}),secondaryViewable:e.secondaryViewable}))};
+  entries:p.entries.map(e=>({operation:e.operation,family:e.family,code:e.code,...(e.secondary?{secondary:[...e.secondary]}:{}),secondaryViewable:e.secondaryViewable})),
+  ...(p.identityEvents.length?{identityEvents:p.identityEvents.map(e=>({event:e.event,code:e.code,primary:e.primary,secondaryViewable:e.secondaryViewable}))}:{})};
 }
