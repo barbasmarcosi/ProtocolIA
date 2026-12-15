@@ -11,7 +11,7 @@ Owner acceptance for daily workshop use remains pending.
 | --- | --- | --- |
 | Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
-| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231; a field made optional and then required again, CI 49592283467. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break, or a required field that a stored row lacks, is refused on the checkpoint |
+| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231; a field made optional and then required again, CI 49592283467; decimal bounds narrowed and widened, CI 49601638576. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break, or a required field that a stored row lacks, is refused on the checkpoint |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
 | Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
@@ -94,9 +94,14 @@ applied. Both targets passed in
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49592283467.
 That run also covers PR #408, which lets a generated NestJS app start with ten or
 more migrations; before it, the tenth migration stopped the app at startup.
+PR #411 changes the maximum of the vehicle estimate, an exact decimal. A maximum
+below a stored estimate fails the rehearsal, a lower one that every row meets is
+applied, and the original is then restored. Decimals that money rules or other
+fields use keep their bounds. OpenAPI does not show decimal bounds, so the plan
+states what clients will see. Both targets passed in
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
 These runs do not cover the following:
 - changes that migrate data by replacing stored values;
-- decimal bound changes;
 - the evolution of computed rules or relations beyond adding a related entity.
 
 The exercise exposed generated operational SQL files omitted from the ownership
@@ -115,10 +120,10 @@ Rows marked pending have no verified support yet.
 | New entities | Related entity with operations, CI 49557490066 | Verified on both targets |
 | New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
 | Compatible changes | Capability move, wider length, added or wider integer bounds, optional field | Verified on both targets |
-| Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231 and 49592283467; other kinds are refused by the planner | Verified refusal on both targets |
+| Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
 | Relations | A new related entity | Verified on both targets; changing an existing reference is pending |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
-| Invariants | Text length, integer bounds and required fields | Verified on both targets; decimal bounds and computed rules are pending |
+| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; decimals that money rules use and computed rules are pending |
 | Data migration | Steps that replace stored values are refused | Pending |
 | Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
 | Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04 | Passed on earlier fixtures, not on the workshop |
