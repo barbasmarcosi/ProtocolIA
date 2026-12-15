@@ -104,6 +104,39 @@ seal. New builds seal those files and reject subsequent edits. Existing outputs
 whose seal omitted them require a separately reviewed rebuild or migration path.
 Their old seals must not be silently rewritten to accept unchecked files.
 
+## Evolution audit (2026-12-15)
+
+This table maps each part of verified evolution to its current evidence.
+"Verified on both targets" means NestJS and modular Spring passed in CI.
+Rows marked pending have no verified support yet.
+
+| Part | Evidence | Status |
+| --- | --- | --- |
+| New entities | Related entity with operations, CI 49557490066 | Verified on both targets |
+| New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
+| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field | Verified on both targets |
+| Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231 and 49592283467; other kinds are refused by the planner | Verified refusal on both targets |
+| Relations | A new related entity | Verified on both targets; changing an existing reference is pending |
+| Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
+| Invariants | Text length, integer bounds and required fields | Verified on both targets; decimal bounds and computed rules are pending |
+| Data migration | Steps that replace stored values are refused | Pending |
+| Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
+| Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04 | Passed on earlier fixtures, not on the workshop |
+| Contract compatibility | The planner checks OpenAPI changes and states the client impact of each step | Verified by unit tests and every workshop step |
+| Migration planning and checkpoints | app:plan, db:checkpoint and an isolated rehearsal before every step | Verified on both targets |
+| Rollback and recovery | A failed rehearsal applies nothing. Checkpoint restore, crash recovery and source upgrade with isolation passed on the taller fixture in research run 49595617208 at commit 51cd6ca | Verified on the taller fixture; a workshop recovery drill is pending |
+| Production rollback | There is no production cutover or rollback command; acceptance row E9-09 | Not run, outside the supported profile |
+| Unsafe change rejection | Refusals for mixed steps, identity, unique and reference fields, and data the change would break | Verified on both targets |
+
+In research run 49595617208 one Spring job first failed because Maven Central
+returned HTTP 429 while downloading a plugin. The job passed when run again.
+The run also repeated the original Qwen artifact restore and the portable
+package scoring, both passing. They are earlier research fixtures, not workshop
+acceptance.
+
+Field renames are not supported. Renaming a field is planned as a removal and
+an addition, which the planner refuses.
+
 ## Latest bounded workshop verification (2026-12-01)
 
 PR #193 tested code `be478658fcba2153690b0bb1841b40ab112a2966` passed
