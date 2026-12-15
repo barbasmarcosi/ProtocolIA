@@ -1,5 +1,5 @@
-/** Internal bounded contextual creation candidate. No compiler or runtime
- * dispatch until the profile and its wire contract are bound together.
+/** Bounded contextual creation candidate. Generated through the closed lifecycle profile;
+ * native acceptance pending.
  */
 import {bindManagedIdentity} from "./managed-identity-plan.mjs";
 import {bindManagedContextualProfile} from "./managed-contextual-transition.mjs";

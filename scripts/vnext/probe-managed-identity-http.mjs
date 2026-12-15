@@ -14,11 +14,12 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate'].includes(ir.namespace));
-const transitions=ir.namespace==='ManagedContextualTransitionCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate'].includes(ir.namespace));
+const contextualCreate=ir.namespace==='ManagedContextualCreateCandidate';
+const transitions=contextualCreate||ir.namespace==='ManagedContextualTransitionCandidate';
 const contextual=transitions||ir.namespace==='ManagedContextualReadCandidate';
 const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
-const patientGrants=contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
+const patientGrants=contextualCreate?['identity.patient','identity.session','record.read','record.request','record.self']:contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
 const hcpGrants=transitions?['identity.hcp','identity.session','record.assigned','record.decide','record.read']:contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
@@ -168,12 +169,41 @@ try{
  if(contextual){
    const current=await sign('admin_test',pass);
    const create=async(mid,role)=>{await provision(current.token,204,{mid,role});return (await sign(mid,patientPassword)).token;};
-   const alice=await create('subject_alice','patient'),bob=await create('subject_bob','patient'),doctor=await create('operator_one','hcp'),other=await create('operator_two','hcp');
+   const alice=await create('subject_alice','patient'),bob=await create('subject_bob','patient'),other=await create('operator_two','hcp');let doctor=await create('operator_one','hcp');
    const directory=await request('identity-admin/list',200,{token:current.token,body:{limit:100}});
    const id=mid=>{const found=directory.records.find(x=>x.mid===mid);assert.match(found.code,/^[0-9a-f-]{36}$/);return found.code;};
-   const subject=id('subject_alice'),assigned=id('operator_one'),r1='10000000-0000-4000-8000-000000000001',r2='10000000-0000-4000-8000-000000000002',missing='10000000-0000-4000-8000-000000000003';
-   // Only synthetic fixture resource creation is SQL-seeded. There is no domain create endpoint.
-   if(transitions)witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note,state) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one','pending'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two','pending')");
+   const subject=id('subject_alice'),assigned=id('operator_one'),missing='10000000-0000-4000-8000-000000000003';
+   let r1='10000000-0000-4000-8000-000000000001',r2='10000000-0000-4000-8000-000000000002';
+   if(contextualCreate){
+     const payload={assigned,summary:'visible one',internalNote:'private one'};
+     const submit=(token,body,status)=>request('records/request',status,{token,body});
+     await submit(undefined,payload,401);await submit(current.token,payload,403);await submit(doctor,payload,403);
+     await submit(alice,{...payload,subject:id('subject_bob')},400);
+     await submit(alice,{...payload,state:'approved'},400);
+     await submit(alice,{...payload,code:missing},400);
+     await submit(alice,{...payload,summary:''},400);
+     await submit(alice,{...payload,summary:'x'.repeat(81)},400);
+     await submit(alice,{...payload,assigned:'not-a-uuid'},400);
+     await submit(alice,{...payload,assigned:subject},400);
+     await submit(alice,{...payload,assigned:id('subject_bob')},409);
+     await submit(alice,{...payload,assigned:missing},409);
+     await request('identity-admin/update',204,{token:current.token,body:{target:assigned,role:'hcp',enabled:0}});
+     await submit(alice,payload,409);
+     await request('identity-admin/update',204,{token:current.token,body:{target:assigned,role:'hcp',enabled:1}});
+     doctor=(await sign('operator_one',patientPassword)).token;
+     assert.equal(witnessSql("SELECT count(*) FROM public.protected_record"),"0");
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_create_event"),"0");
+     witnessSql("CREATE FUNCTION public.pia_probe_create_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic creation rollback''; END;' ; CREATE TRIGGER pia_probe_create_failure BEFORE INSERT ON public.protocolia_context_create_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_create_failure()");
+     try{await submit(alice,payload,500);}finally{witnessSql("DROP TRIGGER pia_probe_create_failure ON public.protocolia_context_create_event; DROP FUNCTION public.pia_probe_create_failure()");}
+     assert.equal(witnessSql("SELECT count(*) FROM public.protected_record"),"0");
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_create_event"),"0");
+     const [first,second]=await Promise.all([submit(alice,payload,201),submit(bob,{assigned:id('operator_two'),summary:'visible two',internalNote:'private two'},201)]);
+     for(const receipt of [first,second]){assert.deepEqual(Object.keys(receipt),['code']);assert.match(receipt.code,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);}
+     r1=first.code;r2=second.code;assert.notEqual(r1,r2);
+     assert.equal(witnessSql("SELECT count(*) FROM public.protected_record WHERE state='pending'"),"2");
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_create_event"),"2");
+     assert.equal(witnessSql("SELECT count(*) FROM public.protected_record r JOIN public.protocolia_context_create_event e ON e.resource_id=r.code AND e.actor_id=r.subject AND e.assignee_id=r.assigned"),"2");
+   }else if(transitions)witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note,state) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one','pending'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two','pending')");
    else witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two')");
    const read=(token,key,status=200,extra={})=>request('records/read',status,{token,body:{target:key,...extra}});
    const one={code:r1,summary:'visible one',...(transitions?{state:'pending'}:{})},two={code:r2,summary:'visible two',...(transitions?{state:'pending'}:{})};
@@ -238,6 +268,12 @@ try{
      assert.deepEqual(await read(restored.token,r1),{...one,state});
      assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event"),"1");
      console.log('MANAGED_CONTEXTUAL_TRANSITION_HTTP_PASS '+target+' competing_edges=pass exactly_once=pass authorization=pass rollback=pass revocation=pass restart=pass');
+   }
+   if(contextualCreate){
+     await request('records/request',409,{token:restored.token,body:{assigned:id('operator_two'),summary:'after disable',internalNote:'private'}});
+     assert.equal(witnessSql("SELECT count(*) FROM public.protected_record"),"2");
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_create_event"),"2");
+     console.log('MANAGED_CONTEXTUAL_CREATE_HTTP_PASS '+target+' server_owner=pass recipient_eligibility=pass closed_receipt=pass concurrent_create=pass rollback=pass composed_lifecycle=pass restart=pass');
    }
    console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
  }

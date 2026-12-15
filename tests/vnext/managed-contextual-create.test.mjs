@@ -72,3 +72,21 @@ test("creation receipt and input cannot expose or accept server-owned fields",()
  (i,a)=>delete a.paths[op.path].post.responses["409"]
  ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualCreateSchema(i,op.name,a),/Unsupported/);}
 });
+
+test("TypeSpec and both targets generate creation, read and competing state edges",async()=>{
+ const {compile,NodeHost}=await import("@typespec/compiler"),{getOpenAPI3}=await import("@typespec/openapi3"),{compileDomain}=await import("../../packages/compiler/dist/index.js");
+ const {validateIr}=await import("../../scripts/research/project-passport.mjs");
+ const {resolve,join}=await import("node:path"),{mkdtempSync,readFileSync,rmSync}=await import("node:fs"),{tmpdir}=await import("node:os");
+ const program=await compile(NodeHost,resolve("examples/vnext/managed-contextual-create-candidate/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);assert.ok(ir,program.diagnostics.map(d=>d.code+" "+d.message).join("\n"));
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});const api=JSON.parse(JSON.stringify(out.document));
+ assert.equal(validateIr(ir),ir);const plan=bindManagedContextualLifecycle(ir);assert.equal(plan.creates.length,1);assert.equal(plan.profile.transitions.length,2);
+ const {generate:nest}=await import("../../packages/adapters/nest/generate.mjs"),{generate:spring}=await import("../../packages/adapters/modular/generate.mjs");
+ const dir=mkdtempSync(join(tmpdir(),"pia-context-create-"));
+ try{nest(ir,api,join(dir,"nest"));spring(ir,api,join(dir,"spring"));
+ for(const file of ["nest/src/schema.sql","spring/src/main/resources/db/migration/V1__contract_baseline.sql"]){
+   const ddl=readFileSync(join(dir,file),"utf8");
+   for(const name of ["create_request_record","transition_approve_record","transition_decline_record","read_read_record"])assert.match(ddl,new RegExp("CREATE FUNCTION public\\.pia_context_"+name));
+ }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});
