@@ -2,7 +2,7 @@
 
 Twelfth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC10.md`, `Diagnosis.java`, `DiagnosisForm.java`, `APIDiagnosisController.java`, `TransactionType` 1006–1011). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC10 S1 (an HCP records a diagnosis of the visit's patient with a catalog ICD-10 code and a note), S2 (the patient lists their own diagnoses, read only) and the logged codes 1006–1011 are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. S3/S4 (the ICD-10 catalog) were done earlier (see ITRUST-CATALOGS.md). The UI page is NOT_RUN.
+Status: UC10 S1 (an HCP records a diagnosis of the visit's patient with a catalog ICD-10 code and a note), S2 (the patient lists their own diagnoses, read only) and the logged codes 1006–1011 are MERGED (PR #386, merge 9c1b1de) after VERIFIED_NATIVE probes on NestJS and modular Spring for the composed candidate. S3/S4 (the ICD-10 catalog) were done earlier (see ITRUST-CATALOGS.md). The UI page is NOT_RUN.
 
 ## Engine: three generic additions to authored records
 Nothing here names diagnoses or visits; the contract declares them.
