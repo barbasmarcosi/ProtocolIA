@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindManagedContextualTransition,managedContextualTransitionSql} from "../../packages/adapters/managed-contextual-transition.mjs";
+import {bindManagedContextualTransition,managedContextualTransitionSql,bindManagedContextualProfile,assertManagedContextualTransitionSchema} from "../../packages/adapters/managed-contextual-transition.mjs";
 const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
 const uuid={minLength:36,maxLength:36};
 function fixture(){
@@ -47,4 +47,21 @@ test("reject state, relation and grant widening and generic route bypass",()=>{
   (i,s)=>i.operations.push({...i.operations[2],name:"other",behavior:{kind:"patchFields"}}),
   (i,s)=>i.entities[0].managedIdentity.roles.find(r=>r.role==="operator").capabilities=i.entities[0].managedIdentity.roles.find(r=>r.role==="operator").capabilities.filter(g=>g!=="record.decide")
  ]){const {ir,spec}=transitionFixture();mutate(ir,spec);assert.throws(()=>bindManagedContextualTransition(ir,spec),/Unsupported/);}
+});
+
+test("contextual mutation is bound only to the body target and empty success",()=>{
+ const {ir,spec}=transitionFixture(),op=ir.operations[2];op.managedContextualTransition=spec;
+ const api={paths:{[op.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:{type:"object",required:["target"],properties:{target:{type:"string",minLength:36,maxLength:36,pattern:"^[0-9a-f-]+$"}}}}}},responses:{"204":{},"400":{},"401":{},"403":{},"404":{},"409":{}}}}}};
+ const p=bindManagedContextualProfile(ir);assert.equal(p.reads.length,1);assert.equal(p.transitions.length,1);assert.equal(p.readIr.operations.length,2);
+ assert.equal(assertManagedContextualTransitionSchema(ir,op.name,api).to,"approved");
+ for(const mutate of [
+ (i,a)=>delete i.operations[2].managedContextualTransition,
+ (i,a)=>i.operations[2].behavior.kind="patchFields",
+ (i,a)=>i.operations[2].managedContextualTransition.operation="other",
+ (i,a)=>i.operations[2].managedContextualRead={},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.state={type:"string"},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.actor={type:"string"},
+ (i,a)=>a.paths[op.path].post.responses["204"].content={"application/json":{schema:{type:"object"}}},
+ (i,a)=>delete a.paths[op.path].post.responses["409"]
+ ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualTransitionSchema(i,op.name,a),/Unsupported/);}
 });
