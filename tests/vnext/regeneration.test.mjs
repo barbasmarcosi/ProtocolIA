@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -354,4 +354,54 @@ test("I4 accepts only the declared maxLength in the entity and its request model
   assert.ok(validateOpenApiEvolution(api(80),drift,ir,ir,plan).length);
   const extra=api(160);extra.components.schemas.Equipment.properties.name.minLength=2;
   assert.match(validateOpenApiEvolution(api(80),extra,ir,ir,plan).join(";"),/Unexpected text length/);
+});
+const counted=change(ir=>{ir.entities[0].fields.push({name:"hours",type:"int32",required:true,nullable:false,unique:false,min:0});});
+test("I5 plans an integer field's new bounds as its own step",()=>{
+  for(const [edit,to,narrows] of [
+    [f=>{f.min=-10;},{min:-10,max:null},false],
+    [f=>{f.max=5000;},{min:0,max:5000},true],
+    [f=>{delete f.min;},{min:null,max:null},false],
+    [f=>{f.min=1;f.max=100;},{min:1,max:100},true]]){
+    const next=structuredClone(counted);edit(next.entities[0].fields[2]);
+    const plan=diffContracts(counted,next);
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.deepEqual(plan.changes,[{kind:"changeIntRange",entity:"Equipment",field:"hours",
+      from:{min:0,max:null},to,narrows}]);
+    assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+  }
+  const mixed=structuredClone(counted);mixed.entities[0].fields[2].min=1;mixed.entities[0].fields[1].maxLength=90;
+  assert.match(diffContracts(counted,mixed).blockers.join(";"),/own evolution step/);
+  const other=structuredClone(counted);other.entities[0].fields[2].min=1;other.entities[0].fields[2].nullable=true;
+  assert.match(diffContracts(counted,other).blockers.join(";"),/Incompatible field/);
+});
+test("I5 takes only the bound checks of the changed columns from the generated schema",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  hours INTEGER NOT NULL CHECK (hours>=0),","  spare INTEGER NOT NULL CHECK (spare>=0)",");"];
+  const changeOf=to=>[{kind:"changeIntRange",entity:"Equipment",field:"hours",from:{min:0,max:null},to}];
+  const after=before.map(l=>l.replace("CHECK (hours>=0)","CHECK (hours>=1) CHECK (hours<=100)"));
+  const result=rangeChanges(before,after,changeOf({min:1,max:100}));
+  assert.deepEqual(result.blockers,[]);
+  assert.equal(result.sql.length,3);
+  assert.match(result.sql[0],/^DO \$pia\$ .*INTO STRICT.*'equipment'::regclass.*attname='hours'.*\^CHECK \\\(\\\(hours >= '.*DROP CONSTRAINT %I.*END \$pia\$;$/);
+  assert.deepEqual(result.sql.slice(1),["ALTER TABLE equipment ADD CHECK (hours>=1);","ALTER TABLE equipment ADD CHECK (hours<=100);"]);
+  // Only adding a bound needs no drop.
+  assert.deepEqual(rangeChanges(before,before.map(l=>l.replace("CHECK (hours>=0)","CHECK (hours>=0) CHECK (hours<=9)")),
+    changeOf({min:0,max:9})).sql,["ALTER TABLE equipment ADD CHECK (hours<=9);"]);
+  for(const wrong of [
+    before.map(l=>l.replace("CHECK (spare>=0)","CHECK (spare>=1)")),
+    before.map(l=>l.replace("hours INTEGER NOT NULL CHECK (hours>=0)","hours INTEGER CHECK (hours>=1)")),
+    before.map(l=>l.replace("CHECK (hours>=0)","CHECK (hours>=2)"))
+  ])assert.ok(rangeChanges(before,wrong,changeOf({min:1,max:null})).blockers.length,wrong.join("|"));
+  assert.match(rangeChanges(before,before,changeOf({min:1,max:null})).blockers.join(";"),/no column/);
+});
+test("I5 accepts only the declared bounds in the entity and its request models",()=>{
+  const plan={changes:[{kind:"changeIntRange",entity:"Equipment",field:"hours",from:{min:0,max:null},to:{min:1,max:100}}]};
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate"}]};
+  const api=bounds=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",properties:{hours:{type:"integer",format:"int32",...bounds}}},
+    EquipmentCreate:{type:"object",properties:{hours:{type:"integer",format:"int32",...bounds}}}}}});
+  assert.deepEqual(validateOpenApiEvolution(api({minimum:0}),api({minimum:1,maximum:100}),ir,ir,plan),[]);
+  assert.match(validateOpenApiEvolution(api({minimum:0}),api({minimum:1,maximum:99}),ir,ir,plan).join(";"),/Unexpected integer range/);
+  const drift=api({minimum:1,maximum:100});drift.components.schemas.Equipment.properties.hours.format="int64";
+  assert.ok(validateOpenApiEvolution(api({minimum:0}),drift,ir,ir,plan).length);
 });

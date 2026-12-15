@@ -28,7 +28,8 @@ function describe(field){return field.name+":"+field.type;}
 const structuralChange=c=>["addEntity","addField","view"].includes(c.kind)||
   c.kind==="addOperation"&&c.newEntity===true;
 const lengthOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeMaxLength");
-const needsDerivedSql=plan=>lengthOnly(plan)||
+const rangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeIntRange");
+const needsDerivedSql=plan=>lengthOnly(plan)||rangeOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -125,6 +126,18 @@ export function diffContracts(oldIr,nextIr){
               previous.name+"."+field.name);
           else changes.push({kind:"changeMaxLength",entity:previous.name,field:field.name,
             from:field.maxLength,to:value.maxLength,narrows:value.maxLength<field.maxLength});
+        }
+        else if(field.type==="int32"&&value.type==="int32"&&
+                same({...field,min:0,max:0},{...value,min:0,max:0})){
+          // I5: an integer field's bounds. A wider range leaves stored rows as they
+          // are; a narrower one is checked against every stored row, and the step
+          // fails, changing nothing, while any row is out of range.
+          if(field.unique||field.reference||previous.publicIdentity===field.name)
+            blockers.push("Range change on an identity, unique or reference field needs a fresh build: "+
+              previous.name+"."+field.name);
+          else changes.push({kind:"changeIntRange",entity:previous.name,field:field.name,
+            from:{min:field.min??null,max:field.max??null},to:{min:value.min??null,max:value.max??null},
+            narrows:(value.min??-Infinity)>(field.min??-Infinity)||(value.max??Infinity)<(field.max??Infinity)});
         }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
@@ -343,8 +356,10 @@ export function diffContracts(oldIr,nextIr){
     blockers.push("A capability change must be its own evolution step");
   if(changes.some(c=>c.kind==="changeMaxLength")&&!changes.every(c=>c.kind==="changeMaxLength"))
     blockers.push("A text length change must be its own evolution step");
+  if(changes.some(c=>c.kind==="changeIntRange")&&!changes.every(c=>c.kind==="changeIntRange"))
+    blockers.push("An integer range change must be its own evolution step");
   if(!changes.every(structuralChange)&&!changes.every(c=>c.kind==="changeCapability")&&
-     !changes.every(c=>c.kind==="changeMaxLength")){
+     !changes.every(c=>c.kind==="changeMaxLength")&&!changes.every(c=>c.kind==="changeIntRange")){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
     for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
@@ -529,6 +544,25 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
     }
     if(!seen)issues.push("Text length change missing from OpenAPI: "+change.entity+"."+change.field);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="changeIntRange")){
+    const models=new Set([change.entity,...nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request)]);
+    const bounds=range=>({...(range.min===null?{}:{minimum:range.min}),...(range.max===null?{}:{maximum:range.max})});
+    const without=value=>{const copy={...value};delete copy.minimum;delete copy.maximum;return canonical(copy);};
+    let seen=0;
+    for(const name of models){
+      const previous=beforeSchemas[name]?.properties?.[change.field];
+      const value=nextSchemas[name]?.properties?.[change.field];
+      if(!previous&&!value)continue;
+      const pick=v=>({...(v?.minimum===undefined?{}:{minimum:v.minimum}),...(v?.maximum===undefined?{}:{maximum:v.maximum})});
+      if(!previous||!value||!same(pick(previous),bounds(change.from))||!same(pick(value),bounds(change.to))||
+         !same(without(previous),without(value))){
+        issues.push("Unexpected integer range schema: "+name+"."+change.field);continue;
+      }
+      delete value.minimum;delete value.maximum;Object.assign(value,pick(previous));seen++;
+    }
+    if(!seen)issues.push("Integer range change missing from OpenAPI: "+change.entity+"."+change.field);
+  }
   for(const name of reachableSchemas)delete nextSchemas[name];
   if(!same(canonical(oldApi),canonical(next)))
     issues.push("Undeclared OpenAPI model/validation/routing change");
@@ -555,7 +589,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||lengthOnly(plan)))
+       !(plan.changes.every(structuralChange)||lengthOnly(plan)||rangeOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -771,7 +805,54 @@ export function lengthChanges(beforeLines,afterLines,changes){
   for(const key of expected.keys())blockers.push("Generated schema has no column for the length change: "+key);
   return {blockers,sql:blockers.length?[]:sql};
 }
+/**
+ * I5: the two generated schemas may differ only in the bound checks of the
+ * changed integer columns. A bound that goes away is dropped by finding the one
+ * CHECK on that column with that comparison; a new bound is added and
+ * PostgreSQL validates it against every stored row in the same transaction.
+ */
+export function rangeChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  if(beforeLines.length!==afterLines.length)
+    return {blockers:["Generated schema changes more than integer ranges"],sql};
+  const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field),c]));
+  let table=null;
+  for(let i=0;i<beforeLines.length;i++){
+    const before=beforeLines[i],after=afterLines[i];
+    const opened=before.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened)table=opened[1];
+    else if(before===");")table=null;
+    if(before===after)continue;
+    const column=before.match(/^  ([a-z][a-z0-9_]*) INTEGER /)?.[1];
+    const change=table&&column?expected.get(table+"."+column):undefined;
+    const bound=new RegExp(" CHECK \\("+column+"(>=|<=)(-?[0-9]+)\\)","g");
+    const checks=line=>[...line.matchAll(bound)].map(m=>({op:m[1],value:Number(m[2]),text:m[0].trim()}));
+    const rest=line=>line.replace(bound,"").replace(/,$/,"");
+    const want=c=>[...(c.min===null?[]:[{op:">=",value:c.min}]),...(c.max===null?[]:[{op:"<=",value:c.max}])];
+    const key=list=>JSON.stringify(list.map(x=>[x.op,x.value]).sort());
+    if(!change||rest(before)!==rest(after)||key(checks(before))!==key(want(change.from))||
+       key(checks(after))!==key(want(change.to))){
+      blockers.push("Generated schema changes more than integer ranges: "+(table??"")+" "+before.trim().slice(0,80));
+      continue;
+    }
+    expected.delete(table+"."+column);
+    const oldChecks=checks(before),newChecks=checks(after);
+    for(const old of oldChecks.filter(o=>!newChecks.some(n=>n.text===o.text)))
+      sql.push("DO $pia$ DECLARE found text; BEGIN SELECT k.conname INTO STRICT found FROM pg_constraint k "+
+        "JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=k.conkey[1] "+
+        "WHERE k.conrelid='"+table+"'::regclass AND k.contype='c' AND cardinality(k.conkey)=1 "+
+        "AND a.attname='"+column+"' AND pg_get_constraintdef(k.oid) ~ '^CHECK \\(\\("+column+" "+old.op+" '; "+
+        "EXECUTE format('ALTER TABLE "+table+" DROP CONSTRAINT %I',found); END $pia$;");
+    for(const added of newChecks.filter(n=>!oldChecks.some(o=>o.text===n.text)))
+      sql.push("ALTER TABLE "+table+" ADD "+added.text+";");
+  }
+  for(const key of expected.keys())blockers.push("Generated schema has no column for the range change: "+key);
+  return {blockers,sql:blockers.length?[]:sql};
+}
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(rangeOnly(plan))
+    return rangeChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(lengthOnly(plan))
     return lengthChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
