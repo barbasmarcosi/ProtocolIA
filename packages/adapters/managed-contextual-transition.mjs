@@ -47,10 +47,10 @@ export function bindManagedContextualTransition(ir,spec){
  if(!p||JSON.stringify(authored)!==JSON.stringify(spec))fail("unbound transition descriptor");
  return p;
 }
-export function managedContextualTransitionSql(ir,spec){
+export function managedContextualTransitionSql(ir,spec,{auditEdges}={}){
  const p=bindManagedContextualTransition(ir,spec),table="public."+q(p.entity),key=q(p.key),field=q(p.field);
  const bound=ir.operations.find(o=>o.name===p.operation).managedContextualTransition!==undefined;
- const edges=bound?bindManagedContextualProfile(ir).transitions:[p];
+ const edges=auditEdges??(bound?bindManagedContextualProfile(ir).transitions:[p]);
  const auditCheck=edges.map(e=>"(operation="+lit(e.operation)+" AND previous_state="+lit(e.from)+" AND next_state="+lit(e.to)+")").join(" OR ");
  const name="pia_context_transition_"+snake(p.operation);
  if(name.length>63)fail("SQL identifier length");

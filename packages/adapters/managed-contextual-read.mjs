@@ -43,8 +43,8 @@ export function bindManagedContextualRead(ir,spec){
  return {profile:"managed-contextual-read-candidate/v1",entity:e.name,key:e.publicIdentity,operation:op.name,gate:op.capability,
   rules:spec.rules.map(r=>({...r})),fields:[...spec.fields],readiness:"candidate-only"};
 }
-export function managedContextualReadSql(ir,spec){
- const p=bindManagedContextualRead(ir,spec),table="public."+q(p.entity),key=q(p.key);
+export function managedContextualReadSql(ir,spec,{withTable=true,auditOperations}={}){
+ const p=bindManagedContextualRead(ir,spec),audited=auditOperations??[p.operation],table="public."+q(p.entity),key=q(p.key);
  const projected=p.fields.map(f=>lit(f)+",r."+q(f)).join(",");
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ");
@@ -52,8 +52,8 @@ export function managedContextualReadSql(ir,spec){
  const name="pia_context_read_"+snake(p.operation);
  if(name.length>63)fail("SQL identifier length");
  const schema=[
- "CREATE TABLE public.protocolia_context_read_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation="+lit(p.operation)+"));",
- "REVOKE ALL ON TABLE public.protocolia_context_read_event FROM PUBLIC;",
+ ...(withTable?["CREATE TABLE public.protocolia_context_read_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation"+(audited.length===1?"="+lit(audited[0]):" IN ("+audited.map(lit).join(",")+")")+"));",
+ "REVOKE ALL ON TABLE public.protocolia_context_read_event FROM PUBLIC;"]:[]),
  "CREATE FUNCTION public."+name+"(p_digest text,p_key text) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\n"+
  "DECLARE decision jsonb; payload jsonb;\nBEGIN\n"+
  " decision:=public.pia_managed_access(p_digest,false);\n"+

@@ -41,8 +41,8 @@ export function bindManagedContextualCreate(ir,spec){
  return {profile:"managed-contextual-create-candidate/v1",entity:entity.name,key:entity.publicIdentity,operation:op.name,gate:op.capability,readGate:read.gate,
    actor:{...spec.actor},assignee:{...spec.assignee},initial:{...spec.initial},inputs:fields.map(f=>({...f,...(f.values?{values:[...f.values]}:{})})),identity:{entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField},eligible,readiness:"candidate-only"};
 }
-export function managedContextualCreateSql(ir,spec){
- const p=bindManagedContextualCreate(ir,spec),name="pia_context_create_"+snake(p.operation);
+export function managedContextualCreateSql(ir,spec,{withTable=true,auditOperations}={}){
+ const p=bindManagedContextualCreate(ir,spec),audited=auditOperations??[p.operation],name="pia_context_create_"+snake(p.operation);
  if(name.length>63)fail("SQL identifier length");
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const table="public."+q(p.entity),key=q(p.key),a=p.identity,accounts="public."+q(a.entity);
@@ -52,8 +52,8 @@ export function managedContextualCreateSql(ir,spec){
  const columns=[p.key,p.actor.reference,p.assignee.reference,p.initial.field,...p.inputs.map(x=>x.name)].map(q).join(",");
  const values=["v_key","decision->>'account'","v_assignee",lit(p.initial.value),...p.inputs.map(x=>contextualValueStored(x,"p_input"))].join(",");
  const schema=[
- "CREATE TABLE public.protocolia_context_create_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), assignee_id text NOT NULL CHECK(assignee_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation="+lit(p.operation)+"));",
- "REVOKE ALL ON TABLE public.protocolia_context_create_event FROM PUBLIC;",
+ ...(withTable?["CREATE TABLE public.protocolia_context_create_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), assignee_id text NOT NULL CHECK(assignee_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation"+(audited.length===1?"="+lit(audited[0]):" IN ("+audited.map(lit).join(",")+")")+"));",
+ "REVOKE ALL ON TABLE public.protocolia_context_create_event FROM PUBLIC;"]:[]),
  "CREATE FUNCTION public."+name+"(p_digest text,p_input jsonb) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\n"+
  "DECLARE decision jsonb; v_key text; v_assignee text;\nBEGIN\n"+
  " decision:=public.pia_managed_access(p_digest,false);\n"+
