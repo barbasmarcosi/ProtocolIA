@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {bindManagedContextualList,managedContextualListSql} from "../../packages/adapters/managed-contextual-list.mjs";
+import {bindManagedContextualList,managedContextualListSql,bindManagedContextualDiscovery,assertManagedContextualListSchema} from "../../packages/adapters/managed-contextual-list.mjs";
 const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
 const uuid={minLength:36,maxLength:36};
 function fixture(){
@@ -63,4 +63,26 @@ test("reject unbounded pages, authority widening and generic resource discovery"
   (i,s)=>i.operations.push({...i.operations[4],name:"generic",behavior:{kind:"listPage"}}),
   (i,s)=>i.operations=i.operations.filter(o=>o.behavior.kind!=="managedContextCreate")
  ]){const {ir,spec}=listingFixture();mutate(ir,spec);assert.throws(()=>bindManagedContextualList(ir,spec),/Unsupported/);}
+});
+
+test("page DTO preserves the exact bounded projection, cursor and optional next",()=>{
+ const {ir,spec}=listingFixture(),op=ir.operations[4];op.managedContextualList=spec;
+ const obj=(properties,required=Object.keys(properties))=>({type:"object",properties,required});
+ const cursor={type:"string",minLength:36,maxLength:36,pattern:"^[0-9a-f-]+$"};
+ const input=obj({after:cursor,limit:{type:"integer",minimum:1,maximum:50}},["limit"]);
+ const output=obj({records:{type:"array",maxItems:50,items:obj({code:{type:"string",minLength:36,maxLength:36},summary:{type:"string",minLength:1,maxLength:80},state:{type:"string",enum:["pending","approved","declined"]}})},next:{...cursor}},["records"]);
+ const api={paths:{[op.path]:{post:{requestBody:{required:true,content:{"application/json":{schema:input}}},responses:{"200":{content:{"application/json":{schema:output}}},"400":{},"401":{},"403":{}}}}}};
+ assert.equal(bindManagedContextualDiscovery(ir).lists.length,1);
+ assert.equal(assertManagedContextualListSchema(ir,op.name,api).maximum,50);
+ for(const mutate of [
+ (i,a)=>delete i.operations[4].managedContextualList,
+ (i,a)=>i.operations[4].managedContextualList.operation="other",
+ (i,a)=>i.operations[4].managedContextualCreate={},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.actor={type:"string"},
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.properties.limit.maximum=100,
+ (i,a)=>a.paths[op.path].post.requestBody.content["application/json"].schema.required.push("after"),
+ (i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.properties.records.maxItems=51,
+ (i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.properties.records.items.properties.internalNote={type:"string"},
+ (i,a)=>a.paths[op.path].post.responses["200"].content["application/json"].schema.required.push("next")
+ ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualListSchema(i,op.name,a),/Unsupported/);}
 });
