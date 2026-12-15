@@ -56,3 +56,34 @@ export function managedContextualListSql(ir,spec){
  ];
  return {...p,schema,functionName:name,pending:["contract-and-wire-binding","dual-target-dispatch","native-keyset-isolation-and-audit","source-audit-mapping"]};
 }
+
+export function bindManagedContextualDiscovery(ir){
+ const candidates=ir.operations.filter(o=>o.behavior?.kind==="managedContextList"||o.managedContextualList!==undefined);
+ if(candidates.length>1||candidates.some(o=>o.behavior?.kind!=="managedContextList"||o.managedContextualList?.operation!==o.name||o.managedContextualRead!==undefined||o.managedContextualTransition!==undefined||o.managedContextualCreate!==undefined))fail("exact list operation binding");
+ const lists=candidates.map(o=>bindManagedContextualList(ir,o.managedContextualList));
+ const lifecycleIr=candidates.length?{...ir,operations:ir.operations.filter(o=>!candidates.includes(o))}:ir;
+ return {lists,lifecycleIr,lifecycle:bindManagedContextualLifecycle(lifecycleIr)};
+}
+export function assertManagedContextualListSchema(ir,name,api){
+ const p=bindManagedContextualDiscovery(ir).lists.find(x=>x.operation===name);
+ if(!p)fail("unbound list");
+ const e=ir.entities.find(x=>x.name===p.entity),op=ir.operations.find(x=>x.name===name),ep=api.paths?.[op.path]?.post;
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(x.$ref);if(!m||!shape(x,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
+ const same=(a,b)=>Array.isArray(a)&&[...a].sort().join(",")===[...b].sort().join(",");
+ const object=(x,keys,required)=>{const s=resolve(x);if(s?.type!=="object"||!same(Object.keys(s.properties??{}),keys)||!same(s.required,required)||s.additionalProperties!==undefined&&s.additionalProperties!==false)fail("closed page DTO");return s.properties;};
+ const cursor=x=>{const s=resolve(x);if(s?.type!=="string"||s.minLength!==36||s.maxLength!==36||s.pattern!=="^[0-9a-f-]+$")fail("opaque cursor");};
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="200,400,401,403")fail("closed list HTTP schema");
+ const input=object(ep.requestBody.content?.["application/json"]?.schema,["after","limit"],["limit"]);
+ cursor(input.after);const limit=resolve(input.limit);
+ if(limit?.type!=="integer"||limit.minimum!==1||limit.maximum!==p.maximum)fail("exact page limit");
+ const output=object(ep.responses["200"]?.content?.["application/json"]?.schema,["records","next"],["records"]);
+ cursor(output.next);const records=resolve(output.records);
+ if(records?.type!=="array"||records.maxItems!==p.maximum)fail("bounded page array");
+ const fields=object(records.items,p.fields,p.fields);
+ for(const n of p.fields){
+  const f=e.fields.find(x=>x.name===n),s=resolve(fields[n]);
+  if(!s||s.type!==(f.type==="int32"?"integer":"string")||s.minLength!==f.minLength||s.maxLength!==f.maxLength||s.pattern!==f.pattern||s.minimum!==f.min||s.maximum!==f.max||
+    (f.choices?!same(s.enum,f.choices.map(c=>c.value)):s.enum!==undefined))fail("exact read projection");
+ }
+ return p;
+}
