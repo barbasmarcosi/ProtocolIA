@@ -33,6 +33,7 @@ export const $lib = createTypeSpecLibrary({
     managedContextualCreate: {description:"Explicit server-owned contextual resource creation"},
     managedContextualList: {description:"Bounded relationship-scoped resource discovery"},
     managedContextualEdit: {description:"Explicit relationship-scoped attribute edit"},
+    managedContextualReassign: {description:"Relationship-scoped reassignment of one identity reference"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
@@ -287,6 +288,10 @@ function managedContextualList(context: DecoratorContext,target: Operation,spec:
 }
 function managedContextualEdit(context: DecoratorContext,target: Operation,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedContextualEdit);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedContextualReassign(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedContextualReassign);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function accountProjection(context: DecoratorContext,target: Operation,relation:string,lookup:string,fields:string,membership:string,envelope:string):void {
@@ -622,6 +627,7 @@ export const $decorators = {
     managedContextualCreate,
     managedContextualList,
     managedContextualEdit,
+    managedContextualReassign,
     password,
     accountProjection,
     issueToken,

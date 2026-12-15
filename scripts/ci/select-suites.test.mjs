@@ -446,3 +446,14 @@ test('managed contextual creation composes the lifecycle without credit families
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('managed contextual reassignment composes edit, discovery and the lifecycle without credit families',()=>{
+ const paths=["examples/vnext/managed-contextual-reassign-candidate/contracts/main.tsp","examples/vnext/managed-contextual-reassign-candidate/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-contextual-reassign.d.mts","packages/adapters/managed-contextual-reassign.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-managed-identity-http.mjs","tests/vnext/managed-contextual-reassign.test.mjs","tests/vnext/semantic-surface.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'managed-contextual-reassign');
+ assert.deepEqual(result.checks,["managed-contextual-reassign","managed-contextual-edit","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-reassign.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});
