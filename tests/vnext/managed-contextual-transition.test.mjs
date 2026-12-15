@@ -1,0 +1,50 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {bindManagedContextualTransition,managedContextualTransitionSql} from "../../packages/adapters/managed-contextual-transition.mjs";
+const field=(name,type="string",extra={})=>({name,type,required:true,nullable:false,unique:false,...extra});
+const uuid={minLength:36,maxLength:36};
+function fixture(){
+ const member={name:"Member",publicIdentity:"code",account:{login:"login",scheme:"Bearer",identityMode:"generated",capabilities:["accounts.manage","record.read","record.self","record.assigned"]},fields:[
+  field("code","string",{...uuid,unique:true}),field("login","string",{unique:true,minLength:6,maxLength:20,pattern:"^[A-Za-z_-]+$"}),
+  field("role","string",{choices:["admin","subject","operator"].map(value=>({value,label:value}))}),field("enabled","int32",{min:0,max:1})],
+ managedIdentity:{administration:"accounts.manage",roleField:"role",enabledField:"enabled",roles:[{role:"admin",capabilities:["accounts.manage"]},{role:"subject",capabilities:["record.read","record.self"]},{role:"operator",capabilities:["record.read","record.assigned"]}],session:{idleSeconds:600,absoluteSeconds:86400,attempt:{accountFailures:3,originFailures:6,lockSeconds:3600,lockoutsToBan:3,banWindowSeconds:86400}}}};
+ const ref={...uuid,reference:{target:"Member",onDelete:"restrict"}};
+ const record={name:"Record",publicIdentity:"code",fields:[field("code","string",{...uuid,unique:true}),field("subject","string",ref),field("assigned","string",ref),field("summary","string",{minLength:1,maxLength:80}),field("internalNote","string",{minLength:1,maxLength:80})]};
+ const ir={entities:[member,record],operations:[{name:"login",entity:"Member",method:"POST",path:"/api/login",capability:"public",password:"password",issueToken:"token",statuses:[200,400,401],behavior:{kind:"login"}},
+ {name:"readRecord",entity:"Record",method:"POST",path:"/api/records/read",capability:"record.read",statuses:[200,400,401,403,404],behavior:{kind:"managedContextRead"}}]};
+ const spec={entity:"Record",operation:"readRecord",fields:["code","summary"],rules:[{capability:"record.self",reference:"subject"},{capability:"record.assigned",reference:"assigned"}]};
+ return {ir,spec};
+}
+
+function transitionFixture(){
+ const {ir,spec:read}=fixture(),entity=ir.entities[1],identity=ir.entities[0],operator=identity.managedIdentity.roles.find(r=>r.role==="operator");
+ identity.account.capabilities.push("record.decide");operator.capabilities.push("record.decide");
+ entity.fields.push(field("state","string",{choices:["pending","approved","declined"].map(value=>({value,label:value}))}));
+ read.fields.push("state");ir.operations[1].managedContextualRead=read;
+ ir.operations.push({name:"approveRecord",entity:entity.name,method:"POST",path:"/api/records/approve",capability:"record.decide",statuses:[204,400,401,403,404,409],behavior:{kind:"managedContextTransition"}});
+ return {ir,spec:{entity:entity.name,operation:"approveRecord",field:"state",from:"pending",to:"approved",rules:[{capability:"record.assigned",reference:"assigned"}]}};
+}
+test("contextual transition combines live issuer, independent write grant, relationship and state lock",()=>{
+ const {ir,spec}=transitionFixture(),p=managedContextualTransitionSql(ir,spec),ddl=p.schema.join("\n");
+ assert.equal(p.gate,"record.decide");assert.equal(p.readGate,"record.read");
+ assert.match(ddl,/pia_managed_access\(p_digest,false\)/);
+ assert.match(ddl,/\? 'record\.decide'/);
+ assert.match(ddl,/\? 'record\.read'/);
+ assert.match(ddl,/\? 'record\.assigned' AND r\."assigned"=decision->>'account'/);
+ assert.doesNotMatch(ddl,/record\.self|accounts\.manage|password_hash|SECURITY DEFINER/);
+ assert.match(ddl,/FOR UPDATE/);
+ assert.match(ddl,/previous IS DISTINCT FROM 'pending'/);
+ assert.match(ddl,/SET "state"='approved' WHERE "code"=p_key AND "state"='pending'/);
+ assert.match(ddl,/INSERT INTO public\.protocolia_context_transition_event/);
+ assert.match(ddl,/RETURN jsonb_build_object\('status',204\)/);
+});
+test("reject state, relation and grant widening and generic route bypass",()=>{
+ for(const mutate of [
+  (i,s)=>s.to="pending",(i,s)=>s.from="missing",(i,s)=>s.field="summary",
+  (i,s)=>s.rules[0].reference="subject",(i,s)=>s.rules.push({capability:"record.self",reference:"subject"}),
+  (i,s)=>i.operations[2].capability="record.read",(i,s)=>i.operations[2].capability="accounts.manage",
+  (i,s)=>i.operations[2].path="/api/records/read",(i,s)=>i.operations[2].path="/api/records/READ",
+  (i,s)=>i.operations.push({...i.operations[2],name:"other",behavior:{kind:"patchFields"}}),
+  (i,s)=>i.entities[0].managedIdentity.roles.find(r=>r.role==="operator").capabilities=i.entities[0].managedIdentity.roles.find(r=>r.role==="operator").capabilities.filter(g=>g!=="record.decide")
+ ]){const {ir,spec}=transitionFixture();mutate(ir,spec);assert.throws(()=>bindManagedContextualTransition(ir,spec),/Unsupported/);}
+});

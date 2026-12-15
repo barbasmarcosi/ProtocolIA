@@ -1,0 +1,67 @@
+/** First bounded contextual mutation. Uses explicit source/target states,
+ * live managed identity and restrictive relation scopes. Internal only:
+ * no TypeSpec or adapter dispatch until independently bound and verified.
+ */
+import {bindManagedIdentity} from "./managed-identity-plan.mjs";
+import {bindManagedContextualReads} from "./managed-contextual-read.mjs";
+const fail=m=>{throw Error("Unsupported managed contextual transition: "+m);};
+const shape=(o,k)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).sort().join(",")===k;
+const id=n=>typeof n==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)&&!["constructor","prototype","__proto__"].includes(n);
+const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+const q=n=>'"'+snake(n)+'"';
+const lit=s=>"'"+s.replaceAll("'","''")+"'";
+const state=s=>typeof s==="string"&&/^[a-z][a-z0-9_-]{0,39}$/.test(s);
+const uuid="^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
+export function bindManagedContextualTransition(ir,spec){
+ if(!shape(spec,"entity,field,from,operation,rules,to")||![spec.entity,spec.field,spec.operation].every(id)||!state(spec.from)||!state(spec.to)||spec.from===spec.to)fail("closed descriptor");
+ const op=ir.operations.find(o=>o.name===spec.operation);
+ if(!op||op.entity!==spec.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
+    !shape(op.behavior,"kind")||op.behavior.kind!=="managedContextTransition"||
+    !Array.isArray(op.statuses)||[...op.statuses].sort((a,b)=>a-b).join(",")!=="204,400,401,403,404,409"||
+    op.password||op.issueToken||op.requestEnvelope||op.responseEnvelope||op.responseMapping||op.respondWith||
+    ir.operations.filter(o=>o.behavior.kind==="managedContextTransition").length!==1||
+    ir.operations.some(o=>o!==op&&o.method===op.method&&o.path.split("/").length===op.path.split("/").length&&o.path.split("/").every((v,i)=>v.toLowerCase()===op.path.split("/")[i].toLowerCase()||v.startsWith("{"))))fail("closed protected transition");
+ // Reuse existing read policy validator after removing only the exact new op.
+ // Any other generic resource route remains visible and is rejected.
+ const readIr={...ir,operations:ir.operations.filter(o=>o!==op)};
+ const plans=bindManagedContextualReads(readIr);
+ if(plans.length!==1||plans[0].entity!==spec.entity)fail("matching protected read");
+ const read=plans[0],identity=bindManagedIdentity(ir),entity=ir.entities.find(e=>e.name===spec.entity);
+ const field=entity.fields.find(f=>f.name===spec.field);
+ if(!field||field.name===entity.publicIdentity||field.type!=="string"||!field.required||field.nullable||field.unique||field.reference||!Array.isArray(field.choices)||
+    !field.choices.some(x=>x.value===spec.from)||!field.choices.some(x=>x.value===spec.to)||!read.fields.includes(field.name))fail("explicit observable enum state");
+ if(!identity||op.capability===identity.administration||op.capability===read.gate||op.capability==="public"||
+    !Array.isArray(spec.rules)||!spec.rules.length||spec.rules.length>read.rules.length||
+    new Set(spec.rules.map(r=>r.capability)).size!==spec.rules.length||
+    spec.rules.some(r=>!shape(r,"capability,reference")||!read.rules.some(x=>x.capability===r.capability&&x.reference===r.reference)||
+      !identity.roles.some(role=>[op.capability,read.gate,r.capability].every(g=>role.capabilities.includes(g)))))fail("separate write grant and existing relational scope");
+ return {profile:"managed-contextual-transition-candidate/v1",entity:entity.name,key:entity.publicIdentity,operation:op.name,gate:op.capability,readGate:read.gate,
+    field:field.name,from:spec.from,to:spec.to,rules:spec.rules.map(r=>({...r})),readiness:"internal-only"};
+}
+export function managedContextualTransitionSql(ir,spec){
+ const p=bindManagedContextualTransition(ir,spec),table="public."+q(p.entity),key=q(p.key),field=q(p.field);
+ const name="pia_context_transition_"+snake(p.operation);
+ if(name.length>63)fail("SQL identifier length");
+ const has=g=>"(decision->'capabilities') ? "+lit(g);
+ const predicate=p.rules.map(r=>"("+has(r.capability)+" AND r."+q(r.reference)+"=decision->>'account')").join(" OR ");
+ const allowed=p.rules.map(r=>"("+has(r.capability)+")").join(" OR ");
+ const schema=[
+  "CREATE TABLE public.protocolia_context_transition_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation="+lit(p.operation)+"), previous_state text NOT NULL CHECK(previous_state="+lit(p.from)+"), next_state text NOT NULL CHECK(next_state="+lit(p.to)+"));",
+  "REVOKE ALL ON TABLE public.protocolia_context_transition_event FROM PUBLIC;",
+  "CREATE FUNCTION public."+name+"(p_digest text,p_key text) RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\n"+
+  "DECLARE decision jsonb; previous text;\nBEGIN\n"+
+  " decision:=public.pia_managed_access(p_digest,false);\n"+
+  " IF NOT COALESCE((decision->>'admitted')::boolean,false) THEN RETURN jsonb_build_object('status',401); END IF;\n"+
+  " IF NOT COALESCE(("+has(p.gate)+") AND ("+has(p.readGate)+") AND ("+allowed+"),false) THEN RETURN jsonb_build_object('status',403); END IF;\n"+
+  " IF p_key IS NULL OR p_key !~ "+lit(uuid)+" THEN RETURN jsonb_build_object('status',400); END IF;\n"+
+  " SELECT r."+field+" INTO previous FROM "+table+" r WHERE r."+key+"=p_key AND ("+predicate+") FOR UPDATE;\n"+
+  " IF NOT FOUND THEN RETURN jsonb_build_object('status',404); END IF;\n"+
+  " IF previous IS DISTINCT FROM "+lit(p.from)+" THEN RETURN jsonb_build_object('status',409); END IF;\n"+
+  " UPDATE "+table+" SET "+field+"="+lit(p.to)+" WHERE "+key+"=p_key AND "+field+"="+lit(p.from)+";\n"+
+  " IF NOT FOUND THEN RAISE EXCEPTION USING ERRCODE='P0409',MESSAGE='Contextual state changed'; END IF;\n"+
+  " INSERT INTO public.protocolia_context_transition_event(at_seconds,actor_id,resource_id,operation,previous_state,next_state) VALUES(floor(extract(epoch FROM clock_timestamp()))::bigint,decision->>'account',p_key,"+lit(p.operation)+",previous,"+lit(p.to)+");\n"+
+  " RETURN jsonb_build_object('status',204);\nEND; $pia$;",
+  "REVOKE ALL ON FUNCTION public."+name+"(text,text) FROM PUBLIC;"
+ ];
+ return {...p,schema,functionName:name,lockOrder:["identity","session","resource"],pending:["contract-and-wire-binding","dual-target-dispatch","native-concurrency-and-rollback","multiple-transitions","source-audit-mapping"]};
+}
