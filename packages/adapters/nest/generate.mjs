@@ -3,12 +3,7 @@ import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs"
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
-import {assertManagedContextualReadSchema,managedContextualReadSql} from "../managed-contextual-read.mjs";
-import {assertManagedContextualTransitionSchema,managedContextualTransitionSql} from "../managed-contextual-transition.mjs";
-import {assertManagedContextualCreateSchema,managedContextualCreateSql} from "../managed-contextual-create.mjs";
-import {assertManagedContextualListSchema,managedContextualListSql} from "../managed-contextual-list.mjs";
-import {assertManagedContextualEditSchema,managedContextualEditSql} from "../managed-contextual-edit.mjs";
-import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "../managed-contextual-reassign.mjs";
+import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
 import {accountRelationshipPlans} from "../account-relationships.mjs";
 import {deferredPlans} from "../deferred-jobs.mjs";
 import {partitionedPendingJobSql} from "../partitioned-pending-job.mjs";
@@ -90,15 +85,9 @@ function numberSchema(spec,op,query){
 export function generate(ir,spec,out){
   const managed=managedIdentitySql(ir,spec);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,spec):null;
-  const relations=bindManagedContextualRelations(ir),surface=relations.surface,discovery=surface.discovery;
-  const lifecycle=discovery.lifecycle;
-  const contextualReassigns=relations.reassigns.map((p,i)=>{assertManagedContextualReassignSchema(ir,p.operation,spec);return managedContextualReassignSql(ir,p.operation,{withTable:i===0});});
-  const contextualEdits=surface.edits.map((p,i)=>{assertManagedContextualEditSchema(relations.surfaceIr,p.operation,spec);return managedContextualEditSql(relations.surfaceIr,p.operation,{withTable:i===0});});
-  const contextualLists=discovery.lists.map(p=>{assertManagedContextualListSchema(surface.discoveryIr,p.operation,spec);return managedContextualListSql(surface.discoveryIr,ir.operations.find(o=>o.name===p.operation).managedContextualList);});
-  const contextProfile=lifecycle.profile;
-  const contextualCreates=lifecycle.creates.map(p=>{assertManagedContextualCreateSchema(discovery.lifecycleIr,p.operation,spec);return managedContextualCreateSql(discovery.lifecycleIr,ir.operations.find(o=>o.name===p.operation).managedContextualCreate);});
-  const contextual=contextProfile.reads.map(p=>{assertManagedContextualReadSchema(contextProfile.readIr,p.operation,spec);return managedContextualReadSql(contextProfile.readIr,ir.operations.find(o=>o.name===p.operation).managedContextualRead);})[0];
-  const contextualTransitions=contextProfile.transitions.map(p=>{assertManagedContextualTransitionSchema(lifecycle.transitionIr,p.operation,spec);return managedContextualTransitionSql(lifecycle.transitionIr,ir.operations.find(o=>o.name===p.operation).managedContextualTransition);});
+  const contextualPolicy=managedContextualPolicySql(ir,spec),contextualPlans=contextualPolicy.plans;
+  const contextual=contextualPolicy.read,contextualTransitions=contextualPlans.transition,contextualCreates=contextualPlans.create,
+    contextualLists=contextualPlans.list,contextualEdits=contextualPlans.edit,contextualReassigns=contextualPlans.reassign;
   if(managed&&(ir.entities.length!==1+(contextual?1:0)||ir.operations.length!==(managed.provisionOperation?4:2)+(administration?4:0)+(contextual?1:0)+contextualTransitions.length+contextualCreates.length+contextualLists.length+contextualEdits.length+contextualReassigns.length||!ir.operations.some(o=>o.behavior.kind==="health"&&o.path==="/health"&&o.method==="GET"&&o.capability==="public")))throw Error("Managed identity runtime currently supports only isolated identity operations and health");
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
