@@ -228,9 +228,16 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
  "packages/contracts/src/ir.ts","packages/contracts/src/index.ts","packages/contracts/lib/main.tsp",
  "packages/adapters/public-read.mjs","tests/vnext/resource-alias.test.mjs","scripts/research/project-passport.mjs","packages/adapters/jhipster/src/index.ts","tests/vnext/semantic-surface.test.mjs"
 ]);
+// S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
+export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
+export const s31Checks=Object.freeze(["wolf-composed","coffee-common","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // S31 gate: the common-SHA manifest alone (plus routing) replays every five-system acceptance witness on one engine tree.
+ if(!full&&executable.includes(s31Manifest)&&executable.every(p=>p===s31Manifest||routing.has(p))){
+  return {result:semanticOnly(),focus:'s31',checks:[...s31Checks]};
+ }
  // Exact reviewed iTrust2 UC3/UC13 increment: a declarative transaction log written by triggers on the contextual audit tables and read back per account; the composed iTrust2 candidate runs it natively on both targets, with the identity and contextual witnesses it touches.
  const transactionLogAnchors=["examples/vnext/itrust-composed/contracts/main.tsp","examples/vnext/itrust-composed/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-identity-plan.mjs","packages/adapters/managed-transaction-log.d.mts","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"];
  if(!full&&transactionLogAnchors.every(p=>executable.includes(p))&&executable.every(p=>transactionLogAnchors.includes(p)||routing.has(p))){

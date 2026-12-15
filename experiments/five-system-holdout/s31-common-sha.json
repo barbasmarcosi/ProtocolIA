@@ -1,0 +1,26 @@
+{
+  "gate": "S31",
+  "purpose": "Replay every five-system acceptance witness on one frozen engine tree. Changing only this manifest (plus CI routing) selects the S31 witness set on both targets.",
+  "engine": {
+    "commit": "58b48023c196be26e9d118e426e8b0b81ed8d890",
+    "trees": {
+      "packages": "63f4ac09a0518242c66f2922f7084685a4cd2316",
+      "scripts/vnext": "39dcba6f59d7137672cc969390b0e0b23eb8307c",
+      "examples/vnext": "e24b21b60fd19d61445497a0109b62797e0e2a8c"
+    }
+  },
+  "targets": ["nestjs", "modular-spring"],
+  "systems": {
+    "CoffeeMaker": ["coffee-common"],
+    "WolfScheduler": ["wolf-composed", "text-records"],
+    "RealWorld": ["account", "error-format", "realworld-account", "local-account-related", "realworld-composed", "realworld-original-http", "realworld-original-browser", "realworld-local-spa"],
+    "iTrust2": ["managed-identity", "managed-administration", "managed-contextual-read", "managed-contextual-transition", "managed-contextual-create", "managed-contextual-list", "managed-contextual-edit", "managed-contextual-reassign", "itrust-uc6", "itrust-transaction-log"],
+    "TPC-C": ["protocol-selection", "ranked-collection", "deferred-jobs", "partitioned-pending"]
+  },
+  "outsideAutomation": {
+    "WolfScheduler": "manual review of native file dialogs",
+    "RealWorld": "skipped upstream tests are never counted as passed",
+    "iTrust2": "UI pages, real mail delivery, original Cucumber scenarios, NFR1-5 and C1-8 are NOT_RUN",
+    "TPC-C": "no scaled warehouses, measurement interval, clause 3.5 durability tests or tpmC"
+  }
+}
