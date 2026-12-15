@@ -1,4 +1,4 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
 // Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC6, UC11, UC12, UC13 and UC14 logging tables.
 import assert from 'node:assert/strict';
@@ -317,6 +317,69 @@ try{
   assert.ok(sqlFails("INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,1402,'appointmentStatusEmail','"+P2+"','"+H2+"',true)"));
   assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox"),beforeOutbox);
   pass('notification_closed');pass('notification_atomic');
+  // UC11 S2: a forgotten password is reset without a session. The request stores one temporary password per account and queues
+  // the reset email (1102, 1405) to the account's demographics email; the outbox never holds the password. The SQL query below
+  // stands in for the mail transport that would read and erase it. The completion takes it in place of the current password.
+  const reason=async(path,body,status)=>{const r=await fetch(base+'/api/'+path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const raw=await r.text();assert.equal(r.status,status,path+' returned '+r.status+' '+raw.slice(0,200));assert.equal(r.headers.get('cache-control'),'no-store');return JSON.parse(raw).message;};
+  const resetRequest=(body,status)=>request('password/reset',status,{body});
+  const resetComplete=(body,status)=>request('password/reset/complete',status,{body});
+  const mailed=()=>sql("SELECT delivery_secret FROM public.protocolia_password_reset WHERE account_id='"+P2+"'");
+  const resetEvents=()=>sql("SELECT count(*) FROM public.protocolia_credential_event WHERE kind='reset'");
+  for(const body of [{},{mid:'patient_two',extra:1},{mid:'abc'},{mid:'patient two'},{mid:123},{login:'patient_two'}])await resetRequest(body,400);
+  assert.equal(await reason('password/reset',{mid:'nobody_here'},404),'No user found with provided username.');
+  assert.equal(await reason('password/reset',{mid:'pw_user'},409),'Unable to reset this account. Please contact an administrator');
+  assert.equal(resetEvents(),"0");
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_password_reset"),"0");
+  await resetRequest({mid:'patient_two'},204);
+  const s1=mailed();assert.match(s1,/^[A-Za-z0-9]{16}$/);
+  assert.equal(sql("SELECT notification||':'||status||':'||address||':'||subject FROM public.protocolia_notification_outbox ORDER BY notification_id DESC LIMIT 1"),
+    'passwordResetEmail:queued:jim.bean@example.com:Your iTrust2 temporary password');
+  assert.deepEqual(strip(await log(p2c,{limit:2})),[[1405,P2,'patient',null],[1102,P2,'patient',null]]);      // the request ends no session
+  await resetRequest({mid:'patient_two'},204);                                                              // a new request replaces the temporary password
+  const s2=mailed();assert.notEqual(s2,s1);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox o WHERE row_to_json(o)::text LIKE '%"+s1+"%' OR row_to_json(o)::text LIKE '%"+s2+"%'"),"0");
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log l WHERE row_to_json(l)::text LIKE '%"+s1+"%' OR row_to_json(l)::text LIKE '%"+s2+"%'"),"0");
+  pass('reset_request');
+  const next='reset-synthetic-1';
+  for(const body of [{mid:'patient_two',currentPassword:s2,newPassword:next},{mid:'patient_two',currentPassword:s2,newPassword:next,confirmPassword:next,extra:1},
+    {mid:'patient_two',currentPassword:s2,newPassword:'short',confirmPassword:'short'},{mid:'abc',currentPassword:s2,newPassword:next,confirmPassword:next}])await resetComplete(body,400);
+  await resetComplete({mid:'patient_two',currentPassword:s2,newPassword:next,confirmPassword:next+'x'},400);
+  await resetComplete({mid:'patient_two',currentPassword:s2,newPassword:s2,confirmPassword:s2},400);       // not counted as a try
+  await resetComplete({mid:'nobody_here',currentPassword:s2,newPassword:next,confirmPassword:next},401);
+  await resetComplete({mid:'pw_user',currentPassword:s2,newPassword:next,confirmPassword:next},401);
+  assert.equal(sql("SELECT attempts FROM public.protocolia_password_reset WHERE account_id='"+P2+"'"),"0");
+  await resetComplete({mid:'patient_two',currentPassword:s1,newPassword:next,confirmPassword:next},401);    // the replaced one no longer works
+  assert.equal(sql("SELECT attempts FROM public.protocolia_password_reset WHERE account_id='"+P2+"'"),"1");
+  await resetComplete({mid:'patient_two',currentPassword:s2,newPassword:next,confirmPassword:next},204);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_password_reset"),"0");
+  await log(p2c,{limit:1},401);                                                                             // every session of the account ended
+  await request('login',401,{body:{mid:'patient_two',password:fresh}});
+  const p2d=await sign('patient_two',next);
+  assert.deepEqual(strip(await log(p2d,{limit:7})).map(r=>r[0]),[2,1,1401,1101,1100,1405,1102]);
+  assert.equal(sql("SELECT notification||':'||status||':'||address FROM public.protocolia_notification_outbox ORDER BY notification_id DESC LIMIT 1"),'passwordChangeEmail:queued:jim.bean@example.com');
+  pass('reset_complete');
+  // Three wrong tries drop the temporary password; an expired one is dropped and answered 410.
+  await resetRequest({mid:'patient_two'},204);const s3=mailed();
+  for(let i=0;i<3;i++)await resetComplete({mid:'patient_two',currentPassword:'wrong-temporary',newPassword:'reset-synthetic-2',confirmPassword:'reset-synthetic-2'},401);
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_password_reset"),"0");
+  await resetComplete({mid:'patient_two',currentPassword:s3,newPassword:'reset-synthetic-2',confirmPassword:'reset-synthetic-2'},401);
+  await resetRequest({mid:'patient_two'},204);const s4=mailed();
+  sql("UPDATE public.protocolia_password_reset SET at_seconds=at_seconds-3601,expires_at=expires_at-3601 WHERE account_id='"+P2+"'");
+  assert.equal(await reason('password/reset/complete',{mid:'patient_two',currentPassword:s4,newPassword:'reset-synthetic-2',confirmPassword:'reset-synthetic-2'},410),
+    'Your temporary password has expired. Please request another one');
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_password_reset"),"0");
+  await resetComplete({mid:'patient_two',currentPassword:s4,newPassword:'reset-synthetic-2',confirmPassword:'reset-synthetic-2'},401);
+  await sign('patient_two',next);                                                                           // the password set by the reset still holds
+  pass('reset_tries_and_expiry');
+  // The reset table only holds a well-formed, one-hour temporary password with fewer than three wrong tries.
+  await resetRequest({mid:'patient_two'},204);
+  assert.ok(sqlFails("UPDATE public.protocolia_password_reset SET expires_at=expires_at+1"));
+  assert.ok(sqlFails("UPDATE public.protocolia_password_reset SET attempts=3"));
+  assert.ok(sqlFails("UPDATE public.protocolia_password_reset SET delivery_secret='short'"));
+  assert.ok(sqlFails("UPDATE public.protocolia_password_reset SET secret_hash='plain'"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES (1,'"+P2+"','unlocked')"));
+  pass('reset_closed');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

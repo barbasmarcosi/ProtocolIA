@@ -24,6 +24,15 @@ const compile=(src,diagnostic)=>{
 const built=compile(source);
 const clone=()=>structuredClone(built.ir);
 const log=ir=>ir.operations.find(o=>o.behavior?.kind==="managedTransactionLog");
+// The same contract without the UC11 S2 password reset (its operations, its logged event and its notification).
+const resetKinds=["managedPasswordResetRequest","managedPasswordResetComplete"];
+const noReset=ir=>{
+ ir.operations=ir.operations.filter(o=>!resetKinds.includes(o.behavior?.kind));
+ const spec=log(ir).managedTransactionLog;
+ spec.identity=spec.identity.filter(e=>e.event!=="credential.reset");
+ spec.notifications.rules=spec.notifications.rules.filter(r=>!r.on.includes("credential.reset"));
+ return ir;
+};
 
 test("closed code mapping covers every contextual operation once with its counterparty",()=>{
  const p=bindManagedTransactionLog(built.ir);
@@ -95,7 +104,7 @@ test("identity events map the managed identity's own audit rows, with origin-onl
   [4,"account.locked","required",false],[5,"origin.locked","none",false],[6,"account.banned","required",false],[7,"origin.banned","none",false],
   [100,"identity.created","required",true],[101,"identity.viewed","required",true],[102,"identity.listed","required",false],
   [103,"identity.deleted","required",true],[104,"identity.updated","required",true],
-  [1100,"credential.rejected","required",false],[1101,"credential.changed","required",false]]);
+  [1100,"credential.rejected","required",false],[1101,"credential.changed","required",false],[1102,"credential.reset","required",false]]);
  assert.match(ddl,/AFTER INSERT ON public\.protocolia_auth_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_auth\(\)/);
  assert.match(ddl,/AFTER INSERT ON public\.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_identity\(\)/);
  assert.match(ddl,/CHECK\(primary_id IS NOT NULL OR origin_digest IS NOT NULL\)/);
@@ -110,7 +119,8 @@ test("identity events map the managed identity's own audit rows, with origin-onl
  assert.doesNotMatch(ddl,/NEW\.kind='idle'|NEW\.kind='absolute'/);
  assert.match(ddl,/AFTER INSERT ON public\.protocolia_credential_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_credential\(\)/);
  assert.match(ddl,/VALUES\(NEW\.at_seconds,1101,'credential\.changed',NEW\.account_id,NULL,false,NULL\)/);
- assert.deepEqual(managedTransactionLogModel(built.ir).identityEvents.map(e=>e.code),[1,2,3,4,5,6,7,100,101,102,103,104,1100,1101]);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,1102,'credential\.reset',NEW\.account_id,NULL,false,NULL\)/);
+ assert.deepEqual(managedTransactionLogModel(built.ir).identityEvents.map(e=>e.code),[1,2,3,4,5,6,7,100,101,102,103,104,1100,1101,1102]);
  const events=ir=>log(ir).managedTransactionLog.identity;
  for(const [mutate,reason] of [
   [ir=>events(ir).push({event:"authentication.failure",code:8}),/exact closed code mapping/],
@@ -122,14 +132,15 @@ test("identity events map the managed identity's own audit rows, with origin-onl
   [ir=>{delete events(ir).find(e=>e.event==="identity.viewed").secondaryViewable;},/closed identity event/],
   [ir=>events(ir).find(e=>e.event==="identity.listed").secondaryViewable=true,/visibility without a secondary account/],
   [ir=>events(ir).find(e=>e.event==="identity.updated").code=0,/closed identity event/],
-  [ir=>{log(ir).managedTransactionLog.identity=[];},/bounded identity events/],
-  [ir=>{log(ir).managedTransactionLog.identity={};},/bounded identity events/],
+  [ir=>{noReset(ir);log(ir).managedTransactionLog.identity=[];},/bounded identity events/],
+  [ir=>{noReset(ir);log(ir).managedTransactionLog.identity={};},/bounded identity events/],
   [ir=>events(ir).find(e=>e.event==="credential.changed").secondaryViewable=false,/closed identity event/],
-  [ir=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedPasswordChange");},/identity event without its operation credential/],
+  [ir=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedPasswordChange"&&!resetKinds.includes(o.behavior.kind));},/identity event without its operation credential/],
+  [ir=>{ir.operations=ir.operations.filter(o=>!resetKinds.includes(o.behavior.kind));},/identity event without its operation credential\.reset/],
  ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
  // Notifications name identity events, so dropping the events refuses them; without both the log has no identity triggers.
- assert.throws(()=>{const ir=clone();delete log(ir).managedTransactionLog.identity;bindManagedTransactionLog(ir);},/notification source must be one logged event/);
- const without=clone();delete log(without).managedTransactionLog.identity;delete log(without).managedTransactionLog.notifications;
+ assert.throws(()=>{const ir=noReset(clone());delete log(ir).managedTransactionLog.identity;bindManagedTransactionLog(ir);},/notification source must be one logged event/);
+ const without=noReset(clone());delete log(without).managedTransactionLog.identity;delete log(without).managedTransactionLog.notifications;
  const plain=managedTransactionLogSql(without);
  assert.deepEqual(plain.identityEvents,[]);
  assert.doesNotMatch(plain.schema.join("\n"),/protocolia_auth_event|protocolia_identity_event|protocolia_credential_event/);
@@ -161,14 +172,15 @@ test("notifications queue one outbox message per chosen logged event, addressed 
  assert.deepEqual(p.notifications.rules.map(r=>[r.code,r.name,r.on,r.recipient]),[
   [1401,"passwordChangeEmail",["credential.changed"],"primary"],
   [1402,"appointmentStatusEmail",["approveRequest","rejectRequest"],"secondary"],
-  [1403,"lockoutEmail",["account.locked","account.banned"],"primary"]]);
+  [1403,"lockoutEmail",["account.locked","account.banned"],"primary"],
+  [1405,"passwordResetEmail",["credential.reset"],"primary"]]);
  assert.match(ddl,/CREATE TABLE public\.protocolia_notification_outbox/);
  assert.match(ddl,/source_event bigint NOT NULL UNIQUE REFERENCES public\.protocolia_transaction_log\(event_id\)/);
  assert.match(ddl,/CHECK\(\(status='queued' AND address IS NOT NULL\) OR \(status='unaddressed' AND address IS NULL\)\)/);
  assert.match(ddl,/\(code=1402 AND operation='appointmentStatusEmail' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NULL AND secondary_viewable=false\)/);
  assert.match(ddl,/ELSIF NEW\.operation IN \('approveRequest','rejectRequest'\) THEN\n  v_recipient:=NEW\.secondary_id;/);
  assert.match(ddl,/SELECT m\."email" INTO v_address FROM public\."demographics" m WHERE m\."owner"=v_recipient;/);
- assert.match(ddl,/AFTER INSERT ON public\.protocolia_transaction_log FOR EACH ROW WHEN \(NEW\.operation IN \('credential\.changed','approveRequest','rejectRequest','account\.locked','account\.banned'\)\)/);
+ assert.match(ddl,/AFTER INSERT ON public\.protocolia_transaction_log FOR EACH ROW WHEN \(NEW\.operation IN \('credential\.changed','approveRequest','rejectRequest','account\.locked','account\.banned','credential\.reset'\)\)/);
  assert.match(ddl,/REVOKE ALL ON TABLE public\.protocolia_notification_outbox FROM PUBLIC/);
  assert.doesNotMatch(ddl,/password_hash|SECURITY DEFINER/);
  assert.deepEqual(managedTransactionLogModel(built.ir).notifications.delivery,"outbox-only");
@@ -193,8 +205,15 @@ test("notifications queue one outbox message per chosen logged event, addressed 
   [ir=>{rule(ir,"passwordChangeEmail").subject="Your new password is <x>";},/closed notification rule/],
   [ir=>{rule(ir,"passwordChangeEmail").body="x";},/closed notification rule/],
   [ir=>{rule(ir,"passwordChangeEmail").on=[];},/closed notification rule/],
- ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
- const without=clone();delete log(without).managedTransactionLog.notifications;
+ ]){const ir=noReset(clone());mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
+ // A password reset needs its logged event and a notification on it.
+ for(const mutate of [
+  ir=>{rule(ir,"passwordResetEmail").on=["credential.rejected"];},
+  ir=>{notes(ir).rules=notes(ir).rules.filter(r=>r.name!=="passwordResetEmail");log(ir).managedTransactionLog.identity=log(ir).managedTransactionLog.identity.filter(e=>e.event!=="credential.reset");},
+ ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),/logged and notified credential\.reset/);}
+ assert.match(ddl,/CREATE FUNCTION public\.pia_notification_address\(p_account text\) RETURNS text LANGUAGE sql STABLE SECURITY INVOKER/);
+ assert.throws(()=>{const ir=clone();delete log(ir).managedTransactionLog.notifications;bindManagedTransactionLog(ir);},/logged and notified credential\.reset/);
+ const without=noReset(clone());delete log(without).managedTransactionLog.notifications;
  const plain=managedTransactionLogSql(without);
  assert.equal(plain.notifications,undefined);
  assert.doesNotMatch(plain.schema.join("\n"),/notification/);

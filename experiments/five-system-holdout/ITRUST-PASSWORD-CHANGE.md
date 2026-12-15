@@ -2,7 +2,7 @@
 
 Fourth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC11.md`). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC11 S1 (change) is IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. UC11 S2 (reset by email with a temporary password) is PENDING; see below.
+Status: UC11 S1 (change) is IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. UC11 S2 (reset by email with a temporary password) is IMPLEMENTED and VERIFIED_NATIVE as well; see ITRUST-PASSWORD-RESET.md.
 
 ## What the candidate declares
 `examples/vnext/itrust-composed` adds one managed identity operation and two log codes:
@@ -31,5 +31,5 @@ Status: UC11 S1 (change) is IMPLEMENTED and VERIFIED_NATIVE on NestJS and modula
 - **Wrong current password** answers 400 and logs 1100. It does not count toward the sign-in lockout; a valid session and a PBKDF2 verification per attempt are required.
 - **Malformed input and a mismatched confirmation (E2)** answer 400 without a log entry; iTrust2 logs every failed update as 1100.
 - **Messages** are the runtime's own English texts, not iTrust2's UI.
-- **S2 reset by email, E3–E5 and code 1102** are PENDING. They need an email address (kept in iTrust2's UC4/UC12 demographics, not on the user), a temporary password with expiry, and the UC14 email outbox.
+- **S2 reset by email, E3–E5 and code 1102** are covered in ITRUST-PASSWORD-RESET.md, on top of the UC4/UC12 demographics email and the UC14 outbox.
 - **UI:** a page for the change is Phase J.

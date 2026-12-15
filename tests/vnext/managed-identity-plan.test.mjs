@@ -109,3 +109,61 @@ test("own password change binds a shared session gate, a closed three-field body
  refuse("looser bounds",b=>{b.api.paths["/api/password"].post.requestBody.content["application/json"].schema.properties.newPassword={type:"string",minLength:1,maxLength:20};});
  refuse("response body",b=>{b.api.paths["/api/password"].post.responses["204"]={content:{"application/json":{}}};});
 });
+
+test("password reset binds two public halves next to the own change, a closed body and a locked, expiring, counted temporary password",()=>{
+ const build=()=>{
+  const ir=fixture(),e=ir.entities[0],object=properties=>({type:"object",properties,required:Object.keys(properties)});
+  e.account.capabilities.push("session.use");for(const r of e.managedIdentity.roles)r.capabilities.push("session.use");
+  ir.operations.push({name:"provision",entity:"Member",method:"POST",path:"/api/members",capability:"accounts.manage",statuses:[204,400,401,403,409],behavior:{kind:"managedProvision"}},
+  {name:"logout",entity:"Member",method:"POST",path:"/api/logout",capability:"session.use",statuses:[204,400,401,403],behavior:{kind:"managedLogout"}},
+  {name:"changePassword",entity:"Member",method:"POST",path:"/api/password",capability:"session.use",statuses:[204,400,401,403],behavior:{kind:"managedPasswordChange"}},
+  {name:"requestReset",entity:"Member",method:"POST",path:"/api/password/reset",capability:"public",statuses:[204,400,404,409],behavior:{kind:"managedPasswordResetRequest"}},
+  {name:"completeReset",entity:"Member",method:"POST",path:"/api/password/reset/complete",capability:"public",statuses:[204,400,401,410],behavior:{kind:"managedPasswordResetComplete"}});
+  const login={type:"string",minLength:6,maxLength:20,pattern:"^[A-Za-z_-]+$"},password={type:"string",minLength:6,maxLength:20};
+  const body=properties=>({required:true,content:{"application/json":{schema:object(properties)}}});
+  const api={paths:{"/api/login":{post:{requestBody:body({login,password}),responses:{"200":{content:{"application/json":{schema:object({token:{type:"string",minLength:43,maxLength:43}})}}},"400":{},"401":{}}}},
+  "/api/members":{post:{requestBody:body({login,password,confirmPassword:password,role:{type:"string",enum:["admin","reader","writer"]},enabled:{type:"integer",minimum:0,maximum:1}}),responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}},
+  "/api/logout":{post:{responses:{"204":{},"400":{},"401":{},"403":{}}}},
+  "/api/password":{post:{requestBody:body({currentPassword:password,newPassword:password,confirmPassword:password}),responses:{"204":{},"400":{},"401":{},"403":{}}}},
+  "/api/password/reset":{post:{requestBody:body({login}),responses:{"204":{},"400":{},"404":{},"409":{}}}},
+  "/api/password/reset/complete":{post:{requestBody:body({login,currentPassword:password,newPassword:password,confirmPassword:password}),responses:{"204":{},"400":{},"401":{},"410":{}}}}}};
+  return {ir,api,request:ir.operations.at(-2),complete:ir.operations.at(-1)};
+ };
+ const {ir,api}=build(),p=managedIdentitySql(ir,api),ddl=p.schema.join("\n");
+ assert.equal(p.passwordResetRequestOperation,"requestReset");assert.equal(p.passwordResetCompleteOperation,"completeReset");
+ assert.deepEqual(p.passwordReset,{ttlSeconds:3600,attempts:3,secretLength:16});
+ assert.equal(p.passwordResetRequestFunction,"pia_managed_password_reset_request");assert.equal(p.passwordResetCompleteFunction,"pia_managed_password_reset_complete");
+ assert.match(ddl,/kind IN \('changed','rejected','reset'\)/);
+ assert.match(ddl,/account_id text PRIMARY KEY REFERENCES public\.protocolia_account_credential\(account_id\) ON DELETE CASCADE/);
+ assert.match(ddl,/CHECK\(expires_at=at_seconds\+3600\)/);
+ assert.match(ddl,/attempts integer NOT NULL DEFAULT 0 CHECK\(attempts>=0 AND attempts<3\)/);
+ assert.match(ddl,/delivery_secret text NULL CHECK\(delivery_secret ~ '\^\[A-Za-z0-9\]\{16\}\$'\)/);
+ // unknown or disabled login: 404; no mail address: 409; one temporary password per account, replaced by a new request
+ assert.match(ddl,/IF NOT FOUND OR v_active<>1 THEN RETURN jsonb_build_object\('status',404\)/);
+ assert.match(ddl,/IF public\.pia_notification_address\(v_account\) IS NULL THEN RETURN jsonb_build_object\('status',409\)/);
+ assert.match(ddl,/ON CONFLICT \(account_id\) DO UPDATE SET/);
+ // completion: identity, credential, reset row under lock; the hash the runtime verified must still be the stored one
+ assert.match(ddl,/PERFORM 1 FROM public\.protocolia_account_credential WHERE account_id=v_account FOR UPDATE;\n SELECT \* INTO v_reset FROM public\.protocolia_password_reset WHERE account_id=v_account FOR UPDATE;\n IF NOT FOUND OR v_reset\.secret_hash<>p_secret_hash THEN RETURN jsonb_build_object\('status',401\)/);
+ assert.match(ddl,/IF now_s>=v_reset\.expires_at THEN\n  DELETE FROM public\.protocolia_password_reset WHERE account_id=v_account;\n  RETURN jsonb_build_object\('status',410\)/);
+ assert.match(ddl,/IF v_reset\.attempts\+1>=3 THEN DELETE/);
+ assert.match(ddl,/REVOKE ALL ON FUNCTION public\.pia_managed_password_reset_request\(text,text,text\),public\.pia_managed_password_reset_complete\(text,text,boolean,text\) FROM PUBLIC/);
+ assert.doesNotMatch(ddl,/SECURITY DEFINER/);
+ const refuse=(label,mutate)=>{const b=build();mutate(b);assert.throws(()=>assertManagedIdentityLoginSchema(b.ir,b.api),/Unsupported managed identity/,label);};
+ refuse("request alone",b=>{b.ir.operations=b.ir.operations.filter(o=>o!==b.complete);});
+ refuse("completion alone",b=>{b.ir.operations=b.ir.operations.filter(o=>o!==b.request);});
+ refuse("without own change",b=>{b.ir.operations=b.ir.operations.filter(o=>o.name!=="changePassword");});
+ refuse("without provisioning",b=>{b.ir.operations=b.ir.operations.filter(o=>!["provision","logout"].includes(o.name));});
+ refuse("protected request",b=>{b.request.capability="session.use";});
+ refuse("protected completion",b=>{b.complete.capability="session.use";});
+ refuse("second request",b=>{b.ir.operations.push({...b.request,name:"requestAgain",path:"/api/password/reset2"});});
+ refuse("shared path",b=>{b.complete.path="/api/password";});
+ refuse("request statuses",b=>{b.request.statuses=[204,400,404];});
+ refuse("completion statuses",b=>{b.complete.statuses=[204,400,401];});
+ refuse("request extra field",b=>{const s=b.api.paths["/api/password/reset"].post.requestBody.content["application/json"].schema;s.properties.email={type:"string"};s.required.push("email");});
+ refuse("request looser login",b=>{b.api.paths["/api/password/reset"].post.requestBody.content["application/json"].schema.properties.login={type:"string",minLength:1,maxLength:200};});
+ refuse("completion without login",b=>{delete b.api.paths["/api/password/reset/complete"].post.requestBody.content["application/json"].schema.properties.login;});
+ refuse("completion looser password",b=>{b.api.paths["/api/password/reset/complete"].post.requestBody.content["application/json"].schema.properties.currentPassword={type:"string",minLength:1,maxLength:20};});
+ refuse("response body",b=>{b.api.paths["/api/password/reset"].post.responses["204"]={content:{"application/json":{}}};});
+ refuse("log without the reset event",b=>{b.ir.operations.push({name:"log",entity:"Member",method:"POST",path:"/api/log",capability:"session.use",behavior:{kind:"managedTransactionLog"},managedTransactionLog:{identity:[{event:"credential.changed",code:1101}],notifications:{rules:[{on:["credential.changed"]}]}}});});
+ refuse("log without its notification",b=>{b.ir.operations.push({name:"log",entity:"Member",method:"POST",path:"/api/log",capability:"session.use",behavior:{kind:"managedTransactionLog"},managedTransactionLog:{identity:[{event:"credential.reset",code:1102}]}});});
+});
