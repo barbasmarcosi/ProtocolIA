@@ -5,6 +5,7 @@ import {createHash,randomBytes} from "node:crypto";
 import {copyFileSync,cpSync,existsSync,mkdirSync,mkdtempSync,readFileSync,
   readdirSync,renameSync,rmSync,writeFileSync} from "node:fs";
 import {basename,dirname,join,resolve} from "node:path";
+import {tmpdir} from "node:os";
 import {fileURLToPath} from "node:url";
 import {sealApp,verifyApp} from "./ownership.mjs";
 import {buildQueryPlan} from "../adapters/query-plan.mjs";
@@ -121,8 +122,18 @@ export function diffContracts(oldIr,nextIr){
       }
     }
   }
-  for(const next of nextIr.entities)
-    if(!before.has(next.name))blockers.push("New entity needs a separate migration profile: "+next.name);
+  // I1: a new entity gets a new, empty table. Its DDL is taken from the generator
+  // itself (entityAdditionSql), so the evolved schema matches a fresh build.
+  const oldTables=new Set(oldIr.entities.map(e=>snake(e.name)));
+  const addedEntities=new Set();
+  for(const next of nextIr.entities){
+    if(before.has(next.name))continue;
+    let table;
+    try{table=snake(next.name);}catch(error){blockers.push(String(error));continue;}
+    if(table.startsWith("protocolia_")||oldTables.has(table))
+      blockers.push("New entity table collides with an existing or reserved table: "+next.name);
+    else{addedEntities.add(next.name);changes.push({kind:"addEntity",entity:next.name,table});}
+  }
   const previousOperations=new Map(oldIr.operations.map(op=>[op.name,op]));
   const futureOperations=new Map(nextIr.operations.map(op=>[op.name,op]));
   if(previousOperations.size!==oldIr.operations.length||futureOperations.size!==nextIr.operations.length)
@@ -152,7 +163,12 @@ export function diffContracts(oldIr,nextIr){
     }catch(error){blockers.push("Invalid A14.3 recipient/rule metadata: "+String(error));}
   }
   const initialStates=changes.filter(c=>c.kind==="addInitialState");
-  for(const op of additions){
+  for(const op of additions.filter(op=>addedEntities.has(op.entity)))
+    changes.push({kind:"addOperation",entity:op.entity,operation:structuredClone(op),newEntity:true});
+  if(addedEntities.size&&changes.some(c=>c.kind!=="addEntity"&&
+     !(c.kind==="addOperation"&&c.newEntity)&&c.kind!=="view"))
+    blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
+  for(const op of additions.filter(op=>!addedEntities.has(op.entity))){
     const field=initialStates.find(c=>c.entity===op.entity&&c.field.name===op.behavior.field);
     const b=op.behavior,release=b.release;
     const source=oldIr.operations.find(x=>x.entity===op.entity&&x.behavior.kind==="create");
@@ -348,7 +364,7 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
         issues.push("Unsafe inbox OpenAPI parameters: "+String(error));
       }
     }
-    if(["auditPage","reassignReference","queryPage","inboxPage","ackNotification"].includes(op.behavior.kind))gatherRefs(endpoint);
+    if(change.newEntity||["auditPage","reassignReference","queryPage","inboxPage","ackNotification"].includes(op.behavior.kind))gatherRefs(endpoint);
     delete next.paths[op.path][op.method.toLowerCase()];
     if(Object.keys(next.paths[op.path]).length===0)delete next.paths[op.path];
   }
@@ -458,6 +474,11 @@ function fieldDdl(field){
 }
 export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
+  if(plan.changes.some(c=>c.kind==="addEntity")){
+    if(!Array.isArray(plan.entitySql)||!plan.entitySql.length)
+      throw Error("Entity addition SQL was not derived from the generator");
+    return plan.entitySql.join("\n");
+  }
   const additiveFields=plan.changes.filter(x=>["addField","addInitialState"].includes(x.kind))
     .map(x=>{
       if(x.kind==="addField")return "ALTER TABLE "+snake(x.entity)+" ADD COLUMN "+fieldDdl(x.field)+";";
@@ -491,6 +512,63 @@ export function additiveSql(plan,nextIr){
     notificationSql=[...overdueSchemaSql(rules),...recipientInboxSql(recipients)];
   }
   return [...additiveFields,...patternMigrations,...new Set(additiveIndexes),...notificationSql].join("\n");
+}
+// I1: the schema a generator produces for one contract, without building the app.
+export async function generatedBaseline(ir,openapi,target){
+  const temp=mkdtempSync(join(tmpdir(),"protocolia-baseline-"));
+  try{
+    const adapter=target==="nestjs"?"../adapters/nest/generate.mjs":
+      target==="modular-spring"?"../adapters/modular/generate.mjs":undefined;
+    if(!adapter)throw Error("Unsupported evolution target: "+target);
+    const {generate}=await import(adapter);
+    generate(structuredClone(ir),structuredClone(openapi),temp);
+    const file=target==="nestjs"?join(temp,"src/schema.sql"):
+      join(temp,"src/main/resources/db/migration/V1__contract_baseline.sql");
+    const lines=readFileSync(file,"utf8").split("\n");
+    // Spring's first line is a signature over all entities; it is not schema.
+    if(target==="modular-spring"&&lines[0].startsWith("-- ProtocolIA schema SHA256 "))lines.shift();
+    while(lines.length&&lines[lines.length-1]==="")lines.pop();
+    return lines;
+  }finally{rmSync(temp,{recursive:true,force:true});}
+}
+/**
+ * The schema of the existing contract must reappear, line for line and in order,
+ * inside the schema of the new contract. Every inserted run must be whole
+ * statements that name a new table. Those runs, in order, are the migration, so an
+ * upgraded database ends with exactly the schema a fresh build would create.
+ */
+export function entityInsertions(beforeLines,afterLines,tables){
+  const blockers=[],runs=[];
+  let i=0,run=[];
+  const names=[...tables];
+  const close=()=>{if(run.length){runs.push(run);run=[];}};
+  for(const line of afterLines){
+    if(i<beforeLines.length&&line===beforeLines[i]){close();i++;}
+    else run.push(line);
+  }
+  close();
+  if(i!==beforeLines.length)
+    return {blockers:["Existing generated schema changes when the entity is added; use a fresh build"],sql:[]};
+  const own=line=>names.some(t=>line.startsWith("CREATE TABLE "+t+" (")||
+    line.startsWith("ALTER TABLE "+t+" ")||line.startsWith('ALTER TABLE "'+t+'" ')||
+    /^CREATE (UNIQUE )?INDEX /.test(line)&&(line.includes(" ON "+t+" ")||line.includes(' ON "'+t+'" ')));
+  for(const r of runs){
+    // Each statement starts at column one; table columns are indented and ");" closes a table.
+    const heads=r.filter(line=>line!==");"&&!line.startsWith(" "));
+    if(!heads.length||!/;$/.test(r[r.length-1])||heads.some(line=>!own(line)))
+      blockers.push("Generated schema adds statements outside the new entity's own table: "+
+        (heads.find(line=>!own(line))??r[0]).slice(0,100));
+  }
+  return {blockers,sql:blockers.length?[]:runs.map(r=>r.join("\n"))};
+}
+export async function entityAdditionSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  const tables=plan.changes.filter(c=>c.kind==="addEntity").map(c=>c.table);
+  const result=entityInsertions(await generatedBaseline(oldIr,oldOpenApi,target),
+    await generatedBaseline(newIr,newOpenApi,target),tables);
+  for(const table of tables)
+    if(!result.sql.some(s=>s.startsWith("CREATE TABLE "+table+" (")))
+      result.blockers.push("Generated schema has no table for the new entity: "+table);
+  return result;
 }
 function run(command,args,options={}){
   const p=spawnSync(command,args,{stdio:"inherit",timeout:600000,...options});
@@ -570,6 +648,11 @@ export async function evolve(action,projectPath,outputPath,options={}){
   const diff=diffContracts(oldIr,newIr);
   const nextOpenApi=readJson(join(project,"tsp-output/@typespec/openapi3/openapi.json"));
   diff.blockers.push(...validateOpenApiEvolution(oldOpenApi,nextOpenApi,oldIr,newIr,diff));
+  if(diff.changes.some(c=>c.kind==="addEntity")&&diff.blockers.length===0){
+    const entity=await entityAdditionSql(oldIr,oldOpenApi,newIr,nextOpenApi,oldState.target,diff);
+    diff.blockers.push(...entity.blockers);
+    if(!entity.blockers.length)diff.entitySql=entity.sql;
+  }
   diff.compatible=diff.blockers.length===0;
   console.log("PROTOCOLIA_EVOLUTION_PLAN "+JSON.stringify(diff));
   if(action==="plan"){

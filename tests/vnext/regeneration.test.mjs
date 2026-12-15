@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -170,4 +170,59 @@ test("ownership rejects broken managed links rather than omitting them",t=>{
   symlinkSync(join(root,"absent"),join(root,"protocolia-provider-journal-runtime-isolation.sql"));
   assert.throws(()=>verifyApp(root),/Symbolic link/);
   assert.throws(()=>sealApp(root),/Symbolic link/);
+});
+
+const reminder={name:"ServiceReminder",publicIdentity:"reminderId",fields:[
+  {name:"reminderId",type:"string",required:true,nullable:false,unique:true,maxLength:32},
+  {name:"equipmentCode",type:"string",required:true,nullable:false,unique:false,maxLength:40,
+    reference:{target:"Equipment",onDelete:"restrict"}}
+]};
+const reminderOp={name:"getServiceReminder",entity:"ServiceReminder",capability:"equipment.read",
+  method:"GET",path:"/api/service-reminders/{reminderId}",behavior:{kind:"get"},statuses:[200]};
+test("I1 plans a new related entity and its operations as an entity addition",()=>{
+  const plan=diffContracts(base,change(ir=>{ir.entities.push(structuredClone(reminder));ir.operations.push(structuredClone(reminderOp));}));
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  assert.deepEqual(plan.changes.map(c=>c.kind),["addEntity","addOperation"]);
+  assert.equal(plan.changes[0].table,"service_reminder");
+  assert.equal(plan.changes[1].newEntity,true);
+  // The SQL must come from the generator, never from a guess.
+  assert.throws(()=>additiveSql(plan),/derived from the generator/);
+  assert.equal(additiveSql({...plan,entitySql:["CREATE TABLE service_reminder (\n  x INTEGER\n);"]}),
+    "CREATE TABLE service_reminder (\n  x INTEGER\n);");
+});
+test("I1 refuses mixing an entity addition with other changes, and colliding tables",()=>{
+  const mixed=diffContracts(base,change(ir=>{
+    ir.entities.push(structuredClone(reminder));
+    ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20});
+  }));
+  assert.equal(mixed.compatible,false);
+  assert.match(mixed.blockers.join(";"),/own evolution step/);
+  const internal=diffContracts(base,change(ir=>ir.entities.push({...structuredClone(reminder),name:"ProtocoliaAuditEvent"})));
+  assert.match(internal.blockers.join(";"),/collides/);
+  const existingOpChange=diffContracts(base,change(ir=>{
+    ir.entities.push(structuredClone(reminder));ir.operations[0].capability="public";}));
+  assert.equal(existingOpChange.compatible,false);
+});
+test("I1 takes only whole statements that create or constrain the new table",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY",");",
+    "CREATE TABLE inspection (","  number VARCHAR(40) PRIMARY KEY",");",
+    "ALTER TABLE inspection ADD CONSTRAINT fk_inspection_equipment_code FOREIGN KEY (equipment_code) REFERENCES equipment (code) ON DELETE RESTRICT;"];
+  const table=["CREATE TABLE service_reminder (","  reminder_id VARCHAR(32) PRIMARY KEY",");"];
+  const fk="ALTER TABLE service_reminder ADD CONSTRAINT fk_service_reminder_equipment_code FOREIGN KEY (equipment_code) REFERENCES equipment (code) ON DELETE RESTRICT;";
+  const index='CREATE INDEX IF NOT EXISTS idx_pia_1 ON "service_reminder" ("equipment_code");';
+  const after=[...before.slice(0,6),...table,before[6],fk,index];
+  const ok=entityInsertions(before,after,["service_reminder"]);
+  assert.deepEqual(ok.blockers,[]);
+  assert.deepEqual(ok.sql,[table.join("\n"),fk+"\n"+index]);
+  const changed=entityInsertions(before,after.map(l=>l==="  number VARCHAR(40) PRIMARY KEY"?"  number VARCHAR(80) PRIMARY KEY":l),["service_reminder"]);
+  assert.match(changed.blockers.join(";"),/Existing generated schema changes/);
+  for(const extra of [
+    "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY);",
+    "CREATE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM service_reminder; END $$;",
+    "ALTER TABLE equipment ADD CONSTRAINT x CHECK (code <> 'service_reminder');",
+    "DROP TABLE equipment;"]){
+    const r=entityInsertions(before,[...after,extra],["service_reminder"]);
+    assert.match(r.blockers.join(";"),/outside the new entity/,extra);
+    assert.deepEqual(r.sql,[]);
+  }
 });

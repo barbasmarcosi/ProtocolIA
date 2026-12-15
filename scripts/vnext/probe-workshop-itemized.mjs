@@ -86,6 +86,44 @@ async function status(path,expected,opts){const res=await request(path,opts);
   assert.equal(res.status,expected,path+" "+JSON.stringify(res.data));
   return res.data;}
 
+// Every table of a fresh build of the app's current contract, created in a
+// scratch schema of the same database, must match the evolved public schema:
+// columns, constraints, indexes and triggers.
+const catalog=schema=>sql(`SET search_path TO ${schema};
+WITH t AS (SELECT c.oid,c.relname FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+  WHERE n.nspname='${schema}' AND c.relkind='r' AND c.relname IN
+  (SELECT c2.relname FROM pg_class c2 JOIN pg_namespace n2 ON n2.oid=c2.relnamespace
+   WHERE n2.nspname='pia_fresh' AND c2.relkind='r'))
+SELECT line FROM (
+ SELECT 'column '||t.relname||'.'||a.attname||' '||format_type(a.atttypid,a.atttypmod)||
+   CASE WHEN a.attnotnull THEN ' not null' ELSE '' END||' '||
+   COALESCE(pg_get_expr(d.adbin,d.adrelid),'') AS line
+ FROM t JOIN pg_attribute a ON a.attrelid=t.oid AND a.attnum>0 AND NOT a.attisdropped
+ LEFT JOIN pg_attrdef d ON d.adrelid=t.oid AND d.adnum=a.attnum
+ UNION ALL SELECT 'constraint '||t.relname||' '||k.contype::text||' '||pg_get_constraintdef(k.oid)
+ FROM t JOIN pg_constraint k ON k.conrelid=t.oid
+ UNION ALL SELECT 'index '||t.relname||' '||replace(pg_get_indexdef(i.indexrelid),'${schema}.','')
+ FROM t JOIN pg_index i ON i.indrelid=t.oid
+ UNION ALL SELECT 'trigger '||t.relname||' '||g.tgname FROM t JOIN pg_trigger g ON g.tgrelid=t.oid AND NOT g.tgisinternal
+) x ORDER BY line;`).split("\n").filter(line=>line&&line!=="SET");
+async function freshSchemaDiff(){
+  const {generatedBaseline}=await import("../../packages/cli/regeneration.mjs");
+  const freshIr=JSON.parse(readFileSync(join(root,"protocolia-contract-ir.json"),"utf8"));
+  const freshApi=JSON.parse(readFileSync(join(root,"protocolia-contract-openapi.json"),"utf8"));
+  const baseline=(await generatedBaseline(freshIr,freshApi,build.target)).join("\n");
+  const load=spawnSync("docker",["compose","--project-name",project,"--env-file",join(scratch,"env"),
+    "exec","-T","db","psql","-v","ON_ERROR_STOP=1","-U","protocolia","-d","protocolia","-q","-f","-"],
+    {cwd:root,env:{...process.env,...env},encoding:"utf8",timeout:300000,maxBuffer:8*1024*1024,
+     input:"DROP SCHEMA IF EXISTS pia_fresh CASCADE;\nCREATE SCHEMA pia_fresh;\nSET search_path TO pia_fresh;\n"+baseline+"\n"});
+  assert.equal(load.status,0,"Fresh baseline failed: "+(load.stderr??"").slice(-2000));
+  try{
+    const evolved=catalog("public"),fresh=catalog("pia_fresh");
+    assert.ok(fresh.length>20,"Fresh schema catalog is unexpectedly small");
+    return [...evolved.filter(x=>!fresh.includes(x)).map(x=>"only evolved: "+x),
+      ...fresh.filter(x=>!evolved.includes(x)).map(x=>"only fresh: "+x)];
+  }finally{sql("DROP SCHEMA pia_fresh CASCADE;");}
+}
+
 const charge=(lineId,amount,kind="labor")=>({lineId,kind,
   description:"Cargo sintético "+lineId,amount});
 const order=(number,charges)=>({
@@ -950,6 +988,96 @@ try{
     assert.equal((await status("/api/customers/EVOLUTION-CUSTOMER",200)).evolutionNote,
       customer.evolutionNote);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_EVOLUTION_PASS "+build.target);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS field "+build.target);
+
+    // I1: add a whole entity, related to an existing one, as its own verified step.
+    const withEntity=readFileSync(sourceFile,"utf8");
+    const vehicleAnchor='  @entity\n  @view("Vehículos")';
+    const routeAnchor='  @route("/api/vehicles")\n  @post @behavior("create","Vehicle")';
+    assert.equal(withEntity.split(vehicleAnchor).length-1,1);
+    assert.equal(withEntity.split(routeAnchor).length-1,1);
+    writeFileSync(sourceFile,withEntity.replace(vehicleAnchor,`  @entity
+  @view("Recordatorios")
+  model ServiceReminder {
+    @publicIdentity @unique @minLength(1) @maxLength(32)
+    reminderId: string;
+    @reference("Vehicle","restrict") @minLength(1) @maxLength(32)
+    vehiclePlate: string;
+    @minLength(1) @maxLength(140)
+    note: string;
+    @minValue(0)
+    dueKm: int32;
+  }
+  model ServiceReminderRequest {
+    @minLength(1) @maxLength(32) reminderId: string;
+    @minLength(1) @maxLength(32) vehiclePlate: string;
+    @minLength(1) @maxLength(140) note: string;
+    @minValue(0) dueKm: int32;
+  }
+  model ServiceReminderPage {
+    items: ServiceReminder[];
+    @minValue(1) @maxValue(50) limit: int32;
+    @minValue(0) offset: int32;
+    @minValue(0) total: int32;
+  }
+
+`+vehicleAnchor).replace(routeAnchor,`  @route("/api/service-reminders")
+  @post @behavior("create","ServiceReminder") @capability("vehicles.write")
+  op createServiceReminder(@body input: ServiceReminderRequest):
+    { @statusCode _: 201; @body item: ServiceReminder; }
+    | Conflict | BadRequest | Unauthorized | Forbidden;
+  @route("/api/service-reminders/{reminderId}")
+  @get @behavior("get","ServiceReminder") @capability("vehicles.read")
+  op getServiceReminder(@path reminderId: string):
+    ServiceReminder | NotFound | Unauthorized | Forbidden;
+  @route("/api/service-reminders")
+  @get @behavior("listPage","ServiceReminder") @capability("vehicles.read")
+  op listServiceReminder(
+    @query @minValue(1) @maxValue(50) limit?: int32 = 25,
+    @query @minValue(0) @maxValue(1000000) offset?: int32 = 0
+  ): ServiceReminderPage | BadRequest | Unauthorized | Forbidden;
+  @route("/api/service-reminders/{reminderId}")
+  @delete @behavior("delete","ServiceReminder") @capability("vehicles.write")
+  op deleteServiceReminder(@path reminderId: string):
+    { @statusCode _: 204; } | NotFound | Conflict | Unauthorized | Forbidden;
+
+`+routeAnchor));
+    const plan=cli("plan",evolutionSource,root);
+    assert.match(plan,/"kind":"addEntity","entity":"ServiceReminder"/);
+    assert.match(plan,/"compatible":true/);
+    const beforeEntity=snapshot();
+    const archive2=join(scratch,"workshop-entity.dump"),report2=join(scratch,"preflight-entity.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive2);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",archive2,"--report",report2);
+    assert.equal(JSON.parse(readFileSync(report2,"utf8")).status,"pass");
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",archive2,"--report",report2);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),beforeEntity,"Existing rows must survive the entity addition");
+    assert.equal(sql("SELECT COUNT(*) FROM service_reminder"),"0");
+    const vehicle={plate:"EVO-PLATE-1",customerCode:"EVOLUTION-CUSTOMER",modelName:"Synthetic",mileageKm:10};
+    await status("/api/vehicles",201,{method:"POST",body:vehicle});
+    const reminder={reminderId:"EVO-REM-1",vehiclePlate:vehicle.plate,note:"Rotate tyres",dueKm:15000};
+    await status("/api/service-reminders",201,{method:"POST",body:reminder});
+    assert.deepEqual(await status("/api/service-reminders/EVO-REM-1",200),reminder);
+    assert.equal((await status("/api/service-reminders?limit=10&offset=0",200,{role:"reader"})).total,1);
+    await status("/api/service-reminders",403,{method:"POST",role:"reader",
+      body:{...reminder,reminderId:"EVO-REM-DENIED"}});
+    const orphan=await request("/api/service-reminders",{method:"POST",
+      body:{...reminder,reminderId:"EVO-REM-ORPHAN",vehiclePlate:"NO-SUCH-PLATE"}});
+    assert.ok([400,409].includes(orphan.status),"Unknown vehicle must be refused, got "+orphan.status);
+    assert.equal(sql("SELECT COUNT(*) FROM service_reminder"),"1");
+    await status("/api/vehicles/"+vehicle.plate,409,{method:"DELETE"});
+    docker("restart","app");
+    await ready(base);
+    assert.deepEqual(await status("/api/service-reminders/EVO-REM-1",200),reminder);
+    await status("/api/service-reminders/EVO-REM-1",204,{method:"DELETE"});
+    await status("/api/vehicles/"+vehicle.plate,204,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS entity "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_ENTITY_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }finally{
