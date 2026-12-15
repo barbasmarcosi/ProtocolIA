@@ -54,7 +54,7 @@ export function managedContextualListSql(ir,spec){
   " RETURN jsonb_build_object('status',200,'record',jsonb_strip_nulls(jsonb_build_object('records',v_records,'next',v_next)));\nEND; $pia$;",
   "REVOKE ALL ON FUNCTION public."+name+"(text,jsonb) FROM PUBLIC;"
  ];
- return {...p,schema,functionName:name,pending:["native-keyset-isolation-and-audit","source-audit-mapping"]};
+ return {...p,schema,functionName:name,pending:["source-audit-mapping"]};
 }
 
 export function bindManagedContextualDiscovery(ir){
