@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -581,10 +581,10 @@ test("I9 plans a declared field rename as its own step",()=>{
   assert.match(planRename(ruled).blockers.join(";"),/rule or operation uses/);
 });
 test("I9 reads only a strict evolution declaration",()=>{
-  assert.deepEqual(evolutionDeclaration(undefined),{renames:[],backfills:[]});
-  assert.deepEqual(evolutionDeclaration({}),{renames:[],backfills:[]});
+  assert.deepEqual(evolutionDeclaration(undefined),{renames:[],backfills:[],rewrites:[]});
+  assert.deepEqual(evolutionDeclaration({}),{renames:[],backfills:[],rewrites:[]});
   assert.deepEqual(evolutionDeclaration({renames:[{to:"label",entity:"Equipment",from:"name"}]}),
-    {renames:[{entity:"Equipment",from:"name",to:"label"}],backfills:[]});
+    {renames:[{entity:"Equipment",from:"name",to:"label"}],backfills:[],rewrites:[]});
   for(const bad of [null,[],{renames:{}},{renames:[],note:"x"},{renames:[{entity:"Equipment",from:"name"}]},
     {renames:[{entity:"Equipment",from:"name",to:"label",extra:1}]},{renames:[{entity:"equipment",from:"name",to:"label"}]},
     {renames:[{entity:"Equipment",from:"Name",to:"label"}]},{renames:[{entity:"Equipment",from:"name",to:"name"}]},
@@ -592,8 +592,8 @@ test("I9 reads only a strict evolution declaration",()=>{
     {renames:[{entity:"Equipment",from:"name",to:"a-b"}]}])
     assert.throws(()=>evolutionDeclaration(bad),/INVALID_EVOLUTION_DECLARATION/,JSON.stringify(bad));
   const source=["model Vehicle {","  // @protocolia-evolution rename Vehicle.modelName to modelLabel","  modelLabel: string;","}"].join("\n");
-  assert.deepEqual(evolutionDirectives(source),{renames:[{entity:"Vehicle",from:"modelName",to:"modelLabel"}],backfills:[]});
-  assert.deepEqual(evolutionDirectives("model Vehicle { plate: string; }"),{renames:[],backfills:[]});
+  assert.deepEqual(evolutionDirectives(source),{renames:[{entity:"Vehicle",from:"modelName",to:"modelLabel"}],backfills:[],rewrites:[]});
+  assert.deepEqual(evolutionDirectives("model Vehicle { plate: string; }"),{renames:[],backfills:[],rewrites:[]});
   for(const bad of ["// @protocolia-evolution rename Vehicle.modelName modelLabel","// @protocolia-evolution drop Vehicle.modelName",
     "model X {} // @protocolia-evolution rename Vehicle.modelName to modelLabel","// @protocolia-evolution rename Vehicle.model_name to modelLabel"])
     assert.throws(()=>evolutionDirectives(bad),/INVALID_EVOLUTION_DECLARATION/,bad);
@@ -638,7 +638,7 @@ test("I10 reads backfill directives and declarations strictly",()=>{
   const source=['  // @protocolia-evolution backfill Vehicle.colour with "not recorded"','  // @protocolia-evolution backfill Vehicle.doors with 4',
     '  // @protocolia-evolution backfill Vehicle.price with -12.50'].join("\n");
   assert.deepEqual(evolutionDirectives(source),{renames:[],backfills:[{entity:"Vehicle",field:"colour",text:"not recorded"},
-    {entity:"Vehicle",field:"doors",number:"4"},{entity:"Vehicle",field:"price",number:"-12.50"}]});
+    {entity:"Vehicle",field:"doors",number:"4"},{entity:"Vehicle",field:"price",number:"-12.50"}],rewrites:[]});
   for(const bad of ['// @protocolia-evolution backfill Vehicle.colour with red','// @protocolia-evolution backfill Vehicle.colour "red"',
     '// @protocolia-evolution backfill Vehicle.colour with "a\\"b"'])
     assert.throws(()=>evolutionDirectives(bad),/INVALID_EVOLUTION_DECLARATION/,bad);
@@ -759,4 +759,77 @@ test("I11 fills the rows before the foreign key checks them",()=>{
   // A plain backfilled field may not bring a foreign key with it.
   const plain=[{kind:"addRequiredField",entity:"Equipment",field:{...billing,reference:undefined},value:"INS-1"}];
   assert.match(backfillChanges(before,after,plain).blockers.join(";"),/more than the backfilled columns/);
+});
+
+// I12: the values of a choice field, with declared rewrites of stored values.
+const tier={name:"tier",type:"string",required:false,nullable:true,unique:false,
+  choices:[{value:"basic",label:"Basic"},{value:"plus",label:"Plus"},{value:"fleet",label:"Fleet"}]};
+const withTier=choices=>change(ir=>{ir.entities[0].fields.push({...tier,choices:choices.map(value=>({value,label:value}))});});
+test("I12 plans choice additions, removals and declared rewrites",()=>{
+  const old=withTier(["basic","plus","fleet"]);
+  const added=diffContracts(old,withTier(["basic","plus","fleet","electric"]));
+  assert.equal(added.compatible,true,JSON.stringify(added.blockers));
+  assert.deepEqual(added.changes[0],{kind:"changeChoices",entity:"Equipment",field:"tier",
+    from:["basic","plus","fleet"],to:["basic","plus","fleet","electric"],rewrites:[],narrows:false,
+    clientImpact:'Equipment.tier now accepts "electric"'});
+  const removed=diffContracts(old,withTier(["basic","plus"]));
+  assert.equal(removed.compatible,true);
+  assert.match(removed.changes[0].clientImpact,/fails if any stored row holds a removed value/);
+  const rewrite={entity:"Equipment",field:"tier",from:"fleet",to:"plus"};
+  const rewritten=diffContracts(old,withTier(["basic","plus"]),{rewrites:[rewrite]});
+  assert.deepEqual(rewritten.changes[0].rewrites,[{from:"fleet",to:"plus"}]);
+  assert.match(rewritten.changes[0].clientImpact,/stored rows with "fleet" get "plus"/);
+  // A rewrite must map a removed value to a remaining one.
+  for(const bad of [{...rewrite,to:"fleet2"},{...rewrite,from:"basic"}])
+    assert.ok(diffContracts(old,withTier(["basic","plus"]),{rewrites:[bad]}).blockers.length,JSON.stringify(bad));
+  // Once applied, the declaration changes nothing; one that never applied is refused.
+  assert.deepEqual(diffContracts(withTier(["basic","plus"]),withTier(["basic","plus"]),{rewrites:[rewrite]}),
+    {compatible:true,changes:[],blockers:[]});
+  assert.match(diffContracts(old,old,{rewrites:[rewrite]}).blockers.join(";"),/Rewrite does not match/);
+  // Labels only, identity or unique fields, and other changes in the same step are refused.
+  const relabelled=change(ir=>{ir.entities[0].fields.push({...tier,choices:tier.choices.map(c=>({...c,label:c.label+"!"}))});});
+  assert.match(diffContracts(change(ir=>{ir.entities[0].fields.push(tier);}),relabelled).blockers.join(";"),/label change/);
+  const unique=c=>change(ir=>{ir.entities[0].fields.push({...tier,unique:true,choices:c.map(value=>({value,label:value}))});});
+  assert.match(diffContracts(unique(["a","b"]),unique(["a","b","c"])).blockers.join(";"),/identity, unique or reference/);
+  const mixed=withTier(["basic","plus","fleet","electric"]);mixed.entities[0].view="Other";
+  assert.match(diffContracts(old,mixed).blockers.join(";"),/choice change must be its own/);
+});
+test("I12 replaces the choice check and rewrites only the declared rows",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  tier VARCHAR(255) CHECK (tier IN ('basic','plus','fleet'))",");"];
+  const after=[before[0],before[1],"  tier VARCHAR(255) CHECK (tier IN ('basic','plus'))",before[3]];
+  const changes=[{kind:"changeChoices",entity:"Equipment",field:"tier",from:["basic","plus","fleet"],
+    to:["basic","plus"],rewrites:[{from:"fleet",to:"plus"}]}];
+  const result=choiceChanges(before,after,changes);
+  assert.deepEqual(result.blockers,[]);
+  assert.equal(result.sql.length,3);
+  assert.match(result.sql[0],/^DO \$pia\$ .*a\.attname='tier' AND pg_get_constraintdef\(k\.oid\) ~ '= ANY \\\(\\\(\?ARRAY\\\['.*DROP CONSTRAINT/);
+  assert.deepEqual(result.sql.slice(1),["UPDATE equipment SET tier = 'plus' WHERE tier = 'fleet';",
+    "ALTER TABLE equipment ADD CHECK (tier IN ('basic','plus'));"]);
+  // Any other difference in the line, or a list that is not the planned one, is refused.
+  assert.ok(choiceChanges(before,[before[0],before[1],"  tier VARCHAR(80) CHECK (tier IN ('basic','plus'))",before[3]],changes).blockers.length);
+  assert.ok(choiceChanges(before,[before[0],before[1],"  tier VARCHAR(255) CHECK (tier IN ('plus','basic'))",before[3]],changes).blockers.length);
+  assert.ok(choiceChanges(before,before,changes).blockers.length);
+});
+test("I12 reads rewrite directives and declarations strictly",()=>{
+  assert.deepEqual(evolutionDirectives('  // @protocolia-evolution rewrite Vehicle.serviceTier "fleet" to "plus"'),
+    {renames:[],backfills:[],rewrites:[{entity:"Vehicle",field:"serviceTier",from:"fleet",to:"plus"}]});
+  assert.throws(()=>evolutionDirectives('// @protocolia-evolution rewrite Vehicle.serviceTier fleet to plus'),/INVALID_EVOLUTION_DECLARATION/);
+  const ok={entity:"Vehicle",field:"serviceTier",from:"fleet",to:"plus"};
+  for(const bad of [[{...ok,to:"Plus"}],[{...ok,to:"fleet"}],[ok,{...ok,to:"basic"}],[ok,{...ok,from:"plus",to:"basic"}],[{...ok,extra:1}]])
+    assert.throws(()=>evolutionDeclaration({rewrites:bad}),/INVALID_EVOLUTION_DECLARATION/,JSON.stringify(bad));
+  assert.throws(()=>evolutionDeclaration({backfills:[{entity:"Vehicle",field:"serviceTier",text:"x"}],rewrites:[ok]}),/more than one declaration/);
+});
+test("I12 OpenAPI accepts only the field's own enum values changing",()=>{
+  const old=withTier(["basic","plus","fleet"]),next=withTier(["basic","plus"]);
+  next.operations=old.operations=[];
+  const api=values=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Tier:{type:"string",enum:values},
+    Equipment:{type:"object",properties:{code:{type:"string"},tier:{anyOf:[{$ref:"#/components/schemas/Tier"},{type:"null"}]}}}}}});
+  const plan={changes:[{kind:"changeChoices",entity:"Equipment",field:"tier",from:["basic","plus","fleet"],to:["basic","plus"],rewrites:[]}]};
+  assert.deepEqual(validateOpenApiEvolution(api(["basic","plus","fleet"]),api(["basic","plus"]),old,next,plan),[]);
+  const shared=api(["basic","plus"]);shared.components.schemas.Other={type:"object",properties:{tier:{$ref:"#/components/schemas/Tier"}}};
+  const sharedOld=api(["basic","plus","fleet"]);sharedOld.components.schemas.Other=structuredClone(shared.components.schemas.Other);
+  assert.match(validateOpenApiEvolution(sharedOld,shared,old,next,plan).join(";"),/shared with another field/);
+  assert.ok(validateOpenApiEvolution(api(["basic","plus","fleet"]),api(["basic","fleet"]),old,next,plan).length);
 });

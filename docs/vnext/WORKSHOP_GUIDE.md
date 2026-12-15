@@ -254,6 +254,22 @@ reference must restrict deletion. The plan fills every stored row first and
 adds the foreign key last, so a value that names no stored row fails the
 checkpoint rehearsal and the live database is not touched.
 
+The values of a choice field can change too. A new value leaves stored rows as
+they are. A removed value is checked against every stored row: the step fails
+while any row still holds it, unless the contract declares the remaining value
+those rows get:
+
+```
+// @protocolia-evolution rewrite Vehicle.serviceTier "fleet" to "plus"
+```
+
+Only rows that hold the removed value change, and the checkpoint rehearsal
+proves it: it hashes every stored row with the declared rewrite already applied
+and requires the rows after the step to match exactly. The field must be its own
+step, not an identity, unique or reference field, not used by a rule or
+operation, and its values may not be shared with another field. A change to
+labels alone needs a fresh build.
+
 The following are still refused:
 - unique new fields, and required new fields without a declared backfill;
 - fields that give existing rows a computed or rule-based value;
@@ -262,7 +278,8 @@ The following are still refused:
 - length, bound or required changes on identity, unique or reference fields;
 - bound changes on a decimal that an operation or another field uses, such as
   money totals and balances, and any change to a decimal's precision or scale;
-- any change that would rewrite stored values.
+- any change that would rewrite stored values, apart from a declared rewrite of
+  a removed choice value.
 Other changes must pass their own compatibility and preservation checks. Accessibility tools
 still report cases involving gradients, clipping and modal focus guards for
 review. Screen-reader testing and owner acceptance for daily work remain open.
