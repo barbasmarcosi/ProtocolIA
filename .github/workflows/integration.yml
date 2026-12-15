@@ -1152,7 +1152,8 @@ jobs:
     needs: [scope]
     if: ${{ needs.scope.outputs.semantic != 'none' }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 50
+    # The S31 gate runs every five-system witness plus both RealWorld browser campaigns in one job.
+    timeout-minutes: ${{ needs.scope.outputs.semantic_focus == 's31' && 100 || 50 }}
     strategy:
       fail-fast: false
       matrix:
@@ -1258,9 +1259,9 @@ jobs:
         run: |
           output="${RUNNER_TEMP}/tpcc-delivery-composed"
           npm run app:build -- examples/vnext/tpcc-delivery-composed --target ${{ matrix.target }} --out "$output" --passport
-          # The terminal and durability audit runs only when TPC-C is the sole focus, or on full coverage.
+          # The terminal and durability audit runs only when TPC-C is the sole focus, on the S31 gate, or on full coverage.
           audit=''
-          if [ "${{ needs.scope.outputs.security }}" = 'full' ] || [ "${{ needs.scope.outputs.semantic_checks }}" = 'partitioned-pending' ]; then audit='--audit'; fi
+          if [ "${{ needs.scope.outputs.security }}" = 'full' ] || [ "${{ needs.scope.outputs.semantic_checks }}" = 'partitioned-pending' ] || [ "${{ needs.scope.outputs.semantic_focus }}" = 's31' ]; then audit='--audit'; fi
           node scripts/vnext/probe-partitioned-pending-http.mjs "$output" ${{ matrix.target }} --mixed $audit
       - name: Check CoffeeMaker original API and browser criteria on one generated candidate
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') }}
@@ -1495,7 +1496,7 @@ jobs:
           const required = [{"id":"semantic-operation-input-runtime","group":"semantic","level":"smoke"},{"id":"credit-replay-runtime","group":"credit","level":"smoke"},{"id":"credit-repayment-native","group":"credit","level":"smoke","also":"replay"},{"id":"credit-repayment-runtime","group":"credit","level":"smoke"},{"id":"credit-foundation-oracle","group":"credit","level":"full"},{"id":"credit-foundation-foundation","group":"credit","level":"full"},{"id":"credit-foundation-exact-table","group":"credit","level":"smoke","also":"exact"},{"id":"credit-append-native","group":"credit","level":"smoke"},{"id":"credit-append-runtime","group":"credit","level":"full"},{"id":"credit-composed-native","group":"credit","level":"smoke","also":"atomic"},{"id":"credit-composed-runtime","group":"credit","level":"smoke"},{"id":"workshop-receipts-real-payment-guard","group":"workshop","level":"full"},{"id":"workshop-lines-generated-itemized-acceptance","group":"workshop","level":"smoke"},{"id":"workshop-lines-verified-source-bundle","group":"workshop","level":"full"},{"id":"security-jwt-real-human-jwt-postgres","group":"security","level":"full"},{"id":"security-rls-candidate-role-rls-real-postgres","group":"security","level":"smoke"},{"id":"security-p2-strict-grammar","group":"security","level":"smoke"},{"id":"security-p2-generated-runtime","group":"security","level":"smoke"},{"id":"security-r2-signature-and-boundary","group":"security","level":"full"},{"id":"security-r2-typed-state-review-independent-e2e","group":"security","level":"full"},{"id":"provider-cross-language-envelope-and-generated-app","group":"provider","level":"smoke"},{"id":"cocome-cocome-enterprise-integrated","group":"cocome","level":"smoke"},{"id":"external-inventory","group":"external","level":"smoke"},{"id":"open311-holdout","group":"external","level":"full"},{"id":"details-versioned-versioned-document","group":"details","level":"full"},{"id":"details-append-bounded-append","group":"details","level":"smoke"}];
           if (results.scope.result !== 'success') throw Error('Scope selection failed');
           const focus = results.scope.outputs.semantic_focus;
-          if (!['default','ui','witness','composition','ranked-composition','ranked-collection','partitioned-pending','managed-identity','managed-administration','managed-contextual-read','managed-contextual-transition','managed-contextual-create','managed-contextual-list','managed-contextual-edit','managed-contextual-reassign','managed-contextual-policy','managed-contextual-value','itrust-uc6','transaction-log','transaction-log-local','managed-password-reset'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
+          if (!['default','ui','witness','s31','composition','ranked-composition','ranked-collection','partitioned-pending','managed-identity','managed-administration','managed-contextual-read','managed-contextual-transition','managed-contextual-create','managed-contextual-list','managed-contextual-edit','managed-contextual-reassign','managed-contextual-policy','managed-contextual-value','itrust-uc6','transaction-log','transaction-log-local','managed-password-reset'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
           const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa","view","assigned-review"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
@@ -1520,6 +1521,8 @@ jobs:
           if (focus === 'managed-contextual-list' && checks.join(',') !== 'managed-contextual-list,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending')
             throw Error('Missing managed contextual list regression witnesses');
           if (focus === 'managed-contextual-policy' && checks.join(',') !== 'managed-contextual-reassign,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending') throw Error('Missing managed contextual policy regression witnesses');
+          if (focus === 's31' && checks.join(',') !== 'wolf-composed,coffee-common,protocol-selection,ranked-collection,deferred-jobs,partitioned-pending,managed-identity,managed-administration,managed-contextual-read,managed-contextual-transition,managed-contextual-create,managed-contextual-list,managed-contextual-edit,managed-contextual-reassign,itrust-uc6,itrust-transaction-log,text-records,account,error-format,realworld-account,local-account-related,realworld-composed,realworld-original-http,realworld-original-browser,realworld-local-spa')
+            throw Error('Missing required S31 witnesses');
           if (focus === 'transaction-log' && checks.join(',') !== 'itrust-transaction-log,itrust-uc6,managed-contextual-reassign,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending') throw Error('Missing iTrust2 transaction log regression witnesses');
           if (focus === 'transaction-log-local' && checks.join(',') !== 'itrust-transaction-log,managed-contextual-reassign') throw Error('Missing isolated transaction log witnesses');
           if (focus === 'itrust-uc6' && checks.join(',') !== 'itrust-uc6,managed-contextual-reassign,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending') throw Error('Missing iTrust2 UC6 regression witnesses');

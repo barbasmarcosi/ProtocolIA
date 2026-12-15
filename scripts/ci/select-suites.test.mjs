@@ -577,3 +577,16 @@ test('the UC9/UC10 catalog resources keep the transaction-log witnesses on their
  assert.equal(selectExecution([...paths,'package-lock.json']).result.credit,'full');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('S31 manifest replays every five-system witness on one tree and nothing else',async()=>{
+ const {s31Manifest,s31Checks}=await import('./select-suites.mjs');
+ const {readFileSync}=await import('node:fs');
+ const manifest=JSON.parse(readFileSync(new URL('../../'+s31Manifest,import.meta.url),'utf8'));
+ assert.deepEqual([...Object.values(manifest.systems).flat()].sort(),[...s31Checks].sort());
+ const plan=selectExecution([s31Manifest,'.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs']);
+ assert.equal(plan.focus,'s31');
+ assert.deepEqual(plan.checks,[...s31Checks]);
+ assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution([s31Manifest,'packages/adapters/nest/templates/main.ts']).focus,'default');
+ assert.ok(Object.values(selectExecution([s31Manifest],{full:true}).result).every(v=>v==='full'));
+});
