@@ -11,7 +11,8 @@ import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import {bindManagedIdentity,assertManagedIdentityLoginSchema} from "../../adapters/managed-identity-plan.mjs";
-import {bindManagedContextualReads,assertManagedContextualReadSchema} from "../../adapters/managed-contextual-read.mjs";
+import {assertManagedContextualReadSchema} from "../../adapters/managed-contextual-read.mjs";
+import {bindManagedContextualProfile,assertManagedContextualTransitionSchema} from "../../adapters/managed-contextual-transition.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
@@ -36,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedContextRead","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedContextRead","managedContextTransition","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -923,6 +924,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-account-update",op.name+" requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"PUT",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
+    const transitionMeta=metadata(p,"managedContextualTransition",op);
+    if(transitionMeta!==undefined&&kind!=="managedContextTransition"){reject("invalid-account-operation",op.name+" contextual transition metadata requires matching behavior",op);continue;}
+    if(kind==="managedContextTransition"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      try{
+        const specs=transitionMeta?.specs;
+        if(metadata(p,"managedContextualRead",op)!==undefined||diagnostics.length||!Array.isArray(specs)||specs.length!==1||typeof specs[0]!=="string"||http.verb!=="post"||http.path.includes("{")||
+           http.parameters.parameters.length||http.parameters.body?.bodyKind!=="single"||cap.name==="public"||
+           statuses.join(",")!=="204,400,401,403,404,409"||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)||
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed protected body-only transition");
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,managedContextualTransition:JSON.parse(specs[0])});continue;
+      }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
     const contextualMeta=metadata(p,"managedContextualRead",op);
     if(contextualMeta!==undefined&&kind!=="managedContextRead"){reject("invalid-account-operation",op.name+" contextual metadata requires matching behavior",op);continue;}
@@ -3511,7 +3526,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{
     const managed=bindManagedIdentity({entities,operations});
-    bindManagedContextualReads({entities,operations});
+    const contextualProfile=bindManagedContextualProfile({entities,operations});
     if(managed){
       const source=sourceOperations.get(managed.loginOperation)!;
       const [http]=getHttpOperation(p,source);
@@ -3548,10 +3563,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
         paths[operation.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(operation.parameters.body?.type)}}},responses}};
       }
       assertManagedIdentityLoginSchema({entities,operations},{paths});
-      for(const plan of bindManagedContextualReads({entities,operations})){
+      for(const plan of contextualProfile.reads){
         const [ctx]=getHttpOperation(p,sourceOperations.get(plan.operation)!);
         paths[ctx.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(ctx.parameters.body?.type)}}},responses:{"200":{content:{"application/json":{schema:wire(ctx.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type)}}},"400":{},"401":{},"403":{},"404":{}}}};
-        assertManagedContextualReadSchema({entities,operations},plan.operation,{paths});
+        assertManagedContextualReadSchema(contextualProfile.readIr,plan.operation,{paths});
+      }
+      for(const plan of contextualProfile.transitions){
+        const [ctx]=getHttpOperation(p,sourceOperations.get(plan.operation)!);
+        paths[ctx.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(ctx.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"404":{},"409":{}}}};
+        assertManagedContextualTransitionSchema({entities,operations},plan.operation,{paths});
       }
     }
   }catch(error){reject("invalid-account",String(error),models[0]);}
