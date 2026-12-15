@@ -23,9 +23,10 @@ import {resetPlans} from "../../packages/adapters/document-reset.mjs";
 import {selfOnlyAccount} from "../../packages/adapters/account-profile.mjs";
 import {bindManagedIdentity} from "../../packages/adapters/managed-identity-plan.mjs";
 import {bindManagedContextualPolicy,managedContextualPolicyModel} from "../../packages/adapters/managed-contextual-policy.mjs";
+import {bindManagedTransactionLog,managedTransactionLogModel} from "../../packages/adapters/managed-transaction-log.mjs";
 import {accountRelationshipPlans} from "../../packages/adapters/account-relationships.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("importRecords exportRecords relate unrelate login managedProvision managedLogout managedContextRead managedContextTransition managedContextCreate managedContextList managedContextEdit managedContextReassign managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
+const KINDS=new Set("importRecords exportRecords relate unrelate login managedProvision managedLogout managedContextRead managedContextTransition managedContextCreate managedContextList managedTransactionLog managedContextEdit managedContextReassign managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -106,7 +107,7 @@ export function validateIr(ir){
   if(op.behavior.kind!=="reset")check(op.behavior.reset===undefined,"unexpected reset metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");bindManagedIdentity(ir);bindManagedContextualPolicy(ir);for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"&&e.managedIdentity===undefined))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);windowedDistinctAggregatePlans(ir);for(const op of ir.operations){if(op.behavior.kind==="rankedTransaction")rankedWirePlan(ir,op.name);else if(op.behavior.kind==="rankedCollectionTransaction")bindRankedCollectionCommand(ir,op.name);else if(op.behavior.kind==="partitionedPendingJob")bindPartitionedPendingJob(ir,op.name);else check(op.behavior.spec===undefined,"orphan ranked transaction spec");}versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceMembership!==undefined||e.resourceChildren!==undefined||e.fields.some(f=>f.assignedReviewer!==undefined||f.ownerManaged&&f.reference))||ir.operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind)))compileOwnerScopes(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");bindManagedIdentity(ir);bindManagedContextualPolicy(ir);bindManagedTransactionLog(ir);for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"&&e.managedIdentity===undefined))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);windowedDistinctAggregatePlans(ir);for(const op of ir.operations){if(op.behavior.kind==="rankedTransaction")rankedWirePlan(ir,op.name);else if(op.behavior.kind==="rankedCollectionTransaction")bindRankedCollectionCommand(ir,op.name);else if(op.behavior.kind==="partitionedPendingJob")bindPartitionedPendingJob(ir,op.name);else check(op.behavior.spec===undefined,"orphan ranked transaction spec");}versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceMembership!==undefined||e.resourceChildren!==undefined||e.fields.some(f=>f.assignedReviewer!==undefined||f.ownerManaged&&f.reference))||ir.operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind)))compileOwnerScopes(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];
@@ -161,6 +162,13 @@ function filesFor(ir,h,rs,rh,ds,dh){
    (o.authority.scope??[]).map(s=>s.capability+" via "+s.reference).join(", ")||"—",
    o.when?o.when.field+" in "+o.when.values.join("/"):"—",o.concurrency??"—",o.roles.join(", ")||"none",String(o.success)].join(" | ")+" |"),"",
   "Answers, where the family declares them: 401 without a session, 403 without the gate, 400 for a body outside the closed schema, 404 when the caller has no relational scope on the resource, 409 for a precondition or concurrency conflict. Machine-readable form: contextual-policy.json.",""]:null;
+ const transactionLog=managedTransactionLogModel(ir);
+ const logDoc=transactionLog?["# Transaction log","",
+  "Derived from the bound IR. Every contextual call writes one entry in the same transaction as its audit row; the read below is logged under its own code. It states what the generated SQL enforces; it is not observed production behavior.","",
+  "| Code | Operation | Family | Secondary account | Visible to secondary |","|---|---|---|---|---|",
+  "| "+[transactionLog.code,transactionLog.operation,"own-log read","—","no"].join(" | ")+" |",
+  ...transactionLog.entries.map(e=>"| "+[e.code,e.operation,e.family,e.secondary?e.secondary.join(" or "):"—",e.secondaryViewable?"yes":"no"].join(" | ")+" |"),"",
+  "Every signed-in role reads its own entries through "+transactionLog.operation+" (gate "+transactionLog.gate+"): entries it made, and entries about it that are visible to it. Machine-readable form: transaction-log.json.",""]:null;
  const intro=[
   "# Project Passport — "+ir.namespace,"",
   "> Generated from TypeSpec canonical IR. No deployment, tests or owner intentions are certified.","",
@@ -231,7 +239,8 @@ function filesFor(ir,h,rs,rh,ds,dh){
   ["docs/traceability.json",json(trace)],
   ["docs/operations/README.md",operationGuide.join("\n")+"\n"],
   ["AGENTS.md",agents.join("\n")+"\n"],
-  ...(policy?[["docs/security/contextual-policy.json",json(policy)],["docs/security/contextual-policy.md",policyDoc.join("\n")+"\n"]]:[])
+  ...(policy?[["docs/security/contextual-policy.json",json(policy)],["docs/security/contextual-policy.md",policyDoc.join("\n")+"\n"]]:[]),
+  ...(transactionLog?[["docs/security/transaction-log.json",json(transactionLog)],["docs/security/transaction-log.md",logDoc.join("\n")+"\n"]]:[])
  ]);
 }
 function expected(irPath,mappingPath,decisionsPath){

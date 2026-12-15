@@ -12,6 +12,7 @@ import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import {bindManagedIdentity,assertManagedIdentityLoginSchema} from "../../adapters/managed-identity-plan.mjs";
 import {bindManagedContextualPolicy,managedContextualWireResponses,MANAGED_CONTEXTUAL_FAMILIES} from "../../adapters/managed-contextual-policy.mjs";
+import {bindManagedTransactionLog,assertManagedTransactionLogSchema} from "../../adapters/managed-transaction-log.mjs";
 import { intervalExclusionSql } from "../../adapters/interval-exclusion.mjs";
 import { cardinalitySql } from "../../adapters/cardinality.mjs";
 import { bindProtectedCollections } from "../../adapters/protected-collection.mjs";
@@ -36,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedContextEdit","managedContextReassign","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -1020,6 +1021,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-account-operation",op.name+" requires a closed protected managed administration operation",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
+    const logMeta=metadata(p,"managedTransactionLog",op);
+    if(logMeta!==undefined&&kind!=="managedTransactionLog"){reject("invalid-account-operation",op.name+" transaction log metadata requires matching behavior",op);continue;}
+    if(kind==="managedTransactionLog"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      try{
+        const specs=logMeta?.specs;
+        if(["managedContextualRead","managedContextualTransition","managedContextualCreate","managedContextualList","managedContextualEdit","managedContextualReassign"].some(k=>metadata(p,k,op)!==undefined)||diagnostics.length||!Array.isArray(specs)||specs.length!==1||typeof specs[0]!=="string"||
+           !entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||
+           http.parameters.parameters.length||http.parameters.body?.bodyKind!=="single"||cap.name==="public"||!entity.account.capabilities.includes(cap.name)||
+           statuses.join(",")!=="200,400,401,403"||!http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body||
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed transaction log read");
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,managedTransactionLog:JSON.parse(specs[0])});continue;
+      }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
     if(kind==="managedProvision"||kind==="managedLogout"){
       const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision";
@@ -3626,6 +3642,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const success=family.body?wire(ctx.responses.find(r=>r.statusCodes===family.success)?.responses[0]?.body?.type):undefined;
         paths[ctx.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(ctx.parameters.body?.type)}}},responses:managedContextualWireResponses(entry.family,success)}};
         family.assert(entry.scopeIr,entry.operation,{paths});
+      }
+      // The transaction log read: a closed window in, a bounded newest-first page out.
+      const log=bindManagedTransactionLog({entities,operations});
+      if(log){
+        const [lg]=getHttpOperation(p,sourceOperations.get(log.operation)!);
+        paths[lg.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(lg.parameters.body?.type)}}},responses:{"200":{content:{"application/json":{schema:wire(lg.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type)}}},"400":{},"401":{},"403":{}}}};
+        assertManagedTransactionLogSchema({entities,operations},{paths});
       }
     }
   }catch(error){reject("invalid-account",String(error),models[0]);}

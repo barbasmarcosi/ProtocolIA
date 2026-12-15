@@ -60,3 +60,6 @@ Candidate 5a5b88e: Quality 49416109389 and Research 49416109431 passed; Integrat
 
 ## UC6 generated candidate
 UC6 now has a generated dual-target candidate with typed request inputs, scoped read, HCP decisions, patient withdrawal and state-filtered lists, natively probed on both targets. Deviations (withdrawal instead of delete, required comment, ISO-like date without calendar validation, three roles, no UC14 notification or UC3 log codes) are listed in ITRUST-UC6.md. It is not iTrust2 acceptance.
+
+## UC3 and UC13 transaction log
+The composed candidate `examples/vnext/itrust-composed` adds a declarative transaction log: a closed contract mapping from each contextual operation to a source-style code, written by triggers in the same transaction as each audited call, and an own-access-log read (code 1301) with paging and a UTC day range. It is natively probed on both targets. Deviations (authentication codes 1–3/10 not yet mapped, candidate-local code 643, no secondary on list entries, no 652, account id and current role instead of name and relative role, 400 for invalid ranges) are listed in ITRUST-TRANSACTION-LOG.md. It is not iTrust2 acceptance.
