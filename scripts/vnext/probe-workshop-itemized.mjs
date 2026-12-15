@@ -1340,6 +1340,63 @@ try{
     await status("/api/vehicles",400,{method:"POST",body:unnamed});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS required-tighten "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REQUIRED_EVOLUTION_PASS "+build.target);
+
+    // I8: an exact decimal field's bounds. A maximum that a stored estimate exceeds
+    // is refused on the checkpoint; one it meets is applied; the wider one returns.
+    // No stored value is changed. OpenAPI does not show these bounds, so the plan says so.
+    const decimalStep=async(from,to,name)=>{
+      const text=readFileSync(sourceFile,"utf8");
+      const old='@exactDecimal(10,2,"0","'+from+'") estimate?: decimal | null;';
+      const oldLines='@exactDecimal(10,2,"0","'+from+'")\n    estimate?: decimal | null;';
+      assert.equal(text.split(old).length-1,1,old);
+      assert.equal(text.split(oldLines).length-1,1,oldLines);
+      writeFileSync(sourceFile,text.replace(old,old.replace(from,to)).replace(oldLines,oldLines.replace(from,to)));
+      const plan=cli("plan",evolutionSource,root);
+      assert.ok(plan.includes('"kind":"changeDecimalRange","entity":"Vehicle","field":"estimate","from":{"min":"0","max":"'+
+        from+'"},"to":{"min":"0","max":"'+to+'"}'),plan.slice(-3000));
+      assert.match(plan,/OpenAPI does not show these bounds/);
+      const archive=join(scratch,"workshop-decimal-"+name+".dump"),report=join(scratch,"preflight-decimal-"+name+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      return {archive,report,plan,source:text};
+    };
+    const applyDecimal=async(step)=>{
+      cli("db:preflight",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      const before=snapshot();
+      docker("stop","app");
+      cli("evolve:verified",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      docker("up","--detach","--build","app");
+      await ready(base);
+      assert.deepEqual(snapshot(),before,"A decimal range change must not touch stored rows");
+      assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    };
+    const estimated=(plate,estimate)=>({plate,customerCode:"EVOLUTION-CUSTOMER",modelName:"Synthetic",mileageKm:10,estimate});
+    await status("/api/vehicles",201,{method:"POST",body:estimated("EVO-PLATE-10","1234.50")});
+    const storedEstimate=()=>sql("SELECT estimate::text FROM vehicle WHERE plate='EVO-PLATE-10'");
+    assert.equal(storedEstimate(),"1234.50");
+    const belowStored=await decimalStep("99999999.99","1000.00","too-low");
+    const refusedDecimal=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",belowStored.archive,"--report",belowStored.report],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(refusedDecimal.status,0,"A decimal bound that a stored row breaks must not pass the rehearsal");
+    assert.match(refusedDecimal.stdout+refusedDecimal.stderr,/is violated by some row/);
+    assert.equal(existsSync(belowStored.report),false,"A refused rehearsal must not leave an approval report");
+    await ready(base);
+    assert.equal(storedEstimate(),"1234.50");
+    writeFileSync(sourceFile,belowStored.source);
+    const decimalNarrowed=await decimalStep("99999999.99","5000.00","narrow");
+    assert.match(decimalNarrowed.plan,/"narrows":true/);
+    assert.match(decimalNarrowed.plan,/DROP CONSTRAINT %I/);
+    assert.ok(decimalNarrowed.plan.includes("ALTER TABLE vehicle ADD CHECK (estimate<=5000.00);"),decimalNarrowed.plan.slice(-2000));
+    await applyDecimal(decimalNarrowed);
+    assert.equal(storedEstimate(),"1234.50");
+    await status("/api/vehicles",400,{method:"POST",body:estimated("EVO-PLATE-11","5000.01")});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS decimal-narrow "+build.target);
+    const decimalWidened=await decimalStep("5000.00","99999999.99","widen");
+    assert.match(decimalWidened.plan,/"narrows":false/);
+    await applyDecimal(decimalWidened);
+    await status("/api/vehicles",201,{method:"POST",body:estimated("EVO-PLATE-11","6000.00")});
+    for(const plate of ["EVO-PLATE-10","EVO-PLATE-11"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS decimal-widen "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_DECIMAL_RANGE_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){
