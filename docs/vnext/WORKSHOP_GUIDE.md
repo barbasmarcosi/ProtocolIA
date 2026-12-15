@@ -136,19 +136,25 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   1000000 maximum was then added, and later widened to 2000000. Rows were
   unchanged and the schema matched a fresh build at each step, on both targets, in
   https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49580598231.
+- The vehicle model name was made optional, and a vehicle was stored without one.
+  Making the field required again failed the rehearsal while that vehicle existed,
+  and no value was filled in. Once that vehicle was removed through the API, the
+  field was made required with every other row unchanged, on both targets, in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49592283467.
 
 These proofs cover the exercised changes:
 - a new optional, nullable field of any supported kind on an existing entity;
 - a new entity with its operations;
 - moving operations to a new capability;
 - the maximum length of a text field;
-- the bounds of an integer field.
+- the bounds of an integer field;
+- making a field optional, or required when every stored row has a value.
 
 The following are still refused:
 - required or unique new fields;
 - fields that give existing rows a value;
 - new references on existing entities (references must be required);
-- length or bound changes on identity, unique or reference fields;
+- length, bound or required changes on identity, unique or reference fields;
 - decimal bound changes;
 - any change that would rewrite stored values.
 Other changes must pass their own compatibility and preservation checks. Accessibility tools
