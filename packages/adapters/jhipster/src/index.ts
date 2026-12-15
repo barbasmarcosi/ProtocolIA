@@ -95,6 +95,8 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       managedTransactionLog: "Managed transaction log requires checked transactional runtime",
       managedContextEdit: "Managed contextual edit requires checked transactional runtime",
       managedContextReassign: "Managed contextual reassignment requires checked transactional runtime",
+      managedContextProfile: "Managed account profiles require checked transactional runtime",
+      managedContextUpsert: "Managed account profiles require checked transactional runtime",
       managedAdminView: "Managed identity administration requires the checked role and audit runtime",
       managedAdminList: "Managed identity administration requires the checked role and audit runtime",
       managedAdminUpdate: "Managed identity administration requires the checked role and audit runtime",

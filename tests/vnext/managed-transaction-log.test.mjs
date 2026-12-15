@@ -29,10 +29,12 @@ test("closed code mapping covers every contextual operation once with its counte
  const p=bindManagedTransactionLog(built.ir);
  assert.equal(p.operation,"viewAccessLog");assert.equal(p.code,1301);assert.equal(p.maximum,50);assert.equal(p.gate,"identity.session");
  assert.deepEqual(p.entries.map(e=>[e.code,e.operation,e.family,e.secondary??null,e.secondaryViewable]),[
+  [400,"readOwnDemographics","profile",null,false],[410,"saveOwnDemographics","upsert",null,false],
   [611,"listUpcomingAppointments","list",null,false],[640,"submitRequest","create",["hcp"],true],[641,"listPendingRequests","list",null,false],
   [642,"withdrawRequest","transition",["hcp"],true],[643,"readRequest","read",["patient","hcp"],true],
-  [650,"approveRequest","transition",["patient"],true],[651,"rejectRequest","transition",["patient"],true]]);
- assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[611,640,641,642,643,650,651]);
+  [650,"approveRequest","transition",["patient"],true],[651,"rejectRequest","transition",["patient"],true],
+  [1200,"readPatientDemographics","profile",["owner"],true],[1210,"savePatientDemographics","upsert",["owner"],true]]);
+ assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[400,410,611,640,641,642,643,650,651,1200,1210]);
  assert.equal(bindManagedTransactionLog(withoutTransactionLog(built.ir)),null);
  assert.equal(assertManagedTransactionLogSchema(built.ir,built.api).operation,"viewAccessLog");
 });
@@ -42,7 +44,7 @@ test("triggers write the log inside the audited transaction and the view reads o
  assert.match(ddl,/CREATE TABLE public\.protocolia_transaction_log/);
  assert.match(ddl,/code=643 AND operation='readRequest' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NOT NULL AND secondary_viewable=true/);
  assert.match(ddl,/code=1301 AND operation='viewAccessLog' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NULL AND secondary_viewable=false/);
- for(const family of ["read","transition","create","list"])
+ for(const family of ["read","transition","create","list","profile","upsert"])
   assert.match(ddl,new RegExp("AFTER INSERT ON public\\.protocolia_context_"+family+"_event FOR EACH ROW"));
  assert.doesNotMatch(ddl,/protocolia_context_(edit|reassign)_event/);
  assert.match(ddl,/CASE WHEN r\."patient"<>NEW\.actor_id THEN r\."patient" WHEN r\."hcp"<>NEW\.actor_id THEN r\."hcp" ELSE r\."patient" END/);

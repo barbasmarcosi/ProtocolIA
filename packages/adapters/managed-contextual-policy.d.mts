@@ -1,5 +1,5 @@
 import type {bindManagedContextualRelations} from "./managed-contextual-reassign.mjs";
-export type ManagedContextualFamilyName="read"|"transition"|"create"|"list"|"edit"|"reassign";
+export type ManagedContextualFamilyName="read"|"transition"|"create"|"list"|"edit"|"reassign"|"profile"|"upsert";
 export interface ManagedContextualFamily {readonly family:ManagedContextualFamilyName;readonly kind:string;readonly key:string;readonly effect:string;readonly success:number;readonly body:boolean;readonly statuses:readonly number[];readonly maximum:number;
  assert(ir:unknown,name:string,api:unknown):unknown;sql(ir:unknown,name:string,first:boolean,audit?:ManagedContextualAudit):{schema:string[];functionName:string}}
 /** Shared audit scope when one identity governs several resources: every operation of the family across resources. */

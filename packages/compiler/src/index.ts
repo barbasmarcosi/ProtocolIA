@@ -37,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -924,6 +924,22 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-account-update",op.name+" requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"PUT",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
+    }
+    if(([["managedContextualProfile","managedContextProfile"],["managedContextualUpsert","managedContextUpsert"]] as const).some(([k,kn])=>metadata(p,k,op)!==undefined&&kind!==kn)){
+      reject("invalid-account-operation",op.name+" account profile metadata requires matching behavior",op);continue;
+    }
+    if(kind==="managedContextProfile"||kind==="managedContextUpsert"){
+      const [http,diagnostics]=getHttpOperation(p,op),upsert=kind==="managedContextUpsert",key=upsert?"managedContextualUpsert":"managedContextualProfile";
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      try{
+        const specs=metadata(p,key,op)?.specs;
+        if(["managedContextualRead","managedContextualTransition","managedContextualCreate","managedContextualList","managedContextualEdit","managedContextualReassign",upsert?"managedContextualProfile":"managedContextualUpsert"].some(k=>metadata(p,k as "managedContextualRead",op)!==undefined)||
+           diagnostics.length||!Array.isArray(specs)||specs.length!==1||typeof specs[0]!=="string"||http.verb!=="post"||http.path.includes("{")||
+           http.parameters.parameters.length||http.parameters.body?.bodyKind!=="single"||cap.name==="public"||
+           statuses.join(",")!==(upsert?"200,400,401,403,404,409":"200,400,401,403,404")||!http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body||
+           Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k)))throw Error("closed account profile operation");
+        operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,[key]:JSON.parse(specs[0])});continue;
+      }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
     const reassignMeta=metadata(p,"managedContextualReassign",op);
     if(reassignMeta!==undefined&&kind!=="managedContextReassign"){reject("invalid-account-operation",op.name+" contextual reassignment metadata requires matching behavior",op);continue;}

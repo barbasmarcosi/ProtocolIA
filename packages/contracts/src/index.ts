@@ -35,6 +35,8 @@ export const $lib = createTypeSpecLibrary({
     managedTransactionLog: {description:"Closed transaction code mapping and own-log read"},
     managedContextualEdit: {description:"Explicit relationship-scoped attribute edit"},
     managedContextualReassign: {description:"Relationship-scoped reassignment of one identity reference"},
+    managedContextualProfile: {description:"Owner-selected read of a one-per-account profile"},
+    managedContextualUpsert: {description:"Owner-selected create-or-update of a one-per-account profile"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
@@ -293,6 +295,14 @@ function managedTransactionLog(context: DecoratorContext,target: Operation,spec:
 }
 function managedContextualEdit(context: DecoratorContext,target: Operation,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedContextualEdit);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedContextualProfile(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedContextualProfile);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedContextualUpsert(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedContextualUpsert);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function managedContextualReassign(context: DecoratorContext,target: Operation,spec: string):void {
@@ -634,6 +644,8 @@ export const $decorators = {
     managedTransactionLog,
     managedContextualEdit,
     managedContextualReassign,
+    managedContextualProfile,
+    managedContextualUpsert,
     password,
     accountProjection,
     issueToken,

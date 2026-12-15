@@ -431,7 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
-    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
+    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedProvision","managedLogout","managedPasswordChange").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
@@ -1038,7 +1038,9 @@ public class DomainRuntime {
     "managedContextList",new ContextCommand(Manifest.MANAGED_CONTEXT_LISTS,"pia_context_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403)),
     "managedTransactionLog",new ContextCommand(Manifest.MANAGED_TRANSACTION_LOGS,"pia_transaction_log_view",200,Set.of(400,401,403)),
     "managedContextEdit",new ContextCommand(Manifest.MANAGED_CONTEXT_EDITS,"pia_context_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)),
-    "managedContextReassign",new ContextCommand(Manifest.MANAGED_CONTEXT_REASSIGNS,"pia_context_reassign_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409)));
+    "managedContextReassign",new ContextCommand(Manifest.MANAGED_CONTEXT_REASSIGNS,"pia_context_reassign_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409)),
+    "managedContextProfile",new ContextCommand(Manifest.MANAGED_CONTEXT_PROFILES,"pia_context_profile_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404)),
+    "managedContextUpsert",new ContextCommand(Manifest.MANAGED_CONTEXT_UPSERTS,"pia_context_upsert_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)));
   private ResponseEntity<Object> managedContextCommand(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     ContextCommand command=CONTEXT_COMMANDS.get(op.kind());
     String fn=command==null?null:command.functions().get(op.name()),header=request.getHeader("Authorization");
