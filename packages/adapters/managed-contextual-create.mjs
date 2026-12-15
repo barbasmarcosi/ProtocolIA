@@ -3,6 +3,7 @@
  */
 import {bindManagedIdentity} from "./managed-identity-plan.mjs";
 import {bindManagedContextualProfile} from "./managed-contextual-transition.mjs";
+import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";
 const fail=m=>{throw Error("Unsupported managed contextual create: "+m);};
 const shape=(o,k)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).sort().join(",")===k;
 const id=n=>typeof n==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)&&!["constructor","prototype","__proto__"].includes(n);
@@ -33,13 +34,12 @@ export function bindManagedContextualCreate(ir,spec){
  const entity=ir.entities.find(e=>e.name===spec.entity),field=entity.fields.find(f=>f.name===spec.initial.field);
  if(!field?.choices?.some(c=>c.value===spec.initial.value)||!profile.transitions.some(p=>p.field===field.name&&p.from===spec.initial.value)||profile.transitions.some(p=>p.field!==field.name||p.to===spec.initial.value))fail("initial state must be an entry to the declared graph");
  if(!Array.isArray(spec.inputs)||!spec.inputs.length||spec.inputs.length>6||!spec.inputs.every(id)||new Set(spec.inputs).size!==spec.inputs.length)fail("bounded input fields");
- const fields=spec.inputs.map(n=>entity.fields.find(f=>f.name===n));
  const reserved=[entity.publicIdentity,spec.actor.reference,spec.assignee.reference,field.name];
- if(fields.some(f=>!f||reserved.includes(f.name)||f.reference||f.unique||f.pattern||f.choices||f.type!=="string"||
-    !Number.isInteger(f.minLength)||!Number.isInteger(f.maxLength)||f.minLength<1||f.maxLength<f.minLength||f.maxLength>500)||
-    entity.fields.length!==reserved.length+fields.length||new Set([...reserved,...spec.inputs]).size!==entity.fields.length)fail("complete closed creation field mapping");
+ // Inputs are typed scalars (bounded or patterned text, bounded int32, declared enum); every other column is server-owned.
+ const fields=spec.inputs.map(n=>reserved.includes(n)?null:contextualValue(entity.fields.find(f=>f.name===n)));
+ if(fields.some(f=>!f)||entity.fields.length!==reserved.length+fields.length||new Set([...reserved,...spec.inputs]).size!==entity.fields.length)fail("complete closed creation field mapping");
  return {profile:"managed-contextual-create-candidate/v1",entity:entity.name,key:entity.publicIdentity,operation:op.name,gate:op.capability,readGate:read.gate,
-   actor:{...spec.actor},assignee:{...spec.assignee},initial:{...spec.initial},inputs:fields.map(f=>({name:f.name,min:f.minLength,max:f.maxLength})),identity:{entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField},eligible,readiness:"candidate-only"};
+   actor:{...spec.actor},assignee:{...spec.assignee},initial:{...spec.initial},inputs:fields.map(f=>({...f,...(f.values?{values:[...f.values]}:{})})),identity:{entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField},eligible,readiness:"candidate-only"};
 }
 export function managedContextualCreateSql(ir,spec){
  const p=bindManagedContextualCreate(ir,spec),name="pia_context_create_"+snake(p.operation);
@@ -47,9 +47,10 @@ export function managedContextualCreateSql(ir,spec){
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const table="public."+q(p.entity),key=q(p.key),a=p.identity,accounts="public."+q(a.entity);
  const inputKeys=p.inputs.map(x=>lit(x.name)).concat(lit(p.assignee.reference));
- const validations=p.inputs.map(x=>"jsonb_typeof(p_input->"+lit(x.name)+") IS DISTINCT FROM 'string' OR char_length(p_input->>"+lit(x.name)+") NOT BETWEEN "+x.min+" AND "+x.max).join(" OR ");
+ const typed=p.inputs.map(x=>contextualValueTyped(x,"p_input->"+lit(x.name))).join(" AND ");
+ const bounded=p.inputs.map(x=>contextualValueBounded(x,"p_input->"+lit(x.name))).join(" AND ");
  const columns=[p.key,p.actor.reference,p.assignee.reference,p.initial.field,...p.inputs.map(x=>x.name)].map(q).join(",");
- const values=["v_key","decision->>'account'","v_assignee",lit(p.initial.value),...p.inputs.map(x=>"p_input->>"+lit(x.name))].join(",");
+ const values=["v_key","decision->>'account'","v_assignee",lit(p.initial.value),...p.inputs.map(x=>contextualValueStored(x,"p_input"))].join(",");
  const schema=[
  "CREATE TABLE public.protocolia_context_create_event (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NOT NULL CHECK(resource_id ~ "+lit(uuid)+"), assignee_id text NOT NULL CHECK(assignee_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation="+lit(p.operation)+"));",
  "REVOKE ALL ON TABLE public.protocolia_context_create_event FROM PUBLIC;",
@@ -59,7 +60,10 @@ export function managedContextualCreateSql(ir,spec){
  " IF NOT COALESCE((decision->>'admitted')::boolean,false) THEN RETURN jsonb_build_object('status',401); END IF;\n"+
  " IF NOT COALESCE(("+has(p.gate)+") AND ("+has(p.readGate)+") AND ("+has(p.actor.capability)+"),false) THEN RETURN jsonb_build_object('status',403); END IF;\n"+
  " IF p_input IS NULL OR jsonb_typeof(p_input) IS DISTINCT FROM 'object' THEN RETURN jsonb_build_object('status',400); END IF;\n"+
- " IF NOT (p_input ?& ARRAY["+inputKeys.join(",")+"]) OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_input) AS x(k) WHERE x.k NOT IN ("+inputKeys.join(",")+")) OR "+validations+" OR jsonb_typeof(p_input->"+lit(p.assignee.reference)+") IS DISTINCT FROM 'string' THEN RETURN jsonb_build_object('status',400); END IF;\n"+
+ " IF NOT (p_input ?& ARRAY["+inputKeys.join(",")+"]) OR EXISTS(SELECT 1 FROM jsonb_object_keys(p_input) AS x(k) WHERE x.k NOT IN ("+inputKeys.join(",")+")) OR jsonb_typeof(p_input->"+lit(p.assignee.reference)+") IS DISTINCT FROM 'string' THEN RETURN jsonb_build_object('status',400); END IF;\n"+
+ // Types are checked before bounds so that no cast is attempted on a value of another JSON type.
+ " IF NOT COALESCE(("+typed+"),false) THEN RETURN jsonb_build_object('status',400); END IF;\n"+
+ " IF NOT COALESCE(("+bounded+"),false) THEN RETURN jsonb_build_object('status',400); END IF;\n"+
  " v_assignee:=p_input->>"+lit(p.assignee.reference)+";\n"+
  " IF v_assignee !~ "+lit(uuid)+" OR v_assignee=decision->>'account' THEN RETURN jsonb_build_object('status',400); END IF;\n"+
  " PERFORM 1 FROM "+accounts+" WHERE "+q(a.key)+"=v_assignee AND "+q(a.enabled)+"=1 AND "+q(a.role)+" IN ("+p.eligible.map(lit).join(",")+") FOR SHARE;\n"+
@@ -90,7 +94,7 @@ export function assertManagedContextualCreateSchema(ir,name,api){
  const inputs=object(ep.requestBody.content?.["application/json"]?.schema,[p.assignee.reference,...p.inputs.map(x=>x.name)]);
  const selector=resolve(inputs[p.assignee.reference]);
  if(selector?.type!=="string"||selector.minLength!==36||selector.maxLength!==36||selector.pattern!=="^[0-9a-f-]+$")fail("opaque recipient selector");
- for(const x of p.inputs){const f=resolve(inputs[x.name]);if(f?.type!=="string"||f.minLength!==x.min||f.maxLength!==x.max||f.pattern!==undefined||f.enum!==undefined)fail("exact input bounds");}
+ for(const x of p.inputs)if(!contextualValueSchemaMatches(x,resolve(inputs[x.name])))fail("exact input bounds");
  const receipt=resolve(object(ep.responses["201"]?.content?.["application/json"]?.schema,[p.key])[p.key]);
  if(receipt?.type!=="string"||receipt.minLength!==36||receipt.maxLength!==36||receipt.pattern!==undefined||receipt.enum!==undefined)fail("opaque key-only receipt");
  return p;

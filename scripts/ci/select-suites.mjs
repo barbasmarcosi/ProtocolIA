@@ -231,6 +231,11 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // Exact reviewed typed contextual values shared by create inputs and edit fields; the reassignment fixture runs create and edit natively on both targets.
+ const managedValueAnchors=["packages/adapters/managed-contextual-create.d.mts","packages/adapters/managed-contextual-create.mjs","packages/adapters/managed-contextual-edit.mjs","packages/adapters/managed-contextual-value.d.mts","packages/adapters/managed-contextual-value.mjs","packages/cli/passport-bundle.mjs","tests/vnext/managed-contextual-create.test.mjs","tests/vnext/managed-contextual-edit.test.mjs"];
+ if(!full&&managedValueAnchors.every(p=>executable.includes(p))&&executable.every(p=>managedValueAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'managed-contextual-value',checks:["managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // Exact reviewed contextual policy consolidation; the reassignment fixture binds all six contextual families through the policy table.
  const managedPolicyAnchors=["packages/adapters/managed-contextual-policy.d.mts","packages/adapters/managed-contextual-policy.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/generate.mjs","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","scripts/research/project-passport.mjs","tests/vnext/managed-contextual-policy.test.mjs"];
  if(!full&&managedPolicyAnchors.every(p=>executable.includes(p))&&executable.every(p=>managedPolicyAnchors.includes(p)||routing.has(p))){

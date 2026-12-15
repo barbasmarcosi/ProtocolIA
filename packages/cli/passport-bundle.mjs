@@ -85,7 +85,8 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     ]},
     {from:"../../packages/adapters/managed-contextual-create.mjs",name:"managed-contextual-create.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
-      ['import {bindManagedContextualProfile} from "./managed-contextual-transition.mjs";',"managed-contextual-transition.mjs"]
+      ['import {bindManagedContextualProfile} from "./managed-contextual-transition.mjs";',"managed-contextual-transition.mjs"],
+      ['import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";',"managed-contextual-value.mjs"]
     ]},
     {from:"../../packages/adapters/managed-contextual-list.mjs",name:"managed-contextual-list.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
@@ -93,7 +94,11 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     ]},
     {from:"../../packages/adapters/managed-contextual-edit.mjs",name:"managed-contextual-edit.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
-      ['import {bindManagedContextualDiscovery} from "./managed-contextual-list.mjs";',"managed-contextual-list.mjs"]
+      ['import {bindManagedContextualDiscovery} from "./managed-contextual-list.mjs";',"managed-contextual-list.mjs"],
+      ['import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueCurrent,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";',"managed-contextual-value.mjs"]
+    ]},
+    {from:"../../packages/adapters/managed-contextual-value.mjs",name:"managed-contextual-value.mjs",direct:false,edges:[
+      ['import {supportsDomainPattern} from "./domain-pattern.mjs";',"domain-pattern.mjs"]
     ]},
     {from:"../../packages/adapters/managed-contextual-reassign.mjs",name:"managed-contextual-reassign.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
