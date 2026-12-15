@@ -540,3 +540,16 @@ test('account profiles reuse the composed contextual and transaction log witness
  assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-profile.mjs')).focus,'default');
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
 });
+
+test('password reset retains security smoke and composed dual-target witnesses, not credit',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-identity-plan.d.mts","packages/adapters/managed-identity-plan.mjs","packages/adapters/managed-identity-sql.mjs","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/modular/templates/SecurityConfig.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/adapters/public-read.mjs","packages/compiler/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-identity-plan.test.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"];
+ const r=selectExecution(paths);
+ assert.equal(r.focus,'managed-password-reset');
+ assert.deepEqual(r.checks,["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http"]);
+ assert.deepEqual(Object.entries(r.result).filter(([,v])=>v!=='none'),[['security','smoke'],['semantic','smoke']]);
+ assert.equal(selectExecution([...paths,'unknown.mjs']).focus,'default');
+ assert.equal(selectExecution([...paths,'package-lock.json']).result.credit,'full');
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/public-read.mjs')).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).result.credit,'full');
+ assert.deepEqual(selectExecution([...paths,'scripts/ci/select-suites.mjs']),r);
+});

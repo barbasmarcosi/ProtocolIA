@@ -35,7 +35,7 @@ for the behavior being changed; do not restart completed milestones below.
 
 Use only the five existing workflow families (quality, integration, regression,
 research, release). Add tests to an existing family, never a milestone-specific
-workflow. See [CI policy](docs/CI.md). Prefer the strongest composed witness over repeated nested candidate deployments; keep distinct affected behaviors and the full scheduled/manual regression. Do not append every earlier witness to each new focus. Preserve exact historical workflow blobs
+workflow. See [CI policy](docs/CI.md). Prefer the strongest composed witness over repeated nested candidate deployments; keep distinct affected behaviors and the full scheduled/manual regression. Do not append every earlier witness to each new focus. Before publishing a new capability PR, run selectExecution on the complete merge diff and inspect the selected families. If it falls back to full, review whether the changes genuinely require full coverage; register a new exact bounded profile with its gate and selector tests in the same commit when justified. Never push first and discover accidental credit regressions afterward. Preserve exact historical workflow blobs
 in .github/ci/archive; do not weaken authorization, transaction or frozen
 acceptance checks to make a candidate green. A shared generator change must
 pass broader integration unless a reviewed exact-path profile in the CI policy
