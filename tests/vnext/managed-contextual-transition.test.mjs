@@ -84,3 +84,24 @@ test("distinct competing state edges share an exact audit constraint and no gene
  i=>i.operations.push({...i.operations[2],name:"generic",behavior:{kind:"patchFields"},managedContextualTransition:undefined})
  ]){const copy=JSON.parse(JSON.stringify(ir));mutate(copy);assert.throws(()=>bindManagedContextualProfile(copy),/Unsupported/);}
 });
+
+test("TypeSpec and both target generators preserve the competing contextual state graph",async()=>{
+ const {compile,NodeHost}=await import("@typespec/compiler"),{getOpenAPI3}=await import("@typespec/openapi3"),{compileDomain}=await import("../../packages/compiler/dist/index.js");
+ const {validateIr}=await import("../../scripts/research/project-passport.mjs");
+ const {resolve,join}=await import("node:path"),{mkdtempSync,readFileSync,rmSync}=await import("node:fs"),{tmpdir}=await import("node:os");
+ const program=await compile(NodeHost,resolve("examples/vnext/managed-contextual-transition-candidate/contracts/main.tsp"),{noEmit:true});
+ const ir=compileDomain(program);assert.ok(ir,program.diagnostics.map(d=>d.code+" "+d.message).join("\n"));
+ const [out]=await getOpenAPI3(program,{"openapi-versions":["3.1.0"]});const api=JSON.parse(JSON.stringify(out.document));
+ assert.equal(validateIr(ir),ir);assert.equal(bindManagedContextualProfile(ir).transitions.length,2);
+ const {generate:nest}=await import("../../packages/adapters/nest/generate.mjs"),{generate:spring}=await import("../../packages/adapters/modular/generate.mjs");
+ const dir=mkdtempSync(join(tmpdir(),"pia-context-transition-"));
+ try{nest(ir,api,join(dir,"nest"));spring(ir,api,join(dir,"spring"));
+ for(const file of ["nest/src/schema.sql","spring/src/main/resources/db/migration/V1__contract_baseline.sql"]){
+   const ddl=readFileSync(join(dir,file),"utf8");
+   assert.equal((ddl.match(/CREATE TABLE public\.protocolia_context_transition_event/g)||[]).length,1);
+   assert.match(ddl,/CREATE FUNCTION public\.pia_context_transition_approve_record/);
+   assert.match(ddl,/CREATE FUNCTION public\.pia_context_transition_decline_record/);
+   assert.match(ddl,/CREATE FUNCTION public\.pia_context_read_read_record/);
+ }
+ }finally{rmSync(dir,{recursive:true,force:true});}
+});

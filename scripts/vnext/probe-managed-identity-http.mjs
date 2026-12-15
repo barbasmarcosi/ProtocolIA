@@ -14,11 +14,12 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate'].includes(ir.namespace));
-const contextual=ir.namespace==='ManagedContextualReadCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate'].includes(ir.namespace));
+const transitions=ir.namespace==='ManagedContextualTransitionCandidate';
+const contextual=transitions||ir.namespace==='ManagedContextualReadCandidate';
 const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
 const patientGrants=contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
-const hcpGrants=contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
+const hcpGrants=transitions?['identity.hcp','identity.session','record.assigned','record.decide','record.read']:contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
 const env={
@@ -172,9 +173,10 @@ try{
    const id=mid=>{const found=directory.records.find(x=>x.mid===mid);assert.match(found.code,/^[0-9a-f-]{36}$/);return found.code;};
    const subject=id('subject_alice'),assigned=id('operator_one'),r1='10000000-0000-4000-8000-000000000001',r2='10000000-0000-4000-8000-000000000002',missing='10000000-0000-4000-8000-000000000003';
    // Only synthetic fixture resource creation is SQL-seeded. There is no domain create endpoint.
-   witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two')");
+   if(transitions)witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note,state) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one','pending'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two','pending')");
+   else witnessSql("INSERT INTO public.protected_record(code,subject,assigned,summary,internal_note) VALUES ('"+r1+"','"+subject+"','"+assigned+"','visible one','private one'),('"+r2+"','"+id('subject_bob')+"','"+id('operator_two')+"','visible two','private two')");
    const read=(token,key,status=200,extra={})=>request('records/read',status,{token,body:{target:key,...extra}});
-   const one={code:r1,summary:'visible one'},two={code:r2,summary:'visible two'};
+   const one={code:r1,summary:'visible one',...(transitions?{state:'pending'}:{})},two={code:r2,summary:'visible two',...(transitions?{state:'pending'}:{})};
    assert.deepEqual(await read(alice,r1),one);assert.deepEqual(await read(doctor,r1),one);
    assert.deepEqual(await read(bob,r2),two);assert.deepEqual(await read(other,r2),two);
    await read(bob,r1,404);await read(other,r1,404);await read(alice,r2,404);await read(doctor,r2,404);
@@ -200,6 +202,43 @@ try{
    assert.equal(Number(witnessSql("SELECT count(*) FROM public.protocolia_context_read_event")),before);
    docker('up','--detach','--force-recreate','app');await ready(base);
    assert.deepEqual(await read(restored.token,r1),one);await read(doctor,r1,404);
+   if(transitions){
+     const mutate=(kind,token,key,status,extra={})=>request('records/'+kind,status,{token,body:{target:key,...extra}});
+     await mutate('approve',restored.token,r1,403);
+     await mutate('approve',current.token,r1,403);
+     await mutate('approve',doctor,r1,404);
+     await mutate('approve',undefined,r1,401);
+     await mutate('approve',other,missing,404);
+     await mutate('approve',other,r1,400,{state:'declined'});
+     await mutate('approve',other,r1,400,{actor:subject});
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event"),"0");
+     // Force transaction failure after state change: no state or audit persists.
+     witnessSql("CREATE FUNCTION public.pia_probe_transition_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic transition rollback''; END;' ; CREATE TRIGGER pia_probe_transition_failure BEFORE INSERT ON public.protocolia_context_transition_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_transition_failure()");
+     try{await mutate('approve',other,r1,500);}finally{witnessSql("DROP TRIGGER pia_probe_transition_failure ON public.protocolia_context_transition_event; DROP FUNCTION public.pia_probe_transition_failure()");}
+     assert.deepEqual(await read(restored.token,r1),one);
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event"),"0");
+     // Distinct valid sessions of the same actor contend on the same row.
+     const otherSession=await sign('operator_two',patientPassword);
+     const race=await Promise.all(['approve','decline'].map(async(kind,i)=>{
+       const r=await fetch(base+'/api/records/'+kind,{method:'POST',headers:{Authorization:'Bearer '+(i?otherSession.token:other),'Content-Type':'application/json'},body:JSON.stringify({target:r1})});
+       const raw=await r.text();if(r.status===204)assert.equal(raw,'');return {kind,status:r.status};
+     }));
+     assert.deepEqual(race.map(x=>x.status).sort((a,b)=>a-b),[204,409]);
+     const winner=race.find(x=>x.status===204).kind,state=winner==='approve'?'approved':'declined';
+     assert.deepEqual(await read(restored.token,r1),{...one,state});
+     assert.deepEqual(await read(bob,r2),two);
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event WHERE actor_id='"+id('operator_two')+"' AND resource_id='"+r1+"' AND previous_state='pending' AND next_state='"+state+"'"),"1");
+     await mutate('approve',other,r1,409);await mutate('decline',other,r1,409);
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event"),"1");
+     // Revoked session cannot change a different still-pending resource.
+     await request('identity-admin/update',204,{token:current.token,body:{target:id('operator_two'),role:'hcp',enabled:0}});
+     await mutate('approve',other,r2,401);await mutate('decline',otherSession.token,r2,401);
+     assert.deepEqual(await read(bob,r2),two);
+     docker('up','--detach','--force-recreate','app');await ready(base);
+     assert.deepEqual(await read(restored.token,r1),{...one,state});
+     assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_transition_event"),"1");
+     console.log('MANAGED_CONTEXTUAL_TRANSITION_HTTP_PASS '+target+' competing_edges=pass exactly_once=pass authorization=pass rollback=pass revocation=pass restart=pass');
+   }
    console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
  }
  console.log('MANAGED_IDENTITY_HTTP_PASS '+target+' administrator=pass role_revocation=pass idle=pass account_origin_lockout=pass durable_restart=pass');
