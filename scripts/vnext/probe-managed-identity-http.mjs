@@ -14,13 +14,14 @@ const root=resolve(process.argv[2]),target=process.argv[3];
 const metadata=JSON.parse(readFileSync(join(root,'protocolia-build.json'),'utf8'));
 assert.equal(metadata.target,target);
 const ir=JSON.parse(readFileSync(join(root,'protocolia-contract-ir.json'),'utf8'));
-assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate','ManagedContextualListCandidate'].includes(ir.namespace));
-const contextualList=ir.namespace==='ManagedContextualListCandidate';
+assert.ok(['ManagedIdentityCandidate','ManagedAdministrationCandidate','ManagedContextualReadCandidate','ManagedContextualTransitionCandidate','ManagedContextualCreateCandidate','ManagedContextualListCandidate','ManagedContextualEditCandidate'].includes(ir.namespace));
+const contextualEdit=ir.namespace==='ManagedContextualEditCandidate';
+const contextualList=contextualEdit||ir.namespace==='ManagedContextualListCandidate';
 const contextualCreate=contextualList||ir.namespace==='ManagedContextualCreateCandidate';
 const transitions=contextualCreate||ir.namespace==='ManagedContextualTransitionCandidate';
 const contextual=transitions||ir.namespace==='ManagedContextualReadCandidate';
 const adminLifecycle=contextual||ir.namespace==='ManagedAdministrationCandidate';
-const patientGrants=contextualCreate?['identity.patient','identity.session','record.read','record.request','record.self']:contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
+const patientGrants=contextualEdit?['identity.patient','identity.session','record.amend','record.read','record.request','record.self']:contextualCreate?['identity.patient','identity.session','record.read','record.request','record.self']:contextual?['identity.patient','identity.session','record.read','record.self']:['identity.patient','identity.session'];
 const hcpGrants=transitions?['identity.hcp','identity.session','record.assigned','record.decide','record.read']:contextual?['identity.hcp','identity.session','record.assigned','record.read']:['identity.hcp','identity.session'];
 const project='pia_managed_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-managed-'));
@@ -348,6 +349,85 @@ try{
      assert.deepEqual(await walk(doctorAgain,2,assigned),visible("assigned='"+assigned+"'"));
      assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_list_event e WHERE e.returned_count<>jsonb_array_length(e.returned_keys)"),"0");
      console.log('MANAGED_CONTEXTUAL_LIST_HTTP_PASS '+target+' complete_pages=pass same_role_isolation=pass cursor_not_authority=pass relation_change=pass bounds=pass projection=pass exact_audit=pass audit_rollback=pass revocation=pass restart=pass');
+     if(contextualEdit){
+       // Explicit attribute edit: relational scope, state precondition and compare-and-set on the edited values.
+       const amend=(token,body,status=200)=>request('records/amend',status,{token,body});
+       const edits=()=>Number(witnessSql("SELECT count(*) FROM public.protocolia_context_edit_event"));
+       const lastEdit=()=>JSON.parse(witnessSql("SELECT json_build_object('actor',actor_id,'resource',resource_id,'operation',operation,'changed',changed_fields)::text FROM public.protocolia_context_edit_event ORDER BY event_id DESC LIMIT 1"));
+       const row=code=>JSON.parse(witnessSql("SELECT json_build_object('summary',summary,'state',state,'internalNote',internal_note,'subject',subject,'assigned',assigned)::text FROM public.protected_record WHERE code='"+code+"'"));
+       const pendingAlice=visible("subject='"+subject+"' AND state='pending'");assert.ok(pendingAlice.length>=4);
+       const [target,raced,closedKey,moved]=pendingAlice;
+       // Columns of the audit hold field names only, never edited values.
+       assert.equal(witnessSql("SELECT string_agg(column_name,',' ORDER BY column_name) FROM information_schema.columns WHERE table_schema='public' AND table_name='protocolia_context_edit_event'"),'actor_id,at_seconds,changed_fields,event_id,operation,resource_id');
+       const before=row(target),start=edits();
+       const done=await amend(aliceNow,{target,expected:{summary:before.summary},values:{summary:'amended once'}});
+       assert.deepEqual(done,{code:target,summary:'amended once',state:'pending'});
+       assert.deepEqual(row(target),{...before,summary:'amended once'});
+       assert.equal(edits(),start+1);assert.deepEqual(lastEdit(),{actor:subject,resource:target,operation:'amendRecord',changed:['summary']});
+       // Lost update: a stale expectation is refused and changes nothing.
+       await amend(aliceNow,{target,expected:{summary:before.summary},values:{summary:'stale writer'}},409);
+       assert.equal(row(target).summary,'amended once');assert.equal(edits(),start+1);
+       // An unchanged value is an audited no-op with no changed fields.
+       assert.deepEqual(await amend(aliceNow,{target,expected:{summary:'amended once'},values:{summary:'amended once'}}),{code:target,summary:'amended once',state:'pending'});
+       assert.deepEqual(lastEdit().changed,[]);assert.equal(edits(),start+2);
+       // Concurrent writers with the same expectation: exactly one wins.
+       const racedBefore=row(raced).summary;
+       const outcomes=await Promise.all(['writer a','writer b','writer c'].map(summary=>fetch(base+'/api/records/amend',{method:'POST',headers:{Authorization:'Bearer '+aliceNow,'Content-Type':'application/json'},body:JSON.stringify({target:raced,expected:{summary:racedBefore},values:{summary}})}).then(async r=>({status:r.status,body:r.status===200?await r.json():null}))));
+       const winners=outcomes.filter(o=>o.status===200);
+       assert.equal(winners.length,1);assert.equal(outcomes.filter(o=>o.status===409).length,2);
+       assert.equal(row(raced).summary,winners[0].body.summary);assert.equal(edits(),start+3);
+       // State precondition: once decided, the record is no longer editable.
+       if(row(closedKey).assigned===assigned)await request('records/approve',204,{token:doctorAgain,body:{target:closedKey}});
+       else witnessSql("UPDATE public.protected_record SET state='approved' WHERE code='"+closedKey+"'");
+       const closedBefore=row(closedKey);
+       await amend(aliceNow,{target:closedKey,expected:{summary:closedBefore.summary},values:{summary:'after decision'}},409);
+       assert.deepEqual(row(closedKey),closedBefore);
+       // Same-role and cross-role isolation; missing and foreign rows are indistinguishable.
+       const movedBefore=row(moved);
+       await amend(bob,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'foreign'}},404);
+       await amend(aliceNow,{target:missing,expected:{summary:'x'},values:{summary:'y'}},404);
+       await amend(doctorAgain,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'operator'}},403);
+       await amend(current.token,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'admin'}},403);
+       await amend(undefined,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'anonymous'}},401);
+       assert.deepEqual(row(moved),movedBefore);
+       // Live relationship: moving the subject moves the edit authority.
+       witnessSql("UPDATE public.protected_record SET subject='"+id('subject_bob')+"' WHERE code='"+moved+"'");
+       await amend(aliceNow,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'former owner'}},404);
+       assert.equal((await amend(bob,{target:moved,expected:{summary:movedBefore.summary},values:{summary:'new owner'}})).summary,'new owner');
+       assert.equal(edits(),start+4);
+       // Closed input: no mass assignment, identity, relation or state edits; exact type and bounds.
+       const baseline=row(target),rejected=edits(),ok={target,expected:{summary:'amended once'},values:{summary:'bounded'}};
+       for(const body of [{},{target},{target,expected:ok.expected},{...ok,state:'approved'},{...ok,values:{summary:'x',internalNote:'y'}},{...ok,values:{summary:'x',subject:id('subject_bob')}},
+         {...ok,values:{summary:'x',assigned:id('operator_two')}},{...ok,values:{summary:'x',state:'approved'}},{...ok,values:{summary:'x',code:missing}},{...ok,values:{}},{...ok,values:null},{...ok,values:['x']},
+         {...ok,values:{summary:''}},{...ok,values:{summary:'x'.repeat(81)}},{...ok,values:{summary:7}},{...ok,expected:{summary:7}},{...ok,expected:{}},{...ok,target:'subject_alice'},{...ok,target:target.toUpperCase()},{...ok,target:null}])
+         await amend(aliceNow,body,400);
+       assert.deepEqual(row(target),baseline);assert.equal(edits(),rejected);
+       assert.equal((await amend(aliceNow,{...ok,values:{summary:'x'.repeat(80)}})).summary,'x'.repeat(80));
+       await amend(aliceNow,{target,expected:{summary:'x'.repeat(80)},values:{summary:'amended once'}});
+       // No generic CRUD bypass for the edited entity.
+       for(const path of ['records/'+target,'protected-records/'+target,'protectedrecords/'+target,'records'])
+         for(const method of ['PATCH','PUT','POST','DELETE']){const r=await fetch(base+'/api/'+path,{method,headers:{Authorization:'Bearer '+aliceNow,'Content-Type':'application/json'},body:JSON.stringify({summary:'bypass',state:'approved'})});
+           assert.ok([401,403,404,405].includes(r.status),'generic edit route '+method+' '+path+' returned '+r.status);}
+       assert.deepEqual(row(target),baseline);
+       // Audit failure rolls back the edit.
+       const audited=edits();
+       witnessSql("CREATE FUNCTION public.pia_probe_edit_failure() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RAISE EXCEPTION ''Synthetic edit rollback''; END;' ; CREATE TRIGGER pia_probe_edit_failure BEFORE INSERT ON public.protocolia_context_edit_event FOR EACH ROW EXECUTE FUNCTION public.pia_probe_edit_failure()");
+       try{await amend(aliceNow,{target,expected:{summary:'amended once'},values:{summary:'rolled back'}},500);}
+       finally{witnessSql("DROP TRIGGER pia_probe_edit_failure ON public.protocolia_context_edit_event; DROP FUNCTION public.pia_probe_edit_failure()");}
+       assert.deepEqual(row(target),baseline);assert.equal(edits(),audited);
+       // Durable after restart, with the same compare-and-set contract.
+       docker('up','--detach','--force-recreate','app');await ready(base);
+       assert.deepEqual(row(target),baseline);
+       assert.equal((await amend(aliceNow,{target,expected:{summary:'amended once'},values:{summary:'after restart'}})).summary,'after restart');
+       // Session revocation: logout and role change end editing.
+       const extra=(await sign('subject_alice',patientPassword)).token;
+       await request('logout',204,{token:extra});await amend(extra,{target,expected:{summary:'after restart'},values:{summary:'revoked'}},401);
+       await request('identity-admin/update',204,{token:current.token,body:{target:subject,role:'hcp',enabled:1}});
+       await amend(aliceNow,{target,expected:{summary:'after restart'},values:{summary:'revoked'}},401);
+       assert.equal(row(target).summary,'after restart');
+       assert.equal(witnessSql("SELECT count(*) FROM public.protocolia_context_edit_event WHERE operation<>'amendRecord' OR jsonb_typeof(changed_fields)<>'array'"),"0");
+       console.log('MANAGED_CONTEXTUAL_EDIT_HTTP_PASS '+process.argv[3]+' explicit_fields=pass compare_and_set=pass concurrent_writers=pass state_precondition=pass same_role_isolation=pass live_relationship=pass closed_input=pass no_generic_bypass=pass exact_audit=pass audit_rollback=pass revocation=pass restart=pass');
+     }
    }
    console.log('MANAGED_CONTEXTUAL_READ_HTTP_PASS '+target+' same_role_isolation=pass live_relationship=pass revocation=pass restrictive_delete=pass projection=pass audit_rollback=pass restart=pass');
  }
