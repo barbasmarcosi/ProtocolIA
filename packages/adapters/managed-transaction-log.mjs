@@ -9,6 +9,8 @@
  * logged exactly when it is audited. The declaring operation lets every
  * signed-in account read its own entries, newest first, optionally within an
  * inclusive range of UTC dates; that read is logged under its own code.
+ * Optional notifications turn chosen logged events into outbox messages for
+ * one account of the entry, logged under their own codes; nothing is sent.
  */
 import {bindManagedIdentity} from "./managed-identity-plan.mjs";
 import {bindManagedContextualPolicy} from "./managed-contextual-policy.mjs";
@@ -45,7 +47,7 @@ export function bindManagedTransactionLog(ir){
  if(!ops.length)return null;
  const op=ops[0],spec=op.managedTransactionLog;
  if(ops.length!==1||op.behavior?.kind!==KIND||!shape(op.behavior,"kind")||spec?.operation!==op.name)fail("one exact log operation");
- if(!(shape(spec,"code,entries,maximum,operation")||shape(spec,"code,entries,identity,maximum,operation"))||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
+ if(!["code,entries,maximum,operation","code,entries,identity,maximum,operation","code,entries,maximum,notifications,operation","code,entries,identity,maximum,notifications,operation"].some(k=>shape(spec,k))||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
     !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>40)fail("bounded descriptor");
  const identity=bindManagedIdentity(ir);
  if(!identity||op.entity!==identity.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
@@ -94,13 +96,42 @@ export function bindManagedTransactionLog(ir){
   fail("unknown identity event "+x.event);
  });
  if(new Set(identityEvents.map(e=>e.event)).size!==identityEvents.length)fail("exact closed code mapping");
+ const notifications=spec.notifications===undefined?null:bindNotifications(spec.notifications,ir,identity,entries,identityEvents);
  // Closed mapping: every contextual operation exactly once, every code distinct, the read's own code included.
- const codes=[spec.code,...entries.map(e=>e.code),...identityEvents.map(e=>e.code)];
+ const codes=[spec.code,...entries.map(e=>e.code),...identityEvents.map(e=>e.code),...(notifications?.rules.map(r=>r.code)??[])];
  if(new Set(entries.map(e=>e.operation)).size!==entries.length||entries.length!==operations.length||new Set(codes).size!==codes.length)fail("exact closed code mapping");
  for(const e of entries)if(!e.key||!id(e.key))fail("record key for "+e.operation);
  return {profile:"managed-transaction-log-candidate/v1",operation:op.name,gate:op.capability,code:spec.code,maximum:spec.maximum,
   identity:{entity:identity.entity,key:identity.identity,role:identity.roleField},
-  entries:entries.sort((a,b)=>a.code-b.code),identityEvents:identityEvents.sort((a,b)=>a.code-b.code),readiness:"candidate-only"};
+  entries:entries.sort((a,b)=>a.code-b.code),identityEvents:identityEvents.sort((a,b)=>a.code-b.code),...(notifications?{notifications}:{}),readiness:"candidate-only"};
+}
+
+// Notifications: a logged event addresses a message to one account of its log entry.
+// The engine keeps an outbox in the same transaction (it delivers nothing itself) and logs each queued message under its own code.
+// The address comes from the one record of a mailbox entity that the account owns; without one the message is kept as unaddressed.
+const SUBJECT=/^[A-Za-z0-9][A-Za-z0-9 .,'-]{0,79}$/;
+function bindNotifications(n,ir,identity,entries,identityEvents){
+ if(!shape(n,"mailbox,rules")||!shape(n.mailbox,"address,entity,owner")||!Array.isArray(n.rules)||!n.rules.length||n.rules.length>8)fail("closed notifications");
+ const mailbox=ir.entities.find(e=>e.name===n.mailbox.entity);
+ const owner=mailbox?.fields.find(f=>f.name===n.mailbox.owner),address=mailbox?.fields.find(f=>f.name===n.mailbox.address);
+ if(!mailbox||mailbox.name===identity.entity||!owner||owner.reference?.target!==identity.entity||!owner.required||owner.nullable||!owner.unique||
+    !address||address===owner||address.reference||address.type!=="string"||!Number.isInteger(address.maxLength)||address.maxLength>254)fail("mailbox: one owned address per account");
+ const sources=new Map([...entries.map(e=>[e.operation,{primary:true,secondary:!!e.secondary}]),...identityEvents.map(e=>[e.event,{primary:e.primary!=="none",secondary:e.secondary}])]);
+ const seen=new Set();
+ const rules=n.rules.map(r=>{
+  if(!shape(r,"code,name,on,recipient,subject")||!id(r.name)||!code(r.code)||!["primary","secondary"].includes(r.recipient)||typeof r.subject!=="string"||!SUBJECT.test(r.subject)||
+     !Array.isArray(r.on)||!r.on.length||r.on.length>4)fail("closed notification rule");
+  if(sources.has(r.name))fail("notification name shadows a logged event "+r.name);
+  for(const o of r.on){
+   const s=sources.get(o);
+   if(!s||seen.has(o))fail("notification source must be one logged event, used once: "+o);
+   if(!s[r.recipient])fail("notification recipient "+r.recipient+" not recorded for "+o);
+   seen.add(o);
+  }
+  return {name:r.name,code:r.code,on:[...r.on],recipient:r.recipient,subject:r.subject};
+ });
+ if(new Set(rules.map(r=>r.name)).size!==rules.length)fail("exact closed code mapping");
+ return {mailbox:{entity:mailbox.name,owner:owner.name,address:address.name},rules:rules.sort((a,b)=>a.code-b.code)};
 }
 
 export function managedTransactionLogSql(ir){
@@ -110,7 +141,7 @@ export function managedTransactionLogSql(ir){
  const operations=[p.operation,...p.entries.map(e=>e.operation)];
  const schema=[
   "CREATE TABLE public.protocolia_transaction_log (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), code integer NOT NULL, operation text NOT NULL, primary_id text NULL CHECK(primary_id ~ "+lit(uuid)+"), secondary_id text NULL CHECK(secondary_id ~ "+lit(uuid)+"), secondary_viewable boolean NOT NULL, origin_digest text NULL CHECK(origin_digest ~ '^[0-9a-f]{64}$'), CHECK(primary_id IS NOT NULL OR origin_digest IS NOT NULL), CHECK ("+
-   [[p.code,p.operation,"required",false,false],...p.entries.map(e=>[e.code,e.operation,"required",!!e.secondary,e.secondaryViewable]),...p.identityEvents.map(e=>[e.code,e.event,e.primary,e.secondary,e.secondaryViewable])]
+   [[p.code,p.operation,"required",false,false],...p.entries.map(e=>[e.code,e.operation,"required",!!e.secondary,e.secondaryViewable]),...p.identityEvents.map(e=>[e.code,e.event,e.primary,e.secondary,e.secondaryViewable]),...(p.notifications?.rules??[]).map(r=>[r.code,r.name,"required",false,false])]
     .map(([c,o,pr,s,v])=>"(code="+c+" AND operation="+lit(o)+(pr==="required"?" AND primary_id IS NOT NULL AND origin_digest IS NULL":pr==="none"?" AND primary_id IS NULL":"")+" AND secondary_id IS "+(s?"NOT ":"")+"NULL AND secondary_viewable="+v+")").join(" OR ")+"));",
   "REVOKE ALL ON TABLE public.protocolia_transaction_log FROM PUBLIC;",
   "CREATE INDEX pia_transaction_log_primary ON public.protocolia_transaction_log (primary_id,event_id);",
@@ -158,6 +189,22 @@ const counterparty=names=>names.length===1?"r."+q(names[0]):"CASE "+names.map(n=
    "\n END IF;\n RETURN NULL;\nEND; $pia$;",
    "REVOKE ALL ON FUNCTION public.pia_transaction_log_from_credential() FROM PUBLIC;",
    "CREATE TRIGGER pia_transaction_log_from_credential AFTER INSERT ON public.protocolia_credential_event FOR EACH ROW EXECUTE FUNCTION public.pia_transaction_log_from_credential();");
+ }
+ // Notifications: one outbox row and one log entry per queued message, written by a trigger on the log itself.
+ if(p.notifications){
+  const {mailbox,rules}=p.notifications,names=rules.flatMap(r=>r.on);
+  schema.push("CREATE TABLE public.protocolia_notification_outbox (notification_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), source_event bigint NOT NULL UNIQUE REFERENCES public.protocolia_transaction_log(event_id), notification text NOT NULL, recipient_id text NOT NULL CHECK(recipient_id ~ "+lit(uuid)+"), address text NULL, subject text NOT NULL, status text NOT NULL, "+
+    "CHECK(("+rules.map(r=>"(notification="+lit(r.name)+" AND subject="+lit(r.subject)+")").join(" OR ")+")), CHECK((status='queued' AND address IS NOT NULL) OR (status='unaddressed' AND address IS NULL)));",
+   "REVOKE ALL ON TABLE public.protocolia_notification_outbox FROM PUBLIC;",
+   "CREATE INDEX pia_notification_outbox_recipient ON public.protocolia_notification_outbox (recipient_id,notification_id);",
+   "CREATE FUNCTION public.pia_notification_from_log() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nDECLARE v_recipient text; v_address text;\nBEGIN\n"+
+   rules.map((r,i)=>" "+(i?"ELSIF":"IF")+" NEW.operation IN ("+r.on.map(lit).join(",")+") THEN\n  v_recipient:=NEW."+r.recipient+"_id;\n  IF v_recipient IS NOT NULL THEN\n"+
+    "   SELECT m."+q(mailbox.address)+" INTO v_address FROM public."+q(mailbox.entity)+" m WHERE m."+q(mailbox.owner)+"=v_recipient;\n"+
+    "   INSERT INTO public.protocolia_notification_outbox(at_seconds,source_event,notification,recipient_id,address,subject,status) VALUES(NEW.at_seconds,NEW.event_id,"+lit(r.name)+",v_recipient,v_address,"+lit(r.subject)+",CASE WHEN v_address IS NULL THEN 'unaddressed' ELSE 'queued' END);\n"+
+    "   "+ins("NEW.at_seconds",r.code,r.name,"v_recipient","NULL",false)+"\n  END IF;").join("\n")+
+   "\n END IF;\n RETURN NULL;\nEND; $pia$;",
+   "REVOKE ALL ON FUNCTION public.pia_notification_from_log() FROM PUBLIC;",
+   "CREATE TRIGGER pia_notification_from_log AFTER INSERT ON public.protocolia_transaction_log FOR EACH ROW WHEN (NEW.operation IN ("+names.map(lit).join(",")+")) EXECUTE FUNCTION public.pia_notification_from_log();");
  }
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const day=v=>"(extract(epoch FROM ("+v+")::timestamp AT TIME ZONE 'UTC'))::bigint";
@@ -221,5 +268,6 @@ export function managedTransactionLogModel(ir){
  if(!p)return null;
  return {version:"managed-transaction-log/v1",operation:p.operation,gate:p.gate,code:p.code,maximum:p.maximum,
   entries:p.entries.map(e=>({operation:e.operation,family:e.family,code:e.code,...(e.secondary?{secondary:[...e.secondary]}:{}),secondaryViewable:e.secondaryViewable})),
-  ...(p.identityEvents.length?{identityEvents:p.identityEvents.map(e=>({event:e.event,code:e.code,primary:e.primary,secondaryViewable:e.secondaryViewable}))}:{})};
+  ...(p.identityEvents.length?{identityEvents:p.identityEvents.map(e=>({event:e.event,code:e.code,primary:e.primary,secondaryViewable:e.secondaryViewable}))}:{}),
+  ...(p.notifications?{notifications:{mailbox:{...p.notifications.mailbox},delivery:"outbox-only",rules:p.notifications.rules.map(r=>({...r,on:[...r.on]}))}}:{})};
 }

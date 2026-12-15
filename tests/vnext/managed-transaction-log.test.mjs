@@ -127,7 +127,9 @@ test("identity events map the managed identity's own audit rows, with origin-onl
   [ir=>events(ir).find(e=>e.event==="credential.changed").secondaryViewable=false,/closed identity event/],
   [ir=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedPasswordChange");},/identity event without its operation credential/],
  ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
- const without=clone();delete log(without).managedTransactionLog.identity;
+ // Notifications name identity events, so dropping the events refuses them; without both the log has no identity triggers.
+ assert.throws(()=>{const ir=clone();delete log(ir).managedTransactionLog.identity;bindManagedTransactionLog(ir);},/notification source must be one logged event/);
+ const without=clone();delete log(without).managedTransactionLog.identity;delete log(without).managedTransactionLog.notifications;
  const plain=managedTransactionLogSql(without);
  assert.deepEqual(plain.identityEvents,[]);
  assert.doesNotMatch(plain.schema.join("\n"),/protocolia_auth_event|protocolia_identity_event|protocolia_credential_event/);
@@ -151,4 +153,49 @@ test("the compiler refuses a log that leaves a contextual operation unmapped",()
  const reduced=source.replace(/,\{\\"operation\\":\\"listUpcomingAppointments\\"[^}]*\}/,"");
  assert.notEqual(reduced,source);
  compile(reduced,/exact closed code mapping/);
+});
+
+test("notifications queue one outbox message per chosen logged event, addressed from the account's own mailbox record",()=>{
+ const p=managedTransactionLogSql(built.ir),ddl=p.schema.join("\n");
+ assert.deepEqual(p.notifications.mailbox,{entity:"Demographics",owner:"owner",address:"email"});
+ assert.deepEqual(p.notifications.rules.map(r=>[r.code,r.name,r.on,r.recipient]),[
+  [1401,"passwordChangeEmail",["credential.changed"],"primary"],
+  [1402,"appointmentStatusEmail",["approveRequest","rejectRequest"],"secondary"],
+  [1403,"lockoutEmail",["account.locked","account.banned"],"primary"]]);
+ assert.match(ddl,/CREATE TABLE public\.protocolia_notification_outbox/);
+ assert.match(ddl,/source_event bigint NOT NULL UNIQUE REFERENCES public\.protocolia_transaction_log\(event_id\)/);
+ assert.match(ddl,/CHECK\(\(status='queued' AND address IS NOT NULL\) OR \(status='unaddressed' AND address IS NULL\)\)/);
+ assert.match(ddl,/\(code=1402 AND operation='appointmentStatusEmail' AND primary_id IS NOT NULL AND origin_digest IS NULL AND secondary_id IS NULL AND secondary_viewable=false\)/);
+ assert.match(ddl,/ELSIF NEW\.operation IN \('approveRequest','rejectRequest'\) THEN\n  v_recipient:=NEW\.secondary_id;/);
+ assert.match(ddl,/SELECT m\."email" INTO v_address FROM public\."demographics" m WHERE m\."owner"=v_recipient;/);
+ assert.match(ddl,/AFTER INSERT ON public\.protocolia_transaction_log FOR EACH ROW WHEN \(NEW\.operation IN \('credential\.changed','approveRequest','rejectRequest','account\.locked','account\.banned'\)\)/);
+ assert.match(ddl,/REVOKE ALL ON TABLE public\.protocolia_notification_outbox FROM PUBLIC/);
+ assert.doesNotMatch(ddl,/password_hash|SECURITY DEFINER/);
+ assert.deepEqual(managedTransactionLogModel(built.ir).notifications.delivery,"outbox-only");
+ const notes=ir=>log(ir).managedTransactionLog.notifications;
+ const rule=(ir,name)=>notes(ir).rules.find(r=>r.name===name);
+ for(const [mutate,reason] of [
+  [ir=>{notes(ir).extra=1;},/closed notifications/],
+  [ir=>{notes(ir).rules=[];},/closed notifications/],
+  [ir=>{notes(ir).mailbox.entity="Identity";},/mailbox/],
+  [ir=>{notes(ir).mailbox.entity="AppointmentRequest";notes(ir).mailbox.owner="patient";notes(ir).mailbox.address="comments";},/mailbox/],
+  [ir=>{notes(ir).mailbox.address="owner";},/mailbox/],
+  [ir=>{notes(ir).mailbox.owner="email";},/mailbox/],
+  [ir=>{rule(ir,"lockoutEmail").code=1301;},/exact closed code mapping/],
+  [ir=>{rule(ir,"lockoutEmail").code=650;},/exact closed code mapping/],
+  [ir=>{rule(ir,"lockoutEmail").name="passwordChangeEmail";},/exact closed code mapping/],
+  [ir=>{rule(ir,"lockoutEmail").name="approveRequest";},/shadows a logged event/],
+  [ir=>{rule(ir,"lockoutEmail").on.push("credential.changed");},/used once/],
+  [ir=>{rule(ir,"lockoutEmail").on=["viewAccessLog"];},/one logged event/],
+  [ir=>{rule(ir,"lockoutEmail").on=["origin.locked"];},/recipient primary not recorded/],
+  [ir=>{rule(ir,"passwordChangeEmail").recipient="secondary";},/recipient secondary not recorded/],
+  [ir=>{rule(ir,"passwordChangeEmail").recipient="admin";},/closed notification rule/],
+  [ir=>{rule(ir,"passwordChangeEmail").subject="Your new password is <x>";},/closed notification rule/],
+  [ir=>{rule(ir,"passwordChangeEmail").body="x";},/closed notification rule/],
+  [ir=>{rule(ir,"passwordChangeEmail").on=[];},/closed notification rule/],
+ ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
+ const without=clone();delete log(without).managedTransactionLog.notifications;
+ const plain=managedTransactionLogSql(without);
+ assert.equal(plain.notifications,undefined);
+ assert.doesNotMatch(plain.schema.join("\n"),/notification/);
 });

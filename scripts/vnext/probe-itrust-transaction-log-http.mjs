@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change) and UC13 (own access log) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC6, UC11, UC12 and UC13 logging tables.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC6, UC11, UC12, UC13 and UC14 logging tables.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -107,7 +107,7 @@ try{
   const k4=(await submit(p2,{hcp:H2,appointmentType:'general-checkup',date:'2027-03-01T09:00',comments:'Other synthetic request'},201)).code; // 640 p2 -> h2
   await request('appointment-requests/approve',204,{token:h2,body:{target:k4}}); // 650 h2 -> p2
   assert.equal(sql("SELECT string_agg(code||':'||operation,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE code>=600"),
-    '1301:viewAccessLog,640:submitRequest,643:readRequest,643:readRequest,650:approveRequest,640:submitRequest,651:rejectRequest,640:submitRequest,642:withdrawRequest,641:listPendingRequests,611:listUpcomingAppointments,640:submitRequest,650:approveRequest');
+    '1301:viewAccessLog,640:submitRequest,643:readRequest,643:readRequest,650:approveRequest,1402:appointmentStatusEmail,640:submitRequest,651:rejectRequest,1402:appointmentStatusEmail,640:submitRequest,642:withdrawRequest,641:listPendingRequests,611:listUpcomingAppointments,640:submitRequest,650:approveRequest,1402:appointmentStatusEmail');
   // The log and the per-family audit tables agree one to one.
   for(const family of ['create','read','transition','list'])
     assert.equal(sql("SELECT count(*) FROM public.protocolia_context_"+family+"_event e WHERE NOT EXISTS (SELECT 1 FROM public.protocolia_transaction_log l WHERE l.operation=e.operation AND l.primary_id=e.actor_id AND l.at_seconds=e.at_seconds)"),"0");
@@ -117,8 +117,8 @@ try{
   // UC13: a patient sees their own entries and the HCP actions taken on their requests, newest first.
   const own=await log(p1,{limit:50});
   assert.deepEqual(strip(own),[
-    [611,P1,'patient',null],[641,P1,'patient',null],[642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],
-    [640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[1301,P1,'patient',null],[2,P1,'patient',null]
+    [611,P1,'patient',null],[641,P1,'patient',null],[642,P1,'patient',H1],[640,P1,'patient',H1],[1402,P1,'patient',null],[651,H1,'hcp',P1],
+    [640,P1,'patient',H1],[1402,P1,'patient',null],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[1301,P1,'patient',null],[2,P1,'patient',null]
   ]);
   for(let i=1;i<own.records.length;i++)assert.ok(own.records[i-1].event>own.records[i].event);
   for(const r of own.records)assert.match(r.at,/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/);
@@ -127,7 +127,7 @@ try{
   assert.deepEqual(strip(await log(h1,{limit:50})),[
     [642,P1,'patient',H1],[640,P1,'patient',H1],[651,H1,'hcp',P1],[640,P1,'patient',H1],[650,H1,'hcp',P1],[643,P1,'patient',H1],[643,H1,'hcp',P1],[640,P1,'patient',H1],[2,H1,'hcp',null]
   ]);
-  assert.deepEqual(strip(await log(p2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2],[2,P2,'patient',null]]);
+  assert.deepEqual(strip(await log(p2,{limit:50})),[[1402,P2,'patient',null],[650,H2,'hcp',P2],[640,P2,'patient',H2],[2,P2,'patient',null]]);
   assert.deepEqual(strip(await log(h2,{limit:50})),[[650,H2,'hcp',P2],[640,P2,'patient',H2],[2,H2,'hcp',null]]);
   // The administrator sees their own provisioning and directory entries, never the patients' or HCPs' activity.
   assert.deepEqual(strip(await log(adminToken,{limit:50})),[[102,admin,'admin',null],...[H2,H1,P2,P1].map(x=>[100,admin,'admin',x]),[2,admin,'admin',null]]);
@@ -138,9 +138,9 @@ try{
   assert.deepEqual(page1.records.map(r=>r.code),[1301,611,641]);
   assert.equal(page1.next,page1.records[2].event);
   const page2=await log(p1,{limit:3,before:page1.next});
-  assert.deepEqual(page2.records.map(r=>r.code),[642,640,651]);
+  assert.deepEqual(page2.records.map(r=>r.code),[642,640,1402]);
   const tail=await log(p1,{limit:50,before:page2.next});
-  assert.deepEqual(tail.records.map(r=>r.code),[640,650,643,643,640,1301,2]);
+  assert.deepEqual(tail.records.map(r=>r.code),[651,640,1402,650,643,643,640,1301,2]);
   assert.equal(tail.next,undefined);
   pass('pagination');
 
@@ -178,7 +178,7 @@ try{
   const locked=(await request('identity-admin/list',200,{token:adminToken,body:{limit:100}})).records.find(x=>x.mid==='locked_user').code;
   for(let i=0;i<3;i++)await request('login',401,{body:{mid:'locked_user',password:'wrong-password'}});
   await request('login',401,{body:{mid:'locked_user',password}});
-  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE primary_id='"+locked+"'"),"1,1,1,4");
+  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE primary_id='"+locked+"'"),"1,1,1,4,1403");
   // Origin lockout and ban rows (5, 7) are written origin-only; exercised in a rolled-back transaction so the probe's own loopback origin stays usable.
   const digest='a'.repeat(64);
   assert.equal(sql("BEGIN; INSERT INTO public.protocolia_auth_event(at_seconds,origin_digest,subject,kind) VALUES (1,'"+digest+"','origin','locked'),(1,'"+digest+"','origin','banned'); SELECT string_agg(code||':'||coalesce(primary_id,'-')||':'||origin_digest,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE at_seconds=1; ROLLBACK;"),'5:-:'+digest+',7:-:'+digest);
@@ -207,9 +207,9 @@ try{
   await change(undefined,{currentPassword:password,newPassword:fresh,confirmPassword:fresh},401);
   await change(adminToken,{currentPassword:adminPass,newPassword:fresh,confirmPassword:fresh},204);
   await change(adminToken,{currentPassword:fresh,newPassword:adminPass,confirmPassword:adminPass},401);
-  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE event_id>(SELECT max(event_id)-1 FROM public.protocolia_transaction_log)"),'1101');
+  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE event_id>(SELECT max(event_id)-2 FROM public.protocolia_transaction_log)"),'1101,1401');
   const adminAgain=await sign('admin_test',fresh);
-  assert.equal(sql("SELECT count(*)-"+beforeChange+" FROM public.protocolia_transaction_log"),"2");
+  assert.equal(sql("SELECT count(*)-"+beforeChange+" FROM public.protocolia_transaction_log"),"3");
   await change(w1,{currentPassword:password,newPassword:password,confirmPassword:password},400);
   await change(w1,{currentPassword:'wrong-current',newPassword:fresh,confirmPassword:fresh},400);
   assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE primary_id='"+PW+"'"),"2,2,1100,1100");
@@ -218,7 +218,7 @@ try{
   await log(w1,{limit:1},401);await log(w2,{limit:1},401);
   await request('login',401,{body:{mid:'pw_user',password}});
   const w3=await sign('pw_user',fresh);
-  assert.deepEqual(strip(await log(w3,{limit:10})),[[2,PW,'patient',null],[1,PW,'patient',null],[1101,PW,'patient',null],[1301,PW,'patient',null],[1100,PW,'patient',null],[1100,PW,'patient',null],[2,PW,'patient',null],[2,PW,'patient',null]]);
+  assert.deepEqual(strip(await log(w3,{limit:10})),[[2,PW,'patient',null],[1,PW,'patient',null],[1401,PW,'patient',null],[1101,PW,'patient',null],[1301,PW,'patient',null],[1100,PW,'patient',null],[1100,PW,'patient',null],[2,PW,'patient',null],[2,PW,'patient',null]]);
   assert.equal(sql("SELECT string_agg(kind,',' ORDER BY event_id) FROM public.protocolia_credential_event WHERE account_id='"+PW+"'"),"rejected,rejected,changed");
   assert.equal(sql("SELECT count(*) FROM public.protocolia_auth_session WHERE account_id='"+PW+"' AND revoke_reason='credential'"),"2");
   await request('identity-admin/view',200,{token:adminAgain,body:{target:PW}});
@@ -230,7 +230,7 @@ try{
   const kept=sql("SELECT count(*) FROM public.protocolia_transaction_log");
   docker('up','--detach','--force-recreate','app');await ready(base);
   assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),kept);
-  assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,650,640,2]);
+  assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,1402,650,640,2]);
   pass('revocation');pass('restart');
   // UC4 (own demographics, 400/410) and UC12 (an HCP on a patient's demographics, 1200/1210): one profile per account,
   // created by the first save without expectation and updated only against the values last read.
@@ -282,6 +282,41 @@ try{
   assert.deepEqual(demoCodes(await log(p1c,{limit:50})),[[1210,H2,'hcp',P1]]);
   assert.deepEqual(demoCodes(await log(h2b,{limit:50})),[[410,H2,'hcp',null],[1210,H2,'hcp',P1],[1210,H2,'hcp',P2],[1200,H2,'hcp',P2]]);
   pass('demographics_log');
+  // UC14: a password change, an appointment decision and a lockout each queue one message for the account concerned, in the same transaction,
+  // logged under 1401/1402/1403 for that account. The address is the account's demographics email; without demographics the message is kept unaddressed.
+  // The outbox is the record of what would be sent: this engine delivers nothing, and no message carries a password.
+  const outbox=()=>sql("SELECT string_agg(notification||':'||recipient_id||':'||status||':'||coalesce(address,'-'),',' ORDER BY notification_id) FROM public.protocolia_notification_outbox");
+  assert.equal(outbox(),[
+    'appointmentStatusEmail:'+P1+':unaddressed:-','appointmentStatusEmail:'+P1+':unaddressed:-','appointmentStatusEmail:'+P2+':unaddressed:-',
+    'lockoutEmail:'+locked+':unaddressed:-','passwordChangeEmail:'+admin+':unaddressed:-','passwordChangeEmail:'+PW+':unaddressed:-'].join(','));
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox o JOIN public.protocolia_transaction_log l ON l.event_id=o.source_event WHERE (o.notification='appointmentStatusEmail' AND l.code IN (650,651) AND l.secondary_id=o.recipient_id) OR (o.notification='lockoutEmail' AND l.code=4 AND l.primary_id=o.recipient_id) OR (o.notification='passwordChangeEmail' AND l.code=1101 AND l.primary_id=o.recipient_id)"),"6");
+  pass('notification_sources');
+  // P2 now has demographics: the next decision on their request is addressed to the email they saved.
+  const k5=(await submit(p2b,{hcp:H2,appointmentType:'general-checkup',date:'2027-04-01T09:00',comments:'Synthetic follow-up'},201)).code;
+  await request('appointment-requests/reject',204,{token:h2b,body:{target:k5}});                                     // 651 h2 -> p2, 1402 p2
+  assert.equal(sql("SELECT notification||':'||recipient_id||':'||status||':'||address||':'||subject FROM public.protocolia_notification_outbox ORDER BY notification_id DESC LIMIT 1"),
+    'appointmentStatusEmail:'+P2+':queued:jim.bean@example.com:Your appointment request status changed');
+  assert.deepEqual(strip(await log(p2b,{limit:3})),[[1402,P2,'patient',null],[651,H2,'hcp',P2],[640,P2,'patient',H2]]);
+  assert.deepEqual(strip(await log(h2b,{limit:2})).map(r=>r[0]),[651,640]);                                         // the HCP does not see the patient's message
+  // Their own password change is addressed too; neither the old nor the new password is stored with any message.
+  await change(p2b,{currentPassword:password,newPassword:fresh,confirmPassword:fresh},204);
+  assert.equal(sql("SELECT notification||':'||status||':'||address FROM public.protocolia_notification_outbox ORDER BY notification_id DESC LIMIT 1"),'passwordChangeEmail:queued:jim.bean@example.com');
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox o WHERE row_to_json(o)::text LIKE '%"+password+"%' OR row_to_json(o)::text LIKE '%"+fresh+"%'"),"0");
+  const p2c=await sign('patient_two',fresh);
+  assert.deepEqual(strip(await log(p2c,{limit:4})),[[2,P2,'patient',null],[1401,P2,'patient',null],[1101,P2,'patient',null],[1301,P2,'patient',null]]);
+  pass('notification_addressed');pass('notification_no_secret');
+  // A message exists only with its source: a rolled-back decision leaves neither the log entry nor the message.
+  const beforeOutbox=sql("SELECT count(*) FROM public.protocolia_notification_outbox");
+  assert.equal(sql("BEGIN; INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,650,'approveRequest','"+H2+"','"+P2+"',true); SELECT count(*) FROM public.protocolia_notification_outbox o JOIN public.protocolia_transaction_log l ON l.event_id=o.source_event WHERE l.at_seconds=1; ROLLBACK;"),"1");
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox"),beforeOutbox);
+  // The outbox only holds the declared messages: an unknown kind, a changed subject or an addressed row without an address is refused.
+  const ev=sql("SELECT min(event_id) FROM public.protocolia_transaction_log WHERE code=2");
+  assert.ok(sqlFails("INSERT INTO public.protocolia_notification_outbox(at_seconds,source_event,notification,recipient_id,address,subject,status) VALUES (1,"+ev+",'otherEmail','"+P2+"',NULL,'Your iTrust2 account was locked','unaddressed')"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_notification_outbox(at_seconds,source_event,notification,recipient_id,address,subject,status) VALUES (1,"+ev+",'lockoutEmail','"+P2+"',NULL,'Your password is synthetic','unaddressed')"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_notification_outbox(at_seconds,source_event,notification,recipient_id,address,subject,status) VALUES (1,"+ev+",'lockoutEmail','"+P2+"',NULL,'Your iTrust2 account was locked','queued')"));
+  assert.ok(sqlFails("INSERT INTO public.protocolia_transaction_log(at_seconds,code,operation,primary_id,secondary_id,secondary_viewable) VALUES (1,1402,'appointmentStatusEmail','"+P2+"','"+H2+"',true)"));
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_notification_outbox"),beforeOutbox);
+  pass('notification_closed');pass('notification_atomic');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
