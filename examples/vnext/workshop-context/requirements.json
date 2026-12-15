@@ -1,0 +1,82 @@
+{
+  "schemaVersion": "protocolia-requirements/v1",
+  "requirements": [
+    {
+      "id": "W01",
+      "text": "Register customers with a code, a name and a contact note; look them up, list them and remove them. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["createCustomer", "getCustomer", "listCustomer", "deleteCustomer"]
+    },
+    {
+      "id": "W02",
+      "text": "Register vehicles by plate for a customer, with model name and mileage; look them up, list them and remove them. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["createVehicle", "getVehicle", "listVehicle", "deleteVehicle"]
+    },
+    {
+      "id": "W03",
+      "text": "Open a work order for a vehicle with a symptom and one to twenty itemized charge lines; the order total is derived from the lines and charge lines are never edited directly. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["createWorkOrder", "getWorkOrder", "listWorkOrder", "getChargeLine", "listChargeLines"]
+    },
+    {
+      "id": "W04",
+      "text": "Move a work order from opened to underway, and from underway to finished. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["startWorkOrder", "finishWorkOrder"]
+    },
+    {
+      "id": "W05",
+      "text": "Find work orders by status. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["searchWorkOrders"]
+    },
+    {
+      "id": "W06",
+      "text": "Record internal payment receipts in exact amounts against a work order, look them up, and reverse a posted one. These are internal records, not settlement with a card or bank. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["createPayment", "getPayment", "listPayment", "reversePayment"]
+    },
+    {
+      "id": "W07",
+      "text": "See a work order's charge total, its recorded payments and the exact remaining balance. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["reconcileWorkOrder"]
+    },
+    {
+      "id": "W08",
+      "text": "Correct a work order's total with an exact signed adjustment that is recorded once and can be looked up again after a lost response. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["adjustWorkOrder", "lookupWorkOrderAdjustment"]
+    },
+    {
+      "id": "W09",
+      "text": "Read a work order's audit history. Restated from the existing contract; owner confirmation pending.",
+      "origin": "trusted_existing_contract",
+      "evidenceRefs": ["examples/vnext/workshop-itemized-guard/contracts/main.tsp"],
+      "operations": ["listWorkOrderAudit"]
+    },
+    {
+      "id": "W-GAP-DAILY",
+      "text": "Which daily workshop tasks the owner needs beyond W01 to W09 is not established. Owner input pending.",
+      "origin": "agent_assumption",
+      "evidenceRefs": ["docs/vnext/PRODUCT_COMPLETION.md"],
+      "operations": []
+    },
+    {
+      "id": "W-GAP-EXTERNAL",
+      "text": "External refunds, provider settlement, invoices, general repricing and operational backups are outside the supported scope.",
+      "origin": "agent_assumption",
+      "evidenceRefs": ["docs/vnext/PRODUCT_COMPLETION.md"],
+      "operations": []
+    }
+  ]
+}
