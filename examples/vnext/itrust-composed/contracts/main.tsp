@@ -9,8 +9,8 @@ using ProtocolIA.Domain;
 @service(#{title:"iTrust2 — appointment requests with transaction log"})
 namespace ITrustComposed {
  enum Role { patient:"patient", hcp:"hcp", admin:"admin" }
- @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,accounts.manage","Bearer","generated")
- @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
+ @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,demographics.read,demographics.write,patients.read,patients.write,accounts.manage","Bearer","generated")
+ @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\",\"demographics.read\",\"demographics.write\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\",\"demographics.read\",\"demographics.write\",\"patients.read\",\"patients.write\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
  model Identity { @publicIdentity @unique @minLength(36) @maxLength(36) code:string; @unique @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
  model Credentials { @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; @password @minLength(6) @maxLength(20) password:string; }
  model SessionReceipt { @minLength(43) @maxLength(43) token:string; }
@@ -91,6 +91,61 @@ namespace ITrustComposed {
  @route("/api/appointment-requests/upcoming") @post @behavior("managedContextList","AppointmentRequest") @capability("appointment.read")
  @managedContextualList("{\"entity\":\"AppointmentRequest\",\"operation\":\"listUpcomingAppointments\",\"maximum\":50,\"when\":{\"field\":\"status\",\"values\":[\"approved\"]}}")
  op listUpcomingAppointments(@body input:RequestWindow):RequestPage|Invalid|Unauthorized|Forbidden;
+ // UC4 own demographics and UC12 an HCP on a patient's demographics: one profile per account, selected by its owner.
+ enum Ethnicity { caucasian:"caucasian", africanAmerican:"african-american", hispanic:"hispanic", nativeAmerican:"native-american", asian:"asian", notSpecified:"not-specified" }
+ enum Gender { male:"male", female:"female", other:"other", notSpecified:"not-specified" }
+ @entity model Demographics {
+  @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
+  @reference("Identity","restrict") @unique @minLength(36) @maxLength(36) owner:string;
+  @minLength(1) @maxLength(20) @pattern("^[A-Za-z' -]+$") firstName:string;
+  @minLength(1) @maxLength(30) @pattern("^[A-Za-z' -]+$") lastName:string;
+  @minLength(0) @maxLength(30) preferredName:string;
+  @minLength(0) @maxLength(20) mother:string;
+  @minLength(0) @maxLength(20) father:string;
+  @minLength(5) @maxLength(30) @pattern("^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}([.][A-Za-z0-9-]{1,63}){1,8}$") email:string;
+  @minLength(1) @maxLength(50) @pattern("^[A-Za-z0-9. ]+$") address1:string;
+  @minLength(0) @maxLength(50) address2:string;
+  @minLength(1) @maxLength(15) @pattern("^[A-Za-z]+$") city:string;
+  @minLength(2) @maxLength(2) @pattern("^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$") state:string;
+  @minLength(5) @maxLength(10) @pattern("^[0-9]{5}(-[0-9]{4})?$") zip:string;
+  @minLength(12) @maxLength(12) @pattern("^[0-9]{3}-[0-9]{3}-[0-9]{4}$") phone:string;
+  @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") dateOfBirth:string;
+  ethnicity:Ethnicity;
+  gender:Gender;
+ }
+ model DemographicsValues {
+  @minLength(1) @maxLength(20) @pattern("^[A-Za-z' -]+$") firstName:string;
+  @minLength(1) @maxLength(30) @pattern("^[A-Za-z' -]+$") lastName:string;
+  @minLength(0) @maxLength(30) preferredName:string;
+  @minLength(0) @maxLength(20) mother:string;
+  @minLength(0) @maxLength(20) father:string;
+  @minLength(5) @maxLength(30) @pattern("^[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9-]{1,63}([.][A-Za-z0-9-]{1,63}){1,8}$") email:string;
+  @minLength(1) @maxLength(50) @pattern("^[A-Za-z0-9. ]+$") address1:string;
+  @minLength(0) @maxLength(50) address2:string;
+  @minLength(1) @maxLength(15) @pattern("^[A-Za-z]+$") city:string;
+  @minLength(2) @maxLength(2) @pattern("^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$") state:string;
+  @minLength(5) @maxLength(10) @pattern("^[0-9]{5}(-[0-9]{4})?$") zip:string;
+  @minLength(12) @maxLength(12) @pattern("^[0-9]{3}-[0-9]{3}-[0-9]{4}$") phone:string;
+  @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") dateOfBirth:string;
+  ethnicity:Ethnicity;
+  gender:Gender;
+ }
+ model OwnDemographicsRead {}
+ model OwnDemographicsSave { values:DemographicsValues; expected?:DemographicsValues; }
+ model PatientSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") account:string; }
+ model PatientDemographicsSave { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") account:string; values:DemographicsValues; expected?:DemographicsValues; }
+ @route("/api/demographics/own") @post @behavior("managedContextProfile","Demographics") @capability("demographics.read")
+ @managedContextualProfile("{\"entity\":\"Demographics\",\"operation\":\"readOwnDemographics\",\"owner\":\"owner\",\"scope\":\"self\",\"fields\":[\"firstName\",\"lastName\",\"preferredName\",\"mother\",\"father\",\"email\",\"address1\",\"address2\",\"city\",\"state\",\"zip\",\"phone\",\"dateOfBirth\",\"ethnicity\",\"gender\"]}")
+ op readOwnDemographics(@body input:OwnDemographicsRead):DemographicsValues|Invalid|Unauthorized|Forbidden|Missing;
+ @route("/api/demographics/own/save") @post @behavior("managedContextUpsert","Demographics") @capability("demographics.write")
+ @managedContextualUpsert("{\"entity\":\"Demographics\",\"operation\":\"saveOwnDemographics\",\"owner\":\"owner\",\"scope\":\"self\",\"fields\":[\"firstName\",\"lastName\",\"preferredName\",\"mother\",\"father\",\"email\",\"address1\",\"address2\",\"city\",\"state\",\"zip\",\"phone\",\"dateOfBirth\",\"ethnicity\",\"gender\"],\"concurrency\":\"compareEdited\"}")
+ op saveOwnDemographics(@body input:OwnDemographicsSave):DemographicsValues|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/demographics/patient") @post @behavior("managedContextProfile","Demographics") @capability("patients.read")
+ @managedContextualProfile("{\"entity\":\"Demographics\",\"operation\":\"readPatientDemographics\",\"owner\":\"owner\",\"scope\":{\"roles\":[\"patient\"]},\"fields\":[\"firstName\",\"lastName\",\"preferredName\",\"mother\",\"father\",\"email\",\"address1\",\"address2\",\"city\",\"state\",\"zip\",\"phone\",\"dateOfBirth\",\"ethnicity\",\"gender\"]}")
+ op readPatientDemographics(@body input:PatientSelector):DemographicsValues|Invalid|Unauthorized|Forbidden|Missing;
+ @route("/api/demographics/patient/save") @post @behavior("managedContextUpsert","Demographics") @capability("patients.write")
+ @managedContextualUpsert("{\"entity\":\"Demographics\",\"operation\":\"savePatientDemographics\",\"owner\":\"owner\",\"scope\":{\"roles\":[\"patient\"]},\"fields\":[\"firstName\",\"lastName\",\"preferredName\",\"mother\",\"father\",\"email\",\"address1\",\"address2\",\"city\",\"state\",\"zip\",\"phone\",\"dateOfBirth\",\"ethnicity\",\"gender\"],\"concurrency\":\"compareEdited\"}")
+ op savePatientDemographics(@body input:PatientDemographicsSave):DemographicsValues|Invalid|Unauthorized|Forbidden|Missing|Conflict;
  model LogWindow { @minValue(1) @maxValue(2147483647) before?:int32; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") from?:string; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") to?:string; @minValue(1) @maxValue(50) limit:int32; }
  model LogEntry {
   @minValue(1) @maxValue(2147483647) event:int32;
@@ -102,7 +157,7 @@ namespace ITrustComposed {
  }
  model LogPage { @maxItems(50) records:LogEntry[]; @minValue(1) @maxValue(2147483647) next?:int32; }
  @route("/api/access-log") @post @behavior("managedTransactionLog","Identity") @capability("identity.session")
- @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101}]}")
+ @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false},{\"operation\":\"readOwnDemographics\",\"code\":400,\"secondaryViewable\":false},{\"operation\":\"saveOwnDemographics\",\"code\":410,\"secondaryViewable\":false},{\"operation\":\"readPatientDemographics\",\"code\":1200,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"savePatientDemographics\",\"code\":1210,\"secondary\":\"owner\",\"secondaryViewable\":true}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101}]}")
  op viewAccessLog(@body input:LogWindow):LogPage|Invalid|Unauthorized|Forbidden;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;

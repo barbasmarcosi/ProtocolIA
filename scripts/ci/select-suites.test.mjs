@@ -528,3 +528,12 @@ test('several contextual resources reuse the composed contextual and transaction
  assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-read.mjs')).focus,'default');
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
 });
+
+test('account profiles reuse the composed contextual and transaction log witnesses',()=>{
+ const paths=[...["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-contextual-policy.d.mts","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-contextual-profile.mjs","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-contextual-policy.test.mjs","tests/vnext/managed-contextual-profile.test.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"],"experiments/five-system-holdout/ITRUST-DEMOGRAPHICS.md","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'transaction-log');
+ assert.ok(["itrust-transaction-log","itrust-uc6","managed-identity","managed-contextual-reassign","managed-contextual-edit","managed-contextual-list"].every(c=>result.checks.includes(c)));
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-profile.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+});

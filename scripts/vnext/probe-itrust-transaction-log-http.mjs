@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual and identity transaction codes) and UC13 (own access log) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC11 (own password change) and UC13 (own access log) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC6 and UC13 logging tables.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC6, UC11, UC12 and UC13 logging tables.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -232,6 +232,56 @@ try{
   assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log"),kept);
   assert.deepEqual((await log(p2,{limit:50})).records.map(r=>r.code),[1301,650,640,2]);
   pass('revocation');pass('restart');
+  // UC4 (own demographics, 400/410) and UC12 (an HCP on a patient's demographics, 1200/1210): one profile per account,
+  // created by the first save without expectation and updated only against the values last read.
+  const h2b=await sign('hcp_two'),p2b=await sign('patient_two'),p1c=await sign('patient_one');
+  const demo={firstName:'Jim',lastName:'Bean',preferredName:'',mother:'',father:'',email:'jim.bean@example.com',address1:'1 Synthetic St.',address2:'',
+    city:'Raleigh',state:'NC',zip:'12345',phone:'919-555-0100',dateOfBirth:'1980-01-15',ethnicity:'not-specified',gender:'male'};
+  const beforeDemo=sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code IN (400,410,1200,1210)");
+  assert.equal(beforeDemo,"0");
+  await request('demographics/own',404,{token:p2b,body:{}});
+  for(const bad of [
+    {values:{...demo,zip:'abc'}},{values:{...demo,state:'ZZ'}},{values:{...demo,firstName:'Jim2'}},{values:{...demo,email:'not-an-email'}},
+    {values:{...demo,dateOfBirth:'01/15/1980'}},{values:{...demo,phone:'9195550100'}},{values:{...demo,address2:'x'.repeat(51)}},
+    {values:{...demo,gender:'Male'}},{values:{...demo,extra:'x'}},{values:(({zip,...rest})=>rest)(demo)},{values:demo,account:P2},{values:{...demo,zip:12345}},{}
+  ])await request('demographics/own/save',400,{token:p2b,body:bad});
+  await request('demographics/own',400,{token:p2b,body:{account:P2}});
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code IN (400,410,1200,1210)"),"0");
+  assert.deepEqual(await request('demographics/own/save',200,{token:p2b,body:{values:demo}}),demo);                 // 410 created
+  await request('demographics/own/save',409,{token:p2b,body:{values:demo}});                                        // exists: expectation required
+  await request('demographics/own/save',409,{token:p2b,body:{values:{...demo,zip:'54321'},expected:{...demo,zip:'00000'}}}); // stale
+  assert.deepEqual(await request('demographics/own/save',200,{token:p2b,body:{values:{...demo,zip:'54321'},expected:demo}}),{...demo,zip:'54321'}); // 410
+  assert.deepEqual(await request('demographics/own',200,{token:p2b,body:{}}),{...demo,zip:'54321'});              // 400
+  pass('demographics_own');
+  // UC12: the HCP names a patient account; non-patients and unknown accounts are not found, patients and administrators lack the authority.
+  const current=await request('demographics/patient',200,{token:h2b,body:{account:P2}});                           // 1200
+  assert.deepEqual(current,{...demo,zip:'54321'});
+  await request('demographics/patient/save',400,{token:h2b,body:{account:P2,values:{...current,zip:'abc'},expected:current}}); // UC12 scenario 2
+  assert.deepEqual(await request('demographics/patient/save',200,{token:h2b,body:{account:P2,values:{...current,zip:'98765'},expected:current}}),{...current,zip:'98765'}); // 1210
+  for(const account of [H1,admin,'00000000-0000-4000-8000-00000000ffff'])await request('demographics/patient',404,{token:h2b,body:{account}});
+  await request('demographics/patient',400,{token:h2b,body:{}});
+  await request('demographics/patient',400,{token:h2b,body:{account:'not-a-uuid'}});
+  await request('demographics/patient',403,{token:p2b,body:{account:P2}});
+  await request('demographics/patient/save',403,{token:p2b,body:{account:P2,values:demo}});
+  await request('demographics/own',403,{token:adminAgain,body:{}});
+  await request('demographics/own',401,{body:{}});
+  await request('demographics/patient',404,{token:h2b,body:{account:P1}});                                         // no profile yet
+  await request('demographics/patient/save',200,{token:h2b,body:{account:P1,values:{...demo,firstName:'Nellie',lastName:'Sanderson'}}}); // 1210 created
+  // UC4 S3: the HCP's own profile; two concurrent first saves create one record.
+  const raw=b=>fetch(base+'/api/demographics/own/save',{method:'POST',headers:{Authorization:'Bearer '+h2b,'Content-Type':'application/json'},body:JSON.stringify(b)}).then(r=>r.status);
+  assert.deepEqual((await Promise.all([raw({values:{...demo,firstName:'Shelly'}}),raw({values:{...demo,firstName:'Vang'}})])).sort(),[200,409]);
+  assert.equal(sql("SELECT count(*) FROM public.demographics WHERE owner='"+H2+"'"),"1");
+  pass('demographics_patient');pass('demographics_refusals');pass('demographics_concurrency');
+  // Codes and counterparties: own calls have no secondary account; HCP calls name the patient, who sees them.
+  assert.equal(sql("SELECT string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE code IN (400,410,1200,1210)"),
+    ['410:'+P2+':-','410:'+P2+':-','400:'+P2+':-','1200:'+H2+':'+P2,'1210:'+H2+':'+P2,'1210:'+H2+':'+P1,'410:'+H2+':-'].join(','));
+  assert.equal(sql("SELECT string_agg(created||':'||changed_fields::text,',' ORDER BY event_id) FROM public.protocolia_context_upsert_event"),
+    'true:'+JSON.stringify(Object.keys(demo)).replaceAll(',',', ')+',false:["zip"],false:["zip"],true:'+JSON.stringify(Object.keys(demo)).replaceAll(',',', ')+',true:'+JSON.stringify(Object.keys(demo)).replaceAll(',',', '));
+  const demoCodes=page=>strip(page).filter(r=>[400,410,1200,1210].includes(r[0]));
+  assert.deepEqual(demoCodes(await log(p2b,{limit:50})),[[1210,H2,'hcp',P2],[1200,H2,'hcp',P2],[400,P2,'patient',null],[410,P2,'patient',null],[410,P2,'patient',null]]);
+  assert.deepEqual(demoCodes(await log(p1c,{limit:50})),[[1210,H2,'hcp',P1]]);
+  assert.deepEqual(demoCodes(await log(h2b,{limit:50})),[[410,H2,'hcp',null],[1210,H2,'hcp',P1],[1210,H2,'hcp',P2],[1200,H2,'hcp',P2]]);
+  pass('demographics_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

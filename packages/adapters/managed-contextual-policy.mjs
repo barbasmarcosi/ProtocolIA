@@ -13,6 +13,7 @@ import {assertManagedContextualCreateSchema,managedContextualCreateSql} from "./
 import {assertManagedContextualListSchema,managedContextualListSql} from "./managed-contextual-list.mjs";
 import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";
 import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";
+import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";
 
 const fail=m=>{throw Error("Unsupported managed contextual policy: "+m);};
 const spec=(ir,name,key)=>ir.operations.find(o=>o.name===name)[key];
@@ -37,7 +38,14 @@ export const MANAGED_CONTEXTUAL_FAMILIES=Object.freeze([
   sql:(ir,name,first,audit)=>managedContextualEditSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualEditSchema},
  {family:"reassign",kind:"managedContextReassign",key:"managedContextualReassign",effect:"relation",success:204,body:false,statuses:[204,400,401,403,404,409],maximum:4,
   layer:b=>b,plural:"reassigns",scope:(b,ir)=>ir,
-  sql:(ir,name,first,audit)=>managedContextualReassignSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualReassignSchema}
+  sql:(ir,name,first,audit)=>managedContextualReassignSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualReassignSchema},
+ // Account profiles: one record per account, selected by its owner, not by a record key. They bind on their own resource, outside the record layers.
+ {family:"profile",kind:"managedContextProfile",key:"managedContextualProfile",effect:"read",success:200,body:true,statuses:[200,400,401,403,404],maximum:2,
+  bind:ir=>bindManagedContextualProfiles(ir).profile,
+  sql:(ir,name,first,audit)=>managedContextualProfileSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualProfileSchema},
+ {family:"upsert",kind:"managedContextUpsert",key:"managedContextualUpsert",effect:"upsert",success:200,body:true,statuses:[200,400,401,403,404,409],maximum:2,
+  bind:ir=>bindManagedContextualProfiles(ir).upsert,
+  sql:(ir,name,first,audit)=>managedContextualUpsertSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualUpsertSchema}
 ].map(f=>Object.freeze(f)));
 
 const KINDS=new Map(MANAGED_CONTEXTUAL_FAMILIES.map(f=>[f.kind,f]));
@@ -70,11 +78,11 @@ export function bindManagedContextualPolicy(ir){
  }
  const slices=contextualSlices(ir).map(slice=>({...slice,bound:bindManagedContextualRelations(slice.ir)})),operations=[];
  for(const family of MANAGED_CONTEXTUAL_FAMILIES)for(const slice of slices){
-  const plans=family.layer(slice.bound)[family.plural];
+  const plans=family.bind?family.bind(slice.ir):family.layer(slice.bound)[family.plural];
   if(plans.length>family.maximum)fail("too many "+family.family+" operations");
   for(const plan of plans){
    if(slices.length>1&&plan.entity!==slice.entity)fail("operation bound outside its resource "+plan.operation);
-   operations.push({family:family.family,operation:plan.operation,plan,scopeIr:family.scope(slice.bound,slice.ir)});
+   operations.push({family:family.family,operation:plan.operation,plan,scopeIr:family.bind?slice.ir:family.scope(slice.bound,slice.ir)});
   }
  }
  const listed=new Set(operations.map(o=>o.operation));
@@ -126,6 +134,8 @@ const effectOf=(family,p)=>{
   case "create":return {actor:{...p.actor},assignee:{...p.assignee},initial:{...p.initial},inputs:p.inputs.map(i=>i.name),recipients:[...p.eligible]};
   case "edit":return {fields:p.fields.map(f=>({...f})),projection:[...p.projection]};
   case "reassign":return {reference:p.reference,grant:{...p.grant},recipients:[...p.eligible]};
+  case "profile":return {owner:{reference:p.owner,scope:p.scope==="self"?"self":{roles:[...p.scope.roles]}},fields:p.fields.map(f=>f.name)};
+  case "upsert":return {owner:{reference:p.owner,scope:p.scope==="self"?"self":{roles:[...p.scope.roles]}},fields:p.fields.map(f=>({...f})),creates:"when absent and unexpected"};
  }
 };
 
