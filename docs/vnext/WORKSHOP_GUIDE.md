@@ -123,11 +123,34 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   added to the populated vehicle table, with their constraints derived from the
   generator. Existing rows, invalid values, restart and the fresh-schema comparison
   passed on both targets in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49563120160.
+- The vehicle create and delete operations were moved to a capability the old
+  contract never named. No SQL ran and no row changed. The reader was still
+  denied, the manager kept access, and the schema matched a fresh build on both
+  targets in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49569175435.
+- The vehicle model name's maximum length was raised from 80 to 120, and a
+  100-character value was stored. Shortening it to 99 failed the rehearsal on the
+  checkpoint, with the live data unchanged. Shortening it to 100 was applied with
+  every row unchanged. Both targets passed in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49575478074.
+- With a stored mileage of 600000, a 500000 maximum failed the rehearsal. A
+  1000000 maximum was then added, and later widened to 2000000. Rows were
+  unchanged and the schema matched a fresh build at each step, on both targets, in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49580598231.
 
-These proofs cover the exercised changes: a new optional, nullable field of any
-supported kind on an existing entity, and a new entity with its operations.
-Required or unique new fields, fields that give existing rows a value, and new
-references on existing entities (references must be required) are still refused.
+These proofs cover the exercised changes:
+- a new optional, nullable field of any supported kind on an existing entity;
+- a new entity with its operations;
+- moving operations to a new capability;
+- the maximum length of a text field;
+- the bounds of an integer field.
+
+The following are still refused:
+- required or unique new fields;
+- fields that give existing rows a value;
+- new references on existing entities (references must be required);
+- length or bound changes on identity, unique or reference fields;
+- decimal bound changes;
+- any change that would rewrite stored values.
 Other changes must pass their own compatibility and preservation checks. Accessibility tools
 still report cases involving gradients, clipping and modal focus guards for
 review. Screen-reader testing and owner acceptance for daily work remain open.

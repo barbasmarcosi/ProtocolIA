@@ -11,7 +11,7 @@ Owner acceptance for daily workshop use remains pending.
 | --- | --- | --- |
 | Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
-| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160. Each on both targets with evolved-schema equal to a fresh build |
+| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break is refused on the checkpoint |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
 | Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
@@ -80,8 +80,17 @@ and each step compares the evolved database schema with a fresh build of the new
 contract. Both targets passed in
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49557490066 and
 https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49563120160.
-Permission changes and incompatible changes that migrate data are not covered
-by these runs.
+Later steps (PR #403, #404 and #405) move the vehicle writes to a new
+capability, change the model name's maximum length and change the mileage bounds.
+No step rewrites a stored value. A narrower limit that a stored row breaks fails
+the isolated rehearsal on the checkpoint, and nothing is applied. Both targets
+passed in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49569175435,
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49575478074 and
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49580598231.
+These runs do not cover the following:
+- changes that migrate data by replacing stored values;
+- decimal bound changes;
+- the evolution of computed rules or relations beyond adding a related entity.
 
 The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs
