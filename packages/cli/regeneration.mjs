@@ -27,7 +27,9 @@ const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function describe(field){return field.name+":"+field.type;}
 const structuralChange=c=>["addEntity","addField","view"].includes(c.kind)||
   c.kind==="addOperation"&&c.newEntity===true;
-const needsDerivedSql=plan=>plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
+const lengthOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeMaxLength");
+const needsDerivedSql=plan=>lengthOnly(plan)||
+  plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
   "account","managedIdentity","deferred"];
@@ -112,6 +114,18 @@ export function diffContracts(oldIr,nextIr){
         delete withoutPattern.pattern;
         if(field.pattern===undefined&&safeMonthPattern(value)&&same(field,withoutPattern))
           changes.push({kind:"addPattern",entity:previous.name,field:structuredClone(value)});
+        else if(field.type==="string"&&Number.isInteger(field.maxLength)&&Number.isInteger(value.maxLength)&&
+                same({...field,maxLength:0},{...value,maxLength:0})){
+          // I4: a text field's maximum length. Longer is always safe for stored rows;
+          // shorter is applied in one transaction that fails if any row is too long,
+          // so rows are never truncated. Keys and references keep their length,
+          // because other tables and clients copy them.
+          if(field.unique||field.reference||previous.publicIdentity===field.name)
+            blockers.push("Length change on an identity, unique or reference field needs a fresh build: "+
+              previous.name+"."+field.name);
+          else changes.push({kind:"changeMaxLength",entity:previous.name,field:field.name,
+            from:field.maxLength,to:value.maxLength,narrows:value.maxLength<field.maxLength});
+        }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
     }
@@ -327,7 +341,10 @@ export function diffContracts(oldIr,nextIr){
   // on existing entities, notifications) keep their own steps.
   if(changes.some(c=>c.kind==="changeCapability")&&!changes.every(c=>c.kind==="changeCapability"))
     blockers.push("A capability change must be its own evolution step");
-  if(!changes.every(structuralChange)&&!changes.every(c=>c.kind==="changeCapability")){
+  if(changes.some(c=>c.kind==="changeMaxLength")&&!changes.every(c=>c.kind==="changeMaxLength"))
+    blockers.push("A text length change must be its own evolution step");
+  if(!changes.every(structuralChange)&&!changes.every(c=>c.kind==="changeCapability")&&
+     !changes.every(c=>c.kind==="changeMaxLength")){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
     for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
@@ -495,6 +512,23 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
       }
     }
   }
+  for(const change of plan.changes.filter(c=>c.kind==="changeMaxLength")){
+    // The entity and the request models of its own operations carry the field.
+    const models=new Set([change.entity,...nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request)]);
+    let seen=0;
+    for(const name of models){
+      const previous=beforeSchemas[name]?.properties?.[change.field];
+      const value=nextSchemas[name]?.properties?.[change.field];
+      if(!previous&&!value)continue;
+      if(previous?.maxLength!==change.from||value?.maxLength!==change.to||
+         !same(canonical({...previous,maxLength:0}),canonical({...value,maxLength:0}))){
+        issues.push("Unexpected text length schema: "+name+"."+change.field);continue;
+      }
+      value.maxLength=change.from;seen++;
+    }
+    if(!seen)issues.push("Text length change missing from OpenAPI: "+change.entity+"."+change.field);
+  }
   for(const name of reachableSchemas)delete nextSchemas[name];
   if(!same(canonical(oldApi),canonical(next)))
     issues.push("Undeclared OpenAPI model/validation/routing change");
@@ -520,7 +554,8 @@ function fieldDdl(field){
 export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
-    if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||!plan.changes.every(structuralChange))
+    if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
+       !(plan.changes.every(structuralChange)||lengthOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -706,7 +741,40 @@ export function schemaInsertions(beforeLines,afterLines,{newTables=[],alteredTab
 }
 export const entityInsertions=(beforeLines,afterLines,tables)=>
   schemaInsertions(beforeLines,afterLines,{newTables:[...tables]});
+/**
+ * I4: the only difference between the two generated schemas may be the VARCHAR
+ * length of the changed columns. Each becomes one ALTER COLUMN TYPE, which
+ * PostgreSQL refuses (never truncates) when a stored value is too long.
+ */
+export function lengthChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  if(beforeLines.length!==afterLines.length)
+    return {blockers:["Generated schema changes more than text lengths"],sql};
+  const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field),c]));
+  let table=null;
+  for(let i=0;i<beforeLines.length;i++){
+    const before=beforeLines[i],after=afterLines[i];
+    const opened=before.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened)table=opened[1];
+    else if(before===");")table=null;
+    if(before===after)continue;
+    const column=before.match(/^  ([a-z][a-z0-9_]*) VARCHAR\((\d+)\)/)?.[1];
+    const change=table&&column?expected.get(table+"."+column):undefined;
+    if(!change||before.replace("VARCHAR("+change.from+")","VARCHAR("+change.to+")")!==after||
+       !before.startsWith("  "+column+" VARCHAR("+change.from+")")){
+      blockers.push("Generated schema changes more than text lengths: "+(table??"")+" "+before.trim().slice(0,80));
+      continue;
+    }
+    expected.delete(table+"."+column);
+    sql.push("ALTER TABLE "+table+" ALTER COLUMN "+column+" TYPE VARCHAR("+change.to+");");
+  }
+  for(const key of expected.keys())blockers.push("Generated schema has no column for the length change: "+key);
+  return {blockers,sql:blockers.length?[]:sql};
+}
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(lengthOnly(plan))
+    return lengthChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   const newTables=plan.changes.filter(c=>c.kind==="addEntity").map(c=>c.table);
   const alteredTables=[...new Set(plan.changes.filter(c=>c.kind==="addField").map(c=>snake(c.entity)))];
   const result=schemaInsertions(await generatedBaseline(oldIr,oldOpenApi,target),
