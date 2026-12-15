@@ -90,3 +90,24 @@ test("TypeSpec and both targets generate creation, read and competing state edge
  }
  }finally{rmSync(dir,{recursive:true,force:true});}
 });
+
+test("contextual creation accepts typed inputs: bounded int32, enum and patterned string",()=>{
+ const {ir,spec}=creationFixture(),record=ir.entities[1];
+ record.fields.push(field("priority","int32",{min:1,max:9}),field("channel","string",{choices:["web","phone"].map(value=>({value,label:value}))}),field("slot","string",{minLength:8,maxLength:8,pattern:"^[0-9]{2}-[0-9]{2} (am|pm)$"}));
+ spec.inputs.push("priority","channel","slot");
+ const plan=bindManagedContextualCreate(ir,spec);
+ assert.deepEqual(plan.inputs.map(v=>[v.name,v.type]),[["summary","string"],["internalNote","string"],["priority","int32"],["channel","enum"],["slot","string"]]);
+ const ddl=managedContextualCreateSql(ir,spec).schema.join("\n");
+ assert.match(ddl,/jsonb_typeof\(p_input->'priority'\)='number' AND \(p_input->'priority'\)::text ~ '\^-\?\[0-9\]\{1,10\}\$'/);
+ assert.match(ddl,/\(\(p_input->'priority'\)::text\)::numeric BETWEEN 1 AND 9/);
+ assert.match(ddl,/\(p_input->'channel'#>>'\{\}'\) IN \('web','phone'\)/);
+ assert.match(ddl,/COLLATE "C" ~ '\^\[0-9\]\{2\}-\[0-9\]\{2\} \(am\|pm\)\$'/);
+ assert.match(ddl,/\(p_input->>'priority'\)::integer/);
+ // Typing is checked in its own statement before any bound is evaluated.
+ assert.ok(ddl.indexOf("jsonb_typeof(p_input->'priority')")<ddl.indexOf("::numeric BETWEEN 1 AND 9"));
+ for(const mutate of [
+  r=>r.fields.find(f=>f.name==="priority").min=undefined,
+  r=>r.fields.find(f=>f.name==="slot").pattern="(?i)x",
+  r=>r.fields.find(f=>f.name==="channel").nullable=true
+ ]){const c=creationFixture();c.ir.entities[1].fields.push(...JSON.parse(JSON.stringify(record.fields.slice(-3))));c.spec.inputs.push("priority","channel","slot");mutate(c.ir.entities[1]);assert.throws(()=>bindManagedContextualCreate(c.ir,c.spec),/Unsupported/);}
+});

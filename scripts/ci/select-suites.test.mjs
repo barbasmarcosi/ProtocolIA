@@ -468,3 +468,14 @@ test('managed contextual policy consolidation runs the all-family reassignment w
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('typed contextual values run the composed reassignment witness that exercises create and edit',()=>{
+ const paths=["packages/adapters/managed-contextual-create.d.mts","packages/adapters/managed-contextual-create.mjs","packages/adapters/managed-contextual-edit.mjs","packages/adapters/managed-contextual-value.d.mts","packages/adapters/managed-contextual-value.mjs","packages/cli/passport-bundle.mjs","tests/vnext/managed-contextual-create.test.mjs","tests/vnext/managed-contextual-edit.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'managed-contextual-value');
+ assert.deepEqual(result.checks,["managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-value.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

@@ -150,3 +150,15 @@ test("several contextual edits share one audit table and distinct functions",()=
  assert.match(plans[0].schema[0],/operation IN \('amendRecord','recategorize'\)/);
  assert.ok(!plans[1].when);
 });
+
+test("contextual edit accepts a portable patterned text field and refuses an unportable one",()=>{
+ const {ir}=editFixture(),record=ir.entities[1];
+ record.fields.push(field("label","string",{minLength:5,maxLength:12,pattern:"^[A-Z]{3}-[0-9]{1,8}$"}));
+ ir.operations[1].managedContextualRead.fields.push("label");ir.operations[3].managedContextualEdit.fields.push("label");
+ const [p]=bindManagedContextualSurface(ir).edits;
+ assert.deepEqual(p.fields.at(-1),{name:"label",type:"string",min:5,max:12,pattern:"^[A-Z]{3}-[0-9]{1,8}$"});
+ const ddl=managedContextualEditSql(ir,"amendRecord").schema.join("\n");
+ assert.match(ddl,/COLLATE "C" ~ '\^\[A-Z\]\{3\}-\[0-9\]\{1,8\}\$'/);
+ record.fields.at(-1).pattern="^(a+)+$";
+ assert.throws(()=>bindManagedContextualSurface(ir),/Unsupported/);
+});

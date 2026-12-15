@@ -4,6 +4,7 @@
  */
 import {bindManagedIdentity} from "./managed-identity-plan.mjs";
 import {bindManagedContextualDiscovery} from "./managed-contextual-list.mjs";
+import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueCurrent,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";
 const fail=m=>{throw Error("Unsupported managed contextual edit: "+m);};
 const shape=(o,k)=>o&&Object.getPrototypeOf(o)===Object.prototype&&Object.keys(o).sort().join(",")===k;
 const id=n=>typeof n==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(n)&&!["constructor","prototype","__proto__"].includes(n);
@@ -13,11 +14,8 @@ const lit=s=>"'"+String(s).replaceAll("'","''")+"'";
 const uuid="^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const STATUSES="200,400,401,403,404,409";
 function editable(entity,f,reserved){
- if(!f||reserved.includes(f.name)||f.reference||f.unique||f.nullable||!f.required||f.pattern||f.ownerManaged||f.readCapability)return null;
- if(f.type==="string"&&f.choices?.length)return {name:f.name,type:"enum",values:f.choices.map(c=>c.value)};
- if(f.type==="string"&&Number.isInteger(f.minLength)&&Number.isInteger(f.maxLength)&&f.minLength>=0&&f.maxLength>=f.minLength&&f.maxLength<=500)return {name:f.name,type:"string",min:f.minLength,max:f.maxLength};
- if(f.type==="int32"&&Number.isInteger(f.min)&&Number.isInteger(f.max)&&f.min<=f.max&&f.min>=-2147483648&&f.max<=2147483647)return {name:f.name,type:"int32",min:f.min,max:f.max};
- return null;
+ if(!f||reserved.includes(f.name))return null;
+ return contextualValue(f);
 }
 function bindOne(ir,spec,discovery){
  const keys=spec&&Object.prototype.hasOwnProperty.call(spec,"when")?"concurrency,entity,fields,operation,rules,when":"concurrency,entity,fields,operation,rules";
@@ -61,12 +59,6 @@ export function bindManagedContextualSurface(ir){
  if(new Set(edits.map(p=>snake(p.operation))).size!==edits.length)fail("unique SQL functions");
  return {edits,discoveryIr,discovery};
 }
-const jsonValue=(f,path)=>f.type==="int32"
- ?"(jsonb_typeof("+path+")='number' AND ("+path+")::text ~ '^-?[0-9]{1,10}$')"
- :"jsonb_typeof("+path+")='string'";
-const bounded=(f,path)=>f.type==="int32"?"(("+path+")::text)::numeric BETWEEN "+f.min+" AND "+f.max
- :f.type==="enum"?"("+path+"#>>'{}') IN ("+f.values.map(lit).join(",")+")"
- :"char_length("+path+"#>>'{}') BETWEEN "+f.min+" AND "+f.max;
 export function managedContextualEditSql(ir,name,{withTable=true}={}){
  const surface=bindManagedContextualSurface(ir),p=surface.edits.find(x=>x.operation===name);
  if(!p)fail("unbound edit");
@@ -78,12 +70,12 @@ export function managedContextualEditSql(ir,name,{withTable=true}={}){
  const allowed=p.rules.map(r=>"("+has(r.capability)+")").join(" OR ");
  const names=p.fields.map(f=>lit(f.name)).join(",");
  const closed=o=>"jsonb_typeof(p_input->"+lit(o)+")='object' AND (p_input->"+lit(o)+") ?& ARRAY["+names+"] AND NOT EXISTS(SELECT 1 FROM jsonb_object_keys(p_input->"+lit(o)+") AS x(k) WHERE x.k NOT IN ("+names+"))";
- const typed=o=>p.fields.map(f=>jsonValue(f,"p_input->"+lit(o)+"->"+lit(f.name))).join(" AND ");
- const valid=p.fields.map(f=>bounded(f,"p_input->'values'->"+lit(f.name))).join(" AND ");
- const current=f=>f.type==="int32"?"to_jsonb(v_row."+q(f.name)+")":"to_jsonb(v_row."+q(f.name)+"::text)";
+ const typed=o=>p.fields.map(f=>contextualValueTyped(f,"p_input->"+lit(o)+"->"+lit(f.name))).join(" AND ");
+ const valid=p.fields.map(f=>contextualValueBounded(f,"p_input->'values'->"+lit(f.name))).join(" AND ");
+ const current=f=>contextualValueCurrent(f,"v_row."+q(f.name));
  const differs=p.fields.map(f=>current(f)+" IS DISTINCT FROM p_input->'expected'->"+lit(f.name)).join(" OR ");
  const changed=p.fields.map(f=>"CASE WHEN "+current(f)+" IS DISTINCT FROM p_input->'values'->"+lit(f.name)+" THEN jsonb_build_array("+lit(f.name)+") ELSE '[]'::jsonb END").join("||");
- const set=p.fields.map(f=>q(f.name)+"="+(f.type==="int32"?"(p_input->'values'->>"+lit(f.name)+")::integer":"p_input->'values'->>"+lit(f.name))).join(",");
+ const set=p.fields.map(f=>q(f.name)+"="+contextualValueStored(f,"p_input->'values'")).join(",");
  const projection=p.projection.map(n=>lit(n)+",r."+q(n)).join(",");
  const auditCheck=surface.edits.map(e=>lit(e.operation)).join(",");
  const schema=[
@@ -128,8 +120,7 @@ export function assertManagedContextualEditSchema(ir,name,api){
  const input=object(ep.requestBody.content?.["application/json"]?.schema,["target","expected","values"]);
  const t=resolve(input.target);
  if(t?.type!=="string"||t.minLength!==36||t.maxLength!==36||t.pattern!=="^[0-9a-f-]+$")fail("opaque edit selector");
- const scalar=(s,f)=>{s=resolve(s);
-  if(f.type==="int32"?s?.type!=="integer"||s.minimum!==f.min||s.maximum!==f.max:f.type==="enum"?s?.type!=="string"||!same(s.enum,f.values):s?.type!=="string"||s.minLength!==f.min||s.maxLength!==f.max||s.pattern!==undefined||s.enum!==undefined)fail("exact editable field "+f.name);};
+ const scalar=(s,f)=>{if(!contextualValueSchemaMatches(f,resolve(s)))fail("exact editable field "+f.name);};
  for(const part of ["expected","values"]){const props=object(input[part],p.fields.map(f=>f.name));for(const f of p.fields)scalar(props[f.name],f);}
  const out=object(ep.responses["200"]?.content?.["application/json"]?.schema,p.projection);
  for(const n of p.projection){const f=entity.fields.find(x=>x.name===n),s=resolve(out[n]);
