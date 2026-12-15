@@ -413,3 +413,14 @@ test('managed contextual transition composes read and identity witnesses without
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('managed contextual creation composes the lifecycle without credit families',()=>{
+ const paths=["examples/vnext/managed-contextual-create-candidate/contracts/main.tsp","examples/vnext/managed-contextual-create-candidate/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-contextual-create.d.mts","packages/adapters/managed-contextual-create.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-managed-identity-http.mjs","tests/vnext/managed-contextual-create.test.mjs","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs",".github/workflows/integration.yml"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'managed-contextual-create');
+ assert.deepEqual(result.checks,["managed-contextual-create","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-create.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

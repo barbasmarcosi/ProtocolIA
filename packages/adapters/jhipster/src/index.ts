@@ -89,6 +89,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
       managedLogout: "Managed session revocation requires the persistent runtime",
       managedContextRead: "Managed relationship authorization requires checked live SQL runtime",
       managedContextTransition: "Managed relationship state mutation requires checked transactional runtime",
+      managedContextCreate: "Managed contextual creation requires checked transactional runtime",
       managedAdminView: "Managed identity administration requires the checked role and audit runtime",
       managedAdminList: "Managed identity administration requires the checked role and audit runtime",
       managedAdminUpdate: "Managed identity administration requires the checked role and audit runtime",
