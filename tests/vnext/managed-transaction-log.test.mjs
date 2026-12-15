@@ -39,11 +39,13 @@ test("closed code mapping covers every contextual operation once with its counte
  assert.equal(p.operation,"viewAccessLog");assert.equal(p.code,1301);assert.equal(p.maximum,50);assert.equal(p.gate,"identity.session");
  assert.deepEqual(p.entries.map(e=>[e.code,e.operation,e.family,e.secondary??null,e.secondaryViewable]),[
   [400,"readOwnDemographics","profile",null,false],[410,"saveOwnDemographics","upsert",null,false],
+  [500,"createHospital","catalog_create",null,false],[501,"viewHospital","catalog_view",null,false],[502,"editHospital","catalog_edit",null,false],
+  [503,"deleteHospital","catalog_delete",null,false],[599,"listHospitals","catalog_list",null,false],
   [611,"listUpcomingAppointments","list",null,false],[640,"submitRequest","create",["hcp"],true],[641,"listPendingRequests","list",null,false],
   [642,"withdrawRequest","transition",["hcp"],true],[643,"readRequest","read",["patient","hcp"],true],
   [650,"approveRequest","transition",["patient"],true],[651,"rejectRequest","transition",["patient"],true],
   [1200,"readPatientDemographics","profile",["owner"],true],[1210,"savePatientDemographics","upsert",["owner"],true]]);
- assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[400,410,611,640,641,642,643,650,651,1200,1210]);
+ assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[400,410,500,501,502,503,599,611,640,641,642,643,650,651,1200,1210]);
  assert.equal(bindManagedTransactionLog(withoutTransactionLog(built.ir)),null);
  assert.equal(assertManagedTransactionLogSchema(built.ir,built.api).operation,"viewAccessLog");
 });

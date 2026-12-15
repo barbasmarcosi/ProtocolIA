@@ -4,13 +4,14 @@ using TypeSpec.Http;
 using ProtocolIA.Domain;
 // iTrust2 composition, pinned source ncsu-csc326/iTrust2 @ e8b26ef: UC6
 // appointment requests with the UC3 transaction log, the UC13 own access
-// log, the UC11 own password change and reset, and the UC14 email outbox. Synthetic data only. The withdrawal of a pending request is modelled as
+// log, the UC11 own password change and reset, the UC14 email outbox and the UC5
+// hospital catalog. Synthetic data only. The withdrawal of a pending request is modelled as
 // a terminal state instead of a row delete, so the audit trail is kept.
 @service(#{title:"iTrust2 — appointment requests with transaction log"})
 namespace ITrustComposed {
  enum Role { patient:"patient", hcp:"hcp", admin:"admin" }
- @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,demographics.read,demographics.write,patients.read,patients.write,accounts.manage","Bearer","generated")
- @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\",\"demographics.read\",\"demographics.write\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\",\"demographics.read\",\"demographics.write\",\"patients.read\",\"patients.write\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
+ @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,demographics.read,demographics.write,patients.read,patients.write,accounts.manage,hospitals.read,hospitals.manage","Bearer","generated")
+ @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\",\"demographics.read\",\"demographics.write\",\"hospitals.read\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\",\"demographics.read\",\"demographics.write\",\"patients.read\",\"patients.write\",\"hospitals.read\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\",\"hospitals.read\",\"hospitals.manage\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
  model Identity { @publicIdentity @unique @minLength(36) @maxLength(36) code:string; @unique @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
  model Credentials { @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; @password @minLength(6) @maxLength(20) password:string; }
  model SessionReceipt { @minLength(43) @maxLength(43) token:string; }
@@ -154,6 +155,51 @@ namespace ITrustComposed {
  @route("/api/demographics/patient/save") @post @behavior("managedContextUpsert","Demographics") @capability("patients.write")
  @managedContextualUpsert("{\"entity\":\"Demographics\",\"operation\":\"savePatientDemographics\",\"owner\":\"owner\",\"scope\":{\"roles\":[\"patient\"]},\"fields\":[\"firstName\",\"lastName\",\"preferredName\",\"mother\",\"father\",\"email\",\"address1\",\"address2\",\"city\",\"state\",\"zip\",\"phone\",\"dateOfBirth\",\"ethnicity\",\"gender\"],\"concurrency\":\"compareEdited\"}")
  op savePatientDemographics(@body input:PatientDemographicsSave):DemographicsValues|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ // UC5 hospitals: an administered catalog. iTrust2 logs create, view, edit and delete
+ // as 500-503 (source TransactionType); its list is not logged there, so 599 is a
+ // ProtocolIA code for the list, needed because every operation here is logged.
+ @entity model Hospital {
+  @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
+  @unique @minLength(1) @maxLength(20) @pattern("^[A-Za-z' -]+$") name:string;
+  @minLength(1) @maxLength(50) @pattern("^[A-Za-z0-9. ]+$") address:string;
+  @minLength(2) @maxLength(2) @pattern("^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$") state:string;
+  @minLength(5) @maxLength(10) @pattern("^[0-9]{5}(-[0-9]{4})?$") zip:string;
+ }
+ model HospitalValues {
+  @minLength(1) @maxLength(20) @pattern("^[A-Za-z' -]+$") name:string;
+  @minLength(1) @maxLength(50) @pattern("^[A-Za-z0-9. ]+$") address:string;
+  @minLength(2) @maxLength(2) @pattern("^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$") state:string;
+  @minLength(5) @maxLength(10) @pattern("^[0-9]{5}(-[0-9]{4})?$") zip:string;
+ }
+ model HospitalRecord {
+  @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") code:string;
+  @minLength(1) @maxLength(20) @pattern("^[A-Za-z' -]+$") name:string;
+  @minLength(1) @maxLength(50) @pattern("^[A-Za-z0-9. ]+$") address:string;
+  @minLength(2) @maxLength(2) @pattern("^(AL|AK|AZ|AR|CA|CO|CT|DE|DC|FL|GA|HI|ID|IL|IN|IA|KS|KY|LA|ME|MD|MA|MI|MN|MS|MO|MT|NE|NV|NH|NJ|NM|NY|NC|ND|OH|OK|OR|PA|RI|SC|SD|TN|TX|UT|VT|VA|WA|WV|WI|WY)$") state:string;
+  @minLength(5) @maxLength(10) @pattern("^[0-9]{5}(-[0-9]{4})?$") zip:string;
+ }
+ model HospitalCreate { values:HospitalValues; }
+ model HospitalCreated { @statusCode _:201; @body record:HospitalRecord; }
+ model HospitalSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; }
+ model HospitalWindow { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") after?:string; @minValue(1) @maxValue(50) limit:int32; }
+ model HospitalPage { @maxItems(50) records:HospitalRecord[]; @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") next?:string; }
+ model HospitalEdit { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:HospitalValues; values:HospitalValues; }
+ model HospitalDelete { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:HospitalValues; }
+ @route("/api/hospitals/create") @post @behavior("managedCatalogCreate","Hospital") @capability("hospitals.manage")
+ @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"createHospital\"}")
+ op createHospital(@body input:HospitalCreate):HospitalCreated|Invalid|Unauthorized|Forbidden|Conflict;
+ @route("/api/hospitals/view") @post @behavior("managedCatalogView","Hospital") @capability("hospitals.read")
+ @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"viewHospital\"}")
+ op viewHospital(@body input:HospitalSelector):HospitalRecord|Invalid|Unauthorized|Forbidden|Missing;
+ @route("/api/hospitals/list") @post @behavior("managedCatalogList","Hospital") @capability("hospitals.read")
+ @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"listHospitals\",\"maximum\":50}")
+ op listHospitals(@body input:HospitalWindow):HospitalPage|Invalid|Unauthorized|Forbidden;
+ @route("/api/hospitals/edit") @post @behavior("managedCatalogEdit","Hospital") @capability("hospitals.manage")
+ @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"editHospital\"}")
+ op editHospital(@body input:HospitalEdit):HospitalRecord|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/hospitals/delete") @post @behavior("managedCatalogDelete","Hospital") @capability("hospitals.manage")
+ @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"deleteHospital\"}")
+ op deleteHospital(@body input:HospitalDelete):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
  model LogWindow { @minValue(1) @maxValue(2147483647) before?:int32; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") from?:string; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") to?:string; @minValue(1) @maxValue(50) limit:int32; }
  model LogEntry {
   @minValue(1) @maxValue(2147483647) event:int32;
@@ -165,7 +211,7 @@ namespace ITrustComposed {
  }
  model LogPage { @maxItems(50) records:LogEntry[]; @minValue(1) @maxValue(2147483647) next?:int32; }
  @route("/api/access-log") @post @behavior("managedTransactionLog","Identity") @capability("identity.session")
- @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false},{\"operation\":\"readOwnDemographics\",\"code\":400,\"secondaryViewable\":false},{\"operation\":\"saveOwnDemographics\",\"code\":410,\"secondaryViewable\":false},{\"operation\":\"readPatientDemographics\",\"code\":1200,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"savePatientDemographics\",\"code\":1210,\"secondary\":\"owner\",\"secondaryViewable\":true}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101},{\"event\":\"credential.reset\",\"code\":1102}],\"notifications\":{\"mailbox\":{\"entity\":\"Demographics\",\"owner\":\"owner\",\"address\":\"email\"},\"rules\":[{\"name\":\"passwordChangeEmail\",\"code\":1401,\"on\":[\"credential.changed\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 password was changed\"},{\"name\":\"appointmentStatusEmail\",\"code\":1402,\"on\":[\"approveRequest\",\"rejectRequest\"],\"recipient\":\"secondary\",\"subject\":\"Your appointment request status changed\"},{\"name\":\"lockoutEmail\",\"code\":1403,\"on\":[\"account.locked\",\"account.banned\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 account was locked\"},{\"name\":\"passwordResetEmail\",\"code\":1405,\"on\":[\"credential.reset\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 temporary password\"}]}}")
+ @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false},{\"operation\":\"readOwnDemographics\",\"code\":400,\"secondaryViewable\":false},{\"operation\":\"saveOwnDemographics\",\"code\":410,\"secondaryViewable\":false},{\"operation\":\"readPatientDemographics\",\"code\":1200,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"savePatientDemographics\",\"code\":1210,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"createHospital\",\"code\":500,\"secondaryViewable\":false},{\"operation\":\"viewHospital\",\"code\":501,\"secondaryViewable\":false},{\"operation\":\"editHospital\",\"code\":502,\"secondaryViewable\":false},{\"operation\":\"deleteHospital\",\"code\":503,\"secondaryViewable\":false},{\"operation\":\"listHospitals\",\"code\":599,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101},{\"event\":\"credential.reset\",\"code\":1102}],\"notifications\":{\"mailbox\":{\"entity\":\"Demographics\",\"owner\":\"owner\",\"address\":\"email\"},\"rules\":[{\"name\":\"passwordChangeEmail\",\"code\":1401,\"on\":[\"credential.changed\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 password was changed\"},{\"name\":\"appointmentStatusEmail\",\"code\":1402,\"on\":[\"approveRequest\",\"rejectRequest\"],\"recipient\":\"secondary\",\"subject\":\"Your appointment request status changed\"},{\"name\":\"lockoutEmail\",\"code\":1403,\"on\":[\"account.locked\",\"account.banned\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 account was locked\"},{\"name\":\"passwordResetEmail\",\"code\":1405,\"on\":[\"credential.reset\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 temporary password\"}]}}")
  op viewAccessLog(@body input:LogWindow):LogPage|Invalid|Unauthorized|Forbidden;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;

@@ -8,7 +8,7 @@ Pinned source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f. 
 | UC2 | Separate account and origin failure streaks, 3/6 thresholds, 60-minute lockout, 3 lockouts in 24 hours leading to administrator release; ten-minute idle expiry and logout. |
 | UC3 | Audit create/read/edit/delete plus authentication and home access; primary/secondary identities, timestamps, patient visibility and source event codes. |
 | UC4 | Role-specific own/patient demographics with exact formats and optional existing parent relationships. |
-| UC5 | Hospital registry has partial witness; administrator scope and source audit/validation remain. |
+| UC5 | Hospital catalog (add, view, list, edit, delete) with administrator scope, UC5 formats and logged codes, natively probed on both targets; see ITRUST-HOSPITALS.md. UI not run. |
 | UC6 | Patient request/delete, assigned HCP approve/decline and upcoming list; original witness lacks full lifecycle and source audit. |
 | UC7 | Visit aggregate owned by patient/provider, type-dependent details, read-only patient access. Source cross-links UC21/22 outside the frozen numbered scope; record rather than silently assert coverage. |
 | UC8 | Calendar-age conditional field sets (<3, 3–11, >=12), exact numeric bounds and read/edit restrictions. |

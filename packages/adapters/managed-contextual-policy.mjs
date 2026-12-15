@@ -13,6 +13,7 @@ import {assertManagedContextualCreateSchema,managedContextualCreateSql} from "./
 import {assertManagedContextualListSchema,managedContextualListSql} from "./managed-contextual-list.mjs";
 import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";
 import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";
+import {bindManagedCatalogs,managedCatalogSql,assertManagedCatalogSchema,CATALOG_STATUSES,CATALOG_KINDS,CATALOG_KEY} from "./managed-catalog.mjs";
 import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";
 
 const fail=m=>{throw Error("Unsupported managed contextual policy: "+m);};
@@ -45,11 +46,16 @@ export const MANAGED_CONTEXTUAL_FAMILIES=Object.freeze([
   sql:(ir,name,first,audit)=>managedContextualProfileSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualProfileSchema},
  {family:"upsert",kind:"managedContextUpsert",key:"managedContextualUpsert",effect:"upsert",success:200,body:true,statuses:[200,400,401,403,404,409],maximum:2,
   bind:ir=>bindManagedContextualProfiles(ir).upsert,
-  sql:(ir,name,first,audit)=>managedContextualUpsertSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualUpsertSchema}
+  sql:(ir,name,first,audit)=>managedContextualUpsertSql(ir,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedContextualUpsertSchema},
+ // Administered catalogs: records owned by no account, managed by a held capability. They bind on their own resource, outside the record layers.
+ ...Object.entries({catalog_create:"insert",catalog_view:"read",catalog_list:"read",catalog_edit:"update",catalog_delete:"delete"}).map(([family,effect])=>({
+  family,kind:CATALOG_KINDS[family],key:CATALOG_KEY,effect,success:CATALOG_STATUSES[family][0],body:family!=="catalog_delete",statuses:[...CATALOG_STATUSES[family]],maximum:4,
+  bind:ir=>bindManagedCatalogs(ir)[family],
+  sql:(ir,name,first,audit)=>managedCatalogSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedCatalogSchema(family)}))
 ].map(f=>Object.freeze(f)));
 
 const KINDS=new Map(MANAGED_CONTEXTUAL_FAMILIES.map(f=>[f.kind,f]));
-const KEYS=MANAGED_CONTEXTUAL_FAMILIES.map(f=>f.key);
+const KEYS=[...new Set(MANAGED_CONTEXTUAL_FAMILIES.map(f=>f.key))];
 const isContextual=o=>KINDS.has(o.behavior?.kind)||KEYS.some(k=>o[k]!==undefined);
 const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 // Contextual resources one managed identity may govern. Each resource is a
@@ -136,6 +142,11 @@ const effectOf=(family,p)=>{
   case "reassign":return {reference:p.reference,grant:{...p.grant},recipients:[...p.eligible]};
   case "profile":return {owner:{reference:p.owner,scope:p.scope==="self"?"self":{roles:[...p.scope.roles]}},fields:p.fields.map(f=>f.name)};
   case "upsert":return {owner:{reference:p.owner,scope:p.scope==="self"?"self":{roles:[...p.scope.roles]}},fields:p.fields.map(f=>({...f})),creates:"when absent and unexpected"};
+  case "catalog_create":return {natural:p.natural,fields:p.fields.map(f=>({...f}))};
+  case "catalog_view":return {fields:[p.key,...p.fields.map(f=>f.name)]};
+  case "catalog_list":return {fields:[p.key,...p.fields.map(f=>f.name)],maximum:p.maximum};
+  case "catalog_edit":return {natural:p.natural,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
+  case "catalog_delete":return {concurrency:"compareAll",referenced:"conflict"};
  }
 };
 

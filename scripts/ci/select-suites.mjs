@@ -427,6 +427,14 @@ export function selectExecution(paths,{full=false}={}){
  }
  const result=select(paths,{full});
  // Core changes retain the ordinary technical witnesses and additionally
+ // Exact reviewed iTrust2 UC5 increment: the generic administered catalog (five families on a resource owned by no account).
+ // It changes the shared compiler, contract library, Passport bundle and both runtimes' contextual dispatch, like the UC4/UC12
+ // profile increment, and adds no public route or security configuration. The composed iTrust2 transaction log probe runs the
+ // whole catalog natively on both targets; the existing transaction-log witnesses cover the shared dispatch and compiler.
+ const catalogAnchors=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-catalog.mjs","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-catalog.test.mjs","tests/vnext/managed-contextual-policy.test.mjs","tests/vnext/managed-contextual-profile.test.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"];
+ if(!full&&catalogAnchors.every(p=>executable.includes(p))&&executable.every(p=>catalogAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'transaction-log',checks:["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // run the composed candidate when its invariants or contract are touched.
  const wolf= !full&&executable.some(p=>wolfCandidate(p)||wolfKernel.has(p));
  return {result,focus:'default',checks:wolf?['wolf-composed']:[]};

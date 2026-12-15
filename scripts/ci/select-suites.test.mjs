@@ -553,3 +553,15 @@ test('password reset retains security smoke and composed dual-target witnesses, 
  assert.equal(selectExecution(paths,{full:true}).result.credit,'full');
  assert.deepEqual(selectExecution([...paths,'scripts/ci/select-suites.mjs']),r);
 });
+
+test('the administered catalog keeps the shared transaction-log witnesses and nothing financial',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-catalog.mjs","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-catalog.test.mjs","tests/vnext/managed-contextual-policy.test.mjs","tests/vnext/managed-contextual-profile.test.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs"];
+ const r=selectExecution([...paths,'experiments/five-system-holdout/ITRUST-HOSPITALS.md','docs/CI.md']);
+ assert.equal(r.focus,'transaction-log');
+ assert.deepEqual(r.checks,["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(r.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-catalog.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'packages/adapters/modular/templates/SecurityConfig.java']).focus,'default');
+ assert.equal(selectExecution([...paths,'package-lock.json']).result.credit,'full');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

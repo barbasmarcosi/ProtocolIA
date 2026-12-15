@@ -431,7 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
-    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
+    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedPasswordResetRequest","managedPasswordResetComplete").contains(matched.kind()))return managedPasswordReset(matched,body,query);
@@ -1034,14 +1034,19 @@ public class DomainRuntime {
   }
   // Body commands of the contextual surface share one closed dispatch: the SQL function owns authority, validation and audit.
   private record ContextCommand(java.util.Map<String,String> functions,String pattern,int success,Set<Integer> denied) {}
-  private static final java.util.Map<String,ContextCommand> CONTEXT_COMMANDS=java.util.Map.of(
-    "managedContextCreate",new ContextCommand(Manifest.MANAGED_CONTEXT_CREATES,"pia_context_create_[a-z][a-z0-9_]*",201,Set.of(400,401,403,409)),
-    "managedContextList",new ContextCommand(Manifest.MANAGED_CONTEXT_LISTS,"pia_context_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403)),
-    "managedTransactionLog",new ContextCommand(Manifest.MANAGED_TRANSACTION_LOGS,"pia_transaction_log_view",200,Set.of(400,401,403)),
-    "managedContextEdit",new ContextCommand(Manifest.MANAGED_CONTEXT_EDITS,"pia_context_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)),
-    "managedContextReassign",new ContextCommand(Manifest.MANAGED_CONTEXT_REASSIGNS,"pia_context_reassign_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409)),
-    "managedContextProfile",new ContextCommand(Manifest.MANAGED_CONTEXT_PROFILES,"pia_context_profile_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404)),
-    "managedContextUpsert",new ContextCommand(Manifest.MANAGED_CONTEXT_UPSERTS,"pia_context_upsert_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409)));
+  private static final java.util.Map<String,ContextCommand> CONTEXT_COMMANDS=java.util.Map.ofEntries(
+    java.util.Map.entry("managedContextCreate",new ContextCommand(Manifest.MANAGED_CONTEXT_CREATES,"pia_context_create_[a-z][a-z0-9_]*",201,Set.of(400,401,403,409))),
+    java.util.Map.entry("managedContextList",new ContextCommand(Manifest.MANAGED_CONTEXT_LISTS,"pia_context_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403))),
+    java.util.Map.entry("managedTransactionLog",new ContextCommand(Manifest.MANAGED_TRANSACTION_LOGS,"pia_transaction_log_view",200,Set.of(400,401,403))),
+    java.util.Map.entry("managedContextEdit",new ContextCommand(Manifest.MANAGED_CONTEXT_EDITS,"pia_context_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409))),
+    java.util.Map.entry("managedContextReassign",new ContextCommand(Manifest.MANAGED_CONTEXT_REASSIGNS,"pia_context_reassign_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409))),
+    java.util.Map.entry("managedContextProfile",new ContextCommand(Manifest.MANAGED_CONTEXT_PROFILES,"pia_context_profile_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404))),
+    java.util.Map.entry("managedContextUpsert",new ContextCommand(Manifest.MANAGED_CONTEXT_UPSERTS,"pia_context_upsert_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409))),
+    java.util.Map.entry("managedCatalogCreate",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_create_[a-z][a-z0-9_]*",201,Set.of(400,401,403,409))),
+    java.util.Map.entry("managedCatalogView",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_view_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404))),
+    java.util.Map.entry("managedCatalogList",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403))),
+    java.util.Map.entry("managedCatalogEdit",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409))),
+    java.util.Map.entry("managedCatalogDelete",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_delete_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409))));
   private ResponseEntity<Object> managedContextCommand(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     ContextCommand command=CONTEXT_COMMANDS.get(op.kind());
     String fn=command==null?null:command.functions().get(op.name()),header=request.getHeader("Authorization");

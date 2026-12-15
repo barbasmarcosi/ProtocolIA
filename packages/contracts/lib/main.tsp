@@ -27,6 +27,7 @@ namespace ProtocolIA.Domain {
   extern dec managedContextualReassign(target: Operation, spec: valueof string);
   extern dec managedContextualProfile(target: Operation, spec: valueof string);
   extern dec managedContextualUpsert(target: Operation, spec: valueof string);
+  extern dec managedCatalog(target: Operation, spec: valueof string);
   // S26: a write-only secret of an account's registration or login body. It is
   // never stored in the entity: the runtime keeps only a salted PBKDF2 hash.
   extern dec password(target: ModelProperty);
