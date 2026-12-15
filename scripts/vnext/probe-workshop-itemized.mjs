@@ -959,7 +959,7 @@ try{
       "protocolia_audit_event",jtable];
     const snapshot=()=>Object.fromEntries(tables.map(table=>[table,sql(
       "SELECT COALESCE(jsonb_agg(row ORDER BY row::text),'[]'::jsonb)::text FROM "+
-      "(SELECT to_jsonb(t) - 'evolution_note' AS row FROM "+table+" t) rows")]));
+      "(SELECT to_jsonb(t) - 'evolution_note' - 'priority' - 'estimate' AS row FROM "+table+" t) rows")]));
     const before=snapshot();
     const cli=(...args)=>{
       const result=spawnSync(process.execPath,["packages/cli/protocolia.mjs",...args],
@@ -1078,6 +1078,70 @@ try{
     assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS entity "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_ENTITY_EVOLUTION_PASS "+build.target);
+
+    // I2: new optional fields of other kinds (a choice list and an exact decimal)
+    // on an existing, populated table, with constraints taken from the generator.
+    const withFields=readFileSync(sourceFile,"utf8");
+    const vehicleFields="    @minValue(0)\n    mileageKm: int32;\n  }";
+    const requestFields="    @minValue(0) mileageKm: int32;\n  }";
+    for(const anchor of [vehicleAnchor,vehicleFields,requestFields])
+      assert.equal(withFields.split(anchor).length-1,1,anchor);
+    writeFileSync(sourceFile,withFields
+      .replace(vehicleAnchor,'  enum ServicePriority { Low: "low", High: "high" }\n'+vehicleAnchor)
+      .replace(vehicleFields,`    @minValue(0)
+    mileageKm: int32;
+    priority?: ServicePriority | null;
+    @encode(string) @exactDecimal(10,2,"0","99999999.99")
+    estimate?: decimal | null;
+  }`).replace(requestFields,`    @minValue(0) mileageKm: int32;
+    priority?: ServicePriority | null;
+    @encode(string) @exactDecimal(10,2,"0","99999999.99") estimate?: decimal | null;
+  }`));
+    const fieldPlan=cli("plan",evolutionSource,root);
+    assert.match(fieldPlan,/"kind":"addField","entity":"Vehicle","field":\{"name":"priority"/);
+    assert.match(fieldPlan,/"compatible":true/);
+    assert.match(fieldPlan,/ADD COLUMN priority [^;]*CHECK \(priority IN/);
+    assert.match(fieldPlan,/ADD COLUMN estimate NUMERIC\(10,2\)/);
+    const beforeFields=snapshot();
+    const vehiclesBefore=Number(sql("SELECT COUNT(*) FROM vehicle"));
+    assert.ok(vehiclesBefore>0,"The field step must run on a populated table");
+    const archive3=join(scratch,"workshop-fields.dump"),report3=join(scratch,"preflight-fields.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive3);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",archive3,"--report",report3);
+    assert.equal(JSON.parse(readFileSync(report3,"utf8")).status,"pass");
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",archive3,"--report",report3);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),beforeFields,"Existing rows must survive the new fields");
+    assert.equal(sql("SELECT COUNT(*) FROM vehicle WHERE priority IS NULL AND estimate IS NULL"),
+      String(vehiclesBefore));
+    const plate=sql("SELECT plate FROM vehicle ORDER BY plate LIMIT 1");
+    const old=await status("/api/vehicles/"+plate,200,{role:"reader"});
+    assert.ok(old.priority===null||old.priority===undefined,"Existing rows read without a priority");
+    assert.ok(old.estimate===null||old.estimate===undefined,"Existing rows read without an estimate");
+    const graded={plate:"EVO-PLATE-2",customerCode:"EVOLUTION-CUSTOMER",modelName:"Synthetic",
+      mileageKm:20,priority:"high",estimate:"1234.50"};
+    await status("/api/vehicles",201,{method:"POST",body:graded});
+    const stored=await status("/api/vehicles/EVO-PLATE-2",200);
+    assert.equal(stored.priority,"high");
+    assert.equal(cents(stored.estimate),cents("1234.50"));
+    for(const [label,bad] of [["unknown choice",{priority:"urgent"}],["negative",{estimate:"-1.00"}],
+      ["too precise",{estimate:"1.234"}]]){
+      const res=await request("/api/vehicles",{method:"POST",
+        body:{...graded,plate:"EVO-PLATE-BAD",...bad}});
+      assert.equal(res.status,400,label);
+    }
+    assert.equal(sql("SELECT COUNT(*) FROM vehicle WHERE plate='EVO-PLATE-BAD'"),"0");
+    docker("restart","app");
+    await ready(base);
+    const again=await status("/api/vehicles/EVO-PLATE-2",200);
+    assert.equal(again.priority,"high");
+    assert.equal(cents(again.estimate),cents("1234.50"));
+    await status("/api/vehicles/EVO-PLATE-2",204,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS fields "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_FIELD_KINDS_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }finally{
