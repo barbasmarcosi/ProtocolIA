@@ -2,7 +2,7 @@
 
 Fifth increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC4.md`, `docs/UC12.md`, `models/enums/State.java`, `Ethnicity.java`, `Gender.java`). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC4 S1/S3 and UC12 S1 (with E1) are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate, with the deviations listed below. UC4 S4/S5 (ER, lab tech) and UC12 E2 (a UI warning) are PENDING. This is also the first native witness of one managed identity governing two contextual resources.
+Status: UC4 S1/S3 and UC12 S1 (with E1) are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate, with the deviations listed below. UC4 S4/S5 (an emergency responder and a lab tech keep their own demographics) are IMPLEMENTED and VERIFIED_NATIVE on both targets with the seven UC1 roles (see ITRUST-COMPOSITION.md, UC1). UC12 E2 (a UI warning) is PENDING. This is also the first native witness of one managed identity governing two contextual resources.
 
 ## What the candidate declares
 `examples/vnext/itrust-composed` adds one resource and four operations next to the appointment requests. The same managed identity now governs two contextual resources: `AppointmentRequest` and `Demographics`.

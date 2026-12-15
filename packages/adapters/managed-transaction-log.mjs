@@ -24,7 +24,7 @@ const code=c=>Number.isInteger(c)&&c>=1&&c<=9999;
 const uuid="^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const date="^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
 const KIND="managedTransactionLog";
-const AUDITED=["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete","record_create","record_view","record_list","record_edit"];
+const AUDITED=["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete","record_create","record_view","record_list","record_edit","record_delete"];
 export const TRANSACTION_LOG_FUNCTION="pia_transaction_log_view";
 // Identity events the managed identity already audits, by the audit row that records them.
 // primary: who the entry belongs to (the account, the account when known, or nobody for origin-only rows).
@@ -49,7 +49,7 @@ export function bindManagedTransactionLog(ir){
  const op=ops[0],spec=op.managedTransactionLog;
  if(ops.length!==1||op.behavior?.kind!==KIND||!shape(op.behavior,"kind")||spec?.operation!==op.name)fail("one exact log operation");
  if(!["code,entries,maximum,operation","code,entries,identity,maximum,operation","code,entries,maximum,notifications,operation","code,entries,identity,maximum,notifications,operation"].some(k=>shape(spec,k))||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
-    !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>40)fail("bounded descriptor");
+    !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>64)fail("bounded descriptor");
  const identity=bindManagedIdentity(ir);
  if(!identity||op.entity!==identity.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
     [...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401,403"||
