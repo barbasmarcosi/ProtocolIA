@@ -4,10 +4,10 @@ Pinned source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f. 
 
 | Source | Required capability / remaining gap |
 | --- | --- |
-| UC1 | Administrator-controlled seven roles, active flag, credential confirmation and lifecycle; no public self-signup substitution. |
+| UC1 | The seven roles (patient, HCP, optometrist HCP, ophthalmologist HCP, administrator, emergency responder, lab tech) are declared on the managed identity; the administrator provisions each with credential confirmation and the active flag, and no public self-signup exists. Optometrist and ophthalmologist HCPs hold the HCP capabilities (they document visits and read prescriptions); the emergency responder and lab tech hold their own demographics and the read-only catalogs and reach no patient record. Natively probed on both targets (`roles_hcp`, `roles_staff`, logged 100). Role-specific UC21/UC22 ophthalmology flows and the source's ER and lab-only use cases beyond UC1–14 are outside the frozen scope. UI not run. |
 | UC2 | Separate account and origin failure streaks, 3/6 thresholds, 60-minute lockout, 3 lockouts in 24 hours leading to administrator release; ten-minute idle expiry and logout. |
 | UC3 | Audit create/read/edit/delete plus authentication and home access; primary/secondary identities, timestamps, patient visibility and source event codes. |
-| UC4 | Role-specific own/patient demographics with exact formats and optional existing parent relationships. |
+| UC4 | Own demographics for patients, HCPs, emergency responders and lab techs (S1, S3, S4, S5) and HCP edits of a patient's demographics (S2), with the §4.6 formats and logged codes 400/410, natively probed on both targets; see ITRUST-DEMOGRAPHICS.md. Mother and father are not checked as existing users (a recorded deviation). UI not run. |
 | UC5 | Hospital catalog (add, view, list, edit, delete) with administrator scope, UC5 formats and logged codes, natively probed on both targets; see ITRUST-HOSPITALS.md. UI not run. |
 | UC6 | Patient request/delete, assigned HCP approve/decline and upcoming list; original witness lacks full lifecycle and source audit. |
 | UC7 | Office visit documented by an HCP for an enabled patient at a catalog hospital, HCP view/edit/list, read-only patient view and list, logged codes 800–802, 810, 898 (897 for the HCP list), natively probed on both targets; see ITRUST-OFFICE-VISITS.md. UC8 metrics are recorded on the visit; ophthalmology details (UC21/22) are outside the frozen numbered scope. UI not run. |

@@ -1,4 +1,4 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC10 (visit diagnoses), UC9 (drug catalog and prescriptions), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC10 (visit diagnoses), UC9 (drug catalog and prescriptions), UC1 (all seven roles), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
 // Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC8, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables, and the source TransactionType for office visits.
 import assert from 'node:assert/strict';
@@ -708,6 +708,36 @@ try{
   assert.ok(sqlFails("UPDATE public.prescription SET dose=0 WHERE code='"+R1+"'"));
   assert.ok(sqlFails("UPDATE public.prescription SET end_date='2017-12-14' WHERE code='"+R1+"'"));
   pass('prescription_log');
+  // UC1 roles and UC4 S4/S5: optometrist and ophthalmologist HCPs work on visits like any HCP; an emergency
+  // responder and a lab tech keep their own demographics (400/410) and reach no patient record.
+  for(const [mid,role] of [['od_one','od'],['oph_one','oph'],['er_one','er'],['lab_one','lab']])
+    await request('identities',204,{token:adminCat,body:{mid,role,enabled:1,password,confirmPassword:password}});   // 100
+  await request('identities',400,{token:adminCat,body:{mid:'nurse_one',role:'nurse',enabled:1,password,confirmPassword:password}});
+  const mine=mid=>sql("SELECT code FROM public.identity WHERE mid='"+mid+"'");
+  const [OD,OPH,ER,LAB]=['od_one','oph_one','er_one','lab_one'].map(mine);
+  const od=await sign('od_one'),oph=await sign('oph_one'),er=await sign('er_one'),lab=await sign('lab_one');
+  const odVisit=at('2027-10-01T09:30',infant);
+  assert.deepEqual(await request('office-visits/create',201,{token:od,body:{values:odVisit}}).then(({code,...v})=>v),{hcp:OD,...odVisit}); // 800 OD -> PC
+  assert.equal((await request('prescriptions/by-visit',200,{token:oph,body:{visit:V1,limit:50}})).records.length,1);                  // 915
+  const staffDemo={...demo,firstName:'Erin',lastName:'Reyes',email:'erin@example.com'};
+  for(const [token,values] of [[er,staffDemo],[lab,{...staffDemo,firstName:'Lee',email:'lee@example.com'}]]){
+    assert.deepEqual(await request('demographics/own/save',200,{token,body:{values}}),values);                 // 410
+    assert.deepEqual(await request('demographics/own',200,{token,body:{}}),values);                            // 400
+    await request('demographics/patient',403,{token,body:{account:PC}});
+    await request('demographics/patient/save',403,{token,body:{account:PC,values:demo}});
+    await request('office-visits/create',403,{token,body:{values:odVisit}});
+    await request('office-visits/view',403,{token,body:{target:V1}});
+    await request('prescriptions/own',403,{token,body:{limit:5}});
+    await request('drugs/create',403,{token,body:{values:aspirin}});
+    await request('identities',403,{token,body:{mid:'other_one',role:'patient',enabled:1,password,confirmPassword:password}});
+  }
+  assert.equal((await request('drugs/list',200,{token:er,body:{limit:50}})).records.length,1);                   // 903
+  assert.deepEqual(strip(await log(er,{limit:5})),[[903,ER,'er',null],[400,ER,'er',null],[410,ER,'er',null],[2,ER,'er',null]]);
+  assert.deepEqual(strip(await log(lab,{limit:5})),[[400,LAB,'lab',null],[410,LAB,'lab',null],[2,LAB,'lab',null]]);
+  assert.deepEqual(strip(await log(patCat,{limit:1})),[[800,OD,'od',PC]]);                                    // the patient sees who documented the visit
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code=100 AND secondary_id IN ('"+[OD,OPH,ER,LAB].join("','")+"')"),"4");
+  assert.equal(sql("SELECT primary_id||':'||secondary_id FROM public.protocolia_transaction_log WHERE code=800 ORDER BY event_id DESC LIMIT 1"),OD+':'+PC);
+  pass('roles_hcp');pass('roles_staff');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

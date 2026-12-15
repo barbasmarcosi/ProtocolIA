@@ -31,10 +31,10 @@ const families=Object.keys(RECORD_KINDS);
 test("office visits bind the record families with author, subject, references and scopes",()=>{
  const all=bindManagedRecords(built.ir),plans=Object.fromEntries(families.map(f=>[f,all[f].filter(p=>p.entity==="OfficeVisit")]));
  assert.deepEqual(families.map(f=>plans[f].map(p=>[p.operation,p.gate,p.scope??null,p.eligible]).sort()),[
-  [["createOfficeVisit","visits.document",null,["hcp"]]],
-  [["viewOfficeVisit","visits.read","any",["hcp"]],["viewOwnOfficeVisit","visits.own","subject",["patient"]]],
-  [["listDocumentedOfficeVisits","visits.read","author",["hcp"]],["listOwnOfficeVisits","visits.own","subject",["patient"]]],
-  [["editOfficeVisit","visits.document","any",["hcp"]]],[]]);
+  [["createOfficeVisit","visits.document",null,["hcp","od","oph"]]],
+  [["viewOfficeVisit","visits.read","any",["hcp","od","oph"]],["viewOwnOfficeVisit","visits.own","subject",["patient"]]],
+  [["listDocumentedOfficeVisits","visits.read","author",["hcp","od","oph"]],["listOwnOfficeVisits","visits.own","subject",["patient"]]],
+  [["editOfficeVisit","visits.document","any",["hcp","od","oph"]]],[]]);
  const create=plans.record_create[0];
  assert.deepEqual([create.entity,create.key,create.author,create.subject,create.subjectRoles],["OfficeVisit","code","hcp","patient",["patient"]]);
  assert.deepEqual(create.fields,[
