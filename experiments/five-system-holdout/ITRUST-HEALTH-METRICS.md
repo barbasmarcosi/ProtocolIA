@@ -2,7 +2,7 @@
 
 Eleventh increment of Phase E (iTrust2 UC1–14). Source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f (`docs/UC8.md`, `BasicHealthMetrics.java`, `OfficeVisit.validateUnder3/validateUnder12/validate12AndOver`, `OfficeVisitService.build`). Synthetic data only. No clinical, HIPAA or regulatory claim. This is not iTrust2 acceptance and no original Cucumber scenario runs here.
 
-Status: UC8 S1–S5 (metrics by age band, the two smoking scales), E1 (format errors), editing and the patient's read of the metrics are IMPLEMENTED and VERIFIED_NATIVE on NestJS and modular Spring for the composed candidate. The UI page is NOT_RUN.
+Status: UC8 S1–S5 (metrics by age band, the two smoking scales), E1 (format errors), editing and the patient's read of the metrics are MERGED (PR #385, merge eb22c69) after VERIFIED_NATIVE probes on NestJS and modular Spring for the composed candidate. The UI page is NOT_RUN.
 
 ## Engine: three generic additions to authored records
 Nothing here names health metrics; the office visit contract declares them.

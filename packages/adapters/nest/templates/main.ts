@@ -2844,7 +2844,8 @@ class RuntimeService{
         managedRecordCreate:{functions:spec.managedRecords,pattern:/^pia_record_create_[a-z][a-z0-9_]*$/,success:201,denied:[400,401,403,409]},
         managedRecordView:{functions:spec.managedRecords,pattern:/^pia_record_view_[a-z][a-z0-9_]*$/,success:200,denied:[400,401,403,404]},
         managedRecordList:{functions:spec.managedRecords,pattern:/^pia_record_list_[a-z][a-z0-9_]*$/,success:200,denied:[400,401,403]},
-        managedRecordEdit:{functions:spec.managedRecords,pattern:/^pia_record_edit_[a-z][a-z0-9_]*$/,success:200,denied:[400,401,403,404,409]}} as Record<string,{functions?:Record<string,string>;pattern:RegExp;success:number;denied:number[]}>)[op.kind];
+        managedRecordEdit:{functions:spec.managedRecords,pattern:/^pia_record_edit_[a-z][a-z0-9_]*$/,success:200,denied:[400,401,403,404,409]},
+        managedRecordDelete:{functions:spec.managedRecords,pattern:/^pia_record_delete_[a-z][a-z0-9_]*$/,success:204,denied:[400,401,403,404,409]}} as Record<string,{functions?:Record<string,string>;pattern:RegExp;success:number;denied:number[]}>)[op.kind];
       if(bodyCommand){
         const fn=Object.hasOwn(bodyCommand.functions??{},op.name)?bodyCommand.functions![op.name]:undefined,header=req.headers.authorization;
         if(!spec.managedIdentity||!fn||!bodyCommand.pattern.test(fn))throw new Problem(403,"Invalid contextual operation");

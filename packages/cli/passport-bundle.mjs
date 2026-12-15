@@ -124,7 +124,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"],
       ['import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";',"managed-contextual-reassign.mjs"],
       ['import {bindManagedCatalogs,managedCatalogSql,assertManagedCatalogSchema,CATALOG_STATUSES,CATALOG_KINDS,CATALOG_KEY} from "./managed-catalog.mjs";',"managed-catalog.mjs"],
-      ['import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";',"managed-record.mjs"],
+      ['import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,recordParents,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";',"managed-record.mjs"],
       ['import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";',"managed-contextual-profile.mjs"]
     ]},
     {from:"../../packages/adapters/managed-transaction-log.mjs",name:"managed-transaction-log.mjs",direct:true,edges:[

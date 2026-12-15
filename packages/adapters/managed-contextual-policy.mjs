@@ -14,7 +14,7 @@ import {assertManagedContextualListSchema,managedContextualListSql} from "./mana
 import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";
 import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";
 import {bindManagedCatalogs,managedCatalogSql,assertManagedCatalogSchema,CATALOG_STATUSES,CATALOG_KINDS,CATALOG_KEY} from "./managed-catalog.mjs";
-import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";
+import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,recordParents,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";
 import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";
 
 const fail=m=>{throw Error("Unsupported managed contextual policy: "+m);};
@@ -54,8 +54,8 @@ export const MANAGED_CONTEXTUAL_FAMILIES=Object.freeze([
   bind:ir=>bindManagedCatalogs(ir)[family],
   sql:(ir,name,first,audit)=>managedCatalogSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedCatalogSchema(family)})),
  // Authored records: one account writes a record about another (its subject). They bind on their own resource, outside the record layers.
- ...Object.entries({record_create:"insert",record_view:"read",record_list:"read",record_edit:"update"}).map(([family,effect])=>({
-  family,kind:RECORD_KINDS[family],key:RECORD_KEY,effect,success:RECORD_STATUSES[family][0],body:true,statuses:[...RECORD_STATUSES[family]],maximum:4,
+ ...Object.entries({record_create:"insert",record_view:"read",record_list:"read",record_edit:"update",record_delete:"delete"}).map(([family,effect])=>({
+  family,kind:RECORD_KINDS[family],key:RECORD_KEY,effect,success:RECORD_STATUSES[family][0],body:family!=="record_delete",statuses:[...RECORD_STATUSES[family]],maximum:4,
   bind:ir=>bindManagedRecords(ir)[family],
   sql:(ir,name,first,audit)=>managedRecordSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedRecordSchema(family)}))
 ].map(f=>Object.freeze(f)));
@@ -73,11 +73,15 @@ export const MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM=8;
 function contextualSlices(ir){
  const names=[...new Set(ir.operations.filter(isContextual).map(o=>o.entity))];
  if(names.length>MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM)fail("too many contextual resources");
+ // A child record's parent is checked against the parent's own create operation before resources are sliced apart.
+ recordParents(ir);
  if(names.length<=1)return [{entity:names[0],ir}];
  const governed=new Set(names);
- // A record resource also reads the birth dates its age bands name (entities only:
- // their operations, and so their grants, stay in their own slice).
- const reads=name=>new Set(ir.operations.filter(o=>o.entity===name).map(o=>o[RECORD_KEY]?.bands?.birth?.entity).filter(Boolean));
+ // A record resource also reads the birth dates its age bands name and the parent
+ // records it belongs to (entities only: their operations, and so their grants, stay
+ // in their own slice).
+ const parentOf=o=>ir.entities.find(e=>e.name===o.entity)?.fields?.find(f=>f.name===o[RECORD_KEY]?.parent?.field)?.reference?.target;
+ const reads=name=>new Set(ir.operations.filter(o=>o.entity===name).flatMap(o=>[o[RECORD_KEY]?.bands?.birth?.entity,parentOf(o)]).filter(Boolean));
  return names.map(name=>({entity:name,ir:{...ir,entities:ir.entities.filter(e=>e.name===name||!governed.has(e.name)||reads(name).has(e.name)),
   operations:ir.operations.filter(o=>!isContextual(o)||o.entity===name)}}));
 }
@@ -156,10 +160,11 @@ const effectOf=(family,p)=>{
   case "catalog_list":return {fields:[p.key,...p.fields.map(f=>f.name)],maximum:p.maximum};
   case "catalog_edit":return {natural:p.natural,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
   case "catalog_delete":return {concurrency:"compareAll",referenced:"conflict"};
-  case "record_create":return {author:p.author,subject:{reference:p.subject,roles:[...p.subjectRoles]},fields:p.fields.map(f=>({...f}))};
-  case "record_view":return {scope:p.scope,fields:[p.key,p.author,...p.fields.map(f=>f.name)]};
-  case "record_list":return {scope:p.scope,fields:[p.key,p.author,...p.fields.map(f=>f.name)],maximum:p.maximum};
-  case "record_edit":return {scope:p.scope,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
+  case "record_create":return {author:p.author,subject:{reference:p.subject,roles:[...p.subjectRoles],...(p.parent?{from:{...p.parent}}:{})},fields:p.fields.map(f=>({...f}))};
+  case "record_view":return {scope:p.scope,fields:[p.key,p.author,...(p.parent?[p.subject]:[]),...p.fields.map(f=>f.name)]};
+  case "record_list":return {scope:p.scope,fields:[p.key,p.author,...(p.parent?[p.subject]:[]),...p.fields.map(f=>f.name)],maximum:p.maximum,...(p.filter?{filter:p.filter}:{})};
+  case "record_edit":return {scope:p.scope,fields:p.fields.map(f=>({...f})),concurrency:"compareAll",...(p.parent?{parent:{field:p.parent.field,change:"conflict"}}:{})};
+  case "record_delete":return {scope:p.scope,concurrency:"compareAll",referenced:"conflict"};
  }
 };
 
