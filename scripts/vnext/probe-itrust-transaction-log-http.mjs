@@ -1,4 +1,4 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
 // Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC8, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables, and the source TransactionType for office visits.
 import assert from 'node:assert/strict';
@@ -508,7 +508,10 @@ try{
   const visitLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 800 AND 899");
   const hcpOne=await sign('hcp_two'),patientOne=await sign('patient_one');
   const missing='00000000-0000-4000-8000-00000000000f';
-  const visit={patient:PC,hospital:R,date:'2027-10-01T09:30',type:'general-checkup',notes:'Synthetic well check.',prescheduled:0};
+  // UC8 metrics are null when not taken; PC has no recorded birth date yet, so none is required.
+  const none={height:null,weight:null,headCircumference:null,systolic:null,diastolic:null,hdl:null,ldl:null,tri:null,householdSmoking:null,patientSmoking:null};
+  const adult={...none,height:'62.3',weight:'124.3',systolic:110,diastolic:75,hdl:65,ldl:102,tri:147,householdSmoking:'non-smoking',patientSmoking:'former'};
+  const visit={patient:PC,hospital:R,date:'2027-10-01T09:30',type:'general-checkup',notes:'Synthetic well check.',prescheduled:0,...none};
   for(const values of [{...visit,date:'2027-02-30T09:30'},{...visit,date:'2027-10-01T25:00'},{...visit,date:'2027-10-01 09:30'},{...visit,notes:'n'.repeat(501)},
     {...visit,prescheduled:2},{...visit,type:'surgery'},{...visit,patient:'patient_one'},{...visit,hospital:'Rex Hospital'},{...visit,extra:'x'},(({notes,...v})=>v)(visit)])
     await request('office-visits/create',400,{token:hcpCat,body:{values}});
@@ -522,7 +525,9 @@ try{
   assert.equal(visitLog(),'');
   const {code:V1,...v1}=await request('office-visits/create',201,{token:hcpCat,body:{values:visit}});           // 800 HC -> PC
   assert.deepEqual(v1,{hcp:HC,...visit});
-  const other={...visit,patient:P1,date:'2027-10-02T14:00',type:'general-ophthalmology',notes:'',prescheduled:1};
+  // P1 was born 1980-01-15 (UC4 above): an adult visit carries every adult metric.
+  await request('office-visits/create',400,{token:hcpOne,body:{values:{...visit,patient:P1}}});
+  const other={...visit,patient:P1,date:'2027-10-02T14:00',type:'general-ophthalmology',notes:'',prescheduled:1,...adult};
   const {code:V2}=await request('office-visits/create',201,{token:hcpOne,body:{values:other}});                 // 800 H2 -> P1
   pass('visit_create');
   assert.deepEqual(await request('office-visits/view',200,{token:hcpCat,body:{target:V1}}),{code:V1,hcp:HC,...visit});   // 801 HC -> PC
@@ -556,6 +561,47 @@ try{
   assert.ok(sqlFails("INSERT INTO public.office_visit(code,patient,hcp,hospital,date,type,notes,prescheduled) VALUES ('00000000-0000-4000-8000-000000000008','"+PC+"','"+HC+"','"+missing+"','2027-10-01T09:30','general-checkup','',0)"));
   assert.ok(sqlFails("INSERT INTO public.protocolia_context_record_view_event(at_seconds,actor_id,resource_id,operation) VALUES (1,'"+HC+"',NULL,'createOfficeVisit')"));
   pass('visit_log');
+  // UC8: basic health metrics on the visit. Which metrics are required follows the patient's
+  // age in calendar years at the visit (under 3, 3 to under 12, 12 and over); formats are
+  // checked whatever the age. Decimals travel as strings and come back at their scale.
+  await request('demographics/patient/save',200,{token:hcpOne,body:{account:PC,values:{...demo,firstName:'Brynn',lastName:'McClain',email:'brynn@example.com',dateOfBirth:'2025-05-01'}}});
+  const infant={...none,weight:'16.5',height:'22.3',headCircumference:'16.1',householdSmoking:'non-smoking'};
+  const child={...none,weight:'37.9',height:'42.9',systolic:95,diastolic:65,householdSmoking:'outdoor-smokers'};
+  const at=(date,metrics)=>({...visit,date,notes:'Synthetic metrics visit.',...metrics});
+  const bands=[];
+  const make=async(values,status)=>{const r=await request('office-visits/create',status,{token:hcpCat,body:{values}});if(status===201){bands.push(r.code);assert.deepEqual(r,{code:r.code,hcp:HC,...values});}return r;};
+  await make(at('2027-10-01T09:30',none),400);                                          // age 2: the infant metrics are required
+  await make(at('2027-10-01T09:30',{...infant,headCircumference:null}),400);
+  const I1=await make(at('2027-10-01T09:30',infant),201);
+  await make(at('2028-04-30T09:30',child),400);                                          // the day before turning 3
+  await make(at('2028-04-30T09:30',infant),201);
+  await make(at('2028-05-01T09:30',infant),400);                                         // turning 3: the child metrics
+  await make(at('2028-05-01T09:30',child),201);
+  await make(at('2037-05-01T09:30',child),400);                                          // turning 12: the adult metrics
+  await make(at('2037-05-01T09:30',adult),201);
+  await make(at('2027-10-01T09:30',{...infant,systolic:95,ldl:100}),201);                 // more than the band asks is kept
+  const loose=at('2027-10-01T09:30',{...infant,height:'22',weight:'7.2'});
+  const N=await request('office-visits/create',201,{token:hcpCat,body:{values:loose}});
+  assert.equal(N.height,'22.0');assert.equal(N.weight,'7.2');
+  pass('metrics_bands');
+  for(const bad of [{height:'0.0'},{height:'1000.0'},{height:'22.35'},{height:22.3},{height:'-1.0'},{height:'1e2'},{height:'022.3'},{weight:'10000.0'},
+    {headCircumference:'0'},{systolic:0},{systolic:1000},{diastolic:'65'},{hdl:91},{ldl:601},{tri:99},{tri:601},{householdSmoking:'smoke'},{patientSmoking:'3'},{hdl:-1}])
+    await make(at('2037-05-01T09:30',{...adult,...bad}),400);
+  { const {height,...missing}=adult; await make(at('2037-05-01T09:30',missing),400); }    // every metric key is present, null when not taken
+  pass('metrics_formats');
+  // An edit is held to the same band; a decimal expectation compares by value.
+  const infantVisit={...at('2027-10-01T09:30',infant)};
+  await request('office-visits/edit',400,{token:hcpCat,body:{target:I1.code,expected:infantVisit,values:{...infantVisit,weight:null}}});
+  await request('office-visits/edit',400,{token:hcpCat,body:{target:I1.code,expected:{...infantVisit,weight:'16.50'},values:infantVisit}}); // past the scale
+  assert.deepEqual(await request('office-visits/edit',200,{token:hcpCat,body:{target:I1.code,expected:infantVisit,values:{...infantVisit,weight:'17'}}}),{code:I1.code,hcp:HC,...infantVisit,weight:'17.0'});
+  assert.deepEqual(await request('office-visits/edit',200,{token:hcpCat,body:{target:N.code,expected:loose,values:{...loose,notes:'Re-measured.'}}}),{...N,notes:'Re-measured.'}); // 22 is 22.0
+  await request('office-visits/edit',409,{token:hcpCat,body:{target:I1.code,expected:infantVisit,values:infantVisit}});           // stale: weight is 17.0 now
+  assert.deepEqual(await request('office-visits/own/view',200,{token:patCat,body:{target:I1.code}}),{code:I1.code,hcp:HC,...infantVisit,weight:'17.0'}); // 810: the patient reads the metrics
+  pass('metrics_edit');
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_transaction_log WHERE code=800"),String(2+bands.length+1));
+  assert.ok(sqlFails("UPDATE public.office_visit SET height=0 WHERE code='"+I1.code+"'"));
+  assert.ok(sqlFails("UPDATE public.office_visit SET household_smoking='smoke' WHERE code='"+I1.code+"'"));
+  pass('metrics_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}

@@ -75,7 +75,10 @@ function contextualSlices(ir){
  if(names.length>MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM)fail("too many contextual resources");
  if(names.length<=1)return [{entity:names[0],ir}];
  const governed=new Set(names);
- return names.map(name=>({entity:name,ir:{...ir,entities:ir.entities.filter(e=>e.name===name||!governed.has(e.name)),
+ // A record resource also reads the birth dates its age bands name (entities only:
+ // their operations, and so their grants, stay in their own slice).
+ const reads=name=>new Set(ir.operations.filter(o=>o.entity===name).map(o=>o[RECORD_KEY]?.bands?.birth?.entity).filter(Boolean));
+ return names.map(name=>({entity:name,ir:{...ir,entities:ir.entities.filter(e=>e.name===name||!governed.has(e.name)||reads(name).has(e.name)),
   operations:ir.operations.filter(o=>!isContextual(o)||o.entity===name)}}));
 }
 
