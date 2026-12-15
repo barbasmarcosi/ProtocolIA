@@ -51,6 +51,6 @@ A 409 is the generated app's refusal after its own three serializable attempts. 
 
 Observed locally (2026-12-15), same builds as above:
 - NestJS: `TPC_C_DECK_HTTP_PASS nestjs cards=92 clients=6 contention_retries=55 new_order=40 payment=40 order_status=4 delivery=4 stock_level=4`, and 60 resubmissions on a second run.
-- modular Spring: `contention_retries=6`.
+- modular Spring: `contention_retries=6` with an earlier eight-resubmission budget, and `contention_retries=4` with the final twenty-resubmission budget.
 
 NestJS refused about ten times as often under the same load. That is recorded as an observation, not explained or tuned here. The deck has no keying or think time, no response-time limits, no scale factor and no throughput figure. It is not the TPC-C workload, and no tpmC or certification claim follows from it.
