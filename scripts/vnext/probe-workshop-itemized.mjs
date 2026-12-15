@@ -1428,6 +1428,56 @@ try{
     for(const plate of ["EVO-PLATE-10","EVO-PLATE-11"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS decimal-widen "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_DECIMAL_RANGE_EVOLUTION_PASS "+build.target);
+
+    // I9: the vehicle model name is renamed in place, declared by an @protocolia-evolution
+    // comment in the contract. The column keeps every stored value; clients use the new name.
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-12",customerCode:"EVOLUTION-CUSTOMER",
+      modelName:"Renamed synthetic",mileageKm:12}});
+    const renameText=readFileSync(sourceFile,"utf8");
+    assert.equal(renameText.split("\n    modelName: string;").length-1,1,"entity model name");
+    assert.equal(renameText.split(" modelName: string;").length-1,2,"entity and request model name");
+    writeFileSync(sourceFile,renameText.replaceAll(" modelName: string;"," modelLabel: string;"));
+    // Without the declaration the old field counts as removed and the step is refused.
+    const undeclared=spawnSync(process.execPath,["packages/cli/protocolia.mjs","plan",evolutionSource,root],{encoding:"utf8"});
+    assert.match(undeclared.stdout+undeclared.stderr,/Removed field Vehicle\.modelName/);
+    const undeclaredText=readFileSync(sourceFile,"utf8");
+    writeFileSync(sourceFile,undeclaredText.replace("\n    modelLabel: string;",
+      "\n    // @protocolia-evolution rename Vehicle.modelName to modelLabel\n    modelLabel: string;"));
+    assert.notEqual(readFileSync(sourceFile,"utf8"),undeclaredText,"rename directive");
+    const renamePlan=cli("plan",evolutionSource,root);
+    assert.ok(renamePlan.includes('"kind":"renameField","entity":"Vehicle","from":"modelName","to":"modelLabel"'),renamePlan.slice(-3000));
+    assert.match(renamePlan,/Clients must send and read Vehicle\.modelLabel instead of modelName; stored values are kept/);
+    assert.ok(renamePlan.includes("ALTER TABLE vehicle RENAME COLUMN model_name TO model_label;"),renamePlan.slice(-3000));
+    const renameArchive=join(scratch,"workshop-rename.dump"),renameReport=join(scratch,"preflight-rename.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",renameArchive);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",renameArchive,"--report",renameReport);
+    // Rows compared by content, with the vehicle column under its new name.
+    const rowsOf=(state,rename)=>Object.fromEntries(Object.entries(state).map(([table,text])=>[table,
+      JSON.parse(text).map(row=>{
+        const copy={...row};
+        if(rename&&table==="vehicle"){copy.model_label=copy.model_name;delete copy.model_name;}
+        return JSON.stringify(Object.fromEntries(Object.keys(copy).sort().map(key=>[key,copy[key]])));
+      }).sort()]));
+    const beforeRename=rowsOf(snapshot(),true);
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",renameArchive,"--report",renameReport);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(rowsOf(snapshot(),false),beforeRename,"A rename must keep every stored value");
+    assert.equal(sql("SELECT model_label FROM vehicle WHERE plate='EVO-PLATE-12'"),"Renamed synthetic");
+    const renamedVehicle=await status("/api/vehicles/EVO-PLATE-12",200);
+    assert.equal(renamedVehicle.modelLabel,"Renamed synthetic");
+    assert.equal("modelName" in renamedVehicle,false);
+    await status("/api/vehicles",400,{method:"POST",body:{plate:"EVO-PLATE-13",customerCode:"EVOLUTION-CUSTOMER",
+      modelName:"Old name",mileageKm:13}});
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-13",customerCode:"EVOLUTION-CUSTOMER",
+      modelLabel:"New name",mileageKm:13}});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    // The declaration stays in the contract and changes nothing once applied.
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    for(const plate of ["EVO-PLATE-12","EVO-PLATE-13"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS rename "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_FIELD_RENAME_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){

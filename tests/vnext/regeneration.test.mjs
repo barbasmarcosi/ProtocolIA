@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -542,4 +542,90 @@ test("I8 leaves OpenAPI unchanged, since the decimal bounds are not part of it",
   assert.deepEqual(validateOpenApiEvolution(api(),api(),ir,ir,plan),[]);
   const drift=api();drift.components.schemas.Equipment.properties.cost.pattern="^[0-9]+$";
   assert.ok(validateOpenApiEvolution(api(),drift,ir,ir,plan).length);
+});
+
+// I9: a field renamed in place, declared by an @protocolia-evolution comment in the contract.
+const renamed=(ir,entity=0,from="name",to="label")=>{
+  const next=structuredClone(ir);
+  next.entities[entity].fields.find(f=>f.name===from).name=to;
+  return next;
+};
+const renaming=(ir,entity=0,from="name",to="label")=>({renames:[{entity:ir.entities[entity].name,from,to}]});
+const planRename=(ir,next=renamed(ir),declaration=renaming(ir))=>diffContracts(ir,next,declaration);
+test("I9 plans a declared field rename as its own step",()=>{
+  const plan=planRename(base);
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  const {clientImpact,...rest}=plan.changes[0];
+  assert.deepEqual(rest,{kind:"renameField",entity:"Equipment",from:"name",to:"label"});
+  assert.match(clientImpact,/Clients must send and read Equipment.label instead of name; stored values are kept/);
+  assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+  // Without the declaration, the old field is removed and the step is refused.
+  assert.match(diffContracts(base,renamed(base)).blockers.join(";"),/Removed field Equipment.name/);
+  // Once applied, the declaration left in the project changes nothing.
+  assert.deepEqual(planRename(renamed(base),renamed(base),renaming(base)).changes,[]);
+  // The declaration must match both contracts.
+  assert.match(planRename(base,renamed(base),{renames:[{entity:"Equipment",from:"title",to:"label"}]}).blockers.join(";"),/Rename does not match/);
+  assert.match(planRename(base,renamed(base),{renames:[{entity:"Nothing",from:"name",to:"label"}]}).blockers.join(";"),/Rename does not match/);
+  // Anything else on the field, or another change in the step, is refused.
+  const tightened=renamed(base);tightened.entities[0].fields[1].maxLength=70;
+  assert.match(planRename(base,tightened).blockers.join(";"),/keep its type and constraints/);
+  const mixed=renamed(base);mixed.entities[0].view="Other";
+  assert.match(planRename(base,mixed).blockers.join(";"),/own evolution step/);
+  // Identity, unique and reference fields, and fields that behaviour names, keep their names.
+  assert.match(planRename(base,renamed(base,0,"code","key"),renaming(base,0,"code","key")).blockers.join(";"),/identity, unique or reference/);
+  assert.match(planRename(base,renamed(base,1,"equipmentCode","machineCode"),renaming(base,1,"equipmentCode","machineCode")).blockers.join(";"),/identity, unique or reference/);
+  const used=structuredClone(base);
+  used.operations.push({name:"findEquipment",entity:"Equipment",method:"GET",path:"/api/x",behavior:{kind:"queryPage",fields:["name"]}});
+  assert.match(planRename(used).blockers.join(";"),/rule or operation uses/);
+  const ruled=structuredClone(base);ruled.entities[0].uniqueTogether=["code","name"];
+  assert.match(planRename(ruled).blockers.join(";"),/rule or operation uses/);
+});
+test("I9 reads only a strict evolution declaration",()=>{
+  assert.deepEqual(evolutionDeclaration(undefined),{renames:[]});
+  assert.deepEqual(evolutionDeclaration({renames:[{to:"label",entity:"Equipment",from:"name"}]}),
+    {renames:[{entity:"Equipment",from:"name",to:"label"}]});
+  for(const bad of [null,[],{},{renames:{}},{renames:[],note:"x"},{renames:[{entity:"Equipment",from:"name"}]},
+    {renames:[{entity:"Equipment",from:"name",to:"label",extra:1}]},{renames:[{entity:"equipment",from:"name",to:"label"}]},
+    {renames:[{entity:"Equipment",from:"Name",to:"label"}]},{renames:[{entity:"Equipment",from:"name",to:"name"}]},
+    {renames:[{entity:"Equipment",from:"name",to:"label"},{entity:"Equipment",from:"label",to:"title"}]},
+    {renames:[{entity:"Equipment",from:"name",to:"a-b"}]}])
+    assert.throws(()=>evolutionDeclaration(bad),/INVALID_EVOLUTION_DECLARATION/,JSON.stringify(bad));
+  const source=["model Vehicle {","  // @protocolia-evolution rename Vehicle.modelName to modelLabel","  modelLabel: string;","}"].join("\n");
+  assert.deepEqual(evolutionDirectives(source),[{entity:"Vehicle",from:"modelName",to:"modelLabel"}]);
+  assert.deepEqual(evolutionDirectives("model Vehicle { plate: string; }"),[]);
+  for(const bad of ["// @protocolia-evolution rename Vehicle.modelName modelLabel","// @protocolia-evolution drop Vehicle.modelName",
+    "model X {} // @protocolia-evolution rename Vehicle.modelName to modelLabel","// @protocolia-evolution rename Vehicle.model_name to modelLabel"])
+    assert.throws(()=>evolutionDirectives(bad),/INVALID_EVOLUTION_DECLARATION/,bad);
+});
+test("I9 renames the column in place only when nothing else in the generated schema changes",()=>{
+  const lines=column=>["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  "+column+" VARCHAR(80) NOT NULL CHECK (char_length(btrim("+column+")) > 0)",");",
+    "CREATE TABLE inspection (","  name VARCHAR(80),","  number VARCHAR(40) PRIMARY KEY NOT NULL",");"];
+  const changes=[{kind:"renameField",entity:"Equipment",from:"name",to:"label"}];
+  // Columns are listed by name, so the renamed one may move and lose its comma.
+  const after=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  label VARCHAR(80) NOT NULL CHECK (char_length(btrim(label)) > 0)",");",...lines("name").slice(4)];
+  assert.deepEqual(renameChanges(lines("name"),after,changes),
+    {blockers:[],sql:["ALTER TABLE equipment RENAME COLUMN name TO label;"]});
+  // The other table's column of the same name is not renamed.
+  const both=after.map(l=>l==="  name VARCHAR(80),"?"  label VARCHAR(80),":l);
+  assert.ok(renameChanges(lines("name"),both,changes).blockers.length);
+  // An index, a key or a changed check on the column is more than a rename.
+  for(const wrong of [[...after,"CREATE INDEX equipment_label ON equipment (label);"],
+    after.map(l=>l.replace("btrim(label)) > 0","btrim(label)) > 1"))])
+    assert.match(renameChanges(lines("name"),wrong,changes).blockers.join(";"),/more than a column name/);
+  assert.match(renameChanges(lines("name"),lines("name"),changes).blockers.join(";"),/more than a column name/);
+});
+test("I9 accepts only the renamed property in the entity and its request models",()=>{
+  const plan={changes:[{kind:"renameField",entity:"Equipment",from:"name",to:"label"}]};
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate"}]};
+  const api=name=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",properties:{code:{type:"string"},[name]:{type:"string",maxLength:80}},required:["code",name]},
+    EquipmentCreate:{type:"object",properties:{code:{type:"string"},[name]:{type:"string",maxLength:80}},required:["code",name]}}}});
+  assert.deepEqual(validateOpenApiEvolution(api("name"),api("label"),ir,ir,plan),[]);
+  const drift=api("label");drift.components.schemas.EquipmentCreate.properties.label.maxLength=70;
+  assert.ok(validateOpenApiEvolution(api("name"),drift,ir,ir,plan).length);
+  const optional=api("label");optional.components.schemas.Equipment.required=["code"];
+  assert.ok(validateOpenApiEvolution(api("name"),optional,ir,ir,plan).length);
+  assert.ok(validateOpenApiEvolution(api("name"),api("name"),ir,ir,plan).length);
 });

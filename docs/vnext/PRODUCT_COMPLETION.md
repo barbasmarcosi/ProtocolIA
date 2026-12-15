@@ -119,7 +119,7 @@ Rows marked pending have no verified support yet.
 | --- | --- | --- |
 | New entities | Related entity with operations, CI 49557490066 | Verified on both targets |
 | New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
-| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field | Verified on both targets |
+| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename | Verified on both targets |
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
 | Relations | A new related entity | Verified on both targets; changing an existing reference is pending |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
@@ -139,8 +139,12 @@ The run also repeated the original Qwen artifact restore and the portable
 package scoring, both passing. They are earlier research fixtures, not workshop
 acceptance.
 
-Field renames are not supported. Renaming a field is planned as a removal and
-an addition, which the planner refuses.
+A field rename is supported only when the contract declares it with a
+`// @protocolia-evolution rename Entity.from to to` comment line. It must be its own step, keep the field's type and
+constraints, and not touch identity, unique or reference fields or fields that
+rules and operations name. The column is renamed in place and stored values are
+kept. Without the declaration, a rename is planned as a removal and an addition,
+which the planner refuses.
 
 ## Latest bounded workshop verification (2026-12-01)
 
