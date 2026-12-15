@@ -98,6 +98,16 @@ function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
     const code=typeof error.code==="string"&&/^[A-Z0-9_]{1,40}$/.test(error.code)?error.code:"UNKNOWN";
     console.warn("PROTOCOLIA_NEST_IDLE_DB_CONNECTION_LOST",code);
   });
+  // A checked-out client emits its socket errors on itself, not on the pool.
+  // Without a listener the process exits on an unhandled 'error' event when the
+  // database dies mid-request. The pending query still rejects (and is answered
+  // as unavailable); pg discards the broken client on release.
+  pool.on("connect",client=>{
+    client.on("error",(error:Error&{code?:string})=>{
+      const code=typeof error.code==="string"&&/^[A-Z0-9_]{1,40}$/.test(error.code)?error.code:"UNKNOWN";
+      console.warn("PROTOCOLIA_NEST_DB_CONNECTION_LOST",code);
+    });
+  });
   return pool;
 }
 type FieldIssue={field:string;code:string;wireCode?:string};
@@ -159,7 +169,7 @@ function databaseUnavailable(error:unknown):boolean{
   for(let cause=error,depth=0;cause&&typeof cause==="object"&&depth<32;cause=(cause as {cause?:unknown}).cause,depth++){
     const {code,message}=cause as {code?:unknown;message?:unknown};
     if(typeof code==="string"&&(code.startsWith("08")||["57P01","57P02","57P03","ECONNREFUSED","ECONNRESET","EPIPE","ETIMEDOUT"].includes(code)))return true;
-    if(typeof message==="string"&&/^(Connection terminated|timeout exceeded when trying to connect)/.test(message))return true;
+    if(typeof message==="string"&&/^(Connection terminated|timeout exceeded when trying to connect|Client has encountered a connection error and is not queryable|Client was closed and is not queryable)/.test(message))return true;
   }
   return false;
 }
