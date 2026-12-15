@@ -479,3 +479,14 @@ test('typed contextual values run the composed reassignment witness that exercis
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('the iTrust2 UC6 increment runs its own candidate plus the contextual list and reassignment witnesses',()=>{
+ const paths=["examples/vnext/itrust-uc6-appointment-request/contracts/main.tsp","examples/vnext/itrust-uc6-appointment-request/tspconfig.yaml","packages/adapters/domain-pattern.mjs","packages/adapters/managed-contextual-list.d.mts","packages/adapters/managed-contextual-list.mjs","packages/adapters/managed-contextual-policy.mjs","scripts/vnext/probe-itrust-uc6-http.mjs","tests/vnext/domain-pattern.test.mjs","tests/vnext/managed-contextual-list.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'itrust-uc6');
+ assert.deepEqual(result.checks,["itrust-uc6","managed-contextual-reassign","managed-contextual-list","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(result.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-itrust-uc6-http.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

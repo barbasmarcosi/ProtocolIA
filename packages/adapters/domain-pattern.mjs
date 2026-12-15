@@ -44,7 +44,9 @@ function bounds(pattern){
    // An optional group, as before.
    if(pattern[i]==='?'){if(++optional>16)throw Error('Unsupported optional atom');i++;return {lo:0,hi};}
    return {lo,hi};
-  }else if(!literal(ch)||ch==='.')throw Error('Unsupported portable pattern atom');
+  // A colon is admitted as a literal outside classes only (times such as 14:30), where it is ordinary text in
+  // PostgreSQL, Java, JavaScript and HTML (v-flag) patterns alike; inside a class it could open a POSIX class name.
+  }else if(!(literal(ch)||ch===':')||ch==='.')throw Error('Unsupported portable pattern atom');
   if(pattern[i]==='{'){
    if(group)throw Error('Repeated group');
    // {n} or, since S27, a bounded {m,n}.
