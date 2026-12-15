@@ -231,6 +231,11 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
 export function selectExecution(paths,{full=false}={}){
  const executable=paths.filter(p=>!nonExecutable(p));
  const semanticOnly=()=>Object.fromEntries(groups.map(g=>[g,g==='semantic'?'smoke':'none']));
+ // Exact reviewed contextual policy consolidation; the reassignment fixture binds all six contextual families through the policy table.
+ const managedPolicyAnchors=["packages/adapters/managed-contextual-policy.d.mts","packages/adapters/managed-contextual-policy.mjs","packages/adapters/modular/generate.mjs","packages/adapters/nest/generate.mjs","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","scripts/research/project-passport.mjs","tests/vnext/managed-contextual-policy.test.mjs"];
+ if(!full&&managedPolicyAnchors.every(p=>executable.includes(p))&&executable.every(p=>managedPolicyAnchors.includes(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'managed-contextual-policy',checks:["managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]};
+ }
  // Exact reviewed contextual reassignment; its fixture also runs edit, discovery, create, read and state graph witnesses through the shared body-command runtime.
  const managedReassignAnchors=["examples/vnext/managed-contextual-reassign-candidate/contracts/main.tsp","examples/vnext/managed-contextual-reassign-candidate/tspconfig.yaml","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-contextual-reassign.d.mts","packages/adapters/managed-contextual-reassign.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/cli/passport-bundle.mjs","packages/compiler/src/index.ts","packages/contracts/lib/main.tsp","packages/contracts/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-managed-identity-http.mjs","tests/vnext/managed-contextual-reassign.test.mjs","tests/vnext/semantic-surface.test.mjs"];
  if(!full&&managedReassignAnchors.every(p=>executable.includes(p))&&executable.every(p=>managedReassignAnchors.includes(p)||routing.has(p))){

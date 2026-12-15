@@ -95,9 +95,17 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
       ['import {bindManagedContextualDiscovery} from "./managed-contextual-list.mjs";',"managed-contextual-list.mjs"]
     ]},
-    {from:"../../packages/adapters/managed-contextual-reassign.mjs",name:"managed-contextual-reassign.mjs",direct:true,edges:[
+    {from:"../../packages/adapters/managed-contextual-reassign.mjs",name:"managed-contextual-reassign.mjs",direct:false,edges:[
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
       ['import {bindManagedContextualSurface} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"]
+    ]},
+    {from:"../../packages/adapters/managed-contextual-policy.mjs",name:"managed-contextual-policy.mjs",direct:true,edges:[
+      ['import {assertManagedContextualReadSchema,managedContextualReadSql} from "./managed-contextual-read.mjs";',"managed-contextual-read.mjs"],
+      ['import {assertManagedContextualTransitionSchema,managedContextualTransitionSql} from "./managed-contextual-transition.mjs";',"managed-contextual-transition.mjs"],
+      ['import {assertManagedContextualCreateSchema,managedContextualCreateSql} from "./managed-contextual-create.mjs";',"managed-contextual-create.mjs"],
+      ['import {assertManagedContextualListSchema,managedContextualListSql} from "./managed-contextual-list.mjs";',"managed-contextual-list.mjs"],
+      ['import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"],
+      ['import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";',"managed-contextual-reassign.mjs"]
     ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},

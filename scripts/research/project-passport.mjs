@@ -22,7 +22,7 @@ import {versionedDocuments} from "../../packages/adapters/versioning.mjs";
 import {resetPlans} from "../../packages/adapters/document-reset.mjs";
 import {selfOnlyAccount} from "../../packages/adapters/account-profile.mjs";
 import {bindManagedIdentity} from "../../packages/adapters/managed-identity-plan.mjs";
-import {bindManagedContextualRelations} from "../../packages/adapters/managed-contextual-reassign.mjs";
+import {bindManagedContextualPolicy,managedContextualPolicyModel} from "../../packages/adapters/managed-contextual-policy.mjs";
 import {accountRelationshipPlans} from "../../packages/adapters/account-relationships.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const KINDS=new Set("importRecords exportRecords relate unrelate login managedProvision managedLogout managedContextRead managedContextTransition managedContextCreate managedContextList managedContextEdit managedContextReassign managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
@@ -106,7 +106,7 @@ export function validateIr(ir){
   if(op.behavior.kind!=="reset")check(op.behavior.reset===undefined,"unexpected reset metadata");
   if(op.behavior.kind==="transition")check([op.behavior.from,op.behavior.to].every(s=>typeof s==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(s)),"invalid transition");
  }
- unique(ir.operations.map(op=>op.name),"operations");bindManagedIdentity(ir);bindManagedContextualRelations(ir);for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"&&e.managedIdentity===undefined))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);windowedDistinctAggregatePlans(ir);for(const op of ir.operations){if(op.behavior.kind==="rankedTransaction")rankedWirePlan(ir,op.name);else if(op.behavior.kind==="rankedCollectionTransaction")bindRankedCollectionCommand(ir,op.name);else if(op.behavior.kind==="partitionedPendingJob")bindPartitionedPendingJob(ir,op.name);else check(op.behavior.spec===undefined,"orphan ranked transaction spec");}versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceMembership!==undefined||e.resourceChildren!==undefined||e.fields.some(f=>f.assignedReviewer!==undefined||f.ownerManaged&&f.reference))||ir.operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind)))compileOwnerScopes(ir);return ir;
+ unique(ir.operations.map(op=>op.name),"operations");bindManagedIdentity(ir);bindManagedContextualPolicy(ir);for(const e of ir.entities.filter(e=>e.account?.identityMode==="generated"&&e.managedIdentity===undefined))selfOnlyAccount(ir,e);accountRelationshipPlans(ir);protectedCollectionPlans(ir);selectedReadPlans(ir);windowedDistinctAggregatePlans(ir);for(const op of ir.operations){if(op.behavior.kind==="rankedTransaction")rankedWirePlan(ir,op.name);else if(op.behavior.kind==="rankedCollectionTransaction")bindRankedCollectionCommand(ir,op.name);else if(op.behavior.kind==="partitionedPendingJob")bindPartitionedPendingJob(ir,op.name);else check(op.behavior.spec===undefined,"orphan ranked transaction spec");}versionedDocuments(ir);resetPlans(ir);validateAtomicCommandBindings(ir);batchIncrementPlans(ir);relatedDecrementPlans(ir);ownedCollectionPlans(ir);if(ir.entities.some(e=>e.resourceAlias!==undefined||e.resourceMembership!==undefined||e.resourceChildren!==undefined||e.fields.some(f=>f.assignedReviewer!==undefined||f.ownerManaged&&f.reference))||ir.operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind)))compileOwnerScopes(ir);return ir;
 }
 function claims(map,ir){
  if(map===undefined)return [];
@@ -153,6 +153,14 @@ function filesFor(ir,h,rs,rh,ds,dh){
  const states=["stateDiagram-v2"],trans=ops.filter(op=>op.behavior.kind==="transition");
  if(!trans.length)states.push("  %% No declared finite-state transitions.");
  for(const op of trans)states.push("  "+op.entity+"_"+op.behavior.from.replaceAll("-","_")+" --> "+op.entity+"_"+op.behavior.to.replaceAll("-","_")+": "+op.name);
+ const policy=managedContextualPolicyModel(ir);
+ const policyDoc=policy?["# Contextual authority policy","",
+  "Derived from the bound IR plans. It states what the generated SQL functions enforce; it is not observed production behavior.","",
+  "| Operation | Family | Effect | Gate | Read gate | Relational scope | Precondition | Concurrency | Roles | Success |","|---|---|---|---|---|---|---|---|---|---|",
+  ...policy.operations.map(o=>"| "+[o.operation,o.family,o.effect,o.authority.gate,o.authority.readGate??"—",
+   (o.authority.scope??[]).map(s=>s.capability+" via "+s.reference).join(", ")||"—",
+   o.when?o.when.field+" in "+o.when.values.join("/"):"—",o.concurrency??"—",o.roles.join(", ")||"none",String(o.success)].join(" | ")+" |"),"",
+  "Answers, where the family declares them: 401 without a session, 403 without the gate, 400 for a body outside the closed schema, 404 when the caller has no relational scope on the resource, 409 for a precondition or concurrency conflict. Machine-readable form: contextual-policy.json.",""]:null;
  const intro=[
   "# Project Passport — "+ir.namespace,"",
   "> Generated from TypeSpec canonical IR. No deployment, tests or owner intentions are certified.","",
@@ -164,6 +172,7 @@ function filesFor(ir,h,rs,rh,ds,dh){
   "## Read next","","- [Domain entities](docs/domain/entities.md)","- [Operations and permissions](docs/domain/operations.md)",
   "- [ER diagram](docs/architecture/data-model.mmd)","- [State diagram](docs/architecture/states.mmd)",
   "- [Traceability](docs/traceability.json)","- [Decision ledger](docs/domain/decisions.md)","- [Operations and limitations](docs/operations/README.md)",
+  ...(policy?["- [Contextual authority policy](docs/security/contextual-policy.md)"]:[]),
   "- [Agent handoff](AGENTS.md)","",
   "## Not recoverable solely from IR","","- Business rationale and human decision history.",
   "- Actual DB/HTTP/browser test outcomes, deployed IAM, backups, migrations or bank settlement.",
@@ -221,7 +230,8 @@ function filesFor(ir,h,rs,rh,ds,dh){
   ["docs/architecture/states.mmd",states.join("\n")+"\n"],
   ["docs/traceability.json",json(trace)],
   ["docs/operations/README.md",operationGuide.join("\n")+"\n"],
-  ["AGENTS.md",agents.join("\n")+"\n"]
+  ["AGENTS.md",agents.join("\n")+"\n"],
+  ...(policy?[["docs/security/contextual-policy.json",json(policy)],["docs/security/contextual-policy.md",policyDoc.join("\n")+"\n"]]:[])
  ]);
 }
 function expected(irPath,mappingPath,decisionsPath){
