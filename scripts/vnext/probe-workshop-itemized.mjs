@@ -1359,11 +1359,41 @@ try{
       cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
       return {archive,report,plan,source:text};
     };
-    const applyDecimal=async(step)=>{
+    // Recovery rehearsal on the workshop itself. It runs after a step's files are
+    // regenerated and before the live app is rebuilt, while the old image exists.
+    // The checkpoint is restored into new disposable Compose projects: one runs the
+    // evolved app, the other the old app image recorded with the checkpoint, which
+    // must recover from an injected outage. The live database is never touched,
+    // and there is no command that restores a checkpoint over it.
+    const recoveryDrill=async(step)=>{
+      const drillDb=docker("ps","--quiet","db"),drillRows=snapshot();
+      const stageReceipt=join(scratch,"workshop-stage.json");
+      const stageArgs=[root,"--checkpoint",step.archive,"--report",step.report,"--out",stageReceipt];
+      assert.match(cli("db:stage",...stageArgs),/PROTOCOLIA_V11_RUNTIME_STAGE_PASS/);
+      assert.match(cli("db:stage:verify",...stageArgs),/PROTOCOLIA_V11_RUNTIME_STAGE_RECEIPT_VERIFIED/);
+      const stagedImage=JSON.parse(readFileSync(stageReceipt,"utf8")).stagedImageId;
+      const candidateFile=join(scratch,"workshop-candidate.json");
+      const candidateArgs=[root,"--checkpoint",step.archive,"--report",step.report,
+        "--receipt",stageReceipt,"--image",stagedImage,"--out",candidateFile];
+      assert.match(cli("deploy:candidate",...candidateArgs),/PROTOCOLIA_V11_DEPLOYMENT_CANDIDATE_PASS/);
+      assert.match(cli("deploy:candidate:verify",...candidateArgs),/PROTOCOLIA_V11_DEPLOYMENT_CANDIDATE_VERIFIED/);
+      const recoveryFile=join(scratch,"workshop-recovery.json");
+      const recoveryArgs=[root,"--checkpoint",step.archive,"--report",step.report,
+        "--receipt",stageReceipt,"--candidate",candidateFile,"--out",recoveryFile];
+      assert.match(cli("deploy:recovery:drill",...recoveryArgs),/PROTOCOLIA_V11_ISOLATED_RECOVERY_PASS/);
+      assert.match(cli("deploy:recovery:verify",...recoveryArgs),/PROTOCOLIA_V11_RECOVERY_RECEIPT_VERIFIED/);
+      const recovered=JSON.parse(readFileSync(recoveryFile,"utf8"));
+      assert.equal(recovered.status,"pass");
+      assert.equal(recovered.recoveredFromInjectedOutage,true);
+      assert.equal(docker("ps","--quiet","db"),drillDb,"The drill must not replace the live database");
+      assert.deepEqual(snapshot(),drillRows,"The drill must not change the live database");
+    };
+    const applyDecimal=async(step,beforeRebuild)=>{
       cli("db:preflight",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
       const before=snapshot();
       docker("stop","app");
       cli("evolve:verified",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      if(beforeRebuild)await beforeRebuild(step);
       docker("up","--detach","--build","app");
       await ready(base);
       assert.deepEqual(snapshot(),before,"A decimal range change must not touch stored rows");
@@ -1392,7 +1422,8 @@ try{
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS decimal-narrow "+build.target);
     const decimalWidened=await decimalStep("5000.00","99999999.99","widen");
     assert.match(decimalWidened.plan,/"narrows":false/);
-    await applyDecimal(decimalWidened);
+    await applyDecimal(decimalWidened,recoveryDrill);
+    console.log("PROTOCOLIA_WORKSHOP_RECOVERY_DRILL_PASS "+build.target);
     await status("/api/vehicles",201,{method:"POST",body:estimated("EVO-PLATE-11","6000.00")});
     for(const plate of ["EVO-PLATE-10","EVO-PLATE-11"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS decimal-widen "+build.target);
