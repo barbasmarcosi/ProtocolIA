@@ -75,3 +75,16 @@ test("verified evolution refuses approval reused for another target IR, SQL or c
       /Verified evolution refused/);
   }
 });
+test("I3 a capability-only step binds to empty SQL and a report that says no schema changed",()=>{
+  const args=fixture();
+  const empty={...args,sql:"",schemaless:true};
+  // An ordinary step can never use empty SQL.
+  assert.throws(()=>verifyEvolutionApproval({...args,sql:""}),/nonempty SQL/);
+  // A report for empty SQL that does not say "no schema change" is refused.
+  writeFileSync(args.report,JSON.stringify({...args.passed,proposedSqlSha256:sha("")}));
+  assert.throws(()=>verifyEvolutionApproval(empty),/schemaChange/);
+  writeFileSync(args.report,JSON.stringify({...args.passed,proposedSqlSha256:sha(""),schemaChange:false}));
+  assert.equal(verifyEvolutionApproval(empty).proposedSqlSha256,sha(""));
+  // A capability-only step may not smuggle SQL in.
+  assert.throws(()=>verifyEvolutionApproval({...empty,sql:args.sql}),/Verified evolution refused/);
+});

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -278,4 +278,33 @@ test("I2 plans new optional fields of any supported kind, and refuses ones that 
     ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20,choices:["a"]});
     ir.operations[0].capability="public";}));
   assert.equal(mixed.compatible,false);
+});
+test("I3 plans moving operations to a capability the old contract never named",()=>{
+  const moved=diffContracts(base,change(ir=>{ir.operations[0].capability="equipment.inspect";}));
+  assert.equal(moved.compatible,true,JSON.stringify(moved.blockers));
+  assert.deepEqual(moved.changes,[{kind:"changeCapability",operation:"getEquipment",
+    from:"equipment.read",to:"equipment.inspect"}]);
+  assert.equal(additiveSql(moved),"");
+  // A name the old contract already uses, anywhere in it, is refused.
+  const named=change(ir=>{ir.entities[0].fields.push({name:"x",type:"string",required:false,nullable:true,unique:false,uiHelp:"equipment.audit"});});
+  assert.match(diffContracts(named,change(ir=>{ir.entities[0].fields.push({name:"x",type:"string",required:false,nullable:true,unique:false,uiHelp:"equipment.audit"});ir.operations[0].capability="equipment.audit";})).blockers.join(";"),/never named/);
+  for(const [to,message] of [["public",/public/],["Bad Name",/never named/]])
+    assert.match(diffContracts(base,change(ir=>{ir.operations[0].capability=to;})).blockers.join(";"),message,to);
+  const mixed=diffContracts(base,change(ir=>{ir.operations[0].capability="equipment.inspect";
+    ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20});}));
+  assert.match(mixed.blockers.join(";"),/own evolution step/);
+  const routed=diffContracts(base,change(ir=>{ir.operations[0].capability="equipment.inspect";ir.operations[0].path+="x";}));
+  assert.match(routed.blockers.join(";"),/routing\/capability changed/);
+});
+test("I3 refuses a capability move that lets a built-in role call more",()=>{
+  const grants=(read,write)=>({readCapabilities:read,writeCapabilities:write,auditCapabilities:[],
+    assignmentCapabilities:[],fieldReadCapabilities:[]});
+  const oldIr={operations:[{name:"get",capability:"a.read"},{name:"create",capability:"a.write"}]};
+  const renamed={operations:[{name:"get",capability:"a.read"},{name:"create",capability:"a.manage"}]};
+  assert.deepEqual(authorizationChange(oldIr,grants(["a.read"],["a.write"]),renamed,grants(["a.read"],["a.manage"])).blockers,[]);
+  // A generator that put the new name in the reader's list would open writes to readers.
+  assert.match(authorizationChange(oldIr,grants(["a.read"],["a.write"]),renamed,grants(["a.read","a.manage"],[])).blockers.join(";"),
+    /lets the reader call create/);
+  assert.match(authorizationChange(oldIr,grants(["a.read"],["a.write","a.submit"]),renamed,grants(["a.read"],["a.manage"])).blockers.join(";"),
+    /reader also submits/);
 });

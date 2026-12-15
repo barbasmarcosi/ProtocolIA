@@ -8,7 +8,7 @@ import {verifyCheckpoint} from "./database-checkpoint.mjs";
 
 const digest=value=>createHash("sha256").update(value).digest("hex");
 const refuse=reason=>{throw Error("Verified evolution refused: "+reason);};
-export function verifyEvolutionApproval({reportPath,archivePath,build,newIr,sql,changeCount}){
+export function verifyEvolutionApproval({reportPath,archivePath,build,newIr,sql,changeCount,schemaless=false}){
   if(typeof reportPath!=="string"||!reportPath||
      typeof archivePath!=="string"||!archivePath)
     refuse("An explicit preflight report and its checkpoint archive are required");
@@ -22,7 +22,9 @@ export function verifyEvolutionApproval({reportPath,archivePath,build,newIr,sql,
     if(String(error).includes("Verified evolution refused"))throw error;
     refuse("Cannot read or parse the preflight report");
   }
-  if(typeof sql!=="string"||!sql.trim()||
+  // Only a step that changes no schema (a capability move) may carry empty
+  // SQL, and then the report must say so and the SQL must be exactly empty.
+  if(typeof sql!=="string"||(schemaless?sql!=="":!sql.trim())||
      !newIr||typeof newIr!=="object"||
      !build||typeof build!=="object")
     refuse("Verified evolution requires a canonical nonempty SQL migration");
@@ -36,7 +38,8 @@ export function verifyEvolutionApproval({reportPath,archivePath,build,newIr,sql,
     checkpointSha256:checkpoint.archiveSha256,
     proposedSqlSha256:digest(sql),
     proposedIrSha256:digest(JSON.stringify(newIr)),
-    changeCount
+    changeCount,
+    ...(schemaless?{schemaChange:false}:{})
   };
   for(const [name,value] of Object.entries(expected)){
     if(report[name]!==value)

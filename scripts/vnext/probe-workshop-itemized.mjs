@@ -1142,6 +1142,38 @@ try{
     assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS fields "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_FIELD_KINDS_EVOLUTION_PASS "+build.target);
+
+    // I3: move the vehicle writes to a capability the old contract never named.
+    // No data changes; the manager keeps access, the reader gains none.
+    const withCapability=readFileSync(sourceFile,"utf8");
+    const writes=['@post @behavior("create","Vehicle") @capability("vehicles.write")',
+      '@delete @behavior("delete","Vehicle") @capability("vehicles.write")'];
+    for(const anchor of writes)assert.equal(withCapability.split(anchor).length-1,1,anchor);
+    writeFileSync(sourceFile,writes.reduce((text,anchor)=>
+      text.replace(anchor,anchor.replace("vehicles.write","vehicles.manage")),withCapability));
+    const capabilityPlan=cli("plan",evolutionSource,root);
+    assert.match(capabilityPlan,/"kind":"changeCapability","operation":"createVehicle","from":"vehicles.write","to":"vehicles.manage"/);
+    assert.match(capabilityPlan,/"compatible":true/);
+    assert.match(capabilityPlan,/"statements":0/);
+    const beforeCapability=snapshot();
+    const archive4=join(scratch,"workshop-capability.dump"),report4=join(scratch,"preflight-capability.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive4);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",archive4,"--report",report4);
+    assert.equal(JSON.parse(readFileSync(report4,"utf8")).status,"pass");
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",archive4,"--report",report4);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),beforeCapability,"A capability change must not touch data");
+    const managed={plate:"EVO-PLATE-3",customerCode:"EVOLUTION-CUSTOMER",modelName:"Synthetic",mileageKm:30};
+    await status("/api/vehicles",403,{method:"POST",role:"reader",body:managed});
+    await status("/api/vehicles",201,{method:"POST",body:managed});
+    await status("/api/vehicles/EVO-PLATE-3",200,{role:"reader"});
+    await status("/api/vehicles/EVO-PLATE-3",403,{method:"DELETE",role:"reader"});
+    await status("/api/vehicles/EVO-PLATE-3",204,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS capability "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_CAPABILITY_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }finally{

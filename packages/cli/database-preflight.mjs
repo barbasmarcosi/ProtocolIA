@@ -137,7 +137,13 @@ export async function preflightMigration(args){
   const nextIr=JSON.parse(readFileSync(join(options.project,
     "tsp-output/@protocolia/compiler/ir.json"),"utf8"));
   const sql=additiveSql(plan,nextIr);
-  if(!sql.trim())deny("No SQL schema migration to rehearse");
+  // A step that only moves operations between capabilities changes no schema.
+  // It is still rehearsed: the checkpoint must restore and every row must be
+  // read back unchanged, but no SQL is applied.
+  const schemaless=plan.changes.length>0&&
+    plan.changes.every(change=>change.kind==="changeCapability");
+  if(!sql.trim()&&!schemaless)deny("No SQL schema migration to rehearse");
+  if(sql.trim()&&schemaless)deny("A capability change must not produce SQL");
   const sqlHash=sha256(sql);
   const id="pia_preflight_"+randomBytes(8).toString("hex");
   const temp=mkdtempSync(join(tmpdir(),"pia-preflight-"));
@@ -180,7 +186,7 @@ export async function preflightMigration(args){
     // Applying only the SQL built from the already validated canonical diff.
     // -1 enforces transactional DDL: incompatible old rows leave no partial
     // schema changes. Network, application volume and original DB are absent.
-    docker(["exec","-i",id,"psql","-X","-1","-v","ON_ERROR_STOP=1",
+    if(!schemaless)docker(["exec","-i",id,"psql","-X","-1","-v","ON_ERROR_STOP=1",
       "-U","protocolia","-d","protocolia","-f","-"],
       {input:sql+"\n",timeout:600000});
     const preserved=verifyRows(id,before);
@@ -190,7 +196,7 @@ export async function preflightMigration(args){
       checkpointSha256:archive.archiveSha256,
       proposedSqlSha256:sqlHash,
       proposedIrSha256:sha256(JSON.stringify(nextIr)),
-      changeCount:plan.changes.length,
+      changeCount:plan.changes.length,schemaChange:!schemaless,
       ...preserved,postgresImage:"postgres:16.15-alpine",
       isolatedNetwork:"none",originDatabaseAccess:false,
       elapsedSeconds:Math.round((Date.now()-started)/1000),
