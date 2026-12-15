@@ -1494,8 +1494,8 @@ jobs:
           if (focus === 'managed-contextual-create' && checks.join(',') !== 'managed-contextual-create,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending')
             throw Error('Missing managed contextual create regression witnesses');
           if (focus === 'managed-contextual-list' && checks.join(',') !== 'managed-contextual-list,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending')
-          if (focus === 'managed-contextual-edit' && checks.join(',') !== 'managed-contextual-edit,managed-contextual-list,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending') throw Error('Missing managed contextual edit regression witnesses');
             throw Error('Missing managed contextual list regression witnesses');
+          if (focus === 'managed-contextual-edit' && checks.join(',') !== 'managed-contextual-edit,managed-contextual-list,account,realworld-account,local-account-related,realworld-composed,realworld-original-http,partitioned-pending') throw Error('Missing managed contextual edit regression witnesses');
           if (focus !== 'default' && (results.scope.outputs.semantic !== 'smoke' ||
               ['credit','workshop','security','provider','cocome','external','details','exact','replay',...(['composition','ranked-composition','ranked-collection','partitioned-pending'].includes(focus)?[]:['atomic'])].some(g=>results.scope.outputs[g]!=='none')))
             throw Error('Inconsistent focused semantic selection');
