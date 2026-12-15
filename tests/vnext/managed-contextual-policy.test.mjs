@@ -51,8 +51,8 @@ function reassignFixture(){
 
 const op=(ir,name)=>ir.operations.find(o=>o.name===name);
 
-test("the policy table names thirteen families innermost first with one wire contract each",()=>{
- assert.deepEqual(MANAGED_CONTEXTUAL_FAMILIES.map(f=>f.family),["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete"]);
+test("the policy table names seventeen families innermost first with one wire contract each",()=>{
+ assert.deepEqual(MANAGED_CONTEXTUAL_FAMILIES.map(f=>f.family),["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete","record_create","record_view","record_list","record_edit"]);
  assert.ok(Object.isFrozen(MANAGED_CONTEXTUAL_FAMILIES)&&MANAGED_CONTEXTUAL_FAMILIES.every(Object.isFrozen));
  for(const f of MANAGED_CONTEXTUAL_FAMILIES){assert.equal(f.statuses[0],f.success);assert.ok([400,401,403].every(s=>f.statuses.includes(s)));}
  assert.deepEqual(managedContextualWireResponses("reassign",{type:"object"}),{"204":{},"400":{},"401":{},"403":{},"404":{},"409":{}});

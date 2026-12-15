@@ -14,6 +14,7 @@ import {assertManagedContextualListSchema,managedContextualListSql} from "./mana
 import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";
 import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";
 import {bindManagedCatalogs,managedCatalogSql,assertManagedCatalogSchema,CATALOG_STATUSES,CATALOG_KINDS,CATALOG_KEY} from "./managed-catalog.mjs";
+import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";
 import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";
 
 const fail=m=>{throw Error("Unsupported managed contextual policy: "+m);};
@@ -51,7 +52,12 @@ export const MANAGED_CONTEXTUAL_FAMILIES=Object.freeze([
  ...Object.entries({catalog_create:"insert",catalog_view:"read",catalog_list:"read",catalog_edit:"update",catalog_delete:"delete"}).map(([family,effect])=>({
   family,kind:CATALOG_KINDS[family],key:CATALOG_KEY,effect,success:CATALOG_STATUSES[family][0],body:family!=="catalog_delete",statuses:[...CATALOG_STATUSES[family]],maximum:4,
   bind:ir=>bindManagedCatalogs(ir)[family],
-  sql:(ir,name,first,audit)=>managedCatalogSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedCatalogSchema(family)}))
+  sql:(ir,name,first,audit)=>managedCatalogSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedCatalogSchema(family)})),
+ // Authored records: one account writes a record about another (its subject). They bind on their own resource, outside the record layers.
+ ...Object.entries({record_create:"insert",record_view:"read",record_list:"read",record_edit:"update"}).map(([family,effect])=>({
+  family,kind:RECORD_KINDS[family],key:RECORD_KEY,effect,success:RECORD_STATUSES[family][0],body:true,statuses:[...RECORD_STATUSES[family]],maximum:4,
+  bind:ir=>bindManagedRecords(ir)[family],
+  sql:(ir,name,first,audit)=>managedRecordSql(ir,family,name,{withTable:first,...(audit?{auditOperations:audit.operations}:{})}),assert:assertManagedRecordSchema(family)}))
 ].map(f=>Object.freeze(f)));
 
 const KINDS=new Map(MANAGED_CONTEXTUAL_FAMILIES.map(f=>[f.kind,f]));
@@ -147,6 +153,10 @@ const effectOf=(family,p)=>{
   case "catalog_list":return {fields:[p.key,...p.fields.map(f=>f.name)],maximum:p.maximum};
   case "catalog_edit":return {natural:p.natural,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
   case "catalog_delete":return {concurrency:"compareAll",referenced:"conflict"};
+  case "record_create":return {author:p.author,subject:{reference:p.subject,roles:[...p.subjectRoles]},fields:p.fields.map(f=>({...f}))};
+  case "record_view":return {scope:p.scope,fields:[p.key,p.author,...p.fields.map(f=>f.name)]};
+  case "record_list":return {scope:p.scope,fields:[p.key,p.author,...p.fields.map(f=>f.name)],maximum:p.maximum};
+  case "record_edit":return {scope:p.scope,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
  }
 };
 

@@ -431,7 +431,7 @@ public class DomainRuntime {
     final Manifest.AccountOp accountOp = Manifest.ACCOUNT_OPS.get(matched.name());
     final Map<String, Object> body = unwrapEnvelope(accountOp, rawBody);
     if (matched.kind().equals("login")) return accountLogin(matched, accountOp, body, query,request);
-    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
+    if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
     if(Set.of("managedPasswordResetRequest","managedPasswordResetComplete").contains(matched.kind()))return managedPasswordReset(matched,body,query);
@@ -1046,7 +1046,11 @@ public class DomainRuntime {
     java.util.Map.entry("managedCatalogView",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_view_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404))),
     java.util.Map.entry("managedCatalogList",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403))),
     java.util.Map.entry("managedCatalogEdit",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409))),
-    java.util.Map.entry("managedCatalogDelete",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_delete_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409))));
+    java.util.Map.entry("managedCatalogDelete",new ContextCommand(Manifest.MANAGED_CATALOGS,"pia_catalog_delete_[a-z][a-z0-9_]*",204,Set.of(400,401,403,404,409))),
+    java.util.Map.entry("managedRecordCreate",new ContextCommand(Manifest.MANAGED_RECORDS,"pia_record_create_[a-z][a-z0-9_]*",201,Set.of(400,401,403,409))),
+    java.util.Map.entry("managedRecordView",new ContextCommand(Manifest.MANAGED_RECORDS,"pia_record_view_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404))),
+    java.util.Map.entry("managedRecordList",new ContextCommand(Manifest.MANAGED_RECORDS,"pia_record_list_[a-z][a-z0-9_]*",200,Set.of(400,401,403))),
+    java.util.Map.entry("managedRecordEdit",new ContextCommand(Manifest.MANAGED_RECORDS,"pia_record_edit_[a-z][a-z0-9_]*",200,Set.of(400,401,403,404,409))));
   private ResponseEntity<Object> managedContextCommand(Manifest.Op op,Map<String,Object> body,Map<String,String> query,HttpServletRequest request,Authentication user){
     ContextCommand command=CONTEXT_COMMANDS.get(op.kind());
     String fn=command==null?null:command.functions().get(op.name()),header=request.getHeader("Authorization");

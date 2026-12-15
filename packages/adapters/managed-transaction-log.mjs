@@ -24,7 +24,7 @@ const code=c=>Number.isInteger(c)&&c>=1&&c<=9999;
 const uuid="^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$";
 const date="^[0-9]{4}-[0-9]{2}-[0-9]{2}$";
 const KIND="managedTransactionLog";
-const AUDITED=["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete"];
+const AUDITED=["read","transition","create","list","edit","reassign","profile","upsert","catalog_create","catalog_view","catalog_list","catalog_edit","catalog_delete","record_create","record_view","record_list","record_edit"];
 export const TRANSACTION_LOG_FUNCTION="pia_transaction_log_view";
 // Identity events the managed identity already audits, by the audit row that records them.
 // primary: who the entry belongs to (the account, the account when known, or nobody for origin-only rows).
@@ -67,7 +67,7 @@ export function bindManagedTransactionLog(ir){
   let secondary;
   if(x.secondary!==undefined){
    const names=typeof x.secondary==="string"?[x.secondary]:x.secondary;
-   if(bound.family==="list"||!Array.isArray(names)||!names.length||names.length>3||new Set(names).size!==names.length||!names.every(id))fail("secondary account reference for "+x.operation);
+   if(["list","catalog_list","record_list"].includes(bound.family)||!Array.isArray(names)||!names.length||names.length>3||new Set(names).size!==names.length||!names.every(id))fail("secondary account reference for "+x.operation);
    for(const n of names){const f=entity(bound.plan.entity)?.fields.find(f=>f.name===n);if(!f||f.reference?.target!==identity.entity||f.nullable||!f.required)fail("secondary account reference for "+x.operation);}
    secondary=[...names];
   }else if(x.secondaryViewable)fail("visibility without a secondary account for "+x.operation);

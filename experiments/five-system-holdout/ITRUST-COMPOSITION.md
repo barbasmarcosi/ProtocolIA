@@ -10,7 +10,7 @@ Pinned source: ncsu-csc326/iTrust2 at e8b26efce9bfc08c65150640f08fdeddcc08a96f. 
 | UC4 | Role-specific own/patient demographics with exact formats and optional existing parent relationships. |
 | UC5 | Hospital catalog (add, view, list, edit, delete) with administrator scope, UC5 formats and logged codes, natively probed on both targets; see ITRUST-HOSPITALS.md. UI not run. |
 | UC6 | Patient request/delete, assigned HCP approve/decline and upcoming list; original witness lacks full lifecycle and source audit. |
-| UC7 | Visit aggregate owned by patient/provider, type-dependent details, read-only patient access. Source cross-links UC21/22 outside the frozen numbered scope; record rather than silently assert coverage. |
+| UC7 | Office visit documented by an HCP for an enabled patient at a catalog hospital, HCP view/edit/list, read-only patient view and list, logged codes 800–802, 810, 898 (897 for the HCP list), natively probed on both targets; see ITRUST-OFFICE-VISITS.md. Type-dependent details (UC8; UC21/22 outside the frozen numbered scope) remain gaps. UI not run. |
 | UC8 | Calendar-age conditional field sets (<3, 3–11, >=12), exact numeric bounds and read/edit restrictions. |
 | UC9 | Drug catalog (add, list, edit, delete) with administrator scope, NDC code format and logged codes 900–903, natively probed on both targets; see ITRUST-CATALOGS.md. Visit prescriptions, positive dose/renewals, dated fields and past/current patient read remain gaps. UI not run. |
 | UC10 | ICD-10 code catalog (add, view, list, edit, delete) with source code format, read access for every signed-in role and logged codes 1001–1005, natively probed on both targets; see ITRUST-CATALOGS.md. Visit diagnoses remain a gap. UI not run. |

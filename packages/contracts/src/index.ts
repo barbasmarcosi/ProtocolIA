@@ -38,6 +38,7 @@ export const $lib = createTypeSpecLibrary({
     managedContextualProfile: {description:"Owner-selected read of a one-per-account profile"},
     managedContextualUpsert: {description:"Owner-selected create-or-update of a one-per-account profile"},
     managedCatalog: {description:"Administered catalog operation on records owned by no account"},
+    managedRecord: {description:"Authored record operation on records one account writes about another"},
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
@@ -304,6 +305,10 @@ function managedContextualProfile(context: DecoratorContext,target: Operation,sp
 }
 function managedCatalog(context: DecoratorContext,target: Operation,spec: string):void {
   const map=context.program.stateMap($lib.stateKeys.managedCatalog);
+  map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
+}
+function managedRecord(context: DecoratorContext,target: Operation,spec: string):void {
+  const map=context.program.stateMap($lib.stateKeys.managedRecord);
   map.set(target,{specs:[...((map.get(target) as {specs:string[]}|undefined)?.specs??[]),spec]});
 }
 function managedContextualUpsert(context: DecoratorContext,target: Operation,spec: string):void {
@@ -652,6 +657,7 @@ export const $decorators = {
     managedContextualProfile,
     managedContextualUpsert,
     managedCatalog,
+    managedRecord,
     password,
     accountProjection,
     issueToken,

@@ -112,6 +112,10 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
       ['import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueCurrent,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";',"managed-contextual-value.mjs"]
     ]},
+    {from:"../../packages/adapters/managed-record.mjs",name:"managed-record.mjs",direct:false,edges:[
+      ['import {bindManagedIdentity} from "./managed-identity-plan.mjs";',"managed-identity-plan.mjs"],
+      ['import {contextualValue,contextualValueTyped,contextualValueBounded,contextualValueStored,contextualValueCurrent,contextualValueSchemaMatches} from "./managed-contextual-value.mjs";',"managed-contextual-value.mjs"]
+    ]},
     {from:"../../packages/adapters/managed-contextual-policy.mjs",name:"managed-contextual-policy.mjs",direct:true,edges:[
       ['import {assertManagedContextualReadSchema,managedContextualReadSql} from "./managed-contextual-read.mjs";',"managed-contextual-read.mjs"],
       ['import {assertManagedContextualTransitionSchema,managedContextualTransitionSql} from "./managed-contextual-transition.mjs";',"managed-contextual-transition.mjs"],
@@ -120,6 +124,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {assertManagedContextualEditSchema,managedContextualEditSql} from "./managed-contextual-edit.mjs";',"managed-contextual-edit.mjs"],
       ['import {bindManagedContextualRelations,assertManagedContextualReassignSchema,managedContextualReassignSql} from "./managed-contextual-reassign.mjs";',"managed-contextual-reassign.mjs"],
       ['import {bindManagedCatalogs,managedCatalogSql,assertManagedCatalogSchema,CATALOG_STATUSES,CATALOG_KINDS,CATALOG_KEY} from "./managed-catalog.mjs";',"managed-catalog.mjs"],
+      ['import {bindManagedRecords,managedRecordSql,assertManagedRecordSchema,RECORD_STATUSES,RECORD_KINDS,RECORD_KEY} from "./managed-record.mjs";',"managed-record.mjs"],
       ['import {bindManagedContextualProfiles,assertManagedContextualProfileSchema,assertManagedContextualUpsertSchema,managedContextualProfileSql,managedContextualUpsertSql} from "./managed-contextual-profile.mjs";',"managed-contextual-profile.mjs"]
     ]},
     {from:"../../packages/adapters/managed-transaction-log.mjs",name:"managed-transaction-log.mjs",direct:true,edges:[
