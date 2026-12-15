@@ -284,6 +284,24 @@ namespace ITrustComposed {
  // patient view 810 and every visit list 898; the HCP's own list is 897, a ProtocolIA
  // code, because each logged operation here has its own code. Basic health metrics (UC8),
  // diagnoses (UC10) and prescriptions (UC9) follow on the same record.
+ // UC8 basic health metrics, recorded on the office visit. Each is null when not taken;
+ // which ones a visit must carry depends on the patient's age in calendar years at the
+ // visit (see the bands on createOfficeVisit). iTrust2 codes the smoking statuses 1-3
+ // and 1-5, 9; the same choices are named here.
+ enum HouseholdSmoking { nonSmoking:"non-smoking", outdoor:"outdoor-smokers", indoor:"indoor-smokers" }
+ enum PatientSmoking { neverSmoked:"never", former:"former", someDays:"current-some-days", everyDay:"current-every-day", currentUnknown:"smoker-status-unknown", unknownIfEver:"unknown-if-ever" }
+ model HealthMetrics {
+  @encode(string) @exactDecimal(4,1,"0.1","999.9") height:decimal|null;
+  @encode(string) @exactDecimal(5,1,"0.1","9999.9") weight:decimal|null;
+  @encode(string) @exactDecimal(4,1,"0.1","999.9") headCircumference:decimal|null;
+  @minValue(1) @maxValue(999) systolic:int32|null;
+  @minValue(1) @maxValue(999) diastolic:int32|null;
+  @minValue(0) @maxValue(90) hdl:int32|null;
+  @minValue(0) @maxValue(600) ldl:int32|null;
+  @minValue(100) @maxValue(600) tri:int32|null;
+  householdSmoking:HouseholdSmoking|null;
+  patientSmoking:PatientSmoking|null;
+ }
  @entity model OfficeVisit {
   @publicIdentity @unique @minLength(36) @maxLength(36) code:string;
   @reference("Identity","restrict") @minLength(36) @maxLength(36) patient:string;
@@ -293,6 +311,7 @@ namespace ITrustComposed {
   type:AppointmentType;
   @minLength(0) @maxLength(500) notes:string;
   @minValue(0) @maxValue(1) prescheduled:int32;
+  ...HealthMetrics;
  }
  model OfficeVisitValues {
   @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") patient:string;
@@ -301,6 +320,7 @@ namespace ITrustComposed {
   type:AppointmentType;
   @minLength(0) @maxLength(500) notes:string;
   @minValue(0) @maxValue(1) prescheduled:int32;
+  ...HealthMetrics;
  }
  model OfficeVisitRecord {
   @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") code:string;
@@ -311,6 +331,7 @@ namespace ITrustComposed {
   type:AppointmentType;
   @minLength(0) @maxLength(500) notes:string;
   @minValue(0) @maxValue(1) prescheduled:int32;
+  ...HealthMetrics;
  }
  model OfficeVisitCreate { values:OfficeVisitValues; }
  model OfficeVisitCreated { @statusCode _:201; @body record:OfficeVisitRecord; }
@@ -319,7 +340,7 @@ namespace ITrustComposed {
  model OfficeVisitPage { @maxItems(50) records:OfficeVisitRecord[]; @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") next?:string; }
  model OfficeVisitEdit { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:OfficeVisitValues; values:OfficeVisitValues; }
  @route("/api/office-visits/create") @post @behavior("managedRecordCreate","OfficeVisit") @capability("visits.document")
- @managedRecord("{\"entity\":\"OfficeVisit\",\"operation\":\"createOfficeVisit\",\"author\":\"hcp\",\"subject\":\"patient\",\"subjectRoles\":[\"patient\"]}")
+ @managedRecord("{\"entity\":\"OfficeVisit\",\"operation\":\"createOfficeVisit\",\"author\":\"hcp\",\"subject\":\"patient\",\"subjectRoles\":[\"patient\"],\"bands\":{\"moment\":\"date\",\"birth\":{\"entity\":\"Demographics\",\"account\":\"owner\",\"field\":\"dateOfBirth\"},\"below\":[3,12],\"require\":[[\"height\",\"weight\",\"headCircumference\",\"householdSmoking\"],[\"height\",\"weight\",\"systolic\",\"diastolic\",\"householdSmoking\"],[\"height\",\"weight\",\"systolic\",\"diastolic\",\"householdSmoking\",\"patientSmoking\",\"hdl\",\"ldl\",\"tri\"]]}}")
  op createOfficeVisit(@body input:OfficeVisitCreate):OfficeVisitCreated|Invalid|Unauthorized|Forbidden|Conflict;
  @route("/api/office-visits/view") @post @behavior("managedRecordView","OfficeVisit") @capability("visits.read")
  @managedRecord("{\"entity\":\"OfficeVisit\",\"operation\":\"viewOfficeVisit\",\"scope\":\"any\"}")

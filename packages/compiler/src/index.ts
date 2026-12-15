@@ -3678,8 +3678,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
           }
           if(prop.type.kind==="Model"&&!prop.type.indexer&&prop.type.name!=="Array"){properties[prop.name]=wire(prop.type,depth+1);continue;}
           const f=field(p,prop);
-          if(!f||!["string","int32"].includes(f.type)||f.nullable||getEncode(p,prop))throw Error("plain identity field");
-          properties[prop.name]={type:f.type==="int32"?"integer":"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern}),...(f.min===undefined?{}:{minimum:f.min}),...(f.max===undefined?{}:{maximum:f.max}),...(f.choices?{enum:f.choices.map(c=>c.value)}:{})};
+          // Decimals travel as JSON strings; a nullable value is anyOf its schema and null, as the OpenAPI emitter writes it.
+          if(!f||!["string","int32","decimal"].includes(f.type)||(f.type==="decimal")!==!!getEncode(p,prop))throw Error("plain identity field");
+          const leaf:Record<string,unknown>=f.type==="decimal"?{type:"string",format:"decimal"}:{type:f.type==="int32"?"integer":"string",...(f.minLength===undefined?{}:{minLength:f.minLength}),...(f.maxLength===undefined?{}:{maxLength:f.maxLength}),...(f.pattern===undefined?{}:{pattern:f.pattern}),...(f.choices?{enum:f.choices.map(c=>c.value)}:{})};
+          const bounds={...(f.min===undefined?{}:{minimum:f.min}),...(f.max===undefined?{}:{maximum:f.max})};
+          properties[prop.name]=f.nullable?{anyOf:[leaf,{type:"null"}],...bounds}:{...leaf,...bounds};
         }
         return {type:"object",properties,required:[...m.properties.values()].filter(p=>!p.optional).map(p=>p.name)};
       };

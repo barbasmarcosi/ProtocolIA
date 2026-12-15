@@ -41,7 +41,19 @@ test("office visits bind the record families with author, subject, references an
   {name:"patient",type:"account"},{name:"hospital",type:"reference",target:"Hospital"},
   {name:"date",type:"string",min:16,max:16,pattern:"^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$",moment:'YYYY-MM-DD"T"HH24:MI'},
   {name:"type",type:"enum",values:["general-checkup","general-ophthalmology","ophthalmology-surgery"]},
-  {name:"notes",type:"string",min:0,max:500},{name:"prescheduled",type:"int32",min:0,max:1}]);
+  {name:"notes",type:"string",min:0,max:500},{name:"prescheduled",type:"int32",min:0,max:1},
+  {name:"height",type:"decimal",precision:4,scale:1,min:"0.1",max:"999.9",nullable:true},
+  {name:"weight",type:"decimal",precision:5,scale:1,min:"0.1",max:"9999.9",nullable:true},
+  {name:"headCircumference",type:"decimal",precision:4,scale:1,min:"0.1",max:"999.9",nullable:true},
+  {name:"systolic",type:"int32",min:1,max:999,nullable:true},{name:"diastolic",type:"int32",min:1,max:999,nullable:true},
+  {name:"hdl",type:"int32",min:0,max:90,nullable:true},{name:"ldl",type:"int32",min:0,max:600,nullable:true},{name:"tri",type:"int32",min:100,max:600,nullable:true},
+  {name:"householdSmoking",type:"enum",values:["non-smoking","outdoor-smokers","indoor-smokers"],nullable:true},
+  {name:"patientSmoking",type:"enum",values:["never","former","current-some-days","current-every-day","smoker-status-unknown","unknown-if-ever"],nullable:true}]);
+ // UC8: the patient's age in calendar years at the visit picks the metrics a visit must carry.
+ assert.deepEqual(create.bands,{moment:"date",entity:"Demographics",account:"owner",field:"dateOfBirth",below:[3,12],require:[
+  ["height","weight","headCircumference","householdSmoking"],["height","weight","systolic","diastolic","householdSmoking"],
+  ["height","weight","systolic","diastolic","householdSmoking","patientSmoking","hdl","ldl","tri"]]});
+ assert.deepEqual(plans.record_edit[0].bands,create.bands);
  assert.ok(withoutRecords(built.ir).operations.every(o=>!o.behavior.kind.startsWith("managedRecord")));
  assert.deepEqual(bindManagedRecords({entities:[],operations:[]}),Object.fromEntries(families.map(f=>[f,[]])));
  const policy=bindManagedContextualPolicy(built.ir);
@@ -117,6 +129,69 @@ test("record bindings refuse open, borrowed or crossed authority",()=>{
   ir.operations.push({...structuredClone(op(ir,"viewOwnOfficeVisit")),name:"viewOwnAgain",path:"/api/office-visits/again",managedRecord:{entity:"OfficeVisit",operation:"viewOwnAgain",scope:"subject"}});},/distinct record_view scopes/);
  refuses(ir=>{entity(ir,"OfficeVisit").fields.find(f=>f.name==="hospital").reference.onDelete="cascade";},/record reference hospital/);
  refuses(ir=>{entity(ir,"OfficeVisit").fields.find(f=>f.name==="notes").maxLength=501;},/closed scalar record field notes/);
- refuses(ir=>{entity(ir,"OfficeVisit").fields.find(f=>f.name==="notes").nullable=true;},/closed scalar record field notes/);
+ refuses(ir=>{entity(ir,"OfficeVisit").fields.find(f=>f.name==="notes").required=false;},/closed scalar record field notes/);
  refuses(ir=>{entity(ir,"OfficeVisit").fields.find(f=>f.name==="patient").unique=true;},/account reference patient/);
+});
+
+test("age bands and exact decimals are lowered to the record functions",()=>{
+ const {plans}=managedContextualPolicySql(built.ir,built.api);
+ const create=plans.record_create[0].schema.join("\n"),edit=plans.record_edit[0].schema.join("\n");
+ for(const ddl of [create,edit]){
+  assert.match(ddl,/SELECT b\."date_of_birth" INTO v_birth FROM public\."demographics" b WHERE b\."owner"=p_input->'values'->>'patient' FOR SHARE/);
+  assert.match(ddl,/age\(left\(p_input->'values'->>'date',10\)::date,v_birth::date\)/);
+  assert.match(ddl,/IF v_age<3 THEN[\s\S]*ELSIF v_age<12 THEN[\s\S]*ELSE/);
+  assert.match(ddl,/EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN v_age:=NULL/);
+ }
+ // A decimal is a JSON string of bounded digits, stored as numeric, shown at its scale and compared by value.
+ assert.match(create,/\(jsonb_typeof\(p_input->'values'->'height'\)='null' OR \(jsonb_typeof\(p_input->'values'->'height'\)='string' AND \(p_input->'values'->'height'#>>'\{\}'\) ~ '\^\(0\|\[1-9\]\[0-9\]\{0,2\}\)\(\[\.\]\[0-9\]\{1,1\}\)\?\$'\)\)/);
+ assert.match(create,/\(p_input->'values'->'height'#>>'\{\}'\)::numeric BETWEEN 0\.1 AND 999\.9/);
+ assert.match(create,/'height',r\."height"::text/);
+ assert.match(edit,/v_row\."height" IS DISTINCT FROM \(p_input->'expected'->>'height'\)::numeric/);
+ assert.match(edit,/COALESCE\(to_jsonb\(v_row\."systolic"\),'null'::jsonb\) IS DISTINCT FROM p_input->'expected'->'systolic'/);
+ // Records without bands read no birth date.
+ assert.doesNotMatch(plans.record_view[0].schema.join("\n"),/v_birth/);
+ // The record slice reads the birth date resource without its operations.
+ const slice=bindManagedContextualPolicy(built.ir).operations.find(o=>o.operation==="createOfficeVisit").scopeIr;
+ assert.ok(slice.entities.some(e=>e.name==="Demographics"));
+ assert.ok(!slice.operations.some(o=>o.entity==="Demographics"));
+});
+
+test("nullable and decimal record schemas match the emitted OpenAPI exactly",()=>{
+ const values=()=>{const api=structuredClone(built.api);return {api,p:api.components.schemas.OfficeVisitValues.properties};};
+ for(const [mutate,pattern] of [
+  [p=>{p.height={type:"string",format:"decimal"};},/nullable record field/],
+  [p=>{p.height.anyOf[0].type="number";},/exact record field height/],
+  [p=>{p.height.anyOf[0].pattern="^[0-9]+$";},/exact record field height/],
+  [p=>{p.systolic.maximum=1000;},/exact record field systolic/],
+  [p=>{p.systolic.anyOf.push({type:"string"});},/nullable record field/],
+  [p=>{p.householdSmoking.anyOf[1]={type:"string"};},/nullable record field/]]){
+  const {api,p}=values();mutate(p);
+  assert.throws(()=>assertManagedRecordSchema("record_create")(built.ir,"createOfficeVisit",api),pattern);
+ }
+});
+
+test("age bands and record values refuse open shapes",()=>{
+ const refuses=(mutate,pattern)=>{const ir=clone();mutate(ir);assert.throws(()=>bindManagedRecords(ir),pattern);};
+ const bands=ir=>op(ir,"createOfficeVisit").managedRecord.bands;
+ const field=(ir,e,n)=>entity(ir,e).fields.find(f=>f.name===n);
+ refuses(ir=>{bands(ir).extra=1;},/closed age bands/);
+ refuses(ir=>{bands(ir).moment="notes";},/age bands at a record moment/);
+ refuses(ir=>{bands(ir).birth.entity="OfficeVisit";},/birth date resource/);
+ refuses(ir=>{bands(ir).birth.entity="Identity";},/birth date resource/);
+ refuses(ir=>{bands(ir).birth.field="email";},/birth date field/);
+ refuses(ir=>{field(ir,"Demographics","owner").unique=false;},/one birth date per account/);
+ refuses(ir=>{bands(ir).below=[12,3];},/ascending age bounds/);
+ refuses(ir=>{bands(ir).below=[0,12];},/ascending age bounds/);
+ refuses(ir=>{bands(ir).below=[3,151];},/ascending age bounds/);
+ refuses(ir=>{bands(ir).require.pop();},/required nullable values per age band/);
+ refuses(ir=>{bands(ir).require[0]=["notes"];},/required nullable values per age band/);
+ refuses(ir=>{bands(ir).require[1]=["height","height"];},/required nullable values per age band/);
+ refuses(ir=>{bands(ir).require[2]=[];},/required nullable values per age band/);
+ refuses(ir=>{field(ir,"OfficeVisit","height").decimal.precision=19;},/closed scalar record field height/);
+ refuses(ir=>{field(ir,"OfficeVisit","height").decimal.min="-1";},/closed scalar record field height/);
+ refuses(ir=>{field(ir,"OfficeVisit","height").decimal.max="1000.0";},/closed scalar record field height/);
+ refuses(ir=>{field(ir,"OfficeVisit","height").decimal.max="99.99";},/closed scalar record field height/);
+ refuses(ir=>{delete field(ir,"OfficeVisit","height").decimal;},/closed scalar record field height/);
+ refuses(ir=>{field(ir,"OfficeVisit","height").unique=true;},/closed scalar record field height/);
+ refuses(ir=>{field(ir,"OfficeVisit","date").nullable=true;},/age bands at a record moment/);
 });

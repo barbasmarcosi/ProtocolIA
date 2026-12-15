@@ -38,6 +38,22 @@ export const isRecordOp=o=>familyOf(o)!==undefined||o[RECORD_KEY]!==undefined;
 export const RECORD_MAXIMUM=100;
 // Moments written as text: a calendar date or a minute of a day, checked as a real time and stored exactly as sent.
 const MOMENTS={"^[0-9]{4}-[0-9]{2}-[0-9]{2}$":"YYYY-MM-DD","^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$":'YYYY-MM-DD"T"HH24:MI'};
+const BIRTH="^[0-9]{4}-[0-9]{2}-[0-9]{2}$",AGE_MAXIMUM=150;
+// A record value: a closed contextual scalar or a non-negative exact decimal sent as a
+// JSON string. A nullable value is still a required key and is JSON null when not taken.
+function recordValue(f){
+ if(f.type==="decimal"){
+  const d=f.decimal,dec=/^(0|[1-9][0-9]*)([.][0-9]+)?$/;
+  if(!f.required||f.reference||f.unique||f.ownerManaged||f.readCapability||f.choices||f.pattern!==undefined||f.min!==undefined||f.max!==undefined||
+     !d||!Number.isInteger(d.precision)||!Number.isInteger(d.scale)||d.precision<1||d.precision>18||d.scale<0||d.scale>=d.precision||
+     !dec.test(d.min??"")||!dec.test(d.max??"")||Object.keys(f).some(k=>!["name","type","required","nullable","unique","decimal"].includes(k)))return null;
+  const digits=v=>v.split(".")[0].length<=d.precision-d.scale&&(v.split(".")[1]??"").length<=d.scale;
+  if(!digits(d.min)||!digits(d.max)||Number(d.min)>Number(d.max))return null;
+  return {name:f.name,type:"decimal",precision:d.precision,scale:d.scale,min:d.min,max:d.max,...(f.nullable?{nullable:true}:{})};
+ }
+ const v=contextualValue(f.nullable?{...f,nullable:false}:f);
+ return v&&(f.nullable?{...v,nullable:true}:v);
+}
 const SCOPES={record_view:["subject","author","any"],record_list:["subject","author","any"],record_edit:["author","any"]};
 
 // The shape of a record entity: identity, author, subject, references and scalar values.
@@ -56,15 +72,34 @@ function recordEntity(ir,spec,identity){
    if(!uuidField(f)||f.unique||f.reference.target===identity.entity||f.reference.target===e.name||f.reference.onDelete!=="restrict")fail("record reference "+f.name);
    return {name:f.name,type:"reference",target:f.reference.target};
   }
-  const v=contextualValue(f);
+  const v=recordValue(f);
   if(!v)fail("closed scalar record field "+f.name);
-  return v.type==="string"&&MOMENTS[v.pattern]?{...v,moment:MOMENTS[v.pattern]}:v;
+  return v.type==="string"&&!v.nullable&&MOMENTS[v.pattern]?{...v,moment:MOMENTS[v.pattern]}:v;
  });
- return {entity:e.name,key:e.publicIdentity,author:spec.author,subject:spec.subject,fields:values};
+ return {entity:e.name,key:e.publicIdentity,author:spec.author,subject:spec.subject,fields:values,
+  ...(spec.bands===undefined?{}:{bands:recordBands(ir,spec.bands,values,identity,e)})};
+}
+
+// Age bands: the subject's age in whole calendar years at the record's moment, from a
+// birth date kept on another resource of the subject, decides which nullable values the
+// record must carry. Ascending bounds split ages into one band more than bounds; an
+// unknown birth date requires nothing.
+function recordBands(ir,b,values,identity,record){
+ if(!shape(b,"below,birth,moment,require")||!shape(b.birth,"account,entity,field")||![b.moment,b.birth.account,b.birth.entity,b.birth.field].every(id))fail("closed age bands");
+ if(!values.find(f=>f.name===b.moment)?.moment)fail("age bands at a record moment");
+ const owner=ir.entities.find(x=>x.name===b.birth.entity);
+ if(!owner||owner.name===record.name||owner.name===identity.entity||owner.account||owner.managedIdentity)fail("birth date resource");
+ const account=owner.fields.find(f=>f.name===b.birth.account),birth=owner.fields.find(f=>f.name===b.birth.field);
+ if(!uuidField(account)||!account.unique||account.reference?.target!==identity.entity||account.reference.onDelete!=="restrict")fail("one birth date per account");
+ if(!birth||birth.type!=="string"||!birth.required||birth.reference||birth.unique||birth.pattern!==BIRTH||birth.minLength!==10||birth.maxLength!==10)fail("birth date field");
+ if(!Array.isArray(b.below)||!b.below.length||b.below.length>8||!b.below.every((x,i)=>Number.isInteger(x)&&x>=1&&x<=AGE_MAXIMUM&&(i===0||x>b.below[i-1])))fail("ascending age bounds");
+ const optional=new Set(values.filter(f=>f.nullable).map(f=>f.name));
+ if(!Array.isArray(b.require)||b.require.length!==b.below.length+1||!b.require.every(r=>Array.isArray(r)&&r.length&&new Set(r).size===r.length&&r.every(n=>optional.has(n))))fail("required nullable values per age band");
+ return {moment:b.moment,entity:owner.name,account:b.birth.account,field:b.birth.field,below:[...b.below],require:b.require.map(r=>[...r])};
 }
 
 function bindOne(ir,family,spec,identity,anchor){
- const keys={record_create:"author,entity,operation,subject,subjectRoles",record_view:"entity,operation,scope",record_list:"entity,maximum,operation,scope",record_edit:"entity,operation,scope"}[family];
+ const keys={record_create:spec?.bands===undefined?"author,entity,operation,subject,subjectRoles":"author,bands,entity,operation,subject,subjectRoles",record_view:"entity,operation,scope",record_list:"entity,maximum,operation,scope",record_edit:"entity,operation,scope"}[family];
  if(!shape(spec,keys)||!id(spec.entity)||!id(spec.operation))fail("closed descriptor");
  if(family==="record_list"&&(!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>RECORD_MAXIMUM))fail("bounded list maximum");
  if(family!=="record_create"&&!SCOPES[family].includes(spec.scope))fail("closed scope for "+spec.operation);
@@ -133,13 +168,19 @@ const head=(p,declare)=>"CREATE FUNCTION public."+fn(p)+"(p_digest text,p_input 
  " IF NOT COALESCE((decision->>'admitted')::boolean,false) THEN RETURN jsonb_build_object('status',401); END IF;\n"+
  " IF NOT COALESCE("+has(p.gate)+",false) THEN RETURN jsonb_build_object('status',403); END IF;\n";
 const columns=p=>[p.key,p.author,...p.fields.map(f=>f.name)];
-const projection=(p,row="r")=>"jsonb_build_object("+columns(p).map(n=>lit(n)+","+row+"."+q(n)).join(",")+")";
+const projection=(p,row="r")=>"jsonb_build_object("+columns(p).map(n=>{const f=p.fields.find(x=>x.name===n);return lit(n)+","+(f?shown(f,row+"."+q(n)):row+"."+q(n));}).join(",")+")";
 const names=p=>p.fields.map(f=>lit(f.name)).join(",");
 const isText=f=>f.type==="account"||f.type==="reference";
-const typed=(f,path)=>isText(f)?"jsonb_typeof("+path+")='string'":contextualValueTyped(f,path);
-const bounded=(f,path)=>isText(f)?"("+path+"#>>'{}') ~ "+lit(uuid):contextualValueBounded(f,path);
-const stored=(f,object)=>isText(f)?object+"->>"+lit(f.name):contextualValueStored(f,object);
-const current=(f,column)=>isText(f)?"to_jsonb("+column+"::text)":contextualValueCurrent(f,column);
+// A decimal is written without sign or exponent, with at most its scale of fraction digits.
+const decimalText=f=>"^(0|[1-9][0-9]{0,"+(f.precision-f.scale-1)+"})"+(f.scale?"([.][0-9]{1,"+f.scale+"})?":"")+"$";
+const orNull=(f,path,x)=>f.nullable?"(jsonb_typeof("+path+")='null' OR "+x+")":x;
+const typed=(f,path)=>orNull(f,path,isText(f)?"jsonb_typeof("+path+")='string'":f.type==="decimal"?"(jsonb_typeof("+path+")='string' AND ("+path+"#>>'{}') ~ "+lit(decimalText(f))+")":contextualValueTyped(f,path));
+const bounded=(f,path)=>orNull(f,path,isText(f)?"("+path+"#>>'{}') ~ "+lit(uuid):f.type==="decimal"?"("+path+"#>>'{}')::numeric BETWEEN "+f.min+" AND "+f.max:contextualValueBounded(f,path));
+const stored=(f,object)=>isText(f)?object+"->>"+lit(f.name):f.type==="decimal"?"("+object+"->>"+lit(f.name)+")::numeric":contextualValueStored(f,object);
+// Decimals compare by value, so 16.5 and 16.50 are the same expectation.
+const changed=(f,column,path)=>f.type==="decimal"?column+" IS DISTINCT FROM ("+path.replace(/->('[^']+')$/,"->>$1")+")::numeric":
+ (isText(f)?"to_jsonb("+column+"::text)":"COALESCE("+contextualValueCurrent(f,column)+",'null'::jsonb)")+" IS DISTINCT FROM "+path;
+const shown=(f,column)=>f.type==="decimal"?column+"::text":column;
 const closedObject=(p,o)=>"jsonb_typeof(p_input->"+lit(o)+")='object' AND (p_input->"+lit(o)+") ?& ARRAY["+names(p)+"] AND NOT EXISTS(SELECT 1 FROM jsonb_object_keys(p_input->"+lit(o)+") AS x(k) WHERE x.k NOT IN ("+names(p)+"))";
 const check=(p,o)=>" IF NOT COALESCE(("+closedObject(p,o)+") AND ("+p.fields.map(f=>typed(f,"p_input->"+lit(o)+"->"+lit(f.name))).join(" AND ")+"),false) THEN RETURN jsonb_build_object('status',400); END IF;\n";
 const valid=p=>" IF NOT COALESCE("+p.fields.map(f=>bounded(f,"p_input->'values'->"+lit(f.name))).join(" AND ")+",false) THEN RETURN jsonb_build_object('status',400); END IF;\n"+
@@ -152,14 +193,23 @@ const eligible=(p,a)=>{const s="p_input->'values'->>"+lit(p.subject);
   " PERFORM 1 FROM public."+q(a.entity)+" WHERE "+q(a.key)+"="+s+" AND "+q(a.enabled)+"=1 AND "+q(a.role)+" IN ("+p.subjectRoles.map(lit).join(",")+") FOR SHARE;\n"+
   " IF NOT FOUND THEN RETURN jsonb_build_object('status',409); END IF;\n";};
 const within=(p,row="r")=>p.scope==="subject"?" AND "+row+"."+q(p.subject)+"=decision->>'account'":p.scope==="author"?" AND "+row+"."+q(p.author)+"=decision->>'account'":"";
-const stale=p=>p.fields.map(f=>current(f,"v_row."+q(f.name))+" IS DISTINCT FROM p_input->'expected'->"+lit(f.name)).join(" OR ");
+const stale=p=>p.fields.map(f=>changed(f,"v_row."+q(f.name),"p_input->'expected'->"+lit(f.name))).join(" OR ");
+// The values the subject's age band requires, once the subject is known to be eligible.
+const banded=p=>{if(!p.bands)return "";const b=p.bands,s="p_input->'values'->>"+lit(p.subject),v="p_input->'values'";
+ const need=r=>"NOT ("+r.map(n=>"jsonb_typeof("+v+"->"+lit(n)+")<>'null'").join(" AND ")+")";
+ return " SELECT b."+q(b.field)+" INTO v_birth FROM public."+q(b.entity)+" b WHERE b."+q(b.account)+"="+s+" FOR SHARE;\n"+
+  " IF v_birth IS NOT NULL THEN\n  BEGIN\n   v_age:=date_part('year',age(left("+v+"->>"+lit(b.moment)+",10)::date,v_birth::date))::integer;\n"+
+  "  EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN v_age:=NULL;\n  END;\n"+
+  "  IF v_age IS NOT NULL THEN\n   IF "+b.below.map((x,i)=>"v_age<"+x+" THEN\n    IF "+need(b.require[i])+" THEN RETURN jsonb_build_object('status',400); END IF;\n").join("   ELSIF ")+
+  "   ELSE\n    IF "+need(b.require.at(-1))+" THEN RETURN jsonb_build_object('status',400); END IF;\n   END IF;\n  END IF;\n END IF;\n";};
+const bandVars=p=>p.bands?" v_birth text; v_age integer;":"";
 const audit=(p,resource)=>" INSERT INTO public.protocolia_context_"+p.family+"_event(at_seconds,actor_id,resource_id,operation) VALUES("+now+",decision->>'account',"+resource+","+lit(p.operation)+");\n";
 
 function body(p,a){
  const table="public."+q(p.entity);
  switch(p.family){
-  case "record_create":return head(p," v_key text; v_record jsonb;")+
-   " IF "+closedKeys(["values"])+" THEN RETURN jsonb_build_object('status',400); END IF;\n"+check(p,"values")+valid(p)+eligible(p,a)+
+  case "record_create":return head(p," v_key text; v_record jsonb;"+bandVars(p))+
+   " IF "+closedKeys(["values"])+" THEN RETURN jsonb_build_object('status',400); END IF;\n"+check(p,"values")+valid(p)+eligible(p,a)+banded(p)+
    " v_key:=gen_random_uuid()::text;\n"+
    // A referenced record that is absent (or removed meanwhile) is a conflict, decided by the restrictive key.
    " BEGIN\n  INSERT INTO "+table+"("+columns(p).map(q).join(",")+") VALUES(v_key,decision->>'account',"+p.fields.map(f=>stored(f,"p_input->'values'")).join(",")+");\n"+
@@ -183,12 +233,12 @@ function body(p,a){
    " IF jsonb_array_length(v_records)>v_limit THEN v_records:=v_records-v_limit; v_next:=v_records->(v_limit-1)->>"+lit(p.key)+"; END IF;\n"+
    audit(p,"NULL")+
    " RETURN jsonb_build_object('status',200,'record',jsonb_build_object('records',v_records)||CASE WHEN v_next IS NULL THEN '{}'::jsonb ELSE jsonb_build_object('next',v_next) END);\n";
-  case "record_edit":return head(p," v_row record; v_record jsonb;")+
+  case "record_edit":return head(p," v_row record; v_record jsonb;"+bandVars(p))+
    " IF "+closedKeys(["target","expected","values"])+" OR NOT COALESCE("+target+",false) THEN RETURN jsonb_build_object('status',400); END IF;\n"+
    check(p,"values")+check(p,"expected")+valid(p)+
    " SELECT r.* INTO v_row FROM "+table+" r WHERE r."+q(p.key)+"=p_input->>'target'"+within(p)+" FOR UPDATE;\n"+
    " IF NOT FOUND THEN RETURN jsonb_build_object('status',404); END IF;\n"+
-   " IF "+stale(p)+" THEN RETURN jsonb_build_object('status',409); END IF;\n"+eligible(p,a)+
+   " IF "+stale(p)+" THEN RETURN jsonb_build_object('status',409); END IF;\n"+eligible(p,a)+banded(p)+
    " BEGIN\n  UPDATE "+table+" SET "+p.fields.map(f=>q(f.name)+"="+stored(f,"p_input->'values'")).join(",")+" WHERE "+q(p.key)+"=p_input->>'target';\n"+
    " EXCEPTION WHEN foreign_key_violation THEN RETURN jsonb_build_object('status',409);\n END;\n"+
    audit(p,"p_input->>'target'")+
@@ -228,7 +278,12 @@ function assertSchema(ir,family,name,api){
  const statuses=RECORD_STATUSES[family].map(String).sort().join(",");
  if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!==statuses)fail("closed "+family+" HTTP schema");
  const opaque=(x,what)=>{const t=resolve(x);if(t?.type!=="string"||t.minLength!==36||t.maxLength!==36||t.pattern!=="^[0-9a-f-]+$")fail("opaque "+what);};
- const field=(f,s)=>{if(isText(f))opaque(s,"record reference "+f.name);else if(!contextualValueSchemaMatches(f,resolve(s)))fail("exact record field "+f.name);};
+ // A nullable value is anyOf its own schema and null; bounds may sit beside the anyOf.
+ const nullable=x=>{const s=resolve(x),alts=s?.anyOf;if(!Array.isArray(alts)||alts.length!==2||Object.keys(s).some(k=>!["anyOf","minimum","maximum"].includes(k)))fail("nullable record field");
+  const rest=alts.filter(a=>!shape(a,"type")||a.type!=="null");if(rest.length!==1)fail("nullable record field");
+  const leaf=resolve(rest[0]);return {...leaf,...(s.minimum!==undefined?{minimum:s.minimum}:{}),...(s.maximum!==undefined?{maximum:s.maximum}:{})};};
+ const scalar=(f,s)=>f.type==="decimal"?s?.type==="string"&&s.format==="decimal"&&Object.keys(s).every(k=>["type","format"].includes(k)):contextualValueSchemaMatches(f,s);
+ const field=(f,s)=>{if(isText(f))opaque(s,"record reference "+f.name);else if(!scalar(f,f.nullable?nullable(s):resolve(s)))fail("exact record field "+f.name);};
  const values=x=>{const props=object(x,p.fields.map(f=>f.name));for(const f of p.fields)field(f,props[f.name]);};
  const record=x=>{const props=object(x,columns(p));opaque(props[p.key],"record identity");opaque(props[p.author],"record author");for(const f of p.fields)field(f,props[f.name]);};
  const input=ep.requestBody.content?.["application/json"]?.schema;
