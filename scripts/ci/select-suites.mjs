@@ -13,12 +13,17 @@ const routing=new Set(['scripts/ci/select-suites.mjs','scripts/ci/select-suites.
 const collection=/^packages\/adapters\/(create-integer-bounds|relation-selection|related-collection-candidate|owned-collection-mutation-candidate|batch-increment)\.(mjs|d\.mts)$/;
 const collectionTests=/^tests\/vnext\/(owned-collection|related-decrement|batch-increment|integer-expression|integer-effect)\.test\.mjs$/;
 const sharedInput=new Set(['packages/contracts/src/ir.ts','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','scripts/research/project-passport.mjs','packages/cli/passport-bundle.mjs']);
+// Regeneration has a dedicated native, dual-target migration witness on a
+// populated database. Keep this stable small family, not one profile per PR.
+const evolutionPaths=new Set(["packages/cli/regeneration.mjs","scripts/vnext/probe-workshop-itemized.mjs","tests/vnext/regeneration.test.mjs"]);
+const evolutionScope=paths=>paths.some(p=>evolutionPaths.has(p))&&paths.every(p=>evolutionPaths.has(p)||routing.has(p));
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
  const mark=(g,level='smoke')=>{if(ranks[level]>ranks[result[g]])result[g]=level;};
  const all=level=>groups.forEach(g=>mark(g,level));
  if(full)return result;
  const executable=paths.filter(p=>!nonExecutable(p));
+ if(evolutionScope(executable)){mark('workshop');return result;}
  const inputAnchor=executable.some(p=>/^packages\/adapters\/create-integer-bounds\.(mjs|d\.mts)$/.test(p));
  const relationAnchor=executable.some(p=>p==='packages/adapters/relation-selection.mjs');
  const expressionAnchor=executable.includes('packages/adapters/integer-expression.mjs');
@@ -124,6 +129,7 @@ export function select(paths,{full=false}={}){
   // security/persistence/financial changes require the reviewed affected-capability evidence; explicit full remains available.
   if(/^packages\/(compiler|contracts|cli|adapters)\//.test(p)||p==='scripts/research/project-passport.mjs'){mark('semantic');mark('atomic');continue;}
   // Dependency changes and unknown executable changes never opt out.
+  // The PR execution boundary refuses to launch an unreviewed all-full plan.
   all('full');
  }
  return result;
@@ -461,7 +467,7 @@ export function selectPublicReadExecution(paths,{full=false,force=false}={}){
  const normal=selectPublicReads(paths,{full,force});
  if(!full&&!force&&!paths.some(p=>publicReadRouting.has(p))&&
     !paths.some(p=>publicReadCases.some(c=>matchesCase(p,c)))&&
-    selectExecution(paths).focus==='transaction-log-local')return {mode:'none',selected:[]};
+    (selectExecution(paths).focus==='transaction-log-local'||evolutionScope(paths.filter(p=>!nonExecutable(p)))))return {mode:'none',selected:[]};
  return normal;
 }
 // Only known vNext-only files may skip the unchanged legacy Python family.
@@ -491,15 +497,30 @@ export function changedPathsForMerge(expectedHead,cwd=process.cwd()){
  if(!base)return {base:null,paths:[]};
  return {base,paths:git(['diff','--name-only','-z','--no-renames',base,'HEAD']).split('\0').filter(Boolean)};
 }
+// Fail closed BEFORE allocating runners. Keep select()/selectExecution() pure
+// and conservative: an unresolved diff still proposes full, never a green skip.
+// Only explicitly authorized full, manual/scheduled runs and verified focused
+// plans may be executed. A blocked PR requires a reviewed route or ci:full.
+export function assertExecutablePrScope(plan,{explicitFull=false,verified=true}={}){
+ if(explicitFull)return;
+ if(!verified)throw Error('CI_SCOPE_REVIEW_REQUIRED: cannot verify PR merge tree. Retry checkout or explicitly request ci:full.');
+ if(groups.every(g=>plan.result[g]==='full'))throw Error('CI_SCOPE_REVIEW_REQUIRED: all integration families selected by fallback. Review the actual merge diff and register an affected-capability route, or authorize ci:full and synchronize/reopen the PR.');
+}
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
- let full=process.env.FULL==='true'||process.env.EVENT_NAME!=='pull_request';
+ const isPr=process.env.EVENT_NAME==='pull_request';
+ const explicitFull=process.env.FULL==='true'||!isPr;
+ let full=explicitFull;
  let base=null,paths=[];
  if(!full){
   try{({base,paths}=changedPathsForMerge(process.env.PR_HEAD_SHA));}
-  catch(error){console.error('Cannot inspect actual merge tree; selecting full coverage:',error.message);}
+  catch(error){console.error('Cannot inspect actual merge tree:',error.message);}
   if(!base)full=true;
  }
  const {result,focus,checks}=selectExecution(paths,{full});
  console.log(JSON.stringify({base,paths:paths.length,full,focus,checks,result}));
+ if(isPr){
+  try{assertExecutablePrScope({result,focus,checks},{explicitFull,verified:!!base});}
+  catch(error){console.error(error.message);console.error('Paths requiring review:',JSON.stringify(paths));process.exit(2);}
+ }
  appendFileSync(process.env.GITHUB_OUTPUT,Object.entries({...result,semantic_focus:focus,semantic_checks:checks.join(',')}).map(([k,v])=>k+'='+v+'\n').join(''));
 }

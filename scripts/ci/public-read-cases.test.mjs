@@ -51,3 +51,12 @@ test('isolated transaction-log changes skip unrelated research; explicit and unc
  assert.ok(ids(selectPublicReadExecution([...paths,direct.script])).includes(direct.id));
  assert.throws(()=>selectPublicReadExecution([...paths,"experiments/five-system-holdout/s99-read-new.mjs"]),/Unregistered/);
 });
+
+test('regeneration selects its native evolution witness, not historical public-read campaigns',()=>{
+ const paths=["packages/cli/regeneration.mjs","scripts/vnext/probe-workshop-itemized.mjs","tests/vnext/regeneration.test.mjs"];
+ assert.deepEqual(selectPublicReadExecution(paths),{mode:'none',selected:[]});
+ assert.deepEqual(ids(selectPublicReadExecution(paths,{force:true})),representative);
+ assert.deepEqual(ids(selectPublicReadExecution(paths,{full:true})),cases.map(c=>c.id));
+ assert.deepEqual(ids(selectPublicReadExecution([...paths,'packages/compiler/src/index.ts'])),representative);
+ assert.equal(selectPublicReadExecution([...paths,'scripts/ci/select-public-read.mjs']).mode,'full');
+});
