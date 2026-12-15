@@ -52,6 +52,9 @@ namespace ManagedContextualTransitionCandidate {
  @route("/api/records/approve") @post @behavior("managedContextTransition","ProtectedRecord") @capability("record.decide")
  @managedContextualTransition("{\"entity\":\"ProtectedRecord\",\"operation\":\"approveRecord\",\"field\":\"state\",\"from\":\"pending\",\"to\":\"approved\",\"rules\":[{\"capability\":\"record.assigned\",\"reference\":\"assigned\"}]}")
  op approveRecord(@body input:ContextSelector):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/records/decline") @post @behavior("managedContextTransition","ProtectedRecord") @capability("record.decide")
+ @managedContextualTransition("{\"entity\":\"ProtectedRecord\",\"operation\":\"declineRecord\",\"field\":\"state\",\"from\":\"pending\",\"to\":\"declined\",\"rules\":[{\"capability\":\"record.assigned\",\"reference\":\"assigned\"}]}")
+ op declineRecord(@body input:ContextSelector):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;
 }

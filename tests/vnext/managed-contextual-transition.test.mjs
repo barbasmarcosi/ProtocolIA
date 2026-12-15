@@ -65,3 +65,22 @@ test("contextual mutation is bound only to the body target and empty success",()
  (i,a)=>delete a.paths[op.path].post.responses["409"]
  ]){const i=JSON.parse(JSON.stringify(ir)),a=JSON.parse(JSON.stringify(api));mutate(i,a);assert.throws(()=>assertManagedContextualTransitionSchema(i,op.name,a),/Unsupported/);}
 });
+
+test("distinct competing state edges share an exact audit constraint and no generic bypass",()=>{
+ const {ir,spec}=transitionFixture();ir.operations[2].managedContextualTransition=spec;
+ const reject={...spec,operation:"declineRecord",to:"declined"};
+ ir.operations.push({...ir.operations[2],name:"declineRecord",path:"/api/records/decline",managedContextualTransition:reject});
+ const p=bindManagedContextualProfile(ir);assert.equal(p.transitions.length,2);
+ const a=managedContextualTransitionSql(ir,spec),b=managedContextualTransitionSql(ir,reject);
+ assert.equal(a.schema[0],b.schema[0]);
+ assert.match(a.schema[0],/operation='approveRecord' AND previous_state='pending' AND next_state='approved'/);
+ assert.match(a.schema[0],/operation='declineRecord' AND previous_state='pending' AND next_state='declined'/);
+ assert.match(b.schema.join("\n"),/SET "state"='declined'/);
+ for(const mutate of [
+ i=>i.operations[3].managedContextualTransition.to="approved",
+ i=>i.operations[3].managedContextualTransition.field="summary",
+ i=>i.operations[3].managedContextualTransition=undefined,
+ i=>i.operations[3].path="/api/records/approve",
+ i=>i.operations.push({...i.operations[2],name:"generic",behavior:{kind:"patchFields"},managedContextualTransition:undefined})
+ ]){const copy=JSON.parse(JSON.stringify(ir));mutate(copy);assert.throws(()=>bindManagedContextualProfile(copy),/Unsupported/);}
+});
