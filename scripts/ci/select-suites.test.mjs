@@ -4,7 +4,7 @@ import {execFileSync} from 'node:child_process';
 import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {select,selectExecution,selectLegacyQuality,groups,mergeComparisonBase,changedPathsForMerge} from './select-suites.mjs';
+import {select,selectExecution,selectLegacyQuality,groups,mergeComparisonBase,changedPathsForMerge,assertExecutablePrScope} from './select-suites.mjs';
 const plan=(p,o)=>Object.entries(select(p,o)).filter(([,v])=>v!=='none');
 test('docs-only no runtimes',()=>assert.deepEqual(plan(['docs/example.md','README.md']),[]));
 test('atomic implementation selects native composition only',()=>assert.deepEqual(plan(['packages/adapters/atomic-command.mjs']),[['atomic','smoke']]));
@@ -589,4 +589,25 @@ test('S31 manifest replays every five-system witness on one tree and nothing els
  assert.deepEqual(Object.entries(plan.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
  assert.equal(selectExecution([s31Manifest,'packages/adapters/nest/templates/main.ts']).focus,'default');
  assert.ok(Object.values(selectExecution([s31Manifest],{full:true}).result).every(v=>v==='full'));
+});
+
+test('regeneration and its populated-workshop probe select the migration family only',()=>{
+ const paths=["packages/cli/regeneration.mjs","scripts/vnext/probe-workshop-itemized.mjs","tests/vnext/regeneration.test.mjs"];
+ for(const p of paths)assert.deepEqual(plan([p]),[['workshop','smoke']]);
+ assert.deepEqual(plan([...paths,'scripts/ci/select-suites.mjs','docs/CI.md']),[['workshop','smoke']]);
+ assert.equal(selectExecution(paths).focus,'default');
+ assert.equal(select([...paths,'examples/vnext/credit-append-boundary/contracts/main.tsp']).credit,'full');
+ assert.equal(select([...paths,'unknown.mjs']).credit,'full');
+ assert.deepEqual(plan(paths,{full:true}),groups.map(g=>[g,'full']));
+});
+test('an unreviewed all-full fallback blocks execution before jobs, never a green skip',()=>{
+ const unknown=selectExecution(['unknown-source.mjs']);
+ assert.throws(()=>assertExecutablePrScope(unknown),/CI_SCOPE_REVIEW_REQUIRED/);
+ assert.throws(()=>assertExecutablePrScope(selectExecution(['package-lock.json'])),/CI_SCOPE_REVIEW_REQUIRED/);
+ assert.throws(()=>assertExecutablePrScope(selectExecution([]),{verified:false}),/CI_SCOPE_REVIEW_REQUIRED/);
+ assert.equal(assertExecutablePrScope(unknown,{explicitFull:true}),undefined);
+ assert.equal(assertExecutablePrScope(unknown,{explicitFull:true,verified:false}),undefined);
+ assert.equal(assertExecutablePrScope(selectExecution(["packages/cli/regeneration.mjs","scripts/vnext/probe-workshop-itemized.mjs","tests/vnext/regeneration.test.mjs"])),undefined);
+ assert.equal(assertExecutablePrScope(selectExecution(['packages/adapters/auth-runtime.mjs'])),undefined);
+ assert.equal(assertExecutablePrScope(selectExecution(['examples/vnext/credit-append-boundary/contracts/main.tsp'])),undefined);
 });

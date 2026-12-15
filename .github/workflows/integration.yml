@@ -40,6 +40,7 @@ jobs:
         with:
           fetch-depth: 0
       - id: select
+        # Unreviewed all-full PR plans fail scope before any runtime job starts.
         env:
           FULL: ${{ inputs.full || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
           EVENT_NAME: ${{ github.event_name }}
