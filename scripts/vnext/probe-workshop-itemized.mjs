@@ -1236,6 +1236,57 @@ try{
     assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS length-narrow "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_TEXT_LENGTH_EVOLUTION_PASS "+build.target);
+
+    // I5: an integer field's bounds. A bound that stored rows break is refused on the
+    // checkpoint; one they all meet is added; a wider one replaces the old check.
+    const bounds=max=>"@minValue(0)"+(max===null?"":" @maxValue("+max+")");
+    const rangeStep=async(from,to,name)=>{
+      const text=readFileSync(sourceFile,"utf8");
+      const anchors=[[`    ${bounds(from)}\n    mileageKm: int32;`,`    ${bounds(to)}\n    mileageKm: int32;`],
+        [`${bounds(from)} mileageKm: int32;`,`${bounds(to)} mileageKm: int32;`]];
+      for(const [anchor] of anchors)assert.equal(text.split(anchor).length-1,1,anchor);
+      writeFileSync(sourceFile,anchors.reduce((value,[anchor,next])=>value.replace(anchor,next),text));
+      const plan=cli("plan",evolutionSource,root);
+      assert.ok(plan.includes('"kind":"changeIntRange","entity":"Vehicle","field":"mileageKm","from":{"min":0,"max":'+from+'},"to":{"min":0,"max":'+to+'}'),plan.slice(-3000));
+      const archive=join(scratch,"workshop-range-"+name+".dump"),report=join(scratch,"preflight-range-"+name+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      return {archive,report,plan,source:text};
+    };
+    const applyRange=async(step)=>{
+      cli("db:preflight",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      const before=snapshot();
+      docker("stop","app");
+      cli("evolve:verified",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      docker("up","--detach","--build","app");
+      await ready(base);
+      assert.deepEqual(snapshot(),before,"A range change must not touch stored rows");
+      assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    };
+    const rangeVehicle=(plate,mileageKm)=>({plate,customerCode:"EVOLUTION-CUSTOMER",modelName:"Synthetic",mileageKm});
+    await status("/api/vehicles",201,{method:"POST",body:rangeVehicle("EVO-PLATE-6",600000)});
+    const tooLow=await rangeStep(null,500000,"too-low");
+    const refusedRange=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",tooLow.archive,"--report",tooLow.report],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(refusedRange.status,0,"A bound that a stored row breaks must not pass the rehearsal");
+    assert.match(refusedRange.stdout+refusedRange.stderr,/is violated by some row/);
+    assert.equal(existsSync(tooLow.report),false,"A refused rehearsal must not leave an approval report");
+    await ready(base);
+    assert.equal((await status("/api/vehicles/EVO-PLATE-6",200)).mileageKm,600000);
+    // Back to the contract the app runs; the refused bound was never applied.
+    writeFileSync(sourceFile,tooLow.source);
+    const added=await rangeStep(null,1000000,"add");
+    assert.ok(added.plan.includes('"sql":"ALTER TABLE vehicle ADD CHECK (mileage_km<=1000000);"'),added.plan.slice(-2000));
+    await applyRange(added);
+    await status("/api/vehicles",400,{method:"POST",body:rangeVehicle("EVO-PLATE-7",1000001)});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS range-add "+build.target);
+    const wider=await rangeStep(1000000,2000000,"widen");
+    assert.match(wider.plan,/DROP CONSTRAINT %I/);
+    await applyRange(wider);
+    await status("/api/vehicles",201,{method:"POST",body:rangeVehicle("EVO-PLATE-7",1500000)});
+    await status("/api/vehicles",400,{method:"POST",body:rangeVehicle("EVO-PLATE-8",2000001)});
+    for(const plate of ["EVO-PLATE-6","EVO-PLATE-7"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS range-widen "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_INT_RANGE_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){
