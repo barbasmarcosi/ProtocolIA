@@ -277,6 +277,65 @@ try{
     assert.equal((await readLow()).lowStock,expectedLowAfter);
     consistency('mixed');
     console.log('TPC_C_MIXED_HTTP_PASS '+target+' five_operations=5 concurrent=5 exact_balance=pass stock_window=pass');
+    // Bounded card deck: four shuffled decks of 23 cards (10 New-Order, 10 Payment,
+    // one each of Order-Status, Delivery and Stock-Level), drawn by six concurrent
+    // clients with fixed seeded inputs. No keying or think time, no scale or
+    // throughput claim: the oracle is the consistency conditions plus counters
+    // derived from the drawn cards, not from engine metadata.
+    let seed=0x5eed5;
+    const rand=n=>{seed=(seed*1103515245+12345)%2147483648;return seed%n;};
+    const deck=[];
+    for(let k=0;k<4;k++){
+      const one=[...Array(10).fill('new-order'),...Array(10).fill('payment'),'order-status','delivery','stock-level'];
+      for(let i=one.length-1;i>0;i--){const j=rand(i+1);[one[i],one[j]]=[one[j],one[i]];}
+      deck.push(...one);
+    }
+    const homes=[{district:1,code:'D1'},{district:2,code:'W1D2'}];
+    const cards=deck.map(kind=>{
+      const home=homes[rand(2)];
+      if(kind==='new-order'){
+        const count=5+rand(11);
+        return {kind,home,lines:Array.from({length:count},()=>item(rand(2)?'I1':'I2',rand(10)?'W1':'W2',1+rand(10)))};
+      }
+      if(kind==='payment'){
+        const paying=rand(100)<15?homes[1-homes.indexOf(home)]:home;
+        return {kind,home,paying,amount:(100+rand(499901)).toString().padStart(3,'0').replace(/(..)$/,'.$1')};
+      }
+      if(kind==='delivery')return {kind,carrier:1+rand(10)};
+      if(kind==='stock-level')return {kind,home,threshold:10+rand(11)};
+      return {kind,home};
+    });
+    const counts=()=>witnessSql("SELECT (SELECT count(*) FROM public.order_record)||','||(SELECT count(*) FROM public.history)||','||(SELECT coalesce(sum(ytd),0) FROM public.district WHERE warehouse='W1')").split(',');
+    const [ordersBefore,historyRowsBefore,ytdBefore]=counts();
+    const jobs=[];let next=0;
+    const run=async card=>{
+      const selection={warehouse:'W1',district:card.home?.district,customerNumber:1};
+      if(card.kind==='new-order'){const o=await submit(card.lines,200,'MANAGER',{district:card.home.district});assert.equal(o.lines.length,card.lines.length);return;}
+      if(card.kind==='payment'){const p=await request('MANAGER','payment',200,{payingWarehouse:'W1',payingDistrict:card.paying.district,customer:selection,amount:card.amount});assert.equal(p.history.payingDistrict,card.paying.code);assert.equal(p.history.amount,card.amount);return;}
+      if(card.kind==='delivery'){jobs.push((await delivery(card.carrier)).job);return;}
+      if(card.kind==='stock-level'){const l=await request('MANAGER','stock-level',200,{warehouse:'W1',district:card.home.district,threshold:card.threshold});assert.ok(Number.isInteger(l.lowStock)&&l.lowStock>=0&&l.lowStock<=2);return;}
+      const status=await request('MANAGER','order-status',200,selection);assert.ok(status.order&&status.lines.length>=5);
+    };
+    // A 409 "Transaction contention" is the generated app's refusal after its own
+    // serialization retries; the client resubmits the same card (at most eight
+    // times) and the oracle counts each card once, so a refused attempt must leave
+    // no trace.
+    let contention=0;
+    const resubmit=async card=>{
+      for(let n=0;;n++){
+        try{return await run(card);}
+        catch(e){if(n<7&&/"Transaction contention"/.test(String(e?.message))){contention++;await new Promise(r=>setTimeout(r,20+rand(80)));continue;}throw e;}
+      }
+    };
+    await Promise.all(Array.from({length:6},async()=>{while(next<cards.length)await resubmit(cards[next++]);}));
+    for(const job of jobs)await settled(job);
+    const [ordersAfter,historyRowsAfter,ytdAfter]=counts();
+    const drawn=k=>cards.filter(c=>c.kind===k);
+    assert.equal(Number(ordersAfter)-Number(ordersBefore),drawn('new-order').length);
+    assert.equal(Number(historyRowsAfter)-Number(historyRowsBefore),drawn('payment').length);
+    assert.equal(cents(ytdAfter)-cents(ytdBefore),drawn('payment').reduce((n,c)=>n+cents(c.amount),0n));
+    consistency('deck');
+    console.log('TPC_C_DECK_HTTP_PASS '+target+' cards='+cards.length+' clients=6 contention_retries='+contention+' new_order='+drawn('new-order').length+' payment='+drawn('payment').length+' order_status='+drawn('order-status').length+' delivery='+drawn('delivery').length+' stock_level='+drawn('stock-level').length);
   }
 
 }finally{
