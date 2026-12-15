@@ -92,7 +92,8 @@ test("identity events map the managed identity's own audit rows, with origin-onl
   [1,"authentication.failure","optional",false],[2,"authentication.success","required",false],[3,"session.logout","required",false],
   [4,"account.locked","required",false],[5,"origin.locked","none",false],[6,"account.banned","required",false],[7,"origin.banned","none",false],
   [100,"identity.created","required",true],[101,"identity.viewed","required",true],[102,"identity.listed","required",false],
-  [103,"identity.deleted","required",true],[104,"identity.updated","required",true]]);
+  [103,"identity.deleted","required",true],[104,"identity.updated","required",true],
+  [1100,"credential.rejected","required",false],[1101,"credential.changed","required",false]]);
  assert.match(ddl,/AFTER INSERT ON public\.protocolia_auth_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_auth\(\)/);
  assert.match(ddl,/AFTER INSERT ON public\.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_identity\(\)/);
  assert.match(ddl,/CHECK\(primary_id IS NOT NULL OR origin_digest IS NOT NULL\)/);
@@ -105,7 +106,9 @@ test("identity events map the managed identity's own audit rows, with origin-onl
  assert.match(ddl,/VALUES\(NEW\.at_seconds,103,'identity\.deleted',NEW\.actor_id,NEW\.target_id,false,NULL\)/);
  // Unmapped session endings (idle, absolute, credential, identity) stay in the internal audit only.
  assert.doesNotMatch(ddl,/NEW\.kind='idle'|NEW\.kind='absolute'/);
- assert.deepEqual(managedTransactionLogModel(built.ir).identityEvents.map(e=>e.code),[1,2,3,4,5,6,7,100,101,102,103,104]);
+ assert.match(ddl,/AFTER INSERT ON public\.protocolia_credential_event FOR EACH ROW EXECUTE FUNCTION public\.pia_transaction_log_from_credential\(\)/);
+ assert.match(ddl,/VALUES\(NEW\.at_seconds,1101,'credential\.changed',NEW\.account_id,NULL,false,NULL\)/);
+ assert.deepEqual(managedTransactionLogModel(built.ir).identityEvents.map(e=>e.code),[1,2,3,4,5,6,7,100,101,102,103,104,1100,1101]);
  const events=ir=>log(ir).managedTransactionLog.identity;
  for(const [mutate,reason] of [
   [ir=>events(ir).push({event:"authentication.failure",code:8}),/exact closed code mapping/],
@@ -119,11 +122,13 @@ test("identity events map the managed identity's own audit rows, with origin-onl
   [ir=>events(ir).find(e=>e.event==="identity.updated").code=0,/closed identity event/],
   [ir=>{log(ir).managedTransactionLog.identity=[];},/bounded identity events/],
   [ir=>{log(ir).managedTransactionLog.identity={};},/bounded identity events/],
+  [ir=>events(ir).find(e=>e.event==="credential.changed").secondaryViewable=false,/closed identity event/],
+  [ir=>{ir.operations=ir.operations.filter(o=>o.behavior.kind!=="managedPasswordChange");},/identity event without its operation credential/],
  ]){const ir=clone();mutate(ir);assert.throws(()=>bindManagedTransactionLog(ir),reason);}
  const without=clone();delete log(without).managedTransactionLog.identity;
  const plain=managedTransactionLogSql(without);
  assert.deepEqual(plain.identityEvents,[]);
- assert.doesNotMatch(plain.schema.join("\n"),/protocolia_auth_event|protocolia_identity_event/);
+ assert.doesNotMatch(plain.schema.join("\n"),/protocolia_auth_event|protocolia_identity_event|protocolia_credential_event/);
 });
 
 test("the HTTP schema of the log read is closed and bounded",()=>{

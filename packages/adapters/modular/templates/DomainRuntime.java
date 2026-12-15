@@ -434,7 +434,7 @@ public class DomainRuntime {
     if(Set.of("managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign").contains(matched.kind()))return managedContextCommand(matched,body,query,request,user);
     if(Set.of("managedContextRead","managedContextTransition").contains(matched.kind()))return managedContextRead(matched,body,query,request,user);
     if(Set.of("managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete").contains(matched.kind()))return managedAdministration(matched,body,query,request,user);
-    if(Set.of("managedProvision","managedLogout").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
+    if(Set.of("managedProvision","managedLogout","managedPasswordChange").contains(matched.kind()))return managedMutation(matched,body,query,request,user);
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
@@ -1116,6 +1116,31 @@ public class DomainRuntime {
     if(user.getAuthorities().stream().noneMatch(g->g.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     String digest=AccountTokens.digest(header.substring(7));
     if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    // Own password change: verify the current password against the credential
+    // epoch read here; the SQL function re-checks it under lock. A rejection is
+    // returned, not thrown, so its audit row commits with the transaction.
+    if(op.kind().equals("managedPasswordChange")){
+      var keys=Set.of("confirmPassword","currentPassword","newPassword");
+      if(body==null||!body.keySet().equals(keys)||keys.stream().anyMatch(k->!(body.get(k) instanceof String v)||v.codePointCount(0,v.length())<Manifest.MANAGED_PASSWORD_MIN||v.codePointCount(0,v.length())>Manifest.MANAGED_PASSWORD_MAX||v.indexOf(0)>=0))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password change");
+      String current=(String)body.get("currentPassword"),next=(String)body.get("newPassword");
+      if(!next.equals(body.get("confirmPassword")))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Confirm new password by repeating it in the input field");
+      var rows=jdbc.getJdbcTemplate().queryForList("SELECT c.password_hash AS hash,c.auth_epoch AS epoch FROM protocolia_auth_session s JOIN protocolia_account_credential c ON c.account_id=s.account_id WHERE s.token_digest=?",digest);
+      if(rows.isEmpty())return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid account token"));
+      boolean matches=AccountTokens.verify(current,(String)rows.get(0).get("hash")),accepted=matches&&!next.equals(current);
+      String json;
+      try{json=jdbc.queryForObject("SELECT public.pia_managed_password_change(:digest,CAST(:epoch AS bigint),:accepted,CAST(:hash AS text))::text",
+        new MapSqlParameterSource("digest",digest).addValue("epoch",rows.get(0).get("epoch")).addValue("accepted",accepted).addValue("hash",accepted?AccountTokens.hash(next):null),String.class);}
+      catch(DataAccessException error){
+        if(constraintSqlState(error,"P0409"))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Credential changed");
+        if(constraintSqlState(error,"P0400"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password change");
+        throw error;
+      }
+      var decision=new tools.jackson.databind.ObjectMapper().readValue(json,Map.class);
+      if(!Boolean.TRUE.equals(decision.get("admitted")))return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid account token"));
+      if(!Boolean.TRUE.equals(decision.get("changed")))return ResponseEntity.status(400).header("Cache-Control","no-store").body(Map.of("message",matches?"New password must be different":"Current password is not valid"));
+      return ResponseEntity.status(204).header("Cache-Control","no-store").build();
+    }
     if(op.kind().equals("managedLogout")){
       if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       String json=jdbc.getJdbcTemplate().queryForObject("SELECT public.pia_managed_access(?,true)::text",String.class,digest);

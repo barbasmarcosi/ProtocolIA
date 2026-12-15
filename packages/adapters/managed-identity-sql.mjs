@@ -10,6 +10,7 @@ export function managedIdentitySql(ir,api){
  const tab="public."+q(e.name),pk=q(plan.identity),mid=q(plan.login),role=q(plan.roleField),active=q(plan.enabledField);
  const roleCase="CASE v_role "+plan.roles.map(r=>"WHEN "+lit(r.role)+" THEN "+lit(JSON.stringify(r.capabilities))+"::jsonb").join(" ")+" ELSE NULL END";
  const roleValues=plan.roles.map(r=>lit(r.role)).join(",");
+ const change=plan.passwordChangeOperation?ir.operations.find(o=>o.name===plan.passwordChangeOperation):null;
  const schema=[...plan.session.schema,
  `CREATE TABLE public.protocolia_identity_event (
  event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0),
@@ -83,9 +84,49 @@ export function managedIdentitySql(ir,api){
  INSERT INTO public.protocolia_identity_event(at_seconds,actor_id,target_id,kind) VALUES(now_s,decision->>'account',v_id,'created');
  RETURN jsonb_build_object('admitted',true,'created',true);
  END; $pia$;`,
- `REVOKE ALL ON FUNCTION public.pia_managed_login(text,text,boolean,bigint,text),public.pia_managed_access(text,boolean),public.pia_managed_identity_revoke(),public.pia_managed_provision(text,text,text,integer,text) FROM PUBLIC;`
+ `REVOKE ALL ON FUNCTION public.pia_managed_login(text,text,boolean,bigint,text),public.pia_managed_access(text,boolean),public.pia_managed_identity_revoke(),public.pia_managed_provision(text,text,text,integer,text) FROM PUBLIC;`,
+ ...(change?passwordChangeSql(plan,tab,pk,change.capability):[])
  ];
- return {...plan,schema,loginFunction:"pia_managed_login",accessFunction:"pia_managed_access",provisionFunction:"pia_managed_provision",
+ return {...plan,schema,loginFunction:"pia_managed_login",accessFunction:"pia_managed_access",provisionFunction:"pia_managed_provision",...(change?{passwordChangeFunction:"pia_managed_password_change"}:{}),
  lockOrder:["identity","credential","attempt-account","attempt-origin","session"],
  pending:["admin-wire-and-password-confirmation","bootstrap","disable-delete-operations","runtime-integration","source-audit-and-outbox","native-acceptance"]};
+}
+/** A signed-in account changes its own password. The runtime verifies the
+ * current password against the credential epoch it read; this function
+ * re-checks the session, the gate and that epoch under the identity and
+ * credential locks, then writes the new hash (which bumps the epoch and so
+ * revokes every session of the account) or records the rejection. A wrong or
+ * unchanged password returns normally, so the rejection commits before 400.
+ */
+function passwordChangeSql(plan,tab,pk,gate){
+ return [
+ `CREATE TABLE public.protocolia_credential_event (
+ event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0),
+ account_id text NOT NULL, kind text NOT NULL CHECK(kind IN ('changed','rejected'))
+ );`,
+ `REVOKE ALL ON TABLE public.protocolia_credential_event FROM PUBLIC;`,
+ `CREATE FUNCTION public.pia_managed_password_change(p_digest text,p_epoch bigint,p_match boolean,p_hash text)
+ RETURNS jsonb LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$
+ DECLARE v_account text; v_epoch bigint; decision jsonb; now_s bigint;
+ BEGIN
+ IF p_digest IS NULL OR p_digest !~ '^[0-9a-f]{64}$' THEN RETURN jsonb_build_object('admitted',false); END IF;
+ IF p_epoch IS NULL OR p_epoch<0 OR p_match IS NULL OR (NOT p_match AND p_hash IS NOT NULL) OR
+ (p_match AND (p_hash IS NULL OR p_hash !~ '^pbkdf2-sha256[$]600000[$][A-Za-z0-9+/]{22}==[$][A-Za-z0-9+/]{43}=$'))
+ THEN RAISE EXCEPTION USING ERRCODE='P0400',MESSAGE='Invalid password change'; END IF;
+ SELECT account_id INTO v_account FROM public.protocolia_auth_session WHERE token_digest=p_digest;
+ IF NOT FOUND THEN RETURN jsonb_build_object('admitted',false); END IF;
+ PERFORM 1 FROM ${tab} WHERE ${pk}=v_account FOR SHARE;
+ SELECT auth_epoch INTO v_epoch FROM public.protocolia_account_credential WHERE account_id=v_account FOR UPDATE;
+ decision:=public.pia_managed_access(p_digest,false);
+ IF NOT COALESCE((decision->>'admitted')::boolean,false) OR NOT COALESCE((decision->'capabilities') ? ${lit(gate)},false)
+ THEN RETURN jsonb_build_object('admitted',false); END IF;
+ IF decision->>'account'<>v_account THEN RAISE EXCEPTION USING ERRCODE='P0409',MESSAGE='Session subject changed'; END IF;
+ IF v_epoch IS DISTINCT FROM p_epoch THEN RAISE EXCEPTION USING ERRCODE='P0409',MESSAGE='Credential changed; verify again'; END IF;
+ now_s:=floor(extract(epoch FROM clock_timestamp()))::bigint;
+ IF p_match THEN UPDATE public.protocolia_account_credential SET password_hash=p_hash WHERE account_id=v_account; END IF;
+ INSERT INTO public.protocolia_credential_event(at_seconds,account_id,kind) VALUES(now_s,v_account,CASE WHEN p_match THEN 'changed' ELSE 'rejected' END);
+ RETURN jsonb_build_object('admitted',true,'changed',p_match);
+ END; $pia$;`,
+ `REVOKE ALL ON FUNCTION public.pia_managed_password_change(text,bigint,boolean,text) FROM PUBLIC;`
+ ];
 }

@@ -5,7 +5,8 @@ import {authenticationSessionSql} from "./authentication-session-sql.mjs";
 import {supportsDomainPattern} from "./domain-pattern.mjs";
 const adminKinds={managedAdminView:"200,400,401,403,404",managedAdminList:"200,400,401,403",managedAdminUpdate:"204,400,401,403,404,409",managedAdminDelete:"204,400,401,403,404,409"};
 const administrative=k=>Object.hasOwn(adminKinds,k);
-const managedOperation=k=>["managedProvision","managedLogout","managedTransactionLog"].includes(k)||administrative(k);
+const managedOperation=k=>["managedProvision","managedLogout","managedPasswordChange","managedTransactionLog"].includes(k)||administrative(k);
+export const PASSWORD_CHANGE_FIELDS=Object.freeze(["currentPassword","newPassword","confirmPassword"]);
 const fail=m=>{throw Error("Unsupported managed identity: "+m);};
 const shape=(x,k)=>x&&Object.getPrototypeOf(x)===Object.prototype&&Object.keys(x).sort().join(",")===k;
 const id=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(x)&&!["constructor","prototype","__proto__"].includes(x);
@@ -37,7 +38,7 @@ export function bindManagedIdentity(ir){
  const ops=ir.operations.filter(o=>o.entity===e.name),signIn=ops.filter(o=>o.behavior?.kind==="login");
  // Only authentication and health at this stage. No anonymous signup,
  // generic identity directory, token-issuing currentAccount or patch path.
- const provisions=ops.filter(o=>o.behavior?.kind==="managedProvision"),logouts=ops.filter(o=>o.behavior?.kind==="managedLogout");
+ const provisions=ops.filter(o=>o.behavior?.kind==="managedProvision"),logouts=ops.filter(o=>o.behavior?.kind==="managedLogout"),changes=ops.filter(o=>o.behavior?.kind==="managedPasswordChange");
  if(signIn.length!==1||provisions.length!==logouts.length||provisions.length>1||ops.some(o=>!["login","health"].includes(o.behavior?.kind)&&!managedOperation(o.behavior?.kind))||
     ir.operations.some(o=>o.entity!==e.name&&managedOperation(o.behavior?.kind)))fail("identity operation bypass");
  if(provisions.length){
@@ -47,7 +48,12 @@ export function bindManagedIdentity(ir){
   if(!route(provision,"204,400,401,403,409")||!route(logout,"204,400,401,403")||
      provision.capability!==s.administration||logout.capability==="public"||!s.roles.every(r=>r.capabilities.includes(logout.capability))||
      !unique([a.login,s.roleField,s.enabledField,"password","confirmPassword"])||new Set([provision.path,logout.path,signIn[0].path]).size!==3)fail("managed operation authority");
- }
+  // A signed-in account changes its own password; every role holds the gate,
+  // which is neither public nor the administrator's.
+  const change=changes[0];
+  if(changes.length>1||change&&(!route(change,"204,400,401,403")||change.capability==="public"||change.capability===s.administration||!s.roles.every(r=>r.capabilities.includes(change.capability))||
+     new Set([provision.path,logout.path,signIn[0].path,change.path]).size!==4))fail("managed password change authority");
+ }else if(changes.length)fail("managed password change requires managed provisioning");
  const admin=ops.filter(o=>administrative(o.behavior?.kind));
  if(admin.length){
   if(provisions.length!==1||admin.length!==4||!unique(admin.map(o=>o.behavior.kind))||!unique(ops.map(o=>o.path))||
@@ -64,7 +70,7 @@ export function bindManagedIdentity(ir){
  const session=authenticationSessionSql(s.session);
  const roles=s.roles.map(r=>({role:r.role,capabilities:[...r.capabilities].sort()})).sort((a,b)=>a.role.localeCompare(b.role));
  return {profile:"managed-identity-candidate/v1",entity:e.name,identity:e.publicIdentity,login:a.login,roleField:s.roleField,enabledField:s.enabledField,
-  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),
+  administration:s.administration,roles,loginOperation:op.name,tokenField:op.issueToken,session,...(provisions.length?{provisionOperation:provisions[0].name,logoutOperation:logouts[0].name}:{}),...(changes.length?{passwordChangeOperation:changes[0].name}:{}),
   ...(admin.length?{adminOperations:Object.fromEntries(admin.map(o=>[o.behavior.kind,o.name]))}:{}),
   readiness:"candidate-only",pending:["administrative-provisioning","runtime-credential-verification","trusted-origin","session-dispatch","source-audit","native-acceptance"]};
 }
@@ -91,6 +97,12 @@ export function assertManagedIdentityLoginSchema(ir,api){
      r?.type!=="string"||!Array.isArray(r.enum)||[...r.enum].sort().join(",")!==plan.roles.map(r=>r.role).sort().join(",")||
      enabled?.type!=="integer"||enabled.minimum!==0||enabled.maximum!==1||
      ["password","confirmPassword"].some(n=>{const s=resolve(props[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;}))fail("managed provision field bounds");
+ }
+ if(plan.passwordChangeOperation){
+  const ch=api.paths?.[ir.operations.find(o=>o.name===plan.passwordChangeOperation).path]?.post;
+  if(!ch||ch.parameters?.length||ch.requestBody?.required!==true||Object.keys(ch.responses??{}).sort().join(",")!=="204,400,401,403"||ch.responses["204"]?.content)fail("managed password change HTTP schema");
+  const props=object(ch.requestBody.content?.["application/json"]?.schema,PASSWORD_CHANGE_FIELDS);
+  if(PASSWORD_CHANGE_FIELDS.some(n=>{const s=resolve(props[n]);return s?.type!=="string"||s.minLength!==ps.minLength||s.maxLength!==ps.maxLength;}))fail("managed password change field bounds");
  }
  if(plan.adminOperations){
   const identity=v=>{const x=resolve(v);return x?.type==="string"&&x.minLength===36&&x.maxLength===36&&x.pattern==="^[0-9a-f-]+$";};

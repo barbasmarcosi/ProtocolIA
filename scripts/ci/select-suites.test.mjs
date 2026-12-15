@@ -510,3 +510,12 @@ test('identity events in the transaction log reuse the transaction log witnesses
  assert.equal(selectExecution(paths.filter(p=>p!=='tests/vnext/managed-transaction-log.test.mjs')).focus,'default');
  assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
 });
+
+test('own password change reuses the transaction log witnesses and the managed identity regressions',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/jhipster/src/index.ts","packages/adapters/managed-identity-plan.d.mts","packages/adapters/managed-identity-plan.mjs","packages/adapters/managed-identity-sql.mjs","packages/adapters/managed-transaction-log.d.mts","packages/adapters/managed-transaction-log.mjs","packages/adapters/modular/generate.mjs","packages/adapters/modular/templates/DomainRuntime.java","packages/adapters/nest/generate.mjs","packages/adapters/nest/templates/main.ts","packages/compiler/src/index.ts","packages/contracts/src/ir.ts","scripts/research/project-passport.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-identity-plan.test.mjs","tests/vnext/managed-transaction-log.test.mjs","tests/vnext/semantic-surface.test.mjs","scripts/ci/select-suites.mjs","scripts/ci/select-suites.test.mjs"];
+ const result=selectExecution(paths);
+ assert.equal(result.focus,'transaction-log');
+ assert.ok(result.checks.includes("itrust-transaction-log")&&result.checks.includes("managed-identity")&&result.checks.includes("managed-administration"));
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-identity-sql.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'unknown-executable.mjs']).focus,'default');
+});

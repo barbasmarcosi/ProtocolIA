@@ -37,7 +37,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
@@ -1037,13 +1037,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
         operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses,managedTransactionLog:JSON.parse(specs[0])});continue;
       }catch(error){reject("invalid-account-operation",op.name+" "+String(error),op);continue;}
     }
-    if(kind==="managedProvision"||kind==="managedLogout"){
-      const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision";
+    if(kind==="managedProvision"||kind==="managedLogout"||kind==="managedPasswordChange"){
+      const [http,diagnostics]=getHttpOperation(p,op),provision=kind==="managedProvision",withBody=kind!=="managedLogout";
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
       if(diagnostics.length||!entity.account||!metadata(p,"managedIdentity",models.find(m=>m.name===entity.name)!)||http.verb!=="post"||http.path.includes("{")||http.parameters.parameters.length||cap.name==="public"||
          !entity.account.capabilities.includes(cap.name)||Object.entries(behavior).some(([k,v])=>v!==undefined&&!["kind","entity"].includes(k))||
          statuses.join(",")!==(provision?"204,400,401,403,409":"204,400,401,403")||
-         (provision?http.parameters.body?.bodyKind!=="single":http.parameters.body!==undefined)||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)){
+         (withBody?http.parameters.body?.bodyKind!=="single":http.parameters.body!==undefined)||http.responses.find(r=>r.statusCodes===204)?.responses.some(r=>r.body!==undefined)){
         reject("invalid-account-operation",op.name+" requires a declared protected managed operation",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind},capability:cap.name,statuses});continue;
@@ -3624,6 +3624,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const [lo]=getHttpOperation(p,sourceOperations.get(managed.logoutOperation)!);
         paths[pr.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(pr.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}};
         paths[lo.path]={post:{responses:{"204":{},"400":{},"401":{},"403":{}}}};
+      }
+      if(managed.passwordChangeOperation){
+        const [ch]=getHttpOperation(p,sourceOperations.get(managed.passwordChangeOperation)!);
+        paths[ch.path]={post:{requestBody:{required:true,content:{"application/json":{schema:wire(ch.parameters.body?.type)}}},responses:{"204":{},"400":{},"401":{},"403":{}}}};
       }
       for(const name of Object.values(managed.adminOperations??{})){
         const [operation]=getHttpOperation(p,sourceOperations.get(name)!);
