@@ -69,3 +69,43 @@ test("managed mutation pair binds admin authority and closed confirmation schema
  assert.throws(()=>assertManagedIdentityLoginSchema(ir,api),/Unsupported/);
  assert.throws(()=>bindManagedIdentity({entities:[],operations:[{behavior:{kind:"managedLogout"}}]}),/Unsupported/);
 });
+
+test("own password change binds a shared session gate, a closed three-field body and a locked epoch re-check",()=>{
+ const build=()=>{
+  const ir=fixture(),e=ir.entities[0],object=properties=>({type:"object",properties,required:Object.keys(properties)});
+  e.account.capabilities.push("session.use");for(const r of e.managedIdentity.roles)r.capabilities.push("session.use");
+  ir.operations.push({name:"provision",entity:"Member",method:"POST",path:"/api/members",capability:"accounts.manage",statuses:[204,400,401,403,409],behavior:{kind:"managedProvision"}},
+  {name:"logout",entity:"Member",method:"POST",path:"/api/logout",capability:"session.use",statuses:[204,400,401,403],behavior:{kind:"managedLogout"}},
+  {name:"changePassword",entity:"Member",method:"POST",path:"/api/password",capability:"session.use",statuses:[204,400,401,403],behavior:{kind:"managedPasswordChange"}});
+  const login={type:"string",minLength:6,maxLength:20,pattern:"^[A-Za-z_-]+$"},password={type:"string",minLength:6,maxLength:20};
+  const body=properties=>({required:true,content:{"application/json":{schema:object(properties)}}});
+  const api={paths:{"/api/login":{post:{requestBody:body({login,password}),responses:{"200":{content:{"application/json":{schema:object({token:{type:"string",minLength:43,maxLength:43}})}}},"400":{},"401":{}}}},
+  "/api/members":{post:{requestBody:body({login,password,confirmPassword:password,role:{type:"string",enum:["admin","reader","writer"]},enabled:{type:"integer",minimum:0,maximum:1}}),responses:{"204":{},"400":{},"401":{},"403":{},"409":{}}}},
+  "/api/logout":{post:{responses:{"204":{},"400":{},"401":{},"403":{}}}},
+  "/api/password":{post:{requestBody:body({currentPassword:password,newPassword:password,confirmPassword:password}),responses:{"204":{},"400":{},"401":{},"403":{}}}}}};
+  return {ir,api,change:ir.operations.at(-1)};
+ };
+ const {ir,api}=build(),p=managedIdentitySql(ir,api),ddl=p.schema.join("\n");
+ assert.equal(p.passwordChangeOperation,"changePassword");assert.equal(p.passwordChangeFunction,"pia_managed_password_change");
+ assert.match(ddl,/CREATE TABLE public\.protocolia_credential_event/);
+ assert.match(ddl,/kind IN \('changed','rejected'\)/);
+ // identity row, then credential (FOR UPDATE), then the session through the shared access check
+ assert.match(ddl,/PERFORM 1 FROM public\."member" WHERE "code"=v_account FOR SHARE;\n SELECT auth_epoch INTO v_epoch FROM public\.protocolia_account_credential WHERE account_id=v_account FOR UPDATE;\n decision:=public\.pia_managed_access\(p_digest,false\);/);
+ assert.match(ddl,/\(decision->'capabilities'\) \? 'session\.use'/);
+ assert.match(ddl,/IF v_epoch IS DISTINCT FROM p_epoch THEN RAISE EXCEPTION USING ERRCODE='P0409'/);
+ assert.match(ddl,/IF p_match THEN UPDATE public\.protocolia_account_credential SET password_hash=p_hash/);
+ assert.match(ddl,/REVOKE ALL ON FUNCTION public\.pia_managed_password_change\(text,bigint,boolean,text\) FROM PUBLIC/);
+ assert.doesNotMatch(ddl,/SECURITY DEFINER/);
+ const refuse=(label,mutate)=>{const b=build();mutate(b);assert.throws(()=>assertManagedIdentityLoginSchema(b.ir,b.api),/Unsupported managed identity/,label);};
+ refuse("public gate",b=>{b.change.capability="public";});
+ refuse("administrator gate",b=>{b.change.capability="accounts.manage";});
+ refuse("gate not held by every role",b=>{b.change.capability="record.write";});
+ refuse("second change operation",b=>{b.ir.operations.push({...b.change,name:"changeAgain",path:"/api/password2"});});
+ refuse("shared path",b=>{b.change.path="/api/logout";});
+ refuse("wrong statuses",b=>{b.change.statuses=[204,400,401,403,409];});
+ refuse("without provisioning",b=>{b.ir.operations=b.ir.operations.filter(o=>!["provision","logout"].includes(o.name));});
+ refuse("missing confirmation",b=>{delete b.api.paths["/api/password"].post.requestBody.content["application/json"].schema.properties.confirmPassword;});
+ refuse("extra field",b=>{const s=b.api.paths["/api/password"].post.requestBody.content["application/json"].schema;s.properties.hint={type:"string"};s.required.push("hint");});
+ refuse("looser bounds",b=>{b.api.paths["/api/password"].post.requestBody.content["application/json"].schema.properties.newPassword={type:"string",minLength:1,maxLength:20};});
+ refuse("response body",b=>{b.api.paths["/api/password"].post.responses["204"]={content:{"application/json":{}}};});
+});

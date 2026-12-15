@@ -2902,6 +2902,36 @@ class RuntimeService{
         if(view){respond(200,decision.record);return;}
         res.status(204).end();return;
       }
+      // UC11-style own password change: verify the current password against the
+      // credential epoch read here; the SQL function re-checks it under lock.
+      if(op.kind==="managedPasswordChange"){
+        if(!spec.managedIdentity||!a||!accountEntity||op.entity!==a.entity||op.capability==="public"||op.capability===spec.managedIdentity.administration)throw new Problem(403,"Invalid managed operation");
+        const header=req.headers.authorization;
+        if(typeof header!=="string"||!/^Bearer [A-Za-z0-9_-]{43}$/.test(header))throw new Problem(401,"Authentication required");
+        const session=await this.login(req);
+        if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient account authority");
+        const policy=spec.managedIdentity,raw=req.body,keys=["confirmPassword","currentPassword","newPassword"];
+        if(Object.keys(req.query??{}).length||!isRecord(raw)||Object.keys(raw).sort().join(",")!==keys.join(",")||
+           keys.some(k=>{const v=raw[k];return typeof v!=="string"||[...v].length<policy.passwordMin||[...v].length>policy.passwordMax||v.includes("\u0000");}))throw new Problem(400,"Invalid password change");
+        const body=raw as Record<"confirmPassword"|"currentPassword"|"newPassword",string>;
+        if(body.newPassword!==body.confirmPassword)throw new Problem(400,"Confirm new password by repeating it in the input field");
+        const digest=createHash("sha256").update(header.slice(7),"ascii").digest("hex");
+        const row=(await this.sqlPool().query("SELECT c.password_hash AS hash,c.auth_epoch::text AS epoch FROM protocolia_auth_session s JOIN protocolia_account_credential c ON c.account_id=s.account_id WHERE s.token_digest=$1",[digest])).rows[0];
+        if(!row)throw new Problem(401,"Invalid account token");
+        const matches=await verifyPassword(body.currentPassword,row.hash),same=body.newPassword===body.currentPassword,accepted=matches&&!same;
+        let decision:any;
+        try{decision=(await this.sqlPool().query("SELECT public.pia_managed_password_change($1,$2::bigint,$3,$4) AS decision",[digest,row.epoch,accepted,accepted?await hashPassword(body.newPassword):null])).rows[0]?.decision;}
+        catch(error){
+          const code=(error as {code?:string})?.code;
+          if(code==="P0409")throw new Problem(401,"Credential changed");
+          if(code==="P0400")throw new Problem(400,"Invalid password change");
+          throw error;
+        }
+        res.setHeader("Cache-Control","no-store");
+        if(!decision?.admitted)throw new Problem(401,"Invalid account token");
+        if(!decision.changed)throw new Problem(400,matches?"New password must be different":"Current password is not valid");
+        res.status(204).end();return;
+      }
       if(op.kind==="managedProvision"||op.kind==="managedLogout"){
         if(!spec.managedIdentity||!a||!accountEntity||op.entity!==a.entity)throw new Problem(403,"Invalid managed operation");
         const header=req.headers.authorization;

@@ -33,6 +33,8 @@ const AUTH_EVENTS={
  "session.idle":"required","session.absolute":"required","session.credential":"required","session.logout":"required","session.identity":"required"
 };
 // Administrative events: the administrator acts, the touched account is the secondary (none for a directory listing).
+// Own password change: the account that changed (or failed to change) its password.
+const CREDENTIAL_EVENTS=["credential.changed","credential.rejected"];
 const ADMIN_EVENTS={"identity.created":"managedProvision","identity.viewed":"managedAdminView","identity.listed":"managedAdminList","identity.updated":"managedAdminUpdate","identity.deleted":"managedAdminDelete"};
 
 const isLog=o=>o.behavior?.kind===KIND||o.managedTransactionLog!==undefined;
@@ -83,6 +85,11 @@ export function bindManagedTransactionLog(ir){
    if(!declared)fail("identity event without its operation "+x.event);
    if(kind==="listed"&&x.secondaryViewable)fail("visibility without a secondary account for "+x.event);
    return {event:x.event,source:"identity",subject:"identity",kind,code:x.code,primary:"required",secondary:kind!=="listed",secondaryViewable:x.secondaryViewable};
+  }
+  if(CREDENTIAL_EVENTS.includes(x.event)){
+   if(!shape(x,"code,event"))fail("closed identity event "+x.event);
+   if(!identity.passwordChangeOperation)fail("identity event without its operation "+x.event);
+   return {event:x.event,source:"credential",subject:"credential",kind:x.event.split(".")[1],code:x.code,primary:"required",secondary:false,secondaryViewable:false};
   }
   fail("unknown identity event "+x.event);
  });
@@ -142,6 +149,15 @@ const counterparty=names=>names.length===1?"r."+q(names[0]):"CASE "+names.map(n=
    "\n END IF;\n RETURN NULL;\nEND; $pia$;",
    "REVOKE ALL ON FUNCTION public.pia_transaction_log_from_identity() FROM PUBLIC;",
    "CREATE TRIGGER pia_transaction_log_from_identity AFTER INSERT ON public.protocolia_identity_event FOR EACH ROW EXECUTE FUNCTION public.pia_transaction_log_from_identity();");
+ }
+ // Own password change: the account is the primary; the row has no secondary.
+ const credential=p.identityEvents.filter(e=>e.source==="credential");
+ if(credential.length){
+  schema.push("CREATE FUNCTION public.pia_transaction_log_from_credential() RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path=pg_catalog,public AS $pia$\nBEGIN\n"+
+   credential.map((e,i)=>" "+(i?"ELSIF":"IF")+" NEW.kind="+lit(e.kind)+" THEN "+ins("NEW.at_seconds",e.code,e.event,"NEW.account_id","NULL",false)).join("\n")+
+   "\n END IF;\n RETURN NULL;\nEND; $pia$;",
+   "REVOKE ALL ON FUNCTION public.pia_transaction_log_from_credential() FROM PUBLIC;",
+   "CREATE TRIGGER pia_transaction_log_from_credential AFTER INSERT ON public.protocolia_credential_event FOR EACH ROW EXECUTE FUNCTION public.pia_transaction_log_from_credential();");
  }
  const has=g=>"(decision->'capabilities') ? "+lit(g);
  const day=v=>"(extract(epoch FROM ("+v+")::timestamp AT TIME ZONE 'UTC'))::bigint";

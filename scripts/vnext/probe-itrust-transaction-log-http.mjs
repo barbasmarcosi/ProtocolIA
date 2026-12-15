@@ -192,8 +192,40 @@ try{
   assert.equal(sql("SELECT code||':'||primary_id FROM public.protocolia_transaction_log ORDER BY event_id DESC LIMIT 1"),'3:'+P1);
   pass('failed_login');pass('lockout');pass('administration');pass('logout');
 
+  // UC11: a signed-in account changes its own password. Wire errors are refused before anything is logged;
+  // a wrong current password or an unchanged one is a logged failure (1100); success (1101) ends every session of the account.
+  await request('identities',204,{token:adminToken,body:{mid:'pw_user',role:'patient',enabled:1,password,confirmPassword:password}});
+  const PW=(await request('identity-admin/list',200,{token:adminToken,body:{limit:100}})).records.find(x=>x.mid==='pw_user').code;
+  const w1=await sign('pw_user'),w2=await sign('pw_user'),fresh='synthetic-fresh';
+  const change=(token,body,status)=>request('password',status,{token,body});
+  const beforeChange=sql("SELECT count(*) FROM public.protocolia_transaction_log");
+  for(const bad of [
+    {},{currentPassword:password,newPassword:fresh},{currentPassword:password,newPassword:fresh,confirmPassword:fresh,extra:1},
+    {currentPassword:password,newPassword:'short',confirmPassword:'short'},{currentPassword:password,newPassword:'x'.repeat(21),confirmPassword:'x'.repeat(21)},
+    {currentPassword:password,newPassword:12345678,confirmPassword:12345678},{currentPassword:password,newPassword:fresh,confirmPassword:fresh+'x'}
+  ])await change(w1,bad,400);
+  await change(undefined,{currentPassword:password,newPassword:fresh,confirmPassword:fresh},401);
+  await change(adminToken,{currentPassword:adminPass,newPassword:fresh,confirmPassword:fresh},204);
+  await change(adminToken,{currentPassword:fresh,newPassword:adminPass,confirmPassword:adminPass},401);
+  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE event_id>(SELECT max(event_id)-1 FROM public.protocolia_transaction_log)"),'1101');
+  const adminAgain=await sign('admin_test',fresh);
+  assert.equal(sql("SELECT count(*)-"+beforeChange+" FROM public.protocolia_transaction_log"),"2");
+  await change(w1,{currentPassword:password,newPassword:password,confirmPassword:password},400);
+  await change(w1,{currentPassword:'wrong-current',newPassword:fresh,confirmPassword:fresh},400);
+  assert.equal(sql("SELECT string_agg(code::text,',' ORDER BY event_id) FROM public.protocolia_transaction_log WHERE primary_id='"+PW+"'"),"2,2,1100,1100");
+  await log(w1,{limit:1});
+  await change(w2,{currentPassword:password,newPassword:fresh,confirmPassword:fresh},204);
+  await log(w1,{limit:1},401);await log(w2,{limit:1},401);
+  await request('login',401,{body:{mid:'pw_user',password}});
+  const w3=await sign('pw_user',fresh);
+  assert.deepEqual(strip(await log(w3,{limit:10})),[[2,PW,'patient',null],[1,PW,'patient',null],[1101,PW,'patient',null],[1301,PW,'patient',null],[1100,PW,'patient',null],[1100,PW,'patient',null],[2,PW,'patient',null],[2,PW,'patient',null]]);
+  assert.equal(sql("SELECT string_agg(kind,',' ORDER BY event_id) FROM public.protocolia_credential_event WHERE account_id='"+PW+"'"),"rejected,rejected,changed");
+  assert.equal(sql("SELECT count(*) FROM public.protocolia_auth_session WHERE account_id='"+PW+"' AND revoke_reason='credential'"),"2");
+  await request('identity-admin/view',200,{token:adminAgain,body:{target:PW}});
+  pass('password_change');pass('password_refusals');pass('password_revocation');
+
   // A revoked account loses the log with the same token; the log survives a restart.
-  await request('identity-admin/update',204,{token:adminToken,body:{target:H1,role:'hcp',enabled:0}});
+  await request('identity-admin/update',204,{token:adminAgain,body:{target:H1,role:'hcp',enabled:0}});
   await log(h1,{limit:5},401);
   const kept=sql("SELECT count(*) FROM public.protocolia_transaction_log");
   docker('up','--detach','--force-recreate','app');await ready(base);

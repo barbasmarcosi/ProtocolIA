@@ -3,8 +3,8 @@ import "@protocolia/domain";
 using TypeSpec.Http;
 using ProtocolIA.Domain;
 // iTrust2 composition, pinned source ncsu-csc326/iTrust2 @ e8b26ef: UC6
-// appointment requests with the UC3 transaction log and the UC13 own access
-// log. Synthetic data only. The withdrawal of a pending request is modelled as
+// appointment requests with the UC3 transaction log, the UC13 own access
+// log and the UC11 own password change. Synthetic data only. The withdrawal of a pending request is modelled as
 // a terminal state instead of a row delete, so the audit trail is kept.
 @service(#{title:"iTrust2 — appointment requests with transaction log"})
 namespace ITrustComposed {
@@ -25,6 +25,9 @@ namespace ITrustComposed {
  op provision(@body input:ProvisionInput):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Conflict;
  @route("/api/logout") @post @behavior("managedLogout","Identity") @capability("identity.session")
  op logout():{@statusCode _:204;}|Invalid|Unauthorized|Forbidden;
+ model PasswordChange { @minLength(6) @maxLength(20) currentPassword:string; @minLength(6) @maxLength(20) newPassword:string; @minLength(6) @maxLength(20) confirmPassword:string; }
+ @route("/api/password") @post @behavior("managedPasswordChange","Identity") @capability("identity.session")
+ op changePassword(@body input:PasswordChange):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden;
  model AdminSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; }
  model AdminUpdate { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
  model AdminWindow { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") after?:string; @minValue(1) @maxValue(100) limit:int32; }
@@ -99,7 +102,7 @@ namespace ITrustComposed {
  }
  model LogPage { @maxItems(50) records:LogEntry[]; @minValue(1) @maxValue(2147483647) next?:int32; }
  @route("/api/access-log") @post @behavior("managedTransactionLog","Identity") @capability("identity.session")
- @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false}]}")
+ @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101}]}")
  op viewAccessLog(@body input:LogWindow):LogPage|Invalid|Unauthorized|Forbidden;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;

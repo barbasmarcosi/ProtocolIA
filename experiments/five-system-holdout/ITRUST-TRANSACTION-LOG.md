@@ -30,6 +30,7 @@ The same descriptor maps identity events (optional `identity` list) to the sourc
 | origin.locked / origin.banned | 5 / 7 | only the origin digest | none |
 | identity.created / viewed / deleted / updated | 100 / 101 / 103 / 104 | the administrator | the touched account, not visible to it |
 | identity.listed | 102 | the administrator | none |
+| credential.rejected / credential.changed | 1100 / 1101 | the account changing its own password (UC11, see ITRUST-PASSWORD-CHANGE.md) | none |
 
 The engine has no iTrust2-specific code. Codes, counterparties and visibility come only from the contract.
 
@@ -47,7 +48,7 @@ The engine has no iTrust2-specific code. Codes, counterparties and visibility co
 
 `scripts/vnext/probe-itrust-transaction-log-http.mjs` on a fresh build of the candidate with `--passport`, on each target:
 
-`ITRUST_TRANSACTION_LOG_HTTP_PASS <target> identity_codes=pass first_view=pass codes=pass refusals_unlogged=pass own_scope=pass counterparty_scope=pass pagination=pass date_window=pass invalid_windows=pass unauthenticated=pass closed_mapping=pass failed_login=pass lockout=pass administration=pass logout=pass revocation=pass restart=pass`
+`ITRUST_TRANSACTION_LOG_HTTP_PASS <target> identity_codes=pass first_view=pass codes=pass refusals_unlogged=pass own_scope=pass counterparty_scope=pass pagination=pass date_window=pass invalid_windows=pass unauthenticated=pass closed_mapping=pass failed_login=pass lockout=pass administration=pass logout=pass password_change=pass password_refusals=pass password_revocation=pass revocation=pass restart=pass`
 
 This was observed with EXIT 0 on both NestJS and modular Spring. The checks cover:
 - **Identity codes:** the administrator's sign-in, four provisions and a directory listing, then four sign-ins, in order with their accounts. A failed sign-in with a known login belongs to that account and is visible to it; an unknown login leaves an origin-only entry nobody reads. Three failures then lock the account (1,1,1,4), and origin lock and ban rows produce origin-only entries 5 and 7. Administrator view and delete are logged with the touched account, which does not see them. Logout is logged.
@@ -61,7 +62,7 @@ This was observed with EXIT 0 on both NestJS and modular Spring. The checks cove
 ## Deviations from the source, recorded rather than hidden
 - **Code 10** (home page viewed) is not logged: there is no home page operation.
 - **Failed login primary:** iTrust2 records the IP address. Here the entry belongs to the attempted account when the login exists, so that account sees the attempt; otherwise only a keyed origin digest is stored. Origin lockouts and bans (5, 7) are checked by inserting their audit rows inside a rolled-back transaction, not by real repeated logins, which would lock the probe's own loopback origin.
-- **Session expiry** (idle, absolute, credential change, role change) has no source code and is not mapped in the candidate.
+- **Session expiry** (idle, absolute, credential change, role change) has no source code and is not mapped in the candidate. The password change itself is mapped (1100/1101); the revocation of the account's sessions that follows it is not.
 - **Code 643** (single request read) is local to this candidate. iTrust2 has 641 for viewing requests and no separate code for opening one. The mapping requires distinct codes per operation, so the list keeps 641.
 - **List entries have no secondary party.** iTrust2 records an HCP or patient for 611 and 641, but a list call can return many records with different counterparts.
 - **652 (request updated)** is not built: the UC6 candidate has no edit of a request.
