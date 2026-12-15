@@ -1287,6 +1287,59 @@ try{
     for(const plate of ["EVO-PLATE-6","EVO-PLATE-7"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS range-widen "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_INT_RANGE_EVOLUTION_PASS "+build.target);
+
+    // I7: a field becomes optional, then required again. Making it required is
+    // rehearsed on the checkpoint and refused while a stored row has no value;
+    // no value is ever filled in for a row.
+    const requiredStep=async(required,name)=>{
+      const text=readFileSync(sourceFile,"utf8");
+      const [from,to]=required?["modelName?: string | null;","modelName: string;"]:["modelName: string;","modelName?: string | null;"];
+      const anchors=["    @minLength(1) @maxLength(100)\n    "+from,"@minLength(1) @maxLength(100) "+from];
+      for(const anchor of anchors)assert.equal(text.split(anchor).length-1,1,anchor);
+      writeFileSync(sourceFile,anchors.reduce((value,anchor)=>value.replace(anchor,anchor.replace(from,to)),text));
+      const plan=cli("plan",evolutionSource,root);
+      assert.ok(plan.includes('"kind":"changeRequired","entity":"Vehicle","field":"modelName","required":'+required),plan.slice(-3000));
+      const archive=join(scratch,"workshop-required-"+name+".dump"),report=join(scratch,"preflight-required-"+name+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      return {archive,report,plan,source:text};
+    };
+    const applyRequired=async(step)=>{
+      cli("db:preflight",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      const before=snapshot();
+      docker("stop","app");
+      cli("evolve:verified",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
+      docker("up","--detach","--build","app");
+      await ready(base);
+      assert.deepEqual(snapshot(),before,"A required/optional change must not touch stored rows");
+      assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    };
+    const unnamed={plate:"EVO-PLATE-9",customerCode:"EVOLUTION-CUSTOMER",mileageKm:50};
+    const relaxed=await requiredStep(false,"optional");
+    assert.match(relaxed.plan,/ALTER COLUMN model_name DROP NOT NULL/);
+    assert.match(relaxed.plan,/Responses may carry no value for Vehicle\.modelName/);
+    await applyRequired(relaxed);
+    await status("/api/vehicles",201,{method:"POST",body:unnamed});
+    assert.equal((await status("/api/vehicles/EVO-PLATE-9",200)).modelName??null,null);
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS required-relax "+build.target);
+    const blocked=await requiredStep(true,"blocked");
+    const refusedRequired=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",blocked.archive,"--report",blocked.report],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(refusedRequired.status,0,"A required field that a stored row lacks must not pass the rehearsal");
+    assert.match(refusedRequired.stdout+refusedRequired.stderr,/contains null values/);
+    assert.equal(existsSync(blocked.report),false,"A refused rehearsal must not leave an approval report");
+    await ready(base);
+    assert.equal((await status("/api/vehicles/EVO-PLATE-9",200)).modelName??null,null);
+    writeFileSync(sourceFile,blocked.source);
+    // The operator removes the one synthetic vehicle without a model, then tries again.
+    await status("/api/vehicles/EVO-PLATE-9",204,{method:"DELETE"});
+    const tightened=await requiredStep(true,"required");
+    assert.match(tightened.plan,/ALTER COLUMN model_name SET NOT NULL/);
+    assert.match(tightened.plan,/ADD CHECK \(char_length\(btrim\(model_name\)\) > 0\)/);
+    assert.match(tightened.plan,/Requests without Vehicle\.modelName are refused/);
+    await applyRequired(tightened);
+    await status("/api/vehicles",400,{method:"POST",body:unnamed});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS required-tighten "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REQUIRED_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -404,4 +404,72 @@ test("I5 accepts only the declared bounds in the entity and its request models",
   assert.match(validateOpenApiEvolution(api({minimum:0}),api({minimum:1,maximum:99}),ir,ir,plan).join(";"),/Unexpected integer range/);
   const drift=api({minimum:1,maximum:100});drift.components.schemas.Equipment.properties.hours.format="int64";
   assert.ok(validateOpenApiEvolution(api({minimum:0}),drift,ir,ir,plan).length);
+});
+test("I7 plans an optional field becoming required, or the reverse, as its own step",()=>{
+  const optional=change(ir=>{Object.assign(ir.entities[0].fields[1],{required:false,nullable:true});});
+  for(const [from,to,required,impact] of [[base,optional,false,/Responses may carry no value for Equipment.name/],
+    [optional,base,true,/Requests without Equipment.name are refused/]]){
+    const plan=diffContracts(from,to);
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.equal(plan.changes.length,1);
+    assert.deepEqual({...plan.changes[0],clientImpact:undefined},
+      {kind:"changeRequired",entity:"Equipment",field:"name",required,clientImpact:undefined});
+    assert.match(plan.changes[0].clientImpact,impact);
+    assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+  }
+  // Identity, unique and reference fields, half a change and any other change on the field are refused.
+  assert.match(diffContracts(base,change(ir=>{Object.assign(ir.entities[1].fields[1],{required:false,nullable:true});})).blockers.join(";"),
+    /identity, unique or reference/);
+  assert.match(diffContracts(base,change(ir=>{ir.entities[0].fields[1].required=false;})).blockers.join(";"),/Incompatible field/);
+  assert.match(diffContracts(base,change(ir=>{Object.assign(ir.entities[0].fields[1],{required:false,nullable:true,maxLength:90});})).blockers.join(";"),
+    /Incompatible field/);
+  const mixed=change(ir=>{Object.assign(ir.entities[0].fields[1],{required:false,nullable:true});
+    ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20});});
+  assert.match(diffContracts(base,mixed).blockers.join(";"),/own evolution step/);
+});
+test("I7 takes only NOT NULL and the not-blank check of the changed columns from the generated schema",()=>{
+  const required=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  name VARCHAR(80) NOT NULL CHECK (char_length(name) >= 1) CHECK (char_length(btrim(name)) > 0),",
+    "  hours INTEGER NOT NULL CHECK (hours>=0)",");"];
+  const optional=required.map(l=>l.replace(" NOT NULL CHECK (char_length(name) >= 1) CHECK (char_length(btrim(name)) > 0)",
+    " CHECK (char_length(name) >= 1)"));
+  const changeOf=required=>[{kind:"changeRequired",entity:"Equipment",field:"name",required}];
+  const relaxed=requiredChanges(required,optional,changeOf(false));
+  assert.deepEqual(relaxed.blockers,[]);
+  assert.equal(relaxed.sql[0],"ALTER TABLE equipment ALTER COLUMN name DROP NOT NULL;");
+  assert.match(relaxed.sql[1],/^DO \$pia\$ .*INTO STRICT.*'equipment'::regclass.*attname='name'.*btrim.*DROP CONSTRAINT %I.*END \$pia\$;$/);
+  assert.deepEqual(requiredChanges(optional,required,changeOf(true)),{blockers:[],sql:[
+    "ALTER TABLE equipment ALTER COLUMN name SET NOT NULL;","ALTER TABLE equipment ADD CHECK (char_length(btrim(name)) > 0);"]});
+  // A number has no blank check.
+  const count=[{kind:"changeRequired",entity:"Equipment",field:"hours",required:false}];
+  assert.deepEqual(requiredChanges(required,required.map(l=>l.replace("hours INTEGER NOT NULL","hours INTEGER")),count).sql,
+    ["ALTER TABLE equipment ALTER COLUMN hours DROP NOT NULL;"]);
+  for(const wrong of [
+    optional.map(l=>l.replace(">= 1",">= 2")),
+    optional.map(l=>l.replace("hours INTEGER NOT NULL","hours INTEGER")),
+    required.map(l=>l.replace("code VARCHAR(40) PRIMARY KEY NOT NULL","code VARCHAR(40) PRIMARY KEY"))
+  ])assert.ok(requiredChanges(required,wrong,changeOf(false)).blockers.length,wrong.join("|"));
+  // The direction must match the plan, and the generator must change the column.
+  assert.ok(requiredChanges(required,optional,changeOf(true)).blockers.length);
+  assert.match(requiredChanges(required,required,changeOf(false)).blockers.join(";"),/no column/);
+});
+test("I7 accepts only the declared required change in the entity and its request models",()=>{
+  const plan=required=>({changes:[{kind:"changeRequired",entity:"Equipment",field:"name",required}]});
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate",behavior:{kind:"create"}}]};
+  const model=req=>({type:"object",required:req?["code","name"]:["code"],properties:{code:{type:"string"},
+    name:req?{type:"string",minLength:1,maxLength:80}:{anyOf:[{type:"string"},{type:"null"}],minLength:1,maxLength:80}}});
+  const api=req=>({openapi:"3.0.0",paths:{},components:{schemas:{Equipment:model(req),EquipmentCreate:model(req)}}});
+  assert.deepEqual(validateOpenApiEvolution(api(true),api(false),ir,ir,plan(false)),[]);
+  assert.deepEqual(validateOpenApiEvolution(api(false),api(true),ir,ir,plan(true)),[]);
+  // Another bound, another required field or the wrong direction is drift.
+  const bound=api(false);bound.components.schemas.Equipment.properties.name.maxLength=90;
+  assert.match(validateOpenApiEvolution(api(true),bound,ir,ir,plan(false)).join(";"),/Unexpected required-field/);
+  const other=api(false);other.components.schemas.EquipmentCreate.required=[];
+  assert.match(validateOpenApiEvolution(api(true),other,ir,ir,plan(false)).join(";"),/Unexpected required-field/);
+  assert.ok(validateOpenApiEvolution(api(true),api(false),ir,ir,plan(true)).length);
+  // A field that becomes required must be writable when a row is created.
+  const unwritable=api(true);delete unwritable.components.schemas.EquipmentCreate.properties.name;
+  unwritable.components.schemas.EquipmentCreate.required=["code"];
+  const before=api(false);delete before.components.schemas.EquipmentCreate.properties.name;
+  assert.match(validateOpenApiEvolution(before,unwritable,ir,ir,plan(true)).join(";"),/part of every create request/);
 });
