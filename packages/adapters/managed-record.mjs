@@ -84,7 +84,8 @@ function recordEntity(ir,spec,identity){
   return v.type==="string"&&!v.nullable&&MOMENTS[v.pattern]?{...v,moment:MOMENTS[v.pattern]}:v;
  });
  if(parent&&spec.bands!==undefined)fail("age bands on a child record");
- return {entity:e.name,key:e.publicIdentity,author:spec.author,subject:spec.subject,fields:values,...(parent?{parent}:{}),
+ const order=spec.order===undefined?undefined:recordOrder(spec.order,values);
+ return {entity:e.name,key:e.publicIdentity,author:spec.author,subject:spec.subject,fields:values,...(parent?{parent}:{}),...(order?{order}:{}),
   ...(spec.bands===undefined?{}:{bands:recordBands(ir,spec.bands,values,identity,e)})};
 }
 
@@ -101,6 +102,20 @@ function recordParent(ir,spec,e,identity){
  const s=owner.fields.find(x=>x.name===p.subject);
  if(!uuidField(s)||s.unique||s.reference?.target!==identity.entity||s.reference.onDelete!=="restrict"||s.name===owner.publicIdentity)fail("parent record subject");
  return {field:f.name,entity:owner.name,key:owner.publicIdentity,subject:s.name};
+}
+
+// Ordered moments: each pair names two distinct moments of the same form, and the
+// first may not fall after the second (for example a start and an end date).
+function recordOrder(order,values){
+ if(!Array.isArray(order)||!order.length||order.length>4)fail("closed moment order");
+ const pairs=order.map(x=>{
+  if(!Array.isArray(x)||x.length!==2||!x.every(id)||x[0]===x[1])fail("closed moment order");
+  const [a,b]=x.map(n=>values.find(f=>f.name===n));
+  if(!a?.moment||!b?.moment||a.moment!==b.moment)fail("ordered moments of one form");
+  return [a.name,b.name];
+ });
+ if(new Set(pairs.map(x=>x.join(","))).size!==pairs.length)fail("closed moment order");
+ return pairs;
 }
 
 // Across the whole contract: a parent is a record resource created by one operation
@@ -139,7 +154,7 @@ function recordBands(ir,b,values,identity,record){
 
 function bindOne(ir,family,spec,identity,anchor){
  const base={record_create:"author,entity,operation,subject,subjectRoles",record_view:"entity,operation,scope",record_list:"entity,maximum,operation,scope",record_edit:"entity,operation,scope",record_delete:"entity,operation,scope"}[family];
- const optional={record_create:["bands","parent"],record_list:["filter"]}[family]??[];
+ const optional={record_create:["bands","order","parent"],record_list:["filter"]}[family]??[];
  const keys=[...base.split(","),...optional.filter(k=>spec?.[k]!==undefined)].sort().join(",");
  if(!shape(spec,keys)||!id(spec.entity)||!id(spec.operation))fail("closed descriptor");
  if(family==="record_list"&&(!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>RECORD_MAXIMUM))fail("bounded list maximum");
@@ -232,7 +247,9 @@ const check=(p,o)=>" IF NOT COALESCE(("+closedObject(p,o)+") AND ("+p.fields.map
 const valid=p=>" IF NOT COALESCE("+p.fields.map(f=>bounded(f,"p_input->'values'->"+lit(f.name))).join(" AND ")+",false) THEN RETURN jsonb_build_object('status',400); END IF;\n"+
  // A moment is a real calendar time written exactly in its declared form.
  p.fields.filter(f=>f.moment).map(f=>{const v="(p_input->'values'->>"+lit(f.name)+")";
-  return " BEGIN\n  IF to_char("+v+"::timestamp,"+lit(f.moment)+")<>"+v+" THEN RETURN jsonb_build_object('status',400); END IF;\n EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN RETURN jsonb_build_object('status',400);\n END;\n";}).join("");
+  return " BEGIN\n  IF to_char("+v+"::timestamp,"+lit(f.moment)+")<>"+v+" THEN RETURN jsonb_build_object('status',400); END IF;\n EXCEPTION WHEN invalid_datetime_format OR datetime_field_overflow THEN RETURN jsonb_build_object('status',400);\n END;\n";}).join("")+
+ // Ordered moments, once each is known to be real.
+ (p.order??[]).map(([a,b])=>" IF (p_input->'values'->>"+lit(a)+")::timestamp>(p_input->'values'->>"+lit(b)+")::timestamp THEN RETURN jsonb_build_object('status',400); END IF;\n").join("");
 // The subject: chosen in the values, or copied from a child's parent record.
 const subject=p=>p.parent?"v_subject":"p_input->'values'->>"+lit(p.subject);
 // A child's parent must exist (a missing parent is a conflict); its subject is held while the child is written.
@@ -319,7 +336,7 @@ export function managedRecordSql(ir,family,name,{withTable=true,auditOperations}
  if(!p)fail("unbound "+family);
  const identity=bindManagedIdentity(ir),a={entity:identity.entity,key:identity.identity,role:identity.roleField,enabled:identity.enabledField};
  const audited=auditOperations??bindManagedRecords(ir)[family].map(x=>x.operation);
- if([fn(p),...(p.parent?["pia_record_parent_"+snake(p.parent.entity)+"_"+snake(p.entity)]:[]),...(p.filter?["pia_record_by_"+snake(p.operation)]:[])].some(x=>x.length>63))fail("SQL identifier length");
+ if([fn(p),...(p.parent?["pia_record_parent_"+snake(p.parent.entity)+"_"+snake(p.entity)]:[]),...(p.filter?["pia_record_by_"+snake(p.operation)]:[]),...(p.order??[]).map((_,i)=>"pia_record_moments_"+snake(p.entity)+"_"+i)].some(x=>x.length>63))fail("SQL identifier length");
  const events="public.protocolia_context_"+p.family+"_event";
  const schema=[
   ...(withTable?["CREATE TABLE "+events+" (event_id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at_seconds bigint NOT NULL CHECK(at_seconds>=0), actor_id text NOT NULL CHECK(actor_id ~ "+lit(uuid)+"), resource_id text NULL CHECK(resource_id ~ "+lit(uuid)+"), operation text NOT NULL CHECK(operation IN ("+audited.map(lit).join(",")+")));",
@@ -330,6 +347,8 @@ export function managedRecordSql(ir,family,name,{withTable=true,auditOperations}
   // The child's subject is its parent's: the pair references the parent's pair and follows a change of the parent's subject.
   ...(p.family==="record_create"&&p.parent?["CREATE UNIQUE INDEX pia_record_parent_"+snake(p.parent.entity)+"_"+snake(p.entity)+" ON public."+q(p.parent.entity)+" ("+q(p.parent.key)+","+q(p.parent.subject)+");",
    "ALTER TABLE public."+q(p.entity)+" ADD CONSTRAINT pia_record_parent_"+snake(p.entity)+" FOREIGN KEY ("+q(p.parent.field)+","+q(p.subject)+") REFERENCES public."+q(p.parent.entity)+" ("+q(p.parent.key)+","+q(p.parent.subject)+") ON UPDATE CASCADE ON DELETE RESTRICT;"]:[]),
+  // Ordered moments are also kept by the table: a moment is written at fixed width, so its text order is its time order.
+  ...(p.family==="record_create"?(p.order??[]).map(([x,y],i)=>"ALTER TABLE public."+q(p.entity)+" ADD CONSTRAINT pia_record_moments_"+snake(p.entity)+"_"+i+" CHECK ("+q(x)+" COLLATE \"C\"<="+q(y)+" COLLATE \"C\");"):[]),
   ...(p.filter?["CREATE INDEX pia_record_by_"+snake(p.operation)+" ON public."+q(p.entity)+" ("+q(p.filter)+","+q(p.key)+" COLLATE \"C\");"]:[]),
   body(p,a)+"END; $pia$;",
   "REVOKE ALL ON FUNCTION public."+fn(p)+"(text,jsonb) FROM PUBLIC;"

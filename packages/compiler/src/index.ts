@@ -139,6 +139,13 @@ function report(p: Program, code: string, message: string, target: Type) {
   p.reportDiagnostic({code:"protocolia-" + code, severity:"error", message, target});
 }
 
+// PostgreSQL reserved key words (SQL Key Words appendix, "reserved" in PostgreSQL), which a column may not use unquoted.
+const SQL_RESERVED=new Set(("all analyse analyze and any array as asc asymmetric both case cast check collate column constraint create "+
+ "current_catalog current_date current_role current_time current_timestamp current_user default deferrable desc distinct do else end "+
+ "except false fetch for foreign from grant group having in initially intersect into lateral leading limit localtime localtimestamp "+
+ "not null offset on only or order placing primary references returning select session_user some symmetric system_user table then to "+
+ "trailing true union unique user using variadic when where window with").split(" "));
+
 export function compileDomain(p: Program): IrDocument | undefined {
   const models: Model[] = [];
   const ops: Operation[] = [];
@@ -163,6 +170,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("unsupported-field","Unsupported field type on " + m.name + "." + prop.name,prop);
         continue;
       }
+      // A column named by a PostgreSQL reserved word cannot be created unquoted; refuse it here
+      // instead of emitting a schema that fails when the generated app starts.
+      if (SQL_RESERVED.has(prop.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()))
+        reject("reserved-field-name",m.name+"."+prop.name+" is a reserved SQL word; choose another field name",prop);
       if (metadata(p,"publicIdentity",prop)) publicKeys.push(prop.name);
       if(value.computedDiscountedTotal!==undefined&&value.type!=="decimal")
         reject("invalid-computed-discounted-total",m.name+"."+prop.name+" total must be exact decimal",prop);

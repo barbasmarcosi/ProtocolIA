@@ -31,10 +31,10 @@ const families=Object.keys(RECORD_KINDS);
 test("office visits bind the record families with author, subject, references and scopes",()=>{
  const all=bindManagedRecords(built.ir),plans=Object.fromEntries(families.map(f=>[f,all[f].filter(p=>p.entity==="OfficeVisit")]));
  assert.deepEqual(families.map(f=>plans[f].map(p=>[p.operation,p.gate,p.scope??null,p.eligible]).sort()),[
-  [["createOfficeVisit","visits.document",null,["hcp"]]],
-  [["viewOfficeVisit","visits.read","any",["hcp"]],["viewOwnOfficeVisit","visits.own","subject",["patient"]]],
-  [["listDocumentedOfficeVisits","visits.read","author",["hcp"]],["listOwnOfficeVisits","visits.own","subject",["patient"]]],
-  [["editOfficeVisit","visits.document","any",["hcp"]]],[]]);
+  [["createOfficeVisit","visits.document",null,["hcp","od","oph"]]],
+  [["viewOfficeVisit","visits.read","any",["hcp","od","oph"]],["viewOwnOfficeVisit","visits.own","subject",["patient"]]],
+  [["listDocumentedOfficeVisits","visits.read","author",["hcp","od","oph"]],["listOwnOfficeVisits","visits.own","subject",["patient"]]],
+  [["editOfficeVisit","visits.document","any",["hcp","od","oph"]]],[]]);
  const create=plans.record_create[0];
  assert.deepEqual([create.entity,create.key,create.author,create.subject,create.subjectRoles],["OfficeVisit","code","hcp","patient",["patient"]]);
  assert.deepEqual(create.fields,[
@@ -119,9 +119,9 @@ test("record bindings refuse open, borrowed or crossed authority",()=>{
  refuses(ir=>{op(ir,"viewOwnOfficeVisit").managedRecord.scope="any";},/subject roles reach only their own records/);
  refuses(ir=>{op(ir,"viewOfficeVisit").managedRecord.scope="subject";},/subject scope held by subject roles only/);
  refuses(ir=>{op(ir,"listOwnOfficeVisits").managedRecord.scope="author";},/author scope held by author roles only/);
- refuses(ir=>{for(const n of ["createOfficeVisit","createDiagnosis"])op(ir,n).managedRecord.subjectRoles=["hcp"];},/authors are not subjects/);
- refuses(ir=>{for(const n of ["createOfficeVisit","createDiagnosis"])op(ir,n).managedRecord.subjectRoles=["admin"];},/subject roles/);
- refuses(ir=>{op(ir,"createOfficeVisit").managedRecord.subject="hcp";op(ir,"createDiagnosis").managedRecord.parent.subject="hcp";},/distinct author and subject/);
+ refuses(ir=>{for(const n of ["createOfficeVisit","createDiagnosis","createPrescription"])op(ir,n).managedRecord.subjectRoles=["hcp"];},/authors are not subjects/);
+ refuses(ir=>{for(const n of ["createOfficeVisit","createDiagnosis","createPrescription"])op(ir,n).managedRecord.subjectRoles=["admin"];},/subject roles/);
+ refuses(ir=>{op(ir,"createOfficeVisit").managedRecord.subject="hcp";for(const n of ["createDiagnosis","createPrescription"])op(ir,n).managedRecord.parent.subject="hcp";},/distinct author and subject/);
  refuses(ir=>{op(ir,"createOfficeVisit").managedRecord.author="hospital";},/account reference hospital/);
  refuses(ir=>{op(ir,"listOwnOfficeVisits").managedRecord.maximum=101;},/bounded list maximum/);
  refuses(ir=>{op(ir,"viewOfficeVisit").managedRecord.extra=true;},/closed descriptor/);
@@ -274,4 +274,59 @@ test("child records, filtered lists and deletes refuse open or crossed shapes",(
  const record=structuredClone(built.api);
  record.components.schemas.DiagnosisRecord.properties.patient={type:"string"};
  assert.throws(()=>assertManagedRecordSchema("record_view")(built.ir,"viewDiagnosis",record),/opaque record subject/);
+});
+
+test("prescriptions are a second child of the visit, with a start that never falls after the end",()=>{
+ const plans=bindManagedRecords(built.ir),rx=f=>plans[f].filter(p=>p.entity==="Prescription");
+ assert.deepEqual(families.map(f=>rx(f).map(p=>[p.operation,p.gate,p.scope??null,p.filter??null]).sort()),[
+  [["createPrescription","visits.document",null,null]],
+  [["viewPrescription","visits.read","any",null]],
+  [["listOwnPrescriptions","visits.own","subject",null],["listVisitPrescriptions","visits.read","any","visit"]],
+  [["editPrescription","visits.document","any",null]],
+  [["deletePrescription","visits.document","any",null]]]);
+ // The order belongs to the record, so the edit keeps it too.
+ for(const p of [rx("record_create")[0],rx("record_edit")[0]])assert.deepEqual(p.order,[["startDate","endDate"]]);
+ assert.equal(rx("record_create")[0].parent.entity,"OfficeVisit");
+ const {plans:sql}=managedContextualPolicySql(built.ir,built.api);
+ for(const [f,o] of [["record_create","createPrescription"],["record_edit","editPrescription"]]){
+  const s=sql[f].find(p=>p.operation===o).schema.join("\n");
+  assert.match(s,/IF \(p_input->'values'->>'startDate'\)::timestamp>\(p_input->'values'->>'endDate'\)::timestamp THEN RETURN jsonb_build_object\('status',400\); END IF;/);
+  // Each date is real before the two are compared.
+  assert.ok(s.indexOf("to_char((p_input->'values'->>'endDate')")<s.indexOf("::timestamp>("));
+ }
+ assert.match(sql.record_create.find(p=>p.operation==="createPrescription").schema.join("\n"),/ALTER TABLE public\."prescription" ADD CONSTRAINT pia_record_moments_prescription_0 CHECK \("start_date" COLLATE "C"<="end_date" COLLATE "C"\);/);
+ assert.deepEqual(bindManagedContextualPolicy(built.ir).operations.filter(o=>o.plan.entity==="Prescription").length,6);
+ const log=bindManagedTransactionLog(built.ir).entries.filter(e=>e.entity==="Prescription");
+ assert.deepEqual(log.map(e=>[e.code,e.operation]),[[910,"createPrescription"],[911,"editPrescription"],[912,"deletePrescription"],[913,"viewPrescription"],[914,"listOwnPrescriptions"],[915,"listVisitPrescriptions"]]);
+});
+
+test("a moment order names distinct moments of one form",()=>{
+ const refuses=(mutate,pattern)=>{const ir=clone();mutate(ir);assert.throws(()=>bindManagedRecords(ir),pattern);};
+ const spec=ir=>op(ir,"createPrescription").managedRecord;
+ refuses(ir=>{spec(ir).order=[];},/closed moment order/);
+ refuses(ir=>{spec(ir).order=["startDate"];},/closed moment order/);
+ refuses(ir=>{spec(ir).order=[["startDate","startDate"]];},/closed moment order/);
+ refuses(ir=>{spec(ir).order=[["startDate","endDate"],["startDate","endDate"]];},/closed moment order/);
+ refuses(ir=>{spec(ir).order=Array.from({length:5},()=>["startDate","endDate"]);},/closed moment order/);
+ refuses(ir=>{spec(ir).order=[["startDate","dose"]];},/ordered moments of one form/);
+ refuses(ir=>{spec(ir).order=[["startDate","missing"]];},/ordered moments of one form/);
+ refuses(ir=>{spec(ir).order=[["date","endDate"]];},/ordered moments of one form/);
+ // A date and a minute-precise moment are not of one form.
+ refuses(ir=>{const f=entity(ir,"Prescription").fields.find(x=>x.name==="endDate");f.pattern="^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$";f.minLength=16;f.maxLength=16;},/ordered moments of one form/);
+});
+
+test("a field named by a reserved SQL word is refused at compile time",()=>{
+ for(const [from,to] of [[" endDate:string;"," end:string;"],[" note:string;"," currentUser:string;"]]){
+  const tmp=mkdtempSync(join("examples/vnext",".reserved-"));
+  try{
+   cpSync(join(root,"contracts"),join(tmp,"contracts"),{recursive:true});
+   cpSync(join(root,"tspconfig.yaml"),join(tmp,"tspconfig.yaml"));
+   const mutated=source.replace(from,to);
+   assert.notEqual(mutated,source);
+   writeFileSync(join(tmp,"contracts/main.tsp"),mutated);
+   const r=spawnSync(join(process.cwd(),"node_modules/.bin/tsp"),["compile",tmp],{encoding:"utf8",timeout:120000});
+   assert.notEqual(r.status,0);
+   assert.match((r.stdout??"")+(r.stderr??""),/protocolia-reserved-field-name/);
+  }finally{rmSync(tmp,{recursive:true,force:true});}
+ }
 });

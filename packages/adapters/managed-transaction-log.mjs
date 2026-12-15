@@ -49,7 +49,7 @@ export function bindManagedTransactionLog(ir){
  const op=ops[0],spec=op.managedTransactionLog;
  if(ops.length!==1||op.behavior?.kind!==KIND||!shape(op.behavior,"kind")||spec?.operation!==op.name)fail("one exact log operation");
  if(!["code,entries,maximum,operation","code,entries,identity,maximum,operation","code,entries,maximum,notifications,operation","code,entries,identity,maximum,notifications,operation"].some(k=>shape(spec,k))||!code(spec.code)||!Number.isInteger(spec.maximum)||spec.maximum<1||spec.maximum>50||
-    !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>40)fail("bounded descriptor");
+    !Array.isArray(spec.entries)||!spec.entries.length||spec.entries.length>64)fail("bounded descriptor");
  const identity=bindManagedIdentity(ir);
  if(!identity||op.entity!==identity.entity||op.method!=="POST"||!/^\/api\/[A-Za-z0-9_/-]+$/.test(op.path)||op.path.startsWith("/api/_protocolia/")||
     [...op.statuses].sort((a,b)=>a-b).join(",")!=="200,400,401,403"||

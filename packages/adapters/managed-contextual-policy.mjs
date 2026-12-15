@@ -160,10 +160,10 @@ const effectOf=(family,p)=>{
   case "catalog_list":return {fields:[p.key,...p.fields.map(f=>f.name)],maximum:p.maximum};
   case "catalog_edit":return {natural:p.natural,fields:p.fields.map(f=>({...f})),concurrency:"compareAll"};
   case "catalog_delete":return {concurrency:"compareAll",referenced:"conflict"};
-  case "record_create":return {author:p.author,subject:{reference:p.subject,roles:[...p.subjectRoles],...(p.parent?{from:{...p.parent}}:{})},fields:p.fields.map(f=>({...f}))};
+  case "record_create":return {author:p.author,subject:{reference:p.subject,roles:[...p.subjectRoles],...(p.parent?{from:{...p.parent}}:{})},fields:p.fields.map(f=>({...f})),...(p.order?{order:p.order.map(x=>[...x])}:{})};
   case "record_view":return {scope:p.scope,fields:[p.key,p.author,...(p.parent?[p.subject]:[]),...p.fields.map(f=>f.name)]};
   case "record_list":return {scope:p.scope,fields:[p.key,p.author,...(p.parent?[p.subject]:[]),...p.fields.map(f=>f.name)],maximum:p.maximum,...(p.filter?{filter:p.filter}:{})};
-  case "record_edit":return {scope:p.scope,fields:p.fields.map(f=>({...f})),concurrency:"compareAll",...(p.parent?{parent:{field:p.parent.field,change:"conflict"}}:{})};
+  case "record_edit":return {scope:p.scope,fields:p.fields.map(f=>({...f})),concurrency:"compareAll",...(p.parent?{parent:{field:p.parent.field,change:"conflict"}}:{}),...(p.order?{order:p.order.map(x=>[...x])}:{})};
   case "record_delete":return {scope:p.scope,concurrency:"compareAll",referenced:"conflict"};
  }
 };

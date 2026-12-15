@@ -32,7 +32,7 @@ const families=Object.keys(CATALOG_KINDS);
 
 test("three administered resources bind the catalog families, each on its own entity",()=>{
  const plans=bindManagedCatalogs(built.ir);
- const all=["admin","hcp","patient"],admin=["admin"];
+ const all=["admin","er","hcp","lab","od","oph","patient"],admin=["admin"];
  const sorted=x=>x.map(l=>[...l].sort((a,b)=>a[0]<b[0]?-1:1));
  assert.deepEqual(sorted(families.map(f=>plans[f].map(p=>[p.operation,p.gate,p.eligible]))),sorted([
   [["createHospital","hospitals.manage",admin],["createDrug","drugs.manage",admin],["createDiagnosisCode","diagnoses.manage",admin]],
