@@ -5,13 +5,13 @@ using ProtocolIA.Domain;
 // iTrust2 composition, pinned source ncsu-csc326/iTrust2 @ e8b26ef: UC6
 // appointment requests with the UC3 transaction log, the UC13 own access
 // log, the UC11 own password change and reset, the UC14 email outbox and the UC5
-// hospital catalog. Synthetic data only. The withdrawal of a pending request is modelled as
+// hospital catalog, the UC9 drug catalog and the UC10 ICD-10 code catalog. Synthetic data only. The withdrawal of a pending request is modelled as
 // a terminal state instead of a row delete, so the audit trail is kept.
 @service(#{title:"iTrust2 — appointment requests with transaction log"})
 namespace ITrustComposed {
  enum Role { patient:"patient", hcp:"hcp", admin:"admin" }
- @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,demographics.read,demographics.write,patients.read,patients.write,accounts.manage,hospitals.read,hospitals.manage","Bearer","generated")
- @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\",\"demographics.read\",\"demographics.write\",\"hospitals.read\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\",\"demographics.read\",\"demographics.write\",\"patients.read\",\"patients.write\",\"hospitals.read\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\",\"hospitals.read\",\"hospitals.manage\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
+ @entity @account("mid","identity.patient,identity.hcp,identity.session,appointment.read,appointment.self,appointment.request,appointment.withdraw,appointment.assigned,appointment.decide,demographics.read,demographics.write,patients.read,patients.write,accounts.manage,hospitals.read,hospitals.manage,drugs.read,drugs.manage,diagnoses.read,diagnoses.manage","Bearer","generated")
+ @managedIdentity("{\"administration\":\"accounts.manage\",\"roleField\":\"role\",\"enabledField\":\"enabled\",\"roles\":[{\"role\":\"patient\",\"capabilities\":[\"identity.patient\",\"identity.session\",\"appointment.read\",\"appointment.self\",\"appointment.request\",\"appointment.withdraw\",\"demographics.read\",\"demographics.write\",\"hospitals.read\",\"drugs.read\",\"diagnoses.read\"]},{\"role\":\"hcp\",\"capabilities\":[\"identity.hcp\",\"identity.session\",\"appointment.read\",\"appointment.assigned\",\"appointment.decide\",\"demographics.read\",\"demographics.write\",\"patients.read\",\"patients.write\",\"hospitals.read\",\"drugs.read\",\"diagnoses.read\"]},{\"role\":\"admin\",\"capabilities\":[\"accounts.manage\",\"identity.session\",\"hospitals.read\",\"hospitals.manage\",\"drugs.read\",\"drugs.manage\",\"diagnoses.read\",\"diagnoses.manage\"]}],\"session\":{\"idleSeconds\":600,\"absoluteSeconds\":86400,\"attempt\":{\"accountFailures\":3,\"originFailures\":6,\"lockSeconds\":3600,\"lockoutsToBan\":3,\"banWindowSeconds\":86400}}}")
  model Identity { @publicIdentity @unique @minLength(36) @maxLength(36) code:string; @unique @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; role:Role; @minValue(0) @maxValue(1) enabled:int32; }
  model Credentials { @minLength(6) @maxLength(20) @pattern("^[A-Za-z_-]+$") mid:string; @password @minLength(6) @maxLength(20) password:string; }
  model SessionReceipt { @minLength(43) @maxLength(43) token:string; }
@@ -200,6 +200,83 @@ namespace ITrustComposed {
  @route("/api/hospitals/delete") @post @behavior("managedCatalogDelete","Hospital") @capability("hospitals.manage")
  @managedCatalog("{\"entity\":\"Hospital\",\"operation\":\"deleteHospital\"}")
  op deleteHospital(@body input:HospitalDelete):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ // UC9 drugs: a second administered catalog on the same generic family. iTrust2 logs
+ // create, edit, delete and list as 900-903 and has no single-drug read, so none is declared.
+ @entity model Drug {
+  @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
+  @unique @minLength(12) @maxLength(12) @pattern("^[0-9]{4}-[0-9]{4}-[0-9]{2}$") code:string;
+  @minLength(1) @maxLength(64) name:string;
+  @minLength(0) @maxLength(1024) description:string;
+ }
+ model DrugValues {
+  @minLength(12) @maxLength(12) @pattern("^[0-9]{4}-[0-9]{4}-[0-9]{2}$") code:string;
+  @minLength(1) @maxLength(64) name:string;
+  @minLength(0) @maxLength(1024) description:string;
+ }
+ model DrugRecord {
+  @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") id:string;
+  @minLength(12) @maxLength(12) @pattern("^[0-9]{4}-[0-9]{4}-[0-9]{2}$") code:string;
+  @minLength(1) @maxLength(64) name:string;
+  @minLength(0) @maxLength(1024) description:string;
+ }
+ model DrugCreate { values:DrugValues; }
+ model DrugCreated { @statusCode _:201; @body record:DrugRecord; }
+ model DrugWindow { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") after?:string; @minValue(1) @maxValue(50) limit:int32; }
+ model DrugPage { @maxItems(50) records:DrugRecord[]; @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") next?:string; }
+ model DrugEdit { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:DrugValues; values:DrugValues; }
+ model DrugDelete { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:DrugValues; }
+ @route("/api/drugs/create") @post @behavior("managedCatalogCreate","Drug") @capability("drugs.manage")
+ @managedCatalog("{\"entity\":\"Drug\",\"operation\":\"createDrug\"}")
+ op createDrug(@body input:DrugCreate):DrugCreated|Invalid|Unauthorized|Forbidden|Conflict;
+ @route("/api/drugs/list") @post @behavior("managedCatalogList","Drug") @capability("drugs.read")
+ @managedCatalog("{\"entity\":\"Drug\",\"operation\":\"listDrugs\",\"maximum\":50}")
+ op listDrugs(@body input:DrugWindow):DrugPage|Invalid|Unauthorized|Forbidden;
+ @route("/api/drugs/edit") @post @behavior("managedCatalogEdit","Drug") @capability("drugs.manage")
+ @managedCatalog("{\"entity\":\"Drug\",\"operation\":\"editDrug\"}")
+ op editDrug(@body input:DrugEdit):DrugRecord|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/drugs/delete") @post @behavior("managedCatalogDelete","Drug") @capability("drugs.manage")
+ @managedCatalog("{\"entity\":\"Drug\",\"operation\":\"deleteDrug\"}")
+ op deleteDrug(@body input:DrugDelete):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ // UC10 ICD-10 codes: a third administered catalog. iTrust2 logs create, delete, edit,
+ // view and list as 1001-1005. Its code format is the ASCII reading of the source check
+ // (letter, digit, alphanumeric, then an optional '.' with up to four alphanumerics), and
+ // the code is unique because the source looks codes up by code.
+ @entity model DiagnosisCode {
+  @publicIdentity @unique @minLength(36) @maxLength(36) id:string;
+  @unique @minLength(3) @maxLength(8) @pattern("^[A-Za-z][0-9][A-Za-z0-9]([.]|[.][A-Za-z0-9]{1,4})?$") code:string;
+  @minLength(0) @maxLength(250) description:string;
+ }
+ model DiagnosisCodeValues {
+  @minLength(3) @maxLength(8) @pattern("^[A-Za-z][0-9][A-Za-z0-9]([.]|[.][A-Za-z0-9]{1,4})?$") code:string;
+  @minLength(0) @maxLength(250) description:string;
+ }
+ model DiagnosisCodeRecord {
+  @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") id:string;
+  @minLength(3) @maxLength(8) @pattern("^[A-Za-z][0-9][A-Za-z0-9]([.]|[.][A-Za-z0-9]{1,4})?$") code:string;
+  @minLength(0) @maxLength(250) description:string;
+ }
+ model DiagnosisCodeCreate { values:DiagnosisCodeValues; }
+ model DiagnosisCodeCreated { @statusCode _:201; @body record:DiagnosisCodeRecord; }
+ model DiagnosisCodeSelector { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; }
+ model DiagnosisCodeWindow { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") after?:string; @minValue(1) @maxValue(50) limit:int32; }
+ model DiagnosisCodePage { @maxItems(50) records:DiagnosisCodeRecord[]; @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") next?:string; }
+ model DiagnosisCodeEdit { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:DiagnosisCodeValues; values:DiagnosisCodeValues; }
+ model DiagnosisCodeDelete { @minLength(36) @maxLength(36) @pattern("^[0-9a-f-]+$") target:string; expected:DiagnosisCodeValues; }
+ @route("/api/diagnosis-codes/create") @post @behavior("managedCatalogCreate","DiagnosisCode") @capability("diagnoses.manage")
+ @managedCatalog("{\"entity\":\"DiagnosisCode\",\"operation\":\"createDiagnosisCode\"}")
+ op createDiagnosisCode(@body input:DiagnosisCodeCreate):DiagnosisCodeCreated|Invalid|Unauthorized|Forbidden|Conflict;
+ @route("/api/diagnosis-codes/view") @post @behavior("managedCatalogView","DiagnosisCode") @capability("diagnoses.read")
+ @managedCatalog("{\"entity\":\"DiagnosisCode\",\"operation\":\"viewDiagnosisCode\"}")
+ op viewDiagnosisCode(@body input:DiagnosisCodeSelector):DiagnosisCodeRecord|Invalid|Unauthorized|Forbidden|Missing;
+ @route("/api/diagnosis-codes/list") @post @behavior("managedCatalogList","DiagnosisCode") @capability("diagnoses.read")
+ @managedCatalog("{\"entity\":\"DiagnosisCode\",\"operation\":\"listDiagnosisCodes\",\"maximum\":50}")
+ op listDiagnosisCodes(@body input:DiagnosisCodeWindow):DiagnosisCodePage|Invalid|Unauthorized|Forbidden;
+ @route("/api/diagnosis-codes/edit") @post @behavior("managedCatalogEdit","DiagnosisCode") @capability("diagnoses.manage")
+ @managedCatalog("{\"entity\":\"DiagnosisCode\",\"operation\":\"editDiagnosisCode\"}")
+ op editDiagnosisCode(@body input:DiagnosisCodeEdit):DiagnosisCodeRecord|Invalid|Unauthorized|Forbidden|Missing|Conflict;
+ @route("/api/diagnosis-codes/delete") @post @behavior("managedCatalogDelete","DiagnosisCode") @capability("diagnoses.manage")
+ @managedCatalog("{\"entity\":\"DiagnosisCode\",\"operation\":\"deleteDiagnosisCode\"}")
+ op deleteDiagnosisCode(@body input:DiagnosisCodeDelete):{@statusCode _:204;}|Invalid|Unauthorized|Forbidden|Missing|Conflict;
  model LogWindow { @minValue(1) @maxValue(2147483647) before?:int32; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") from?:string; @minLength(10) @maxLength(10) @pattern("^[0-9]{4}-[0-9]{2}-[0-9]{2}$") to?:string; @minValue(1) @maxValue(50) limit:int32; }
  model LogEntry {
   @minValue(1) @maxValue(2147483647) event:int32;
@@ -211,7 +288,7 @@ namespace ITrustComposed {
  }
  model LogPage { @maxItems(50) records:LogEntry[]; @minValue(1) @maxValue(2147483647) next?:int32; }
  @route("/api/access-log") @post @behavior("managedTransactionLog","Identity") @capability("identity.session")
- @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false},{\"operation\":\"readOwnDemographics\",\"code\":400,\"secondaryViewable\":false},{\"operation\":\"saveOwnDemographics\",\"code\":410,\"secondaryViewable\":false},{\"operation\":\"readPatientDemographics\",\"code\":1200,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"savePatientDemographics\",\"code\":1210,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"createHospital\",\"code\":500,\"secondaryViewable\":false},{\"operation\":\"viewHospital\",\"code\":501,\"secondaryViewable\":false},{\"operation\":\"editHospital\",\"code\":502,\"secondaryViewable\":false},{\"operation\":\"deleteHospital\",\"code\":503,\"secondaryViewable\":false},{\"operation\":\"listHospitals\",\"code\":599,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101},{\"event\":\"credential.reset\",\"code\":1102}],\"notifications\":{\"mailbox\":{\"entity\":\"Demographics\",\"owner\":\"owner\",\"address\":\"email\"},\"rules\":[{\"name\":\"passwordChangeEmail\",\"code\":1401,\"on\":[\"credential.changed\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 password was changed\"},{\"name\":\"appointmentStatusEmail\",\"code\":1402,\"on\":[\"approveRequest\",\"rejectRequest\"],\"recipient\":\"secondary\",\"subject\":\"Your appointment request status changed\"},{\"name\":\"lockoutEmail\",\"code\":1403,\"on\":[\"account.locked\",\"account.banned\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 account was locked\"},{\"name\":\"passwordResetEmail\",\"code\":1405,\"on\":[\"credential.reset\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 temporary password\"}]}}")
+ @managedTransactionLog("{\"operation\":\"viewAccessLog\",\"code\":1301,\"maximum\":50,\"entries\":[{\"operation\":\"submitRequest\",\"code\":640,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"listPendingRequests\",\"code\":641,\"secondaryViewable\":false},{\"operation\":\"withdrawRequest\",\"code\":642,\"secondary\":\"hcp\",\"secondaryViewable\":true},{\"operation\":\"readRequest\",\"code\":643,\"secondary\":[\"patient\",\"hcp\"],\"secondaryViewable\":true},{\"operation\":\"approveRequest\",\"code\":650,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"rejectRequest\",\"code\":651,\"secondary\":\"patient\",\"secondaryViewable\":true},{\"operation\":\"listUpcomingAppointments\",\"code\":611,\"secondaryViewable\":false},{\"operation\":\"readOwnDemographics\",\"code\":400,\"secondaryViewable\":false},{\"operation\":\"saveOwnDemographics\",\"code\":410,\"secondaryViewable\":false},{\"operation\":\"readPatientDemographics\",\"code\":1200,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"savePatientDemographics\",\"code\":1210,\"secondary\":\"owner\",\"secondaryViewable\":true},{\"operation\":\"createHospital\",\"code\":500,\"secondaryViewable\":false},{\"operation\":\"viewHospital\",\"code\":501,\"secondaryViewable\":false},{\"operation\":\"editHospital\",\"code\":502,\"secondaryViewable\":false},{\"operation\":\"deleteHospital\",\"code\":503,\"secondaryViewable\":false},{\"operation\":\"listHospitals\",\"code\":599,\"secondaryViewable\":false},{\"operation\":\"createDrug\",\"code\":900,\"secondaryViewable\":false},{\"operation\":\"editDrug\",\"code\":901,\"secondaryViewable\":false},{\"operation\":\"deleteDrug\",\"code\":902,\"secondaryViewable\":false},{\"operation\":\"listDrugs\",\"code\":903,\"secondaryViewable\":false},{\"operation\":\"createDiagnosisCode\",\"code\":1001,\"secondaryViewable\":false},{\"operation\":\"deleteDiagnosisCode\",\"code\":1002,\"secondaryViewable\":false},{\"operation\":\"editDiagnosisCode\",\"code\":1003,\"secondaryViewable\":false},{\"operation\":\"viewDiagnosisCode\",\"code\":1004,\"secondaryViewable\":false},{\"operation\":\"listDiagnosisCodes\",\"code\":1005,\"secondaryViewable\":false}],\"identity\":[{\"event\":\"authentication.failure\",\"code\":1},{\"event\":\"authentication.success\",\"code\":2},{\"event\":\"session.logout\",\"code\":3},{\"event\":\"account.locked\",\"code\":4},{\"event\":\"origin.locked\",\"code\":5},{\"event\":\"account.banned\",\"code\":6},{\"event\":\"origin.banned\",\"code\":7},{\"event\":\"identity.created\",\"code\":100,\"secondaryViewable\":false},{\"event\":\"identity.viewed\",\"code\":101,\"secondaryViewable\":false},{\"event\":\"identity.listed\",\"code\":102,\"secondaryViewable\":false},{\"event\":\"identity.deleted\",\"code\":103,\"secondaryViewable\":false},{\"event\":\"identity.updated\",\"code\":104,\"secondaryViewable\":false},{\"event\":\"credential.rejected\",\"code\":1100},{\"event\":\"credential.changed\",\"code\":1101},{\"event\":\"credential.reset\",\"code\":1102}],\"notifications\":{\"mailbox\":{\"entity\":\"Demographics\",\"owner\":\"owner\",\"address\":\"email\"},\"rules\":[{\"name\":\"passwordChangeEmail\",\"code\":1401,\"on\":[\"credential.changed\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 password was changed\"},{\"name\":\"appointmentStatusEmail\",\"code\":1402,\"on\":[\"approveRequest\",\"rejectRequest\"],\"recipient\":\"secondary\",\"subject\":\"Your appointment request status changed\"},{\"name\":\"lockoutEmail\",\"code\":1403,\"on\":[\"account.locked\",\"account.banned\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 account was locked\"},{\"name\":\"passwordResetEmail\",\"code\":1405,\"on\":[\"credential.reset\"],\"recipient\":\"primary\",\"subject\":\"Your iTrust2 temporary password\"}]}}")
  op viewAccessLog(@body input:LogWindow):LogPage|Invalid|Unauthorized|Forbidden;
  model Health {status:string;}
  @route("/health") @get @behavior("health","Identity") @capability("public") op health():Health;

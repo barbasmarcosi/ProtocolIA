@@ -565,3 +565,15 @@ test('the administered catalog keeps the shared transaction-log witnesses and no
  assert.equal(selectExecution([...paths,'package-lock.json']).result.credit,'full');
  assert.equal(selectExecution(paths,{full:true}).focus,'default');
 });
+
+test('the UC9/UC10 catalog resources keep the transaction-log witnesses on their exact path set',()=>{
+ const paths=["examples/vnext/itrust-composed/contracts/main.tsp","packages/adapters/managed-catalog.mjs","packages/adapters/managed-contextual-policy.mjs","packages/adapters/managed-contextual-value.d.mts","packages/adapters/managed-contextual-value.mjs","scripts/vnext/probe-itrust-transaction-log-http.mjs","tests/vnext/managed-catalog.test.mjs","tests/vnext/managed-contextual-policy.test.mjs","tests/vnext/managed-transaction-log.test.mjs"];
+ const r=selectExecution([...paths,'experiments/five-system-holdout/ITRUST-CATALOGS.md','docs/CI.md']);
+ assert.equal(r.focus,'transaction-log');
+ assert.deepEqual(r.checks,["itrust-transaction-log","itrust-uc6","managed-contextual-reassign","account","realworld-account","local-account-related","realworld-composed","realworld-original-http","partitioned-pending"]);
+ assert.deepEqual(Object.entries(r.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ assert.equal(selectExecution(paths.filter(p=>p!=='packages/adapters/managed-contextual-value.mjs')).focus,'default');
+ assert.equal(selectExecution([...paths,'packages/adapters/managed-contextual-read.mjs']).focus,'default');
+ assert.equal(selectExecution([...paths,'package-lock.json']).result.credit,'full');
+ assert.equal(selectExecution(paths,{full:true}).focus,'default');
+});

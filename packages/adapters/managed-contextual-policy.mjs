@@ -62,7 +62,7 @@ const snake=n=>n.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 // slice: the identity, that resource and the non-contextual operations. The
 // family modules bind every slice exactly as they bind a single-resource
 // contract, so a resource can never borrow another resource's grants.
-export const MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM=4;
+export const MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM=8;
 
 function contextualSlices(ir){
  const names=[...new Set(ir.operations.filter(isContextual).map(o=>o.entity))];

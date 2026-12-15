@@ -7,13 +7,15 @@ import {supportsDomainPattern} from "./domain-pattern.mjs";
 const lit=s=>"'"+String(s).replaceAll("'","''")+"'";
 const INT_MIN=-2147483648,INT_MAX=2147483647;
 // A field's value descriptor, or null when the field is not a plain required scalar.
-export function contextualValue(f){
+// `textMaximum` bounds stored text; contextual records keep 500, and an administered
+// catalog may pass a larger reviewed bound for reference descriptions.
+export function contextualValue(f,textMaximum=500){
  if(!f||f.reference||f.unique||f.nullable||!f.required||f.ownerManaged||f.readCapability)return null;
  if(f.type==="string"&&f.choices?.length){
   if(f.pattern!==undefined||f.choices.some(c=>typeof c.value!=="string"))return null;
   return {name:f.name,type:"enum",values:f.choices.map(c=>c.value)};
  }
- if(f.type==="string"&&Number.isInteger(f.minLength)&&Number.isInteger(f.maxLength)&&f.minLength>=0&&f.maxLength>=f.minLength&&f.maxLength<=500){
+ if(f.type==="string"&&Number.isInteger(f.minLength)&&Number.isInteger(f.maxLength)&&f.minLength>=0&&f.maxLength>=f.minLength&&f.maxLength<=textMaximum){
   if(f.pattern===undefined)return {name:f.name,type:"string",min:f.minLength,max:f.maxLength};
   return supportsDomainPattern(f)?{name:f.name,type:"string",min:f.minLength,max:f.maxLength,pattern:f.pattern}:null;
  }

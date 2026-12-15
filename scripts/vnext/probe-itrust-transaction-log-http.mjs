@@ -1,6 +1,6 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
-// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC11, UC12, UC13 and UC14 logging tables.
+// Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { randomBytes, pbkdf2Sync } from 'node:crypto';
@@ -439,6 +439,69 @@ try{
   assert.ok(sqlFails("INSERT INTO public.hospital(code,name,address,state,zip) VALUES ('00000000-0000-4000-8000-00000000000e','Rex Hospital','1 Main St.','NC','27606')"));
   assert.ok(sqlFails("INSERT INTO public.hospital(code,name,address,state,zip) VALUES ('00000000-0000-4000-8000-00000000000d','Wake Hospital','1 Main St.','ZZ','27606')"));
   pass('catalog_log');pass('catalog_closed');
+  // UC9: drugs reuse the same catalog family on a second resource. The administrator creates, edits and deletes
+  // them and every signed-in role lists them (900, 901, 902, 903 as in iTrust2, which has no single-drug read).
+  const drugLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id,',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 900 AND 999");
+  const aspirin={code:'1234-5678-90',name:'Aspirin',description:'Pain relief'},quinine={code:'0000-1111-22',name:'Aspirin',description:'x'.repeat(1024)};
+  for(const values of [{...aspirin,code:'1234-5678-9'},{...aspirin,code:'12345678-90'},{...aspirin,name:''},{...aspirin,name:'n'.repeat(65)},{...aspirin,description:'d'.repeat(1025)},{...aspirin,extra:'x'}])
+    await request('drugs/create',400,{token:adminCat,body:{values}});
+  await request('drugs/create',401,{body:{values:aspirin}});
+  await request('drugs/create',403,{token:hcpCat,body:{values:aspirin}});
+  await request('drugs/create',403,{token:patCat,body:{values:aspirin}});
+  assert.equal(drugLog(),'');
+  const {id:A,...a}=await request('drugs/create',201,{token:adminCat,body:{values:aspirin}});            // 900
+  assert.deepEqual(a,aspirin);
+  await request('drugs/create',409,{token:adminCat,body:{values:{...quinine,code:aspirin.code}}});       // same NDC code
+  const {id:Q,...qd}=await request('drugs/create',201,{token:adminCat,body:{values:quinine}});          // 900: names may repeat
+  assert.deepEqual(qd,quinine);
+  pass('drug_create');
+  const drugs=await request('drugs/list',200,{token:patCat,body:{limit:50}});                            // 903
+  assert.deepEqual(drugs.records.map(r=>r.id),[A,Q].sort());assert.equal(drugs.next,undefined);
+  await request('drugs/list',400,{token:patCat,body:{limit:51}});
+  await request('drugs/list',401,{body:{limit:5}});
+  pass('drug_list');
+  const relabelled={...aspirin,description:''};
+  await request('drugs/edit',403,{token:hcpCat,body:{target:A,expected:aspirin,values:relabelled}});
+  await request('drugs/edit',409,{token:adminCat,body:{target:A,expected:quinine,values:relabelled}});   // stale
+  await request('drugs/edit',409,{token:adminCat,body:{target:A,expected:aspirin,values:{...aspirin,code:quinine.code}}}); // code taken
+  assert.deepEqual(await request('drugs/edit',200,{token:adminCat,body:{target:A,expected:aspirin,values:relabelled}}),{id:A,...relabelled}); // 901
+  await request('drugs/delete',409,{token:adminCat,body:{target:A,expected:aspirin}});                 // stale: it was edited
+  await request('drugs/delete',204,{token:adminCat,body:{target:A,expected:relabelled}});              // 902
+  await request('drugs/delete',404,{token:adminCat,body:{target:A,expected:relabelled}});
+  pass('drug_edit_delete');
+  assert.equal(drugLog(),['900:'+admin,'900:'+admin,'903:'+PC,'901:'+admin,'902:'+admin].join(','));
+  assert.ok(sqlFails("INSERT INTO public.drug(id,code,name,description) VALUES ('00000000-0000-4000-8000-00000000000c','0000-1111-22','Other','')"));
+  assert.ok(sqlFails("INSERT INTO public.drug(id,code,name,description) VALUES ('00000000-0000-4000-8000-00000000000b','0000-1111','Other','')"));
+  pass('drug_log');
+  // UC10: ICD-10 codes are a third catalog resource with iTrust2's own codes: create 1001, delete 1002, edit 1003,
+  // view 1004 and list 1005. The code is a letter, a digit, an alphanumeric, then an optional '.' with up to four more.
+  const icdLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id,',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 1001 AND 1099");
+  const cholera={code:'A00.1',description:'Cholera due to Vibrio cholerae'},asthma={code:'J45',description:'Asthma'},open={code:'Z99.',description:''};
+  for(const values of [{...cholera,code:'A0'},{...cholera,code:'00A'},{...cholera,code:'A00-1'},{...cholera,code:'A00.12345'},{...cholera,code:'A00.1!'},{...cholera,description:'d'.repeat(251)}])
+    await request('diagnosis-codes/create',400,{token:adminCat,body:{values}});
+  await request('diagnosis-codes/create',403,{token:hcpCat,body:{values:cholera}});
+  assert.equal(icdLog(),'');
+  const created=[];
+  for(const values of [cholera,asthma,open]){const {id,...v}=await request('diagnosis-codes/create',201,{token:adminCat,body:{values}});assert.deepEqual(v,values);created.push(id);} // 1001 x3
+  const [C,J,Z]=created;
+  await request('diagnosis-codes/create',409,{token:adminCat,body:{values:{...asthma,description:'Again'}}});
+  pass('icd_create');
+  assert.deepEqual(await request('diagnosis-codes/view',200,{token:patCat,body:{target:J}}),{id:J,...asthma}); // 1004
+  await request('diagnosis-codes/view',404,{token:patCat,body:{target:'00000000-0000-4000-8000-00000000000f'}});
+  const codes=await request('diagnosis-codes/list',200,{token:hcpCat,body:{limit:2}});                    // 1005
+  assert.equal(codes.records.length,2);assert.ok(codes.next);
+  pass('icd_view_list');
+  const severe={...asthma,description:'Severe asthma'};
+  assert.deepEqual(await request('diagnosis-codes/edit',200,{token:adminCat,body:{target:J,expected:asthma,values:severe}}),{id:J,...severe}); // 1003
+  await request('diagnosis-codes/edit',409,{token:adminCat,body:{target:J,expected:asthma,values:severe}}); // stale
+  await request('diagnosis-codes/delete',403,{token:patCat,body:{target:Z,expected:open}});
+  await request('diagnosis-codes/delete',204,{token:adminCat,body:{target:Z,expected:open}});             // 1002
+  pass('icd_edit_delete');
+  assert.equal(icdLog(),['1001:'+admin,'1001:'+admin,'1001:'+admin,'1004:'+PC,'1005:'+HC,'1003:'+admin,'1002:'+admin].join(','));
+  assert.ok(sqlFails("INSERT INTO public.diagnosis_code(id,code,description) VALUES ('00000000-0000-4000-8000-00000000000a','J45','Duplicate')"));
+  assert.ok(sqlFails("INSERT INTO public.diagnosis_code(id,code,description) VALUES ('00000000-0000-4000-8000-000000000009','A00-1','Bad')"));
+  void C;
+  pass('icd_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
