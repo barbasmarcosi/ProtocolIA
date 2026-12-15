@@ -36,9 +36,9 @@ function docker(...args){
 }
 // Only the random disposable Compose database is instrumented. Sequence
 // increments deliberately survive rollback, unlike the business writes.
-function witnessSql(sql){
+function witnessSql(sql,timeout=30000){
  const r=spawnSync('docker',compose('exec','-T','db','psql','-X','-A','-t','-v','ON_ERROR_STOP=1','-U','protocolia','-d','protocolia','-c',sql),
-   {cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:30000,maxBuffer:1024*1024});
+   {cwd:root,env:{...process.env,...env},encoding:'utf8',timeout,maxBuffer:1024*1024});
  if(r.error||r.status!==0)throw Error('Rollback witness SQL failed: '+redact(r.stderr||r.error?.message||''));
  return r.stdout.trim();
 }
@@ -61,19 +61,52 @@ let started=false;
 // initial population (3000 orders, 900 new orders per district), which this
 // synthetic fixture does not load, so it is not applicable here.
 const CONSISTENCY=[
-  ['1',"SELECT count(*) FROM public.warehouse w WHERE w.ytd<>(SELECT coalesce(sum(d.ytd),0) FROM public.district d WHERE d.warehouse=w.code)"],
-  ['2',"SELECT count(*) FROM public.district d WHERE d.next_order-1<>(SELECT coalesce(max(o.order_number),0) FROM public.order_record o WHERE o.district=d.code) OR EXISTS (SELECT 1 FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code WHERE o.district=d.code) AND d.next_order-1<>(SELECT max(o.order_number) FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code WHERE o.district=d.code)"],
+  ['1',"WITH s AS (SELECT warehouse,sum(ytd) s FROM public.district GROUP BY warehouse) SELECT count(*) FROM public.warehouse w LEFT JOIN s ON s.warehouse=w.code WHERE w.ytd<>coalesce(s.s,0)"],
+  ['2',"WITH om AS (SELECT district,max(order_number) m FROM public.order_record GROUP BY district), nm AS (SELECT o.district,max(o.order_number) m FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code GROUP BY o.district) SELECT count(*) FROM public.district d LEFT JOIN om ON om.district=d.code LEFT JOIN nm ON nm.district=d.code WHERE d.next_order-1<>coalesce(om.m,0) OR (nm.m IS NOT NULL AND d.next_order-1<>nm.m)"],
   ['3',"SELECT count(*) FROM (SELECT o.district FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code GROUP BY o.district HAVING max(o.order_number)-min(o.order_number)+1<>count(*)) x"],
-  ['4',"SELECT count(*) FROM public.district d WHERE (SELECT coalesce(sum(o.line_count),0) FROM public.order_record o WHERE o.district=d.code)<>(SELECT count(*) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.district=d.code)"],
-  ['5',"SELECT count(*) FROM public.order_record o WHERE (o.carrier IS NULL)<>EXISTS (SELECT 1 FROM public.new_order n WHERE n.order_code=o.code)"],
-  ['6',"SELECT count(*) FROM public.order_record o WHERE o.line_count<>(SELECT count(*) FROM public.order_line l WHERE l.order_code=o.code)"],
+  ['4',"WITH s AS (SELECT district,sum(line_count) s FROM public.order_record GROUP BY district), l AS (SELECT o.district,count(*) c FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code GROUP BY o.district) SELECT count(*) FROM public.district d LEFT JOIN s ON s.district=d.code LEFT JOIN l ON l.district=d.code WHERE coalesce(s.s,0)<>coalesce(l.c,0)"],
+  ['5',"SELECT count(*) FROM public.order_record o LEFT JOIN public.new_order n ON n.order_code=o.code WHERE (o.carrier IS NULL)<>(n.code IS NOT NULL)"],
+  ['6',"WITH l AS (SELECT order_code,count(*) c FROM public.order_line GROUP BY order_code) SELECT count(*) FROM public.order_record o LEFT JOIN l ON l.order_code=o.code WHERE o.line_count<>coalesce(l.c,0)"],
   ['7',"SELECT count(*) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE (l.delivery_at IS NULL)<>(o.carrier IS NULL)"],
-  ['8',"SELECT count(*) FROM public.warehouse w WHERE w.ytd<>(SELECT coalesce(sum(h.amount),0) FROM public.history h JOIN public.district d ON d.code=h.paying_district WHERE d.warehouse=w.code)"],
-  ['9',"SELECT count(*) FROM public.district d WHERE d.ytd<>(SELECT coalesce(sum(h.amount),0) FROM public.history h WHERE h.paying_district=d.code)"],
-  ['10',"SELECT count(*) FROM public.customer c WHERE c.balance<>(SELECT coalesce(sum(l.amount),0) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.customer=c.code AND l.delivery_at IS NOT NULL)-(SELECT coalesce(sum(h.amount),0) FROM public.history h WHERE h.customer=c.code)"],
-  ['12',"SELECT count(*) FROM public.customer c WHERE c.balance+c.paid<>(SELECT coalesce(sum(l.amount),0) FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE o.customer=c.code AND l.delivery_at IS NOT NULL)"]
+  ['8',"WITH h AS (SELECT d.warehouse,sum(h.amount) s FROM public.history h JOIN public.district d ON d.code=h.paying_district GROUP BY d.warehouse) SELECT count(*) FROM public.warehouse w LEFT JOIN h ON h.warehouse=w.code WHERE w.ytd<>coalesce(h.s,0)"],
+  ['9',"WITH h AS (SELECT paying_district,sum(amount) s FROM public.history GROUP BY paying_district) SELECT count(*) FROM public.district d LEFT JOIN h ON h.paying_district=d.code WHERE d.ytd<>coalesce(h.s,0)"],
+  ['10',"WITH dl AS (SELECT o.customer,sum(l.amount) s FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE l.delivery_at IS NOT NULL GROUP BY o.customer), hs AS (SELECT customer,sum(amount) s FROM public.history GROUP BY customer) SELECT count(*) FROM public.customer c LEFT JOIN dl ON dl.customer=c.code LEFT JOIN hs ON hs.customer=c.code WHERE c.balance<>coalesce(dl.s,0)-coalesce(hs.s,0)"],
+  ['12',"WITH dl AS (SELECT o.customer,sum(l.amount) s FROM public.order_line l JOIN public.order_record o ON o.code=l.order_code WHERE l.delivery_at IS NOT NULL GROUP BY o.customer) SELECT count(*) FROM public.customer c LEFT JOIN dl ON dl.customer=c.code WHERE c.balance+c.paid<>coalesce(dl.s,0)"]
 ];
-const consistencyCounts=(prefix='')=>witnessSql(prefix+"SELECT "+CONSISTENCY.map(([,q])=>'('+q+')').join("||','||")+(prefix?"; ROLLBACK":"")).split('\n').filter(x=>/^[0-9]+(,[0-9]+)+$/.test(x)).map(x=>x.split(',').map(Number)).at(-1);
+// Clause 4.3.3 population for warehouse W3, deterministic (setseed). Last names
+// use the clause 4.3.2.3 syllables; customers above 1000 take NURand(255,0,999)
+// with C=157. Orders take a random customer permutation per district.
+const POPULATION=`SELECT setseed(0.3141);
+INSERT INTO public.warehouse(code,name,tax,ytd) VALUES ('W3','Third',round((random()*0.2)::numeric,4),300000.00);
+INSERT INTO public.item(code,name,price,data) SELECT 'P'||i,substr(md5('n'||i),1,14+(i%11)),round((1+random()*99)::numeric,2),
+  CASE WHEN i%10=0 THEN 'ORIGINAL '||substr(md5('d'||i)||md5('e'||i),1,17+(i%25)) ELSE substr(md5('d'||i)||md5('e'||i),1,26+(i%25)) END FROM generate_series(1,100000) i;
+INSERT INTO public.stock(code,warehouse,item,quantity,year_units,order_count,remote_count,data,dist1,dist2,dist3,dist4,dist5,dist6,dist7,dist8,dist9,dist10)
+  SELECT 'W3-P'||i,'W3','P'||i,10+floor(random()*91)::int,0,0,0,
+  CASE WHEN i%10=3 THEN 'ORIGINAL '||substr(md5('s'||i)||md5('t'||i),1,17+(i%25)) ELSE substr(md5('s'||i)||md5('t'||i),1,26+(i%25)) END,
+  substr(md5('1'||i),1,24),substr(md5('2'||i),1,24),substr(md5('3'||i),1,24),substr(md5('4'||i),1,24),substr(md5('5'||i),1,24),
+  substr(md5('6'||i),1,24),substr(md5('7'||i),1,24),substr(md5('8'||i),1,24),substr(md5('9'||i),1,24),substr(md5('0'||i),1,24) FROM generate_series(1,100000) i;
+INSERT INTO public.district(code,warehouse,district_number,next_order,ytd,tax) SELECT 'W3D'||d,'W3',d,3001,30000.00,round((random()*0.2)::numeric,4) FROM generate_series(1,10) d;
+CREATE TEMP TABLE pia_syllable(n int,s text);
+INSERT INTO pia_syllable VALUES (0,'BAR'),(1,'OUGHT'),(2,'ABLE'),(3,'PRI'),(4,'PRES'),(5,'ESE'),(6,'ANTI'),(7,'CALLY'),(8,'ATION'),(9,'EING');
+INSERT INTO public.customer(code,district,customer_number,first_name,last_name,balance,paid,payment_count,credit,data,discount,delivery_count)
+  SELECT 'W3D'||d||'C'||c,'W3D'||d,c,substr(md5('f'||d||'-'||c),1,8+(c%9)),
+  (SELECT string_agg(s,'' ORDER BY k) FROM (SELECT k,(SELECT s FROM pia_syllable WHERE n=(v/(10^(2-k))::int)%10) s FROM generate_series(0,2) k) z),
+  -10.00,10.00,1,CASE WHEN random()<0.1 THEN 'BC' ELSE 'GC' END,substr(repeat(md5('c'||d||'-'||c),16),1,300+(c%201)),round((random()*0.5)::numeric,4),0
+  FROM (SELECT d,c,CASE WHEN c<=1000 THEN c-1 ELSE ((floor(random()*256)::int|floor(random()*1000)::int)+157)%1000 END v FROM generate_series(1,10) d,generate_series(1,3000) c) x;
+INSERT INTO public.history(code,customer,paying_district,at,amount) SELECT 'W3H'||d||'-'||c,'W3D'||d||'C'||c,'W3D'||d,now(),10.00 FROM generate_series(1,10) d,generate_series(1,3000) c;
+INSERT INTO public.order_record(code,district,customer,order_number,entry_at,carrier,line_count,all_local,customer_last_name,customer_credit,customer_discount,warehouse_tax,district_tax)
+  SELECT 'W3D'||p.d||'O'||p.o,'W3D'||p.d,cu.code,p.o,now(),CASE WHEN p.o<2101 THEN 1+floor(random()*10)::int END,5+floor(random()*11)::int,1,cu.last_name,cu.credit,cu.discount,w.tax,di.tax
+  FROM (SELECT d,o,row_number() OVER (PARTITION BY d ORDER BY random()) c FROM generate_series(1,10) d,generate_series(1,3000) o) p
+  JOIN public.customer cu ON cu.code='W3D'||p.d||'C'||p.c JOIN public.district di ON di.code='W3D'||p.d JOIN public.warehouse w ON w.code='W3';
+INSERT INTO public.order_line(code,order_code,item,supplying_warehouse,line_number,quantity,amount,delivery_at,distribution,brand,item_name,item_price,remaining_stock)
+  SELECT o.code||'L'||g.n,o.code,it.code,'W3',g.n,5,CASE WHEN o.order_number<2101 THEN 0.00 ELSE round((0.01+random()*999.99)::numeric,2) END,
+  CASE WHEN o.order_number<2101 THEN o.entry_at END,substr(md5('l'||o.code||g.n),1,24),'G',it.name,it.price,50
+  FROM public.order_record o JOIN public.district di ON di.code=o.district AND di.warehouse='W3',
+  LATERAL (SELECT n,1+floor(random()*100000)::int pick FROM generate_series(1,o.line_count) n) g
+  JOIN public.item it ON it.code='P'||g.pick;
+INSERT INTO public.new_order(code,order_code) SELECT 'NO'||o.code,o.code FROM public.order_record o JOIN public.district di ON di.code=o.district AND di.warehouse='W3' WHERE o.order_number>=2101;
+SELECT 1`;
+const consistencyCounts=(prefix='')=>witnessSql(prefix+"SELECT "+CONSISTENCY.map(([,q])=>'('+q+')').join("||','||")+(prefix?"; ROLLBACK":""),120000).split('\n').filter(x=>/^[0-9]+(,[0-9]+)+$/.test(x)).map(x=>x.split(',').map(Number)).at(-1);
 function consistency(stage){
   const counts=consistencyCounts();
   assert.deepEqual(Object.fromEntries(CONSISTENCY.map(([n],i)=>[n,counts[i]])),Object.fromEntries(CONSISTENCY.map(([n])=>[n,0])),'TPC-C consistency '+stage);
@@ -84,8 +117,11 @@ try{
   started=true;docker('up','--detach','--build');
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;await ready(base);
   async function request(role,path,status,body,method){
-    const r=await fetch(base+'/api/'+path,{method:method??(body?'POST':'GET'),
-      headers:{...(role?{Authorization:basic(role)}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    let r;
+    try{
+      r=await fetch(base+'/api/'+path,{method:method??(body?'POST':'GET'),
+        headers:{...(role?{Authorization:basic(role)}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    }catch(error){throw Error('Request '+path+' failed: '+String(error?.cause?.code??error?.message),{cause:error});}
     const text=await r.text();
     assert.equal(r.status,status,path+' '+JSON.stringify(body??'')+' '+text.slice(0,300));
     return r.ok?JSON.parse(text):text;
@@ -284,61 +320,87 @@ try{
     // derived from the drawn cards, not from engine metadata.
     let seed=0x5eed5;
     const rand=n=>{seed=(seed*1103515245+12345)%2147483648;return seed%n;};
-    const deck=[];
-    for(let k=0;k<4;k++){
-      const one=[...Array(10).fill('new-order'),...Array(10).fill('payment'),'order-status','delivery','stock-level'];
-      for(let i=one.length-1;i>0;i--){const j=rand(i+1);[one[i],one[j]]=[one[j],one[i]];}
-      deck.push(...one);
+    async function runDeck({warehouse,homes,customers,lineItem,lowMax,stage}){
+      const deck=[];
+      for(let k=0;k<4;k++){
+        const one=[...Array(10).fill('new-order'),...Array(10).fill('payment'),'order-status','delivery','stock-level'];
+        for(let i=one.length-1;i>0;i--){const j=rand(i+1);[one[i],one[j]]=[one[j],one[i]];}
+        deck.push(...one);
+      }
+      const cards=deck.map(kind=>{
+        const home=homes[rand(homes.length)],customerNumber=1+rand(customers);
+        if(kind==='new-order'){
+          const count=5+rand(11);
+          return {kind,home,customerNumber,lines:Array.from({length:count},()=>lineItem(1+rand(10)))};
+        }
+        if(kind==='payment'){
+          const paying=rand(100)<15?homes[(homes.indexOf(home)+1+rand(homes.length-1))%homes.length]:home;
+          return {kind,home,customerNumber,paying,amount:(100+rand(499901)).toString().padStart(3,'0').replace(/(..)$/,'.$1')};
+        }
+        if(kind==='delivery')return {kind,carrier:1+rand(10)};
+        if(kind==='stock-level')return {kind,home,threshold:10+rand(11)};
+        return {kind,home,customerNumber};
+      });
+      const counts=()=>witnessSql("SELECT (SELECT count(*) FROM public.order_record o JOIN public.district d ON d.code=o.district WHERE d.warehouse='"+warehouse+"')||','||(SELECT count(*) FROM public.history h JOIN public.district d ON d.code=h.paying_district WHERE d.warehouse='"+warehouse+"')||','||(SELECT coalesce(sum(ytd),0) FROM public.district WHERE warehouse='"+warehouse+"')").split(',');
+      const [ordersBefore,historyRowsBefore,ytdBefore]=counts();
+      const jobs=[];let next=0;
+      const run=async card=>{
+        const selection={warehouse,district:card.home?.district,customerNumber:card.customerNumber};
+        if(card.kind==='new-order'){const o=await request('MANAGER','new-order',200,{warehouse,district:card.home.district,customer:card.customerNumber,lines:card.lines});assert.equal(o.lines.length,card.lines.length);return;}
+        if(card.kind==='payment'){const p=await request('MANAGER','payment',200,{payingWarehouse:warehouse,payingDistrict:card.paying.district,customer:selection,amount:card.amount});assert.equal(p.history.payingDistrict,card.paying.code);assert.equal(p.history.amount,card.amount);return;}
+        if(card.kind==='delivery'){jobs.push((await delivery(card.carrier,warehouse)).job);return;}
+        if(card.kind==='stock-level'){const l=await request('MANAGER','stock-level',200,{warehouse,district:card.home.district,threshold:card.threshold});assert.ok(Number.isInteger(l.lowStock)&&l.lowStock>=0&&l.lowStock<=lowMax);return;}
+        const status=await request('MANAGER','order-status',200,selection);assert.ok(status.order&&status.lines.length>=5);
+      };
+      // A 409 is the generated app's refusal after its own three serialization
+      // attempts ("Transaction contention"; Spring's default error body hides the
+      // reason). Every drawn input is valid, so the client resubmits the same card,
+      // at most twenty times with a growing pause, and the oracle counts each card
+      // once: a refused attempt must leave no trace.
+      let contention=0;
+      const resubmit=async card=>{
+        for(let n=0;;n++){
+          try{return await run(card);}
+          catch(e){if(n<19&&e?.actual===409){contention++;await new Promise(r=>setTimeout(r,(20+rand(80))*Math.min(n+1,10)));continue;}throw e;}
+        }
+      };
+      await Promise.all(Array.from({length:6},async()=>{while(next<cards.length)await resubmit(cards[next++]);}));
+      for(const job of jobs)await settled(job);
+      const [ordersAfter,historyRowsAfter,ytdAfter]=counts();
+      const drawn=k=>cards.filter(c=>c.kind===k);
+      assert.equal(Number(ordersAfter)-Number(ordersBefore),drawn('new-order').length);
+      assert.equal(Number(historyRowsAfter)-Number(historyRowsBefore),drawn('payment').length);
+      assert.equal(cents(ytdAfter)-cents(ytdBefore),drawn('payment').reduce((n,c)=>n+cents(c.amount),0n));
+      consistency(stage);
+      console.log('TPC_C_DECK_HTTP_PASS '+target+' stage='+stage+' warehouse='+warehouse+' cards='+cards.length+' clients=6 contention_retries='+contention+' new_order='+drawn('new-order').length+' payment='+drawn('payment').length+' order_status='+drawn('order-status').length+' delivery='+drawn('delivery').length+' stock_level='+drawn('stock-level').length);
     }
-    const homes=[{district:1,code:'D1'},{district:2,code:'W1D2'}];
-    const cards=deck.map(kind=>{
-      const home=homes[rand(2)];
-      if(kind==='new-order'){
-        const count=5+rand(11);
-        return {kind,home,lines:Array.from({length:count},()=>item(rand(2)?'I1':'I2',rand(10)?'W1':'W2',1+rand(10)))};
-      }
-      if(kind==='payment'){
-        const paying=rand(100)<15?homes[1-homes.indexOf(home)]:home;
-        return {kind,home,paying,amount:(100+rand(499901)).toString().padStart(3,'0').replace(/(..)$/,'.$1')};
-      }
-      if(kind==='delivery')return {kind,carrier:1+rand(10)};
-      if(kind==='stock-level')return {kind,home,threshold:10+rand(11)};
-      return {kind,home};
-    });
-    const counts=()=>witnessSql("SELECT (SELECT count(*) FROM public.order_record)||','||(SELECT count(*) FROM public.history)||','||(SELECT coalesce(sum(ytd),0) FROM public.district WHERE warehouse='W1')").split(',');
-    const [ordersBefore,historyRowsBefore,ytdBefore]=counts();
-    const jobs=[];let next=0;
-    const run=async card=>{
-      const selection={warehouse:'W1',district:card.home?.district,customerNumber:1};
-      if(card.kind==='new-order'){const o=await submit(card.lines,200,'MANAGER',{district:card.home.district});assert.equal(o.lines.length,card.lines.length);return;}
-      if(card.kind==='payment'){const p=await request('MANAGER','payment',200,{payingWarehouse:'W1',payingDistrict:card.paying.district,customer:selection,amount:card.amount});assert.equal(p.history.payingDistrict,card.paying.code);assert.equal(p.history.amount,card.amount);return;}
-      if(card.kind==='delivery'){jobs.push((await delivery(card.carrier)).job);return;}
-      if(card.kind==='stock-level'){const l=await request('MANAGER','stock-level',200,{warehouse:'W1',district:card.home.district,threshold:card.threshold});assert.ok(Number.isInteger(l.lowStock)&&l.lowStock>=0&&l.lowStock<=2);return;}
-      const status=await request('MANAGER','order-status',200,selection);assert.ok(status.order&&status.lines.length>=5);
-    };
-    // A 409 is the generated app's refusal after its own three serialization
-    // attempts ("Transaction contention"; Spring's default error body hides the
-    // reason). Every drawn input is valid, so the client resubmits the same card,
-    // at most twenty times with a growing pause, and the oracle counts each card once: a refused attempt
-    // must leave no trace.
-    let contention=0;
-    const resubmit=async card=>{
-      for(let n=0;;n++){
-        try{return await run(card);}
-        catch(e){if(n<19&&e?.actual===409){contention++;await new Promise(r=>setTimeout(r,(20+rand(80))*Math.min(n+1,10)));continue;}throw e;}
-      }
-    };
-    await Promise.all(Array.from({length:6},async()=>{while(next<cards.length)await resubmit(cards[next++]);}));
-    for(const job of jobs)await settled(job);
-    const [ordersAfter,historyRowsAfter,ytdAfter]=counts();
-    const drawn=k=>cards.filter(c=>c.kind===k);
-    assert.equal(Number(ordersAfter)-Number(ordersBefore),drawn('new-order').length);
-    assert.equal(Number(historyRowsAfter)-Number(historyRowsBefore),drawn('payment').length);
-    assert.equal(cents(ytdAfter)-cents(ytdBefore),drawn('payment').reduce((n,c)=>n+cents(c.amount),0n));
-    consistency('deck');
-    console.log('TPC_C_DECK_HTTP_PASS '+target+' cards='+cards.length+' clients=6 contention_retries='+contention+' new_order='+drawn('new-order').length+' payment='+drawn('payment').length+' order_status='+drawn('order-status').length+' delivery='+drawn('delivery').length+' stock_level='+drawn('stock-level').length);
+    await runDeck({warehouse:'W1',homes:[{district:1,code:'D1'},{district:2,code:'W1D2'}],customers:1,
+      lineItem:quantity=>item(rand(2)?'I1':'I2',rand(10)?'W1':'W2',quantity),lowMax:2,stage:'deck'});
+    // Clause 4.3.3 initial population for one more warehouse (W3), loaded by SQL
+    // into the disposable database: 100000 items and stock rows, 10 districts,
+    // 3000 customers, history rows and orders per district, the last 900 orders
+    // pending. Recorded deviation: undelivered order-line amounts stay within the
+    // contract's 1000.00 bound instead of the population's 9999.99.
+    const t0=Date.now();
+    witnessSql(POPULATION,600000);
+    const loaded=witnessSql("SELECT (SELECT count(*) FROM public.item WHERE code LIKE 'P%')||','||(SELECT count(*) FROM public.stock WHERE warehouse='W3')||','||(SELECT count(*) FROM public.customer c JOIN public.district d ON d.code=c.district WHERE d.warehouse='W3')||','||(SELECT count(*) FROM public.order_record o JOIN public.district d ON d.code=o.district WHERE d.warehouse='W3')||','||(SELECT count(*) FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code JOIN public.district d ON d.code=o.district WHERE d.warehouse='W3')");
+    assert.equal(loaded,'100000,100000,30000,30000,9000');
+    // Condition 11 applies to the untouched initial population only.
+    assert.equal(witnessSql("SELECT count(*) FROM public.district d WHERE d.warehouse='W3' AND (SELECT count(*) FROM public.order_record o WHERE o.district=d.code)-(SELECT count(*) FROM public.new_order n JOIN public.order_record o ON o.code=n.order_code WHERE o.district=d.code)<>2100"),'0');
+    consistency('population');
+    // The load blocks this process's event loop for tens of seconds while the app
+    // closes idle keep-alive sockets; let the client see those closes before reuse.
+    await new Promise(r=>setTimeout(r,500));
+    console.log('TPC_C_POPULATION_PASS '+target+' warehouse=W3 items=100000 stock=100000 customers=30000 orders=30000 new_orders=9000 condition_11=pass load_ms='+(Date.now()-t0));
+    await runDeck({warehouse:'W3',homes:Array.from({length:10},(_,i)=>({district:i+1,code:'W3D'+(i+1)})),customers:3000,
+      lineItem:quantity=>item('P'+(1+rand(100000)),'W3',quantity),lowMax:300,stage:'population-deck'});
   }
 
+}catch(error){
+  // Keep the generated app's own last log lines with the failure (secrets redacted).
+  if(started){const l=spawnSync('docker',compose('logs','--no-color','--tail','60','app'),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:60000,maxBuffer:4*1024*1024});
+    console.error('--- app log tail ---\n'+redact((l.stdout||'')+(l.stderr||'')).slice(-6000));}
+  throw error;
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
 }

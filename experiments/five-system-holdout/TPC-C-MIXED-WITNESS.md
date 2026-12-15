@@ -53,4 +53,33 @@ Observed locally (2026-12-15), same builds as above:
 - NestJS: `TPC_C_DECK_HTTP_PASS nestjs cards=92 clients=6 contention_retries=55 new_order=40 payment=40 order_status=4 delivery=4 stock_level=4`, and 60 resubmissions on a second run.
 - modular Spring: `contention_retries=6` with an earlier eight-resubmission budget, and `contention_retries=4` with the final twenty-resubmission budget.
 
-NestJS refused about ten times as often under the same load. That is recorded as an observation, not explained or tuned here. The deck has no keying or think time, no response-time limits, no scale factor and no throughput figure. It is not the TPC-C workload, and no tpmC or certification claim follows from it.
+With the final probe (the deck as a function, followed by the population stage), the W1 deck showed `contention_retries=66` on NestJS and `contention_retries=2` on Spring. NestJS refused about ten times as often under the same load. That is recorded as an observation, not explained or tuned here. The deck has no keying or think time, no response-time limits, no scale factor and no throughput figure. It is not the TPC-C workload, and no tpmC or certification claim follows from it.
+
+## One-warehouse initial population
+After the W1 deck, the probe loads the clause 4.3.3 initial population for a third warehouse, W3, by SQL into the disposable database. The load is deterministic (`setseed`):
+- 100000 items and 100000 stock rows;
+- 10 districts with 3000 customers each;
+- one history row per customer;
+- 3000 orders per district in a random customer permutation, 5–15 lines each;
+- orders 2101–3000 pending as new orders;
+- last names from the clause 4.3.2.3 syllables, customers above 1000 with NURand(255,0,999) and C=157;
+- 10% BC credit and the initial balance, payment and year-to-date values.
+
+Checks:
+- Before any transaction, the row counts must be exactly 100000, 100000, 30000, 30000 and 9000.
+- Condition 11 (orders minus new orders equal 2100 in each W3 district) must hold, and conditions 1–10 and 12 must hold (`stage=population`).
+- The same 92-card deck then runs against W3 with all ten districts, customers 1–3000 and random items (`stage=population-deck`). Condition 11 is checked on the untouched population only, because Delivery changes that difference.
+
+Recorded deviations:
+- Undelivered order-line amounts are drawn within the contract's 1000.00 bound instead of the population's 9999.99.
+- The model's denormalized line fields (brand, remaining stock) are filled with fixed values.
+- Dates are the load time.
+- Fields the model does not have (addresses, phone, since, credit limit and others) are not loaded.
+
+The load blocks the probe's event loop while the app closes idle keep-alive sockets, so the probe pauses briefly before reusing its client. The first attempt without that pause failed with a closed socket on the client side. A separate run of 200 concurrent mixed requests against the same population showed no socket failure.
+
+Observed locally (2026-12-15), same builds as above, on both targets with EXIT 0:
+- NestJS: `TPC_C_POPULATION_PASS nestjs warehouse=W3 items=100000 stock=100000 customers=30000 orders=30000 new_orders=9000 condition_11=pass load_ms=40340`, then `TPC_C_DECK_HTTP_PASS nestjs stage=population-deck warehouse=W3 cards=92 clients=6 contention_retries=41`.
+- modular Spring: `load_ms=43389`, then `stage=population-deck ... contention_retries=6`.
+
+One warehouse with a 92-card deck is still not a measured TPC-C run. There is no ramp-up, steady state or measurement interval, and no terminals, keying or think times, response-time limits, checkpoints or durability tests.
