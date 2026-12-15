@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {randomBytes,createHash} from "node:crypto";
-import {mkdtempSync,readFileSync,writeFileSync,rmSync,cpSync} from "node:fs";
+import {mkdtempSync,readFileSync,writeFileSync,rmSync,cpSync,existsSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
@@ -1174,8 +1174,77 @@ try{
     assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS capability "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_CAPABILITY_EVOLUTION_PASS "+build.target);
+
+    // I4: a text field's maximum length. Longer is applied without touching rows;
+    // shorter is refused while a stored value is too long, and then applied when all fit.
+    const lengthStep=async(from,to,name)=>{
+      const text=readFileSync(sourceFile,"utf8");
+      const anchors=["    @minLength(1) @maxLength("+from+")\n    modelName: string;",
+        "@minLength(1) @maxLength("+from+") modelName: string;"];
+      for(const anchor of anchors)assert.equal(text.split(anchor).length-1,1,anchor);
+      writeFileSync(sourceFile,anchors.reduce((value,anchor)=>
+        value.replace(anchor,anchor.replace("@maxLength("+from+")","@maxLength("+to+")")),text));
+      const plan=cli("plan",evolutionSource,root);
+      assert.ok(plan.includes('"kind":"changeMaxLength","entity":"Vehicle","field":"modelName","from":'+from+',"to":'+to),plan.slice(-3000));
+      assert.ok(plan.includes('"sql":"ALTER TABLE vehicle ALTER COLUMN model_name TYPE VARCHAR('+to+');"'),plan.slice(-3000));
+      const archive=join(scratch,"workshop-length-"+name+".dump"),report=join(scratch,"preflight-length-"+name+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      return {archive,report};
+    };
+    const widened=await lengthStep(80,120,"widen");
+    cli("db:preflight",evolutionSource,root,"--checkpoint",widened.archive,"--report",widened.report);
+    const beforeLength=snapshot();
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",widened.archive,"--report",widened.report);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),beforeLength,"A longer text limit must not touch stored rows");
+    const longName="M".repeat(100);
+    await status("/api/vehicles",201,{method:"POST",body:{plate:"EVO-PLATE-4",
+      customerCode:"EVOLUTION-CUSTOMER",modelName:longName,mileageKm:40}});
+    await status("/api/vehicles",400,{method:"POST",body:{plate:"EVO-PLATE-5",
+      customerCode:"EVOLUTION-CUSTOMER",modelName:"M".repeat(121),mileageKm:40}});
+    assert.equal((await status("/api/vehicles/EVO-PLATE-4",200)).modelName,longName);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS length-widen "+build.target);
+    // A shorter limit than a stored value: the rehearsal on the checkpoint fails and
+    // nothing is applied. The running database and app stay as they were.
+    const tooShort=await lengthStep(120,99,"too-short");
+    const refused=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",tooShort.archive,"--report",tooShort.report],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(refused.status,0,"A limit shorter than stored data must not pass the rehearsal");
+    assert.match(refused.stdout+refused.stderr,/value too long for type character varying\(99\)/);
+    assert.equal(existsSync(tooShort.report),false,"A refused rehearsal must not leave an approval report");
+    // The app kept running through the refused rehearsal; wait on its health check
+    // so the next request opens a fresh connection after the idle period.
+    await ready(base);
+    const afterRefusal=snapshot();
+    assert.equal((await status("/api/vehicles/EVO-PLATE-4",200)).modelName,longName);
+    // The same limit that every stored row fits is applied, with every row unchanged.
+    writeFileSync(sourceFile,readFileSync(sourceFile,"utf8").replaceAll("@maxLength(99)","@maxLength(120)"));
+    const narrowed=await lengthStep(120,100,"narrow");
+    cli("db:preflight",evolutionSource,root,"--checkpoint",narrowed.archive,"--report",narrowed.report);
+    docker("stop","app");
+    cli("evolve:verified",evolutionSource,root,"--checkpoint",narrowed.archive,"--report",narrowed.report);
+    docker("up","--detach","--build","app");
+    await ready(base);
+    assert.deepEqual(snapshot(),afterRefusal,"A shorter limit that every row fits must not touch stored rows");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-4",200)).modelName,longName);
+    await status("/api/vehicles",400,{method:"POST",body:{plate:"EVO-PLATE-5",
+      customerCode:"EVOLUTION-CUSTOMER",modelName:"M".repeat(101),mileageKm:40}});
+    await status("/api/vehicles/EVO-PLATE-4",204,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS length-narrow "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_TEXT_LENGTH_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
+}catch(error){
+  // Keep the generated app's last log lines with the failure.
+  if(started)try{
+    console.error("PROTOCOLIA_PROBE_APP_STATE "+docker("ps","--all","--format","{{.Service}} {{.State}} {{.Status}}"));
+    console.error("PROTOCOLIA_PROBE_APP_LOGS\n"+docker("logs","--no-color","--tail","150","app"));
+  }catch(logError){console.error("PROTOCOLIA_PROBE_APP_LOGS_UNAVAILABLE "+logError.message);}
+  throw error;
 }finally{
   if(started)try{docker("down","--volumes","--remove-orphans");}
     catch(e){console.error("PROTOCOLIA_S2B_CLEANUP_FAILED "+e.message);process.exitCode=1;}

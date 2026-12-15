@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -307,4 +307,51 @@ test("I3 refuses a capability move that lets a built-in role call more",()=>{
     /lets the reader call create/);
   assert.match(authorizationChange(oldIr,grants(["a.read"],["a.write","a.submit"]),renamed,grants(["a.read"],["a.manage"])).blockers.join(";"),
     /reader also submits/);
+});
+test("I4 plans a text field's new maximum length as its own step",()=>{
+  for(const [to,narrows] of [[160,false],[60,true]]){
+    const plan=diffContracts(base,change(ir=>{ir.entities[0].fields[1].maxLength=to;}));
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.deepEqual(plan.changes,[{kind:"changeMaxLength",entity:"Equipment",field:"name",from:80,to,narrows}]);
+    // Without SQL taken from the generator there is nothing to apply.
+    assert.throws(()=>additiveSql(plan),/not derived from the generator/);
+    assert.equal(additiveSql({...plan,derivedSql:["ALTER TABLE equipment ALTER COLUMN name TYPE VARCHAR("+to+");"]}),
+      "ALTER TABLE equipment ALTER COLUMN name TYPE VARCHAR("+to+");");
+  }
+  // Identity, reference and unique fields keep their length.
+  assert.match(diffContracts(base,change(ir=>{ir.entities[0].fields[0].maxLength=60;})).blockers.join(";"),/identity, unique or reference/);
+  assert.match(diffContracts(base,change(ir=>{ir.entities[1].fields[1].maxLength=60;})).blockers.join(";"),/identity, unique or reference/);
+  // Any other change to the same field, or a length change mixed with other changes, is refused.
+  assert.match(diffContracts(base,change(ir=>{ir.entities[0].fields[1].maxLength=160;ir.entities[0].fields[1].minLength=2;})).blockers.join(";"),/Incompatible field/);
+  assert.match(diffContracts(base,change(ir=>{ir.entities[0].fields[1].maxLength=160;
+    ir.entities[0].fields.push({name:"note",type:"string",required:false,nullable:true,unique:false,maxLength:20});})).blockers.join(";"),/own evolution step/);
+});
+test("I4 takes only the VARCHAR length of the changed columns from the generated schema",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  name VARCHAR(80) NOT NULL CHECK (char_length(name) >= 1)",");"];
+  const changeOf=to=>[{kind:"changeMaxLength",entity:"Equipment",field:"name",from:80,to}];
+  const widened=before.map(l=>l.replace("VARCHAR(80)","VARCHAR(160)"));
+  assert.deepEqual(lengthChanges(before,widened,changeOf(160)),
+    {blockers:[],sql:["ALTER TABLE equipment ALTER COLUMN name TYPE VARCHAR(160);"]});
+  // A different check, another column or an extra line is not a length change.
+  for(const after of [
+    widened.map(l=>l.replace(">= 1",">= 2")),
+    before.map(l=>l.replace("VARCHAR(40)","VARCHAR(60)")),
+    [...widened.slice(0,3),"  note VARCHAR(20)",");"]
+  ])assert.ok(lengthChanges(before,after,changeOf(160)).blockers.length,after.join("|"));
+  // The generator must actually change the column.
+  assert.match(lengthChanges(before,before,changeOf(160)).blockers.join(";"),/no column/);
+});
+test("I4 accepts only the declared maxLength in the entity and its request models",()=>{
+  const plan={changes:[{kind:"changeMaxLength",entity:"Equipment",field:"name",from:80,to:160}]};
+  const ir={operations:[{name:"createEquipment",entity:"Equipment",request:"EquipmentCreate"}]};
+  const api=len=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",properties:{name:{type:"string",maxLength:len}}},
+    EquipmentCreate:{type:"object",properties:{name:{type:"string",maxLength:len}}},
+    Other:{type:"object",properties:{name:{type:"string",maxLength:80}}}}}});
+  assert.deepEqual(validateOpenApiEvolution(api(80),api(160),ir,ir,plan),[]);
+  const drift=api(160);drift.components.schemas.Other.properties.name.maxLength=160;
+  assert.ok(validateOpenApiEvolution(api(80),drift,ir,ir,plan).length);
+  const extra=api(160);extra.components.schemas.Equipment.properties.name.minLength=2;
+  assert.match(validateOpenApiEvolution(api(80),extra,ir,ir,plan).join(";"),/Unexpected text length/);
 });
