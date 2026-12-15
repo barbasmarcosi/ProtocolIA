@@ -72,3 +72,26 @@ export function managedContextualCreateSql(ir,spec){
  ];
  return {...p,schema,functionName:name,pending:["contract-and-wire-binding","dual-target-dispatch","native-concurrency-and-lock-order","native-rollback","source-audit-mapping"]};
 }
+
+export function bindManagedContextualLifecycle(ir){
+ const candidates=ir.operations.filter(o=>o.behavior?.kind==="managedContextCreate"||o.managedContextualCreate!==undefined);
+ if(candidates.length>1||candidates.some(o=>o.behavior?.kind!=="managedContextCreate"||o.managedContextualCreate?.operation!==o.name||o.managedContextualRead!==undefined||o.managedContextualTransition!==undefined))fail("exact create operation binding");
+ const creates=candidates.map(o=>bindManagedContextualCreate(ir,o.managedContextualCreate));
+ const transitionIr=candidates.length?{...ir,operations:ir.operations.filter(o=>!candidates.includes(o))}:ir;
+ return {creates,transitionIr,profile:bindManagedContextualProfile(transitionIr)};
+}
+export function assertManagedContextualCreateSchema(ir,name,api){
+ const p=bindManagedContextualLifecycle(ir).creates.find(x=>x.operation===name);
+ if(!p)fail("unbound creation");
+ const op=ir.operations.find(x=>x.name===name),ep=api.paths?.[op.path]?.post;
+ const resolve=x=>{if(!x?.$ref)return x;const m=/^#\/components\/schemas\/([A-Za-z0-9_.-]+)$/.exec(x.$ref);if(!m||!shape(x,"$ref"))fail("schema reference");const s=api.components?.schemas?.[m[1]];if(!s||s.$ref)fail("schema reference");return s;};
+ const object=(x,keys)=>{const s=resolve(x);if(s?.type!=="object"||Object.keys(s.properties??{}).sort().join(",")!==[...keys].sort().join(",")||!Array.isArray(s.required)||[...s.required].sort().join(",")!==[...keys].sort().join(",")||s.additionalProperties!==undefined&&s.additionalProperties!==false)fail("closed wire object");return s.properties;};
+ if(!ep||ep.parameters?.length||ep.requestBody?.required!==true||Object.keys(ep.responses??{}).sort().join(",")!=="201,400,401,403,409")fail("closed creation HTTP schema");
+ const inputs=object(ep.requestBody.content?.["application/json"]?.schema,[p.assignee.reference,...p.inputs.map(x=>x.name)]);
+ const selector=resolve(inputs[p.assignee.reference]);
+ if(selector?.type!=="string"||selector.minLength!==36||selector.maxLength!==36||selector.pattern!=="^[0-9a-f-]+$")fail("opaque recipient selector");
+ for(const x of p.inputs){const f=resolve(inputs[x.name]);if(f?.type!=="string"||f.minLength!==x.min||f.maxLength!==x.max||f.pattern!==undefined||f.enum!==undefined)fail("exact input bounds");}
+ const receipt=resolve(object(ep.responses["201"]?.content?.["application/json"]?.schema,[p.key])[p.key]);
+ if(receipt?.type!=="string"||receipt.minLength!==36||receipt.maxLength!==36||receipt.pattern!==undefined||receipt.enum!==undefined)fail("opaque key-only receipt");
+ return p;
+}
