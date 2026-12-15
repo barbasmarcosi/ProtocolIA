@@ -11,7 +11,7 @@ Owner acceptance for daily workshop use remains pending.
 | --- | --- | --- |
 | Generate and verify | Both targets build from TypeSpec, pass HTTP and PostgreSQL acceptance | PASS on both targets with Passport, CI 46464998053 |
 | Agent handoff | Root AGENTS.md, authoritative sources, runnable verification commands, drift rejection | PASS local and CI 46464998077 |
-| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240 |
+| Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160. Each on both targets with evolved-schema equal to a fresh build |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Pending owner use and acceptance |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
 | Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
@@ -72,6 +72,16 @@ https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46570128240.
 The exercise adds a synthetic nullable customer field, compares existing business
 rows, adjustment journal and audit, checks reader denial, and verifies persistence
 after restart. This evidence covers that bounded additive change.
+
+Later steps on the same populated application (PR #400 and #401) add a related
+entity with its operations, then an optional choice field and an optional exact
+decimal field on an existing table. The SQL for both comes from the generator,
+and each step compares the evolved database schema with a fresh build of the new
+contract. Both targets passed in
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49557490066 and
+https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49563120160.
+Permission changes and incompatible changes that migrate data are not covered
+by these runs.
 
 The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs

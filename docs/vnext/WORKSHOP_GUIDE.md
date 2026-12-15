@@ -115,8 +115,20 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   and audit preservation, reader denial and restart persistence passed on both
   targets in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/46570128240.
 
-The additive evolution proof covers the exercised optional field. Other changes
-must pass their own compatibility and preservation checks. Accessibility tools
+- On the same populated workshop, a new related entity (a service reminder that
+  references a vehicle) was added as its own verified step, and the evolved
+  database schema was compared with a fresh build of the new contract. Both
+  targets passed in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49557490066.
+- New optional fields of other kinds (a choice list and an exact decimal) were then
+  added to the populated vehicle table, with their constraints derived from the
+  generator. Existing rows, invalid values, restart and the fresh-schema comparison
+  passed on both targets in https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49563120160.
+
+These proofs cover the exercised changes: a new optional, nullable field of any
+supported kind on an existing entity, and a new entity with its operations.
+Required or unique new fields, fields that give existing rows a value, and new
+references on existing entities (references must be required) are still refused.
+Other changes must pass their own compatibility and preservation checks. Accessibility tools
 still report cases involving gradients, clipping and modal focus guards for
 review. Screen-reader testing and owner acceptance for daily work remain open.
 See PRODUCT_COMPLETION.md for the tracked completion criteria.
