@@ -142,7 +142,10 @@ export function generate(ir, openapi, outDir) {
   // Arbitrary extra tables and the existing >9 limit remain unsupported.
   const rankedCoverage=new Set([...rankedCommands.values()].flatMap(p=>[...(p.coveredEntities??[]),...(p.serverOwnedEntity?[p.serverOwnedEntity]:[])]));
   const coveredRankedCollection=(ir.entities.length===9||ir.entities.length===10&&pendingJobs.length===1)&&[...rankedCommands.values()].some(p=>p.coveredEntities!==undefined)&&ir.entities.every(e=>rankedCoverage.has(e.name));
-  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection)throw Error("Nine resources require reviewed hierarchical receipt composition");
+  // A managed identity contract whose every other resource is a checked contextual slice
+  // (at most MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM of them) is covered resource by resource.
+  const coveredContextual=!!managed&&ir.entities.length===1+contextualEntities.size;
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection&&!coveredContextual)throw Error("Nine resources require reviewed hierarchical receipt composition");
   const entities=ir.entities;
   const entityMap=new Map();
   const tableNames=new Set();

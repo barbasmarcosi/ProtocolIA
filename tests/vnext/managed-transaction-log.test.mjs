@@ -47,12 +47,14 @@ test("closed code mapping covers every contextual operation once with its counte
   [800,"createOfficeVisit","record_create",["patient"],true],[801,"viewOfficeVisit","record_view",["patient"],true],[802,"editOfficeVisit","record_edit",["patient"],true],
   [810,"viewOwnOfficeVisit","record_view",["hcp"],true],[897,"listDocumentedOfficeVisits","record_list",null,false],[898,"listOwnOfficeVisits","record_list",null,false],
   [900,"createDrug","catalog_create",null,false],[901,"editDrug","catalog_edit",null,false],[902,"deleteDrug","catalog_delete",null,false],[903,"listDrugs","catalog_list",null,false],
+  [910,"createPrescription","record_create",["patient"],true],[911,"editPrescription","record_edit",["patient"],true],[912,"deletePrescription","record_delete",["patient"],true],
+  [913,"viewPrescription","record_view",["patient"],true],[914,"listOwnPrescriptions","record_list",null,false],[915,"listVisitPrescriptions","record_list",null,false],
   [1001,"createDiagnosisCode","catalog_create",null,false],[1002,"deleteDiagnosisCode","catalog_delete",null,false],[1003,"editDiagnosisCode","catalog_edit",null,false],
   [1004,"viewDiagnosisCode","catalog_view",null,false],[1005,"listDiagnosisCodes","catalog_list",null,false],
   [1006,"viewDiagnosis","record_view",["patient"],true],[1007,"listVisitDiagnoses","record_list",null,false],[1008,"listOwnDiagnoses","record_list",null,false],
   [1009,"createDiagnosis","record_create",["patient"],true],[1010,"editDiagnosis","record_edit",["patient"],true],[1011,"deleteDiagnosis","record_delete",["patient"],true],
   [1200,"readPatientDemographics","profile",["owner"],true],[1210,"savePatientDemographics","upsert",["owner"],true]]);
- assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[400,410,500,501,502,503,599,611,640,641,642,643,650,651,800,801,802,810,897,898,900,901,902,903,1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,1011,1200,1210]);
+ assert.deepEqual(managedTransactionLogModel(built.ir).entries.map(e=>e.code),[400,410,500,501,502,503,599,611,640,641,642,643,650,651,800,801,802,810,897,898,900,901,902,903,910,911,912,913,914,915,1001,1002,1003,1004,1005,1006,1007,1008,1009,1010,1011,1200,1210]);
  assert.equal(bindManagedTransactionLog(withoutTransactionLog(built.ir)),null);
  assert.equal(assertManagedTransactionLogSchema(built.ir,built.api).operation,"viewAccessLog");
 });

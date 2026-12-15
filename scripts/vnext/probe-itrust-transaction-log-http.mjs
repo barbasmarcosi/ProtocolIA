@@ -1,4 +1,4 @@
-// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC10 (visit diagnoses), UC9 (drug catalog), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
+// iTrust2 UC3 (contextual and identity transaction codes), UC4/UC12 (demographics), UC5 (hospital catalog), UC7 (office visits), UC8 (basic health metrics), UC10 (visit diagnoses), UC9 (drug catalog and prescriptions), UC10 (ICD-10 code catalog), UC11 (own password change and reset by email), UC13 (own access log) and UC14 (notification outbox) HTTP acceptance on a generated backend.
 // Real disposable PostgreSQL; synthetic identities and data only.
 // Source: ncsu-csc326/iTrust2 @ e8b26efce9bfc08c65150640f08fdeddcc08a96f, UC1, UC2, UC3, UC4, UC5, UC6, UC8, UC9, UC10, UC11, UC12, UC13 and UC14 logging tables, and the source TransactionType for office visits.
 import assert from 'node:assert/strict';
@@ -659,6 +659,55 @@ try{
   assert.equal(sql("SELECT patient FROM public.diagnosis WHERE code='"+D3+"'"),PC);
   assert.ok(sqlFails("INSERT INTO public.protocolia_context_record_delete_event(at_seconds,actor_id,resource_id,operation) VALUES (1,'"+HC+"',NULL,'deleteOfficeVisit')"));
   pass('diagnosis_log');
+  // UC9: prescriptions are a second child record of the visit. An HCP prescribes a catalog drug to the visit's patient
+  // with a dose in milligrams, a start and an end date (the end never before the start) and renewals (910); any HCP
+  // views one (913), lists a visit's prescriptions (915), edits (911) and deletes (912) one; the patient lists their own (914).
+  const rxLog=()=>sql("SELECT coalesce(string_agg(code||':'||primary_id||':'||coalesce(secondary_id,'-'),',' ORDER BY event_id),'') FROM public.protocolia_transaction_log WHERE code BETWEEN 910 AND 915");
+  const rx={visit:V1,drug:Q,dose:100,startDate:'2017-12-15',endDate:'2018-12-14',renewals:12};
+  for(const bad of [{dose:0},{dose:100001},{dose:'100'},{renewals:-1},{renewals:100},{startDate:'2017-02-30'},{endDate:'2018-13-01'},{startDate:'12/15/2017'},
+    {startDate:'2018-12-15'},{startDate:'2018-12-14',endDate:'2017-12-15'}])                                       // a start after the end
+    await request('prescriptions/create',400,{token:hcpCat,body:{values:{...rx,...bad}}});
+  await request('prescriptions/create',400,{token:hcpCat,body:{values:{...rx,patient:P1}}});       // the patient is not chosen
+  await request('prescriptions/create',403,{token:patCat,body:{values:rx}});
+  await request('prescriptions/create',409,{token:hcpCat,body:{values:{...rx,visit:missing}}});    // no such visit
+  await request('prescriptions/create',409,{token:hcpCat,body:{values:{...rx,drug:A}}});           // a deleted drug
+  assert.equal(rxLog(),'');
+  const {code:R1,...r1}=await request('prescriptions/create',201,{token:hcpCat,body:{values:rx}});                   // 910 HC -> PC
+  assert.deepEqual(r1,{hcp:HC,patient:PC,...rx});
+  const once={...rx,startDate:'2018-01-01',endDate:'2018-01-01',renewals:0,dose:5};                                       // one day, no renewals
+  const {code:R2,...r2}=await request('prescriptions/create',201,{token:hcpOne,body:{values:once}});                 // 910 H2 -> PC
+  assert.deepEqual(r2,{hcp:H2,patient:PC,...once});
+  pass('prescription_create');
+  assert.deepEqual(await request('prescriptions/view',200,{token:hcpOne,body:{target:R1}}),{code:R1,...r1});       // 913 H2 -> PC
+  await request('prescriptions/view',403,{token:patCat,body:{target:R1}});
+  await request('prescriptions/view',404,{token:hcpOne,body:{target:missing}});
+  assert.deepEqual((await request('prescriptions/by-visit',200,{token:hcpCat,body:{visit:V1,limit:50}})).records.map(r=>r.code).sort(),[R1,R2].sort()); // 915
+  assert.deepEqual((await request('prescriptions/by-visit',200,{token:hcpCat,body:{visit:V2,limit:50}})).records,[]);                          // 915
+  await request('prescriptions/by-visit',403,{token:patCat,body:{visit:V1,limit:5}});
+  assert.deepEqual((await request('prescriptions/own',200,{token:patCat,body:{limit:50}})).records.map(r=>r.code).sort(),[R1,R2].sort());     // 914
+  assert.deepEqual((await request('prescriptions/own',200,{token:patientOne,body:{limit:50}})).records,[]);                                    // 914
+  await request('prescriptions/own',403,{token:hcpCat,body:{limit:5}});
+  pass('prescription_view_list');
+  const renewed={...rx,endDate:'2019-12-14',renewals:6};
+  await request('prescriptions/edit',400,{token:hcpOne,body:{target:R1,expected:rx,values:{...renewed,endDate:'2017-12-14'}}});  // the end before the start
+  await request('prescriptions/edit',409,{token:hcpOne,body:{target:R1,expected:{...rx,dose:50},values:renewed}});           // stale
+  await request('prescriptions/edit',409,{token:hcpOne,body:{target:R1,expected:rx,values:{...renewed,visit:V2}}});           // a prescription stays on its visit
+  await request('prescriptions/edit',403,{token:patCat,body:{target:R1,expected:rx,values:renewed}});
+  assert.deepEqual(await request('prescriptions/edit',200,{token:hcpOne,body:{target:R1,expected:rx,values:renewed}}),{code:R1,hcp:HC,patient:PC,...renewed}); // 911 H2 -> PC
+  pass('prescription_edit');
+  // A drug that a prescription names is kept (refused, so not logged).
+  await request('drugs/delete',409,{token:adminCat,body:{target:Q,expected:quinine}});
+  await request('prescriptions/delete',409,{token:hcpCat,body:{target:R2,expected:rx}});                       // stale
+  await request('prescriptions/delete',204,{token:hcpCat,body:{target:R2,expected:once}});                     // 912 HC -> PC
+  await request('prescriptions/delete',404,{token:hcpCat,body:{target:R2,expected:once}});
+  pass('prescription_delete');
+  assert.equal(rxLog(),['910:'+HC+':'+PC,'910:'+H2+':'+PC,'913:'+H2+':'+PC,'915:'+HC+':-','915:'+HC+':-','914:'+PC+':-','914:'+P1+':-','911:'+H2+':'+PC,'912:'+HC+':'+PC].join(','));
+  assert.deepEqual(strip(await log(patCat,{limit:4})),[[912,HC,'hcp',PC],[911,H2,'hcp',PC],[914,PC,'patient',null],[913,H2,'hcp',PC]]);
+  // The stored row keeps the order and the visit's patient.
+  assert.ok(sqlFails("UPDATE public.prescription SET patient='"+P1+"' WHERE code='"+R1+"'"));
+  assert.ok(sqlFails("UPDATE public.prescription SET dose=0 WHERE code='"+R1+"'"));
+  assert.ok(sqlFails("UPDATE public.prescription SET end_date='2017-12-14' WHERE code='"+R1+"'"));
+  pass('prescription_log');
   console.log('ITRUST_TRANSACTION_LOG_HTTP_PASS '+target+' '+checks.map(c=>c+'=pass').join(' '));
 }finally{
   try{if(started)docker('down','--volumes','--remove-orphans');}finally{rmSync(scratch,{recursive:true,force:true});}
