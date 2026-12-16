@@ -59,7 +59,7 @@ async function freePort(){return await new Promise((yes,no)=>{
     s.close(err=>err?no(err):yes(p));});
 });}
 async function ready(base){for(let i=0;i<120;i++){
-  try{const res=await fetch(base+"/health",{signal:AbortSignal.timeout(2000)});
+  try{const res=await fetch(base+"/health",{headers:{Connection:"close"},signal:AbortSignal.timeout(2000)});
     if(res.status===200)return;}catch{}
   await new Promise(r=>setTimeout(r,1000));
 }throw Error("Generated application not healthy");}
@@ -72,9 +72,13 @@ function auth(role){const m=role==="reader";
   return "Basic "+Buffer.from((m?env.PROTOCOLIA_READER_USERNAME:env.PROTOCOLIA_MANAGER_USERNAME)+":"+
     (m?env.PROTOCOLIA_READER_PASSWORD:env.PROTOCOLIA_MANAGER_PASSWORD)).toString("base64");}
 let base;
+// Each request opens its own connection. The probe blocks its event loop on
+// docker and psql for several seconds at a time, longer than a generated app's
+// keep-alive; a pooled socket that the app closed meanwhile is otherwise reused
+// before the client sees the close, and the request fails with "other side closed".
 async function request(path,{method="GET",role="manager",body}={}){
   const res=await fetch(base+path,{
-    method,headers:{Authorization:auth(role),
+    method,headers:{Authorization:auth(role),Connection:"close",
       ...(body===undefined?{}:{"Content-Type":"application/json"})},
     ...(body===undefined?{}:{body:JSON.stringify(body)})
   });
@@ -761,7 +765,7 @@ try{
   const auditBeforeLookup=sql("SELECT COUNT(*) FROM protocolia_audit_event "+
     "WHERE operation_name='adjustWorkOrder' AND resource_id='OT-HTTP-ADJ'");
   const outcomeHttp=await fetch(base+outcomePath("OT-HTTP-ADJ","AH-PLUS-01"),
-    {headers:{Authorization:auth("manager")}});
+    {headers:{Authorization:auth("manager"),Connection:"close"}});
   assert.equal(outcomeHttp.headers.get("cache-control"),"no-store");
   const observed=await status(outcomePath("OT-HTTP-ADJ","AH-PLUS-01"),200);
   assert.deepEqual(observed,{adjustmentId:"AH-PLUS-01",delta:"0.20",
