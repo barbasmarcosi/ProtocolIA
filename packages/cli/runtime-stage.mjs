@@ -209,10 +209,12 @@ export async function stageRuntime(args,{inspect}={}){
       .reduce((sum,v)=>sum+v.count,0)};
     if(Object.keys(oldTables).length<1)refuse("No stable historic tables to attest");
     // The receipt keeps the restored rows as they are. The rows the new runtime
-    // must hold are those rows with the migration's declared rewrites applied,
+    // must hold are those rows with the migration's declared rewrites applied and
+    // its recomputed columns evaluated by the new rule,
     // read under its renamed columns; every other value must be unchanged.
-    const expected=Object.keys(moves.rewritten).length?
-      (()=>{const s=tableSnapshot(dbId,"protocolia",{rewritten:moves.rewritten}).snapshot;
+    const recomputed=moves.recomputed??{};
+    const expected=Object.keys(moves.rewritten).length||Object.keys(recomputed).length?
+      (()=>{const s=tableSnapshot(dbId,"protocolia",{rewritten:moves.rewritten,recomputed}).snapshot;
         const kept=Object.fromEntries(Object.keys(oldTables).map(name=>[name,s[name]]));
         return {snapshot:kept,totalRows:retained.totalRows};})():retained;
     const sourceLedger=sql(binding.target==="nestjs"?
