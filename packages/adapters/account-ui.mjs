@@ -15,6 +15,7 @@ function wire(op){
     ...(op.requestEnvelope?{requestEnvelope:op.requestEnvelope}:{}),
     ...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{}),
     ...(op.password?{password:op.password}:{}),
+    ...(op.loginLookup?{loginInput:op.loginLookup.input}:{}),
     ...(op.issueToken?{token:op.issueToken}:{})
   };
 }

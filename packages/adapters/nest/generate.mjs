@@ -1,6 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
+import {accountLoginWire} from "../account-login-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -84,6 +85,7 @@ function numberSchema(spec,op,query){
   return field;
 }
 export function generate(ir,spec,out){
+  for(const op of ir.operations)accountLoginWire(ir,op,spec);
   const managed=managedIdentitySql(ir,spec);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,spec):null;
   const contextualPolicy=managedContextualPolicySql(ir,spec),contextualPlans=contextualPolicy.plans;
@@ -436,7 +438,7 @@ export function generate(ir,spec,out){
           requiredReads:[...new Set([ir.operations.find(o=>o.entity===x.child&&o.behavior.kind==="get")?.capability,...x.fields.filter(f=>f.path.includes(".")).map(f=>{
             const child=ir.entities.find(e=>e.name===x.child),t=child.fields.find(z=>z.name===f.path.split(".")[0]).reference.target;
             return ir.operations.find(o=>o.entity===t&&o.behavior.kind==="get")?.capability;})].filter(Boolean))]}))}:{}),...(op.issueToken?{issueToken:op.issueToken}:{}),
-        ...(op.requestEnvelope?{requestEnvelope:op.requestEnvelope}:{}),...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{})};
+        ...(op.requestEnvelope?{requestEnvelope:op.requestEnvelope}:{}),...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{}),...((op.loginLookup||op.tokenResponse)?{accountLoginWire:accountLoginWire(ir,op,spec)}:{})};
       if(kind==="atomicHistory"){const p=atomic?.histories?.find(x=>x.name===op.name);if(!p)throw Error("Missing history plan");item.atomicHistory={sql:p.sqlNest,requiredRead:atomic.requiredRead};}
       if(kind==="placeGroupedDocument")item.groupedPlacement=placement.wire;
       if(kind==="receiveFrozenOrder")item.frozenReceipt=receiptPlan.wire;

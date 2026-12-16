@@ -8,13 +8,13 @@ The compiler already permits flat bodies. Blockers are single login lookup, forc
 
 ## First increment: independent login-wire planner
 
-This increment validates explicit IR metadata for generated local accounts: alternative unique lookup columns and closed token-only response, with an optional authentication scheme field. It is independent of domain name and route. It rejects ambiguous SQL columns, internal identity, missing or duplicate fields, managed accounts, sensitive response fields, and incompatible OpenAPI shape. It does not itself change the compiler or runtime.
+This increment validates explicit IR metadata for generated local accounts: alternative unique lookup columns and closed token-only response, with an optional authentication scheme field. It is independent of domain name and route. It rejects ambiguous SQL columns, internal identity, missing or duplicate fields, managed accounts, sensitive response fields, and incompatible OpenAPI shape. The second candidate commit connects the planner to TypeSpec/IR, both generators and their login templates. It introduces @loginBy(input, fields) and extends @issueToken(field, schemeField?) for a token-only response. The generic account UI submits the declared login input; publication UI fails closed for the new profile. Native validation remains pending.
 
 Planner: 13 assertions passed in isolated JS. Native TypeSpec compile, generated apps, PostgreSQL, browser and S32 differential acceptance NOT_RUN. No Docker/psql and direct repository DNS blocked in the available runtime. Candidate, not a release or verified integration.
 
 ## Next gates
 
-- Connect contract metadata to planner and both runtimes. Both must bind the credential as a parameter; deny if more than one distinct account matches; no profile leak. Preserve old full-profile behavior. Add TypeSpec, runtime and negative integration probes.
+- Verify the candidate TypeSpec/IR and both runtimes natively. Both must bind the credential as a parameter; deny if more than one distinct account matches; no profile leak. Preserve old full-profile behavior. Add runtime and negative integration probes.
 - Registration acknowledgment without forced token; current-account response without token; faithful error/status mapping. Second independent contract.
 - Numeric generated identity, persisted boolean; separate wire DTOs and storage.
 - General page/size and response binding; reusable relation queries, nested child resources without alias dependency.
