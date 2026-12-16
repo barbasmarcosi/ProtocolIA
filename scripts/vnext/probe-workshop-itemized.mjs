@@ -482,8 +482,10 @@ try{
     const failed=spawnSync(process.execPath,["packages/cli/protocolia.mjs","build",brokenSource,"--target",build.target,
       "--out",brokenOut],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
     assert.notEqual(failed.status,0,"A broken contract must not build");
-    assert.match(failed.stdout+failed.stderr,/contracts\/main\.tsp:\d+:\d+ - error protocolia-invalid-reference: Vehicle\.customerCode must reference/);
-    assert.match(failed.stdout+failed.stderr,/PROTOCOLIA_APP_BUILD_FAILED/);
+    // The TypeSpec compiler colours its diagnostics when CI asks for colour.
+    const diagnosis=(failed.stdout+failed.stderr).replace(/\x1B\[[0-9;]*m/g,"");
+    assert.match(diagnosis,/contracts\/main\.tsp:\d+:\d+ - error protocolia-invalid-reference: Vehicle\.customerCode must reference/);
+    assert.match(diagnosis,/PROTOCOLIA_APP_BUILD_FAILED/);
     assert.equal(existsSync(brokenOut),false,"A failed build must leave no application");
   }finally{rmSync(brokenSource,{recursive:true,force:true});}
   console.log("PROTOCOLIA_WORKSHOP_DELIVERY_JOURNEY_PASS "+build.target);
