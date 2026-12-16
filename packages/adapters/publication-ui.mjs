@@ -40,6 +40,7 @@ export function publicationUiManifest(ir,api){
    ![title,summary,body].every(f=>entity.fields.some(x=>x.name===f&&x.type==="string")&&edit.editFields?.includes(f))||
    !edit.editFields?.includes(entity.resourceTags.name)||!entity.fields.some(x=>x.name===created&&x.type==="utcDateTime")||
    ![create,edit,favorite,unfavorite].every(o=>o.respondWith===detail.name)||
+   login.loginLookup!==undefined||login.tokenResponse!==undefined||
    ![login,register,current,settings].every(o=>o.issueToken===current.issueToken&&o.issueToken&&o.responseEnvelope)||
    ![login,register].every(o=>o.capability==="public")||
    ![detail,profile,tags,comments].every(o=>o.capability==="public")||

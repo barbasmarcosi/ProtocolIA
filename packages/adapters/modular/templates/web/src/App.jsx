@@ -2074,7 +2074,7 @@ export default function App(){
     if(!String(username).trim()||!password){setLoginError("Completá tu usuario y contraseña.");return;}
     setLoginBusy(true);setLoginError("");
     try{
-      const result=await accountCall(account.login,{[account.loginField]:String(username).trim(),
+      const result=await accountCall(account.login,{[account.login.loginInput??account.loginField]:String(username).trim(),
         [account.login.password??"password"]:password});
       if(!result.response.ok){setLoginError(accountFailure(result));return;}
       await sessionFromAccount(account.login,result.data);
@@ -2107,7 +2107,7 @@ export default function App(){
       if(account.signUp.token&&typeof result.data?.[account.signUp.token]==="string")
         await sessionFromAccount(account.signUp,result.data);
       else if(account.login){
-        const login=await accountCall(account.login,{[account.loginField]:body[account.loginField],
+        const login=await accountCall(account.login,{[account.login.loginInput??account.loginField]:body[account.loginField],
           [account.login.password??"password"]:chosen});
         if(!login.response.ok){setLoginError("La cuenta se creó. "+accountFailure(login));return;}
         await sessionFromAccount(account.login,login.data);
@@ -2206,7 +2206,7 @@ export default function App(){
       {account?<>
         {accountMode==="login"&&account.login?<form onSubmit={logInAccount} data-testid="account-login" noValidate>
           <h2>Ingresar</h2>
-          <label className="field"><span>{label({name:account.loginField})}</span>
+          <label className="field"><span>{label({name:account.login?.loginInput??account.loginField})}</span>
             <input data-testid="username" autoComplete="username" value={username}
               onChange={e=>setUsername(e.target.value)} required/></label>
           <label className="field"><span>Contraseña</span>

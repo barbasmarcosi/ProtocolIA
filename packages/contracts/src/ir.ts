@@ -109,6 +109,8 @@ export interface IrOperation {
   accountProjection?: {relation:string;lookup:string;fields:string[];membership:string;envelope:string};
   /** S26: response field carrying a newly issued account token. */
   issueToken?: string;
+  loginLookup?: {input:string;fields:string[]};
+  tokenResponse?: {schemeField?:string};
   /** S25: answer with this GET operation of the same key. */
   respondWith?: string;
   /** Explicit, optional-subset edit of 2–8 scalar fields in one owned resource mutation. */

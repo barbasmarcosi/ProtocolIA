@@ -1,6 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
+import {accountLoginWire} from "../account-login-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -94,6 +95,7 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
+  for(const op of ir.operations)accountLoginWire(ir,op,openapi);
   const managed=managedIdentitySql(ir,openapi);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,openapi):null;
   const contextualPolicy=managedContextualPolicySql(ir,openapi),contextualPlans=contextualPolicy.plans;
@@ -629,12 +631,12 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,Relation> RELATIONS=java.util.Map.ofEntries("+ops.filter(o=>["relate","unrelate"].includes(o.behavior.kind)).map(o=>{
       const e=ir.entities.find(x=>x.name===o.entity),owner=e.fields.find(f=>f.ownerManaged);
       return "java.util.Map.entry("+j(o.name)+",new Relation("+[j(snake(e.name)),j(snake(e.publicIdentity)),j(snake(owner.name)),j(snake(o.behavior.field)),j(o.respondWith)].join(",")+"))";}).join(",")+");",
-    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired,List<String> emptyToNull) {}",
+    "  public record AccountOp(String password,String issueToken,String requestEnvelope,String responseEnvelope,List<String> signUpFields,List<String> signUpRequired,List<String> emptyToNull,String loginInput,List<String> loginColumns,boolean tokenOnly,String schemeField) {}",
     "  public static final java.util.Map<String,AccountOp> ACCOUNT_OPS=java.util.Map.ofEntries("+ops.filter(o=>o.password||o.issueToken||o.requestEnvelope||o.responseEnvelope)
       .map(o=>{
-        const shape=accountSignUpShape(ir,o,openapi);
+        const shape=accountSignUpShape(ir,o,openapi),loginWire=accountLoginWire(ir,o,openapi);
         return "java.util.Map.entry("+j(o.name)+",new AccountOp("+[o.password,o.issueToken,o.requestEnvelope,o.responseEnvelope].map(v=>v===undefined?"null":j(v)).join(",")+
-          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+"),List.of("+(shape?.emptyToNull??[]).map(j).join(",")+")))";
+          ",List.of("+(shape?.fields??[]).map(j).join(",")+"),List.of("+(shape?.required??[]).map(j).join(",")+"),List.of("+(shape?.emptyToNull??[]).map(j).join(",")+"),"+(loginWire?.loginInput?j(loginWire.loginInput):"null")+",List.of("+(loginWire?.loginColumns??[]).map(j).join(",")+"),"+String(loginWire?.tokenOnly===true)+","+(loginWire?.schemeField?j(loginWire.schemeField):"null")+"))";
       }).join(",")+");",
     "  public static final java.util.Map<String,SelectedRead> SELECTED_READS=java.util.Map.ofEntries("+[...selectedReads].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SelectedRead(List.of("+p.alternatives.map(a=>"new SelectedAlternative("+j(a.spring)+",List.of("+a.parameters.map(x=>"new SelectedParameter("+[j(x.name),j(x.type),x.minLength??0,x.maxLength??0,(x.min??0)+"L",(x.max??0)+"L"].join(",")+")").join(",")+"),"+j(a.position)+")").join(",")+"),"+j(p.source)+",List.of("+p.requiredReads.map(j).join(",")+")))").join(",")+");",
     "  public record RankedTransaction(String functionName,List<String> requiredCapabilities) {}",
