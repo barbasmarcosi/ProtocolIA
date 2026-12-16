@@ -10,7 +10,7 @@ import {tmpdir} from "node:os";
 import {dirname,join,relative,resolve,sep} from "node:path";
 import {verifyApp} from "./ownership.mjs";
 import {verifyCheckpoint} from "./database-checkpoint.mjs";
-import {tableSnapshot,verifyRows} from "./database-preflight.mjs";
+import {migrationColumnMoves,tableSnapshot,verifyRows} from "./database-preflight.mjs";
 
 const sha=value=>createHash("sha256").update(value).digest("hex");
 const refuse=message=>{throw Error("Runtime staging refused: "+message);};
@@ -82,7 +82,7 @@ export function verifyStageInputs(options){
     installedOwnershipSha256:sha(JSON.stringify(seal.files)),
     migrationVersion:migration.version
   };
-  return {binding:receiptBinding,build,ir,approval};
+  return {binding:receiptBinding,build,ir,approval,migrationSql:migration.sql};
 }
 function composeExec(args,{cwd,env,stdin,timeout=600000}={}){
   const p=spawnSync("docker",args,{cwd,env,encoding:"utf8",
@@ -157,7 +157,8 @@ export function verifyStageReceipt(options,{imageInspector=inspectLocalImage}={}
 export async function stageRuntime(args,{inspect}={}){
   const options=stageOptions(args);
   const {dir,archive,report,out}=options;
-  const {binding,ir}=verifyStageInputs(options);
+  const {binding,ir,migrationSql}=verifyStageInputs(options);
+  const moves=migrationColumnMoves(migrationSql);
   const temp=mkdtempSync(join(tmpdir(),"pia-runtime-stage-"));
   const project="pia_stage_"+randomBytes(7).toString("hex");
   const port=await freePort();
@@ -207,6 +208,13 @@ export async function stageRuntime(args,{inspect}={}){
     const retained={snapshot:oldTables,totalRows:Object.values(oldTables)
       .reduce((sum,v)=>sum+v.count,0)};
     if(Object.keys(oldTables).length<1)refuse("No stable historic tables to attest");
+    // The receipt keeps the restored rows as they are. The rows the new runtime
+    // must hold are those rows with the migration's declared rewrites applied,
+    // read under its renamed columns; every other value must be unchanged.
+    const expected=Object.keys(moves.rewritten).length?
+      (()=>{const s=tableSnapshot(dbId,"protocolia",{rewritten:moves.rewritten}).snapshot;
+        const kept=Object.fromEntries(Object.keys(oldTables).map(name=>[name,s[name]]));
+        return {snapshot:kept,totalRows:retained.totalRows};})():retained;
     const sourceLedger=sql(binding.target==="nestjs"?
       "SELECT count(*) FROM information_schema.tables WHERE table_schema='public' "+
         "AND table_name='protocolia_nest_migration_history'":
@@ -226,7 +234,7 @@ export async function stageRuntime(args,{inspect}={}){
       await new Promise(ok=>setTimeout(ok,850));
     }
     if(!healthy)refuse("New generated runtime failed /health: "+call("logs","--tail","40","app"));
-    verifyRows(dbId,retained);
+    verifyRows(dbId,expected,"protocolia",{renamed:moves.renamed});
     const ledger=sql(binding.target==="nestjs"?
       "SELECT version::text FROM protocolia_nest_migration_history ORDER BY version::int DESC LIMIT 1":
       "SELECT version FROM flyway_schema_history WHERE success ORDER BY installed_rank DESC LIMIT 1");

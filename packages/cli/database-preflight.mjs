@@ -152,6 +152,27 @@ export function rewrittenColumns(plan,sql){
   }
   return map;
 }
+// db:stage: the installed migration is bound by hash to a preflight that passed,
+// so the columns it renames and the stored values it rewrites are read from its
+// own statements, in the forms that renamedColumns and rewrittenColumns accept.
+export function migrationColumnMoves(sql){
+  const renamed={},rewritten={};
+  for(const line of sql.split("\n").map(l=>l.trim())){
+    const rename=/^ALTER TABLE ([a-z_][a-z0-9_]*) RENAME COLUMN ([a-z_][a-z0-9_]*) TO ([a-z_][a-z0-9_]*);$/.exec(line);
+    if(rename){
+      const table=(renamed[rename[1]]??={});
+      if(Object.hasOwn(table,rename[2]))deny("Column renamed twice: "+rename[1]+"."+rename[2]);
+      table[rename[2]]=rename[3];continue;
+    }
+    const rewrite=/^UPDATE ([a-z_][a-z0-9_]*) SET ([a-z_][a-z0-9_]*) = '([a-z][a-z0-9_-]*)' WHERE \2 = '([a-z][a-z0-9_-]*)';$/.exec(line);
+    if(rewrite){
+      const values=((rewritten[rewrite[1]]??={})[rewrite[2]]??=[]);
+      if(values.some(([old])=>old===rewrite[4]))deny("Value rewritten twice: "+rewrite[1]+"."+rewrite[2]);
+      values.push([rewrite[4],rewrite[3]]);
+    }
+  }
+  return {renamed,rewritten};
+}
 export function verifyRows(container,before,database="protocolia",{renamed={}}={}){
   const current=queryCatalog(container,"SELECT tablename FROM pg_catalog.pg_tables "+
     "WHERE schemaname='public' ORDER BY tablename",database).split("\n").filter(Boolean);
