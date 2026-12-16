@@ -55,6 +55,10 @@ Edit reviewed TypeSpec in a separate source workspace. The bundled
 protocolia-contract-source contains the exact build inputs. IR, OpenAPI,
 backend, UI and Passport are derived. Generated managed files are sealed.
 Application extensions belong in extensions/ and local credentials in .env.
+Evolution copies both into every regenerated app unchanged, and refuses to run
+while a generated file is edited or a file sits outside extensions/. The
+workshop checks its owned extension files byte for byte after all of its
+evolution steps.
 
 A model may propose a contract change. Business decisions and privileges need
 the corresponding human authorization. Requirements declarations do not confer it.
@@ -198,6 +202,8 @@ These proofs cover the exercised changes:
 - the maximum length of a text field;
 - the bounds of an integer field;
 - the bounds of an exact decimal field, with the same precision and scale;
+- the maximum of the amount that a money rule moves;
+- a new computed field, and a new rule for an existing computed field;
 - making a field optional, or required when every stored row has a value;
 - renaming a field in place, declared in the contract (see below);
 - a new required text, whole-number or exact decimal field, when the contract
@@ -284,7 +290,29 @@ changes. Responses carry the field and requests do not send it. The field must
 be its own step, required, not unique, carry exactly one computed rule
 (`computedSum`, `computedProduct`, `computedRoundedProduct` or
 `computedDiscountedTotal`), and read only fields that no rule gives a meaning.
-Changing the rule of an existing computed field is refused.
+
+The rule of an existing computed field can change, for example from
+`@computedProduct("hourlyRate","serviceHours")` to
+`@computedProduct("hourlyRate","billedHours")`. The value is derived, not
+stored information, so the plan drops the generated column and adds it again
+with the new rule; the database computes it for every stored row from fields the
+row already has. The checkpoint rehearsal and `db:stage` check that every other
+stored value is unchanged and that the column holds the new rule computed over
+the old rows. The column must keep its name, type and checks, the step must be
+its own, the rule may only read fields that both contracts have unchanged, and
+nothing else (an operation, a rule or another field) may read the computed
+value. A rule whose result needs another type, such as a rounded product in
+place of an exact one, needs a fresh build.
+
+The maximum of the amount that a money rule moves can change too, for example
+the payment amount from 999999999999.99 to 50000.00 and back. The amount is the
+value that a debit, its reversal or a reconciliation moves, or that a charge
+line adds to its total; its minimum stays as it is. A lower maximum is checked
+against every stored row, so the checkpoint rehearsal fails while any payment
+exceeds it and the live database is not touched. The generated database
+functions that check provider receipts carry the maximum, so the plan replaces
+them as generated, and nothing else in them may differ. Balances and totals
+that a rule keeps, such as a work order's available balance, keep their bounds.
 
 An existing text field can gain or lose its reference to another entity. Adding
 `@reference("Customer","restrict")` adds the foreign key, which checks every
@@ -299,12 +327,14 @@ Pointing a reference at a different entity needs a fresh build.
 The following are still refused:
 - unique new fields, and required new fields without a declared backfill;
 - fields that give existing rows a rule-based value other than a new computed
-  field, and changes to an existing computed rule;
+  field, and computed rule changes that need another column type or a value
+  that something else reads;
 - new references on existing entities without a declared backfill target, or
   that cascade deletion, and references that change their target entity;
 - length, bound or required changes on identity, unique or reference fields;
-- bound changes on a decimal that an operation or another field uses, such as
-  money totals and balances, and any change to a decimal's precision or scale;
+- bound changes on a decimal that an operation or another field uses, other
+  than the maximum of a money rule's amount (money totals, balances and
+  minimums keep their bounds), and any change to a decimal's precision or scale;
 - any change that would rewrite stored values, apart from a declared rewrite of
   a removed choice value.
 Other changes must pass their own compatibility and preservation checks. Accessibility tools

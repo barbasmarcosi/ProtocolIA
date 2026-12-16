@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges,referenceChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges,computedRuleChanges,referenceChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 import {migrationColumnMoves} from "../../packages/cli/database-preflight.mjs";
 
@@ -553,6 +553,61 @@ const renamed=(ir,entity=0,from="name",to="label")=>{
 };
 const renaming=(ir,entity=0,from="name",to="label")=>({renames:[{entity:ir.entities[entity].name,from,to}]});
 const planRename=(ir,next=renamed(ir),declaration=renaming(ir))=>diffContracts(ir,next,declaration);
+test("I17 plans a new maximum for the amount of a money rule",()=>{
+  const money=structuredClone(priced);
+  money.operations.push({name:"spendEquipment",entity:"Equipment",method:"POST",path:"/api/x",
+    behavior:{kind:"debitExact",stockEntity:"Inspection",quantityField:"cost",audit:["cost"]}});
+  for(const max of ["5000.00","999999999.99"]){
+    const next=structuredClone(money);next.entities[0].fields[2].decimal.max=max;
+    const plan=diffContracts(money,next);
+    assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+    assert.equal(plan.changes[0].moneyAmount,true);
+    assert.match(plan.changes[0].clientImpact,/keep their minimum and are regenerated with the new maximum/);
+  }
+  // The minimum, an open maximum, and any other use of the amount keep the fresh-build rule.
+  const refused=(edit,base=money)=>{const next=structuredClone(base);edit(next);return diffContracts(base,next).blockers.join(";");};
+  assert.match(refused(n=>{n.entities[0].fields[2].decimal.min="1";}),/only the maximum of a money rule's amount/);
+  assert.match(refused(n=>{delete n.entities[0].fields[2].decimal.max;}),/only the maximum of a money rule's amount/);
+  for(const extra of [{kind:"debitExact",availableField:"cost"},{kind:"createDetails",childEntity:"Equipment",chargeTotalField:"cost"},
+    {kind:"reconcileExact",amountField:"cost"}]){
+    const other=structuredClone(money);
+    other.operations.push({name:"other",entity:"Equipment",method:"POST",path:"/api/y",behavior:extra});
+    assert.match(refused(n=>{n.entities[0].fields[2].decimal.max="1";},other),/rule or operation uses/,JSON.stringify(extra));
+  }
+  const ruled=structuredClone(money);ruled.entities[0].invariants=[{sumOf:"cost"}];
+  assert.match(refused(n=>{n.entities[0].fields[2].decimal.max="1";},ruled),/rule or operation uses/);
+  const child=structuredClone(priced);
+  child.operations.push({name:"tally",entity:"Inspection",method:"POST",path:"/api/z",
+    behavior:{kind:"reconcileExact",childEntity:"Equipment",amountField:"cost"}});
+  const childNext=structuredClone(child);childNext.entities[0].fields[2].decimal.max="1.00";
+  assert.equal(diffContracts(child,childNext).changes[0]?.moneyAmount,true);
+});
+test("I17 replaces only the database functions whose sole change is the money maximum",()=>{
+  const lines=max=>["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,",
+    "  cost NUMERIC(10,2) CHECK (cost>=0) CHECK (cost<="+max+")",");",
+    "CREATE FUNCTION protocolia_take(","      v_amount NUMERIC",
+    "    ) RETURNS TEXT LANGUAGE plpgsql AS $take$","    BEGIN",
+    "      IF v_amount<=0 OR v_amount>"+max+"::NUMERIC OR v_cap>199999999.99::NUMERIC","      THEN RETURN 'no'; END IF;",
+    "      RETURN 'ok';","    END $take$;",
+    "CREATE FUNCTION protocolia_other(v NUMERIC) RETURNS VOID LANGUAGE plpgsql AS $o$ BEGIN END $o$;"];
+  const changes=money=>[{kind:"changeDecimalRange",entity:"Equipment",field:"cost",
+    from:{min:"0",max:"99999999.99"},to:{min:"0",max:"5000.00"},...(money?{moneyAmount:true}:{})}];
+  const done=rangeChanges(lines("99999999.99"),lines("5000.00"),changes(true));
+  assert.deepEqual(done.blockers,[]);
+  assert.equal(done.sql.length,3);
+  assert.equal(done.sql[1],"ALTER TABLE equipment ADD CHECK (cost<=5000.00);");
+  assert.equal(done.sql[2],["CREATE OR REPLACE FUNCTION protocolia_take(",...lines("5000.00").slice(5,12)].join("\n"));
+  // Without a money amount, or with any other difference in a function, nothing is derived.
+  assert.match(rangeChanges(lines("99999999.99"),lines("5000.00"),changes(false)).blockers.join(";"),/more than decimal ranges/);
+  for(const wrong of [l=>l.replace("RETURN 'ok'","RETURN 'yes'"),l=>l.replace("199999999.99::NUMERIC","19999.99::NUMERIC"),
+    l=>l.replace("v_amount<=0","v_amount<0")]){
+    const after=lines("5000.00").map(wrong);
+    assert.ok(rangeChanges(lines("99999999.99"),after,changes(true)).blockers.length,after.join("|"));
+  }
+  const both=[...changes(true),{kind:"changeDecimalRange",entity:"Equipment",field:"price",moneyAmount:true,
+    from:{min:"0",max:"99999999.99"},to:{min:"0",max:"10.00"}}];
+  assert.match(rangeChanges(lines("99999999.99"),lines("5000.00"),both).blockers.join(";"),/same maximum/);
+});
 test("I9 plans a declared field rename as its own step",()=>{
   const plan=planRename(base);
   assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
@@ -871,6 +926,51 @@ test("I13 adds only the stored generated column",()=>{
   assert.match(computedChanges(before,[...after.slice(0,-1),"  extra INTEGER",before[3]].map((l,i,a)=>i===a.length-3?l+",":l),changes).blockers.join(";"),/more than the new computed columns/);
   assert.match(computedChanges(before,before,changes).blockers.join(";"),/no column for the computed field/);
 });
+// I16: the rule of an existing computed field.
+const billed={...hours,name:"billed"};
+const withBilled=(...extra)=>change(ir=>{ir.entities[0].fields.push(rate,hours,billed,...extra);});
+test("I16 plans a new rule for an existing computed field",()=>{
+  const plan=diffContracts(withBilled(computedValue),withBilled({...computedValue,computedProduct:["rate","billed"]}));
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  assert.deepEqual(plan.changes.map(c=>[c.kind,c.entity,c.field.name,c.operands]),[["changeComputedRule","Equipment","value",["rate","billed"]]]);
+  assert.match(plan.changes[0].clientImpact,/computed by the new rule from rate, billed; the database recomputes it for every stored row/);
+  // A new type, a field the old contract lacks, a changed operand, a computed value
+  // that something else reads and other changes in the same step are refused.
+  assert.match(diffContracts(withBilled(computedValue),withBilled({...computedValue,computedProduct:["rate","billed"],decimal:{precision:17,scale:4,min:"0"}})).blockers.join(";"),/Incompatible field/);
+  assert.match(diffContracts(withRate(computedValue),withBilled({...computedValue,computedProduct:["rate","billed"]})).blockers.join(";"),/only read stored fields that both contracts have/);
+  const changedOperand=change(ir=>{ir.entities[0].fields.push(rate,hours,{...billed,decimal:{...billed.decimal,max:"9"}},{...computedValue,computedProduct:["rate","billed"]});});
+  assert.match(diffContracts(withBilled(computedValue),changedOperand).blockers.join(";"),/only read stored fields that both contracts have/);
+  const reader={name:"total",type:"decimal",required:true,nullable:false,unique:false,decimal:{precision:16,scale:4,min:"0"},greaterThanField:"value"};
+  assert.match(diffContracts(withBilled(computedValue,reader),withBilled({...computedValue,computedProduct:["rate","billed"]},reader)).blockers.join(";"),/uses keeps its rule/);
+  const mixed=withBilled({...computedValue,computedProduct:["rate","billed"]});mixed.entities[0].view="Other";
+  assert.match(diffContracts(withBilled(computedValue),mixed).blockers.join(";"),/computed rule change must be its own/);
+});
+test("I16 drops and adds only the changed generated column",()=>{
+  const head=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,"];
+  const line=expr=>"  value NUMERIC(16,4) GENERATED ALWAYS AS ("+expr+") STORED NOT NULL CHECK (value>=0)";
+  const before=[...head,line("rate * hours"),");"],after=[...head,line("rate * billed"),");"];
+  const changes=[{kind:"changeComputedRule",entity:"Equipment",field:computedValue}];
+  assert.deepEqual(computedRuleChanges(before,after,changes),{blockers:[],sql:["ALTER TABLE equipment DROP COLUMN value;",
+    "ALTER TABLE equipment ADD COLUMN value NUMERIC(16,4) GENERATED ALWAYS AS (rate * billed) STORED NOT NULL CHECK (value>=0);"]});
+  assert.match(computedRuleChanges(before,before,changes).blockers.join(";"),/does not change the computed rule/);
+  assert.match(computedRuleChanges(before,[...head,line("rate * billed").replace("NUMERIC(16,4)","NUMERIC(17,4)"),");"],changes).blockers.join(";"),/name, type and checks/);
+  assert.match(computedRuleChanges(before,[...head,line("rate * billed").replace(" CHECK (value>=0)",""),");"],changes).blockers.join(";"),/name, type and checks/);
+  assert.match(computedRuleChanges(before,[...head,"  value NUMERIC(16,4) NOT NULL",");"],changes).blockers.join(";"),/no stored computed column/);
+  assert.match(computedRuleChanges(before,[head[0],"  code VARCHAR(41) PRIMARY KEY NOT NULL,",line("rate * billed"),");"],changes).blockers.join(";"),/more than the computed rules/);
+});
+test("I16 the rehearsals read recomputed columns only from a DROP and ADD of the same computed column",async()=>{
+  const {recomputedColumns,migrationColumnMoves}=await import("../../packages/cli/database-preflight.mjs");
+  const sql="ALTER TABLE vehicle DROP COLUMN labor_value;\nALTER TABLE vehicle ADD COLUMN labor_value NUMERIC(16,4) GENERATED ALWAYS AS (hourly_rate * billed_hours) STORED NOT NULL CHECK (labor_value>=0);";
+  const expected={vehicle:{labor_value:{type:"NUMERIC(16,4)",expression:"hourly_rate * billed_hours"}}};
+  const plan={changes:[{kind:"changeComputedRule"}]};
+  assert.deepEqual(recomputedColumns(plan,sql),expected);
+  assert.deepEqual(migrationColumnMoves(sql).recomputed,expected);
+  assert.throws(()=>recomputedColumns({changes:[{kind:"addField"}]},"ALTER TABLE v DROP COLUMN c;"),/Only a computed rule change may drop a column/);
+  assert.throws(()=>recomputedColumns(plan,"ALTER TABLE v DROP COLUMN c;\nALTER TABLE v ADD COLUMN c TEXT;"),/added again as the same computed column/);
+  assert.throws(()=>recomputedColumns(plan,"ALTER TABLE v DROP COLUMN c;\nALTER TABLE v ADD COLUMN d NUMERIC(4,2) GENERATED ALWAYS AS (a * b) STORED NOT NULL;"),/added again as the same computed column/);
+  assert.throws(()=>recomputedColumns({changes:[{kind:"changeComputedRule"},{kind:"changeComputedRule"}]},sql),/one DROP and one ADD COLUMN/);
+  assert.throws(()=>migrationColumnMoves("ALTER TABLE v DROP COLUMN c;"),/added again as the same computed column/);
+});
 test("I13 OpenAPI shows the computed field in responses only",()=>{
   const old=withRate(),next=withRate(computedValue);old.operations=[];next.operations=[{name:"createEquipment",entity:"Equipment",request:"EquipmentRequest",
     capability:"equipment.write",method:"POST",path:"/api/equipment",behavior:{kind:"create"},statuses:[201]}];
@@ -929,10 +1029,10 @@ test("I15 db:stage reads renames and rewrites only from the approved migration's
     "UPDATE vehicle SET service_tier = 'basic' WHERE service_tier = 'legacy';",
     "UPDATE vehicle SET fuel_type = 'not recorded';","ALTER TABLE vehicle ADD COLUMN x TEXT;","COMMIT;"].join("\n");
   assert.deepEqual(migrationColumnMoves(sql),{renamed:{vehicle:{model_name:"model_label"}},
-    rewritten:{vehicle:{service_tier:[["fleet","plus"],["legacy","basic"]]}}});
-  assert.deepEqual(migrationColumnMoves("ALTER TABLE x ADD COLUMN y TEXT;"),{renamed:{},rewritten:{}});
+    rewritten:{vehicle:{service_tier:[["fleet","plus"],["legacy","basic"]]}},recomputed:{}});
+  assert.deepEqual(migrationColumnMoves("ALTER TABLE x ADD COLUMN y TEXT;"),{renamed:{},rewritten:{},recomputed:{}});
   // A statement with another shape moves nothing, so the rows must stay as they were.
-  assert.deepEqual(migrationColumnMoves("UPDATE vehicle SET tier = 'a' WHERE other = 'b';"),{renamed:{},rewritten:{}});
+  assert.deepEqual(migrationColumnMoves("UPDATE vehicle SET tier = 'a' WHERE other = 'b';"),{renamed:{},rewritten:{},recomputed:{}});
   assert.throws(()=>migrationColumnMoves("ALTER TABLE v RENAME COLUMN a TO b;\nALTER TABLE v RENAME COLUMN a TO c;"),/renamed twice/);
   assert.throws(()=>migrationColumnMoves("UPDATE v SET t = 'a' WHERE t = 'b';\nUPDATE v SET t = 'c' WHERE t = 'b';"),/rewritten twice/);
 });

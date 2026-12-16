@@ -5,6 +5,10 @@ Its bounded scope is immutable itemized workshop charges with exact payment
 guards. This choice reuses an existing contract and acceptance suite.
 Owner acceptance for daily workshop use remains pending.
 
+The owner's journey through the product, stage by stage, with the automated
+check for each and the stages that need a person, is in PRODUCT_JOURNEY.md.
+Capabilities left for a later stage are in BACKLOG.md.
+
 ## Acceptance criteria
 
 | Area | Completion evidence | Current status |
@@ -103,7 +107,8 @@ https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
 These runs do not cover the following:
 - changes that replace stored values, beyond a declared rewrite of a removed
   choice value;
-- changes to an existing computed rule, or to the target entity of an existing reference.
+- computed rule changes that need another column type or a value that something
+  else reads, and changes to the target entity of an existing reference.
 
 The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs
@@ -124,10 +129,10 @@ Rows marked pending have no verified support yet.
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
 | Relations | A new related entity, CI 49557490066; a new required reference on an existing entity with a declared backfill target, CI 49665237910; a reference added to or removed from an existing field, CI 49701950702 | Verified on both targets; changing a reference's target entity is refused |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
-| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields is verified; decimals that money rules use and changes to an existing computed rule are pending |
+| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields and a new rule for an existing computed field, recomputed for every stored row, are verified; so is the maximum of a money rule's amount, with the generated provider receipt functions replaced; money totals, balances and minimums keep their bounds |
 | Data migration | A declared backfill fills a new required field on every stored row, CI 49636442607; a declared rewrite moves stored rows off a removed choice value, CI 49676726069; other steps that replace stored values are refused. The staged runtime rehearsal (db:stage) runs on the rename, backfill and rewrite steps and checks the rows against the moves the approved migration declares | Verified on both targets; other value rewrites are refused |
 | Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
-| Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04 | Passed on earlier fixtures, not on the workshop |
+| Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04; on the workshop, owned files under extensions/ stay byte-identical through every evolution step, and evolution refuses an edited generated file or a stray file outside extensions/ | Verified on both targets |
 | Contract compatibility | The planner checks OpenAPI changes and states the client impact of each step | Verified by unit tests and every workshop step |
 | Migration planning and checkpoints | app:plan, db:checkpoint and an isolated rehearsal before every step | Verified on both targets |
 | Rollback and recovery | A failed rehearsal applies nothing. Checkpoint restore, crash recovery and source upgrade with isolation passed on the taller fixture in research run 49595617208 at commit 51cd6ca | Verified on the taller fixture; on the populated workshop the old image recovered from an injected outage on a restored copy, live database unchanged, both targets, CI 49610633431 |

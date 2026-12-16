@@ -51,11 +51,11 @@ export function preflightOptions(args){
 // old one, so the digest still proves every stored value is unchanged. A
 // column with declared rewrites is hashed, before the SQL, with those values
 // already replaced, so the digest after it proves that only they changed.
-function exactRowsDigest(container,table,columns,database="protocolia",renamed={},rewritten={}){
-  const value=c=>Object.hasOwn(rewritten,c)?"CASE "+quoted(c)+" "+rewritten[c].map(([from,to])=>
+function exactRowsDigest(container,table,columns,database="protocolia",renamed={},rewritten={},recomputed={}){
+  const value=c=>Object.hasOwn(recomputed,c)?"CAST(("+recomputed[c].expression+") AS "+recomputed[c].type+")":Object.hasOwn(rewritten,c)?"CASE "+quoted(c)+" "+rewritten[c].map(([from,to])=>
     "WHEN '"+from+"' THEN '"+to+"'").join(" ")+" ELSE "+quoted(c)+" END":quoted(c);
   const select=columns.map(c=>Object.hasOwn(renamed,c)?quoted(renamed[c])+" AS "+quoted(c):
-    Object.hasOwn(rewritten,c)?value(c)+" AS "+quoted(c):quoted(c)).join(",");
+    Object.hasOwn(rewritten,c)||Object.hasOwn(recomputed,c)?value(c)+" AS "+quoted(c):quoted(c)).join(",");
   const sql="COPY (SELECT h FROM (SELECT encode(sha256(convert_to("+
     "row_to_json(t)::text,'UTF8')),'hex') AS h FROM (SELECT "+select+
     " FROM "+quoted(table)+") t) hashes ORDER BY h) TO STDOUT";
@@ -100,7 +100,7 @@ function queryCatalog(container,sql,database="protocolia"){
   return docker(["exec",container,"psql","-X","-U","protocolia",
     "-d",database,"-v","ON_ERROR_STOP=1","-At","-c",sql]);
 }
-export function tableSnapshot(container,database="protocolia",{rewritten={}}={}){
+export function tableSnapshot(container,database="protocolia",{rewritten={},recomputed={}}={}){
   const tables=queryCatalog(container,"SELECT tablename FROM pg_catalog.pg_tables "+
     "WHERE schemaname='public' ORDER BY tablename",database).split("\n").filter(Boolean);
   const snapshot={};
@@ -111,7 +111,7 @@ export function tableSnapshot(container,database="protocolia",{rewritten={}}={})
       "WHERE table_schema='public' AND table_name='"+escaped+"' "+
       "ORDER BY ordinal_position",database).split("\n").filter(Boolean);
     if(!columns.length)deny("Missing columns in "+name);
-    const result=exactRowsDigest(container,name,columns,database,{},rewritten[name]??{});
+    const result=exactRowsDigest(container,name,columns,database,{},rewritten[name]??{},recomputed[name]??{});
     snapshot[name]={columns,...result};
     totalRows+=result.count;
   }
@@ -152,11 +152,43 @@ export function rewrittenColumns(plan,sql){
   }
   return map;
 }
+// I16: the computed columns a rule change recomputes. Each is one DROP COLUMN
+// followed by one ADD COLUMN of a stored generated column with the same name;
+// the rows are expected to hold the new rule computed from the old row.
+const generatedColumn=/^ALTER TABLE ([a-z_][a-z0-9_]*) ADD COLUMN ([a-z_][a-z0-9_]*) ([A-Z]+(?:\(\d+(?:,\d+)?\))?) GENERATED ALWAYS AS \(([a-z0-9_ *+\-(),.:]+?)\) STORED NOT NULL[^;]*;$/;
+function recomputedPairs(statements){
+  const map={};
+  for(let i=0;i<statements.length;i++){
+    const drop=/^ALTER TABLE ([a-z_][a-z0-9_]*) DROP COLUMN ([a-z_][a-z0-9_]*);$/.exec(statements[i]);
+    if(!drop)continue;
+    const add=generatedColumn.exec(statements[i+1]??"");
+    if(!add||add[1]!==drop[1]||add[2]!==drop[2])deny("A dropped column must be added again as the same computed column: "+drop[1]+"."+drop[2]);
+    map[drop[1]]??={};
+    if(Object.hasOwn(map[drop[1]],drop[2]))deny("Computed column recomputed twice: "+drop[1]+"."+drop[2]);
+    map[drop[1]][drop[2]]={type:add[3],expression:add[4]};
+    i++;
+  }
+  return map;
+}
+export function recomputedColumns(plan,sql){
+  const changes=plan.changes.filter(change=>change.kind==="changeComputedRule");
+  const statements=sql.split("\n").map(line=>line.trim()).filter(Boolean);
+  if(!changes.length){
+    if(statements.some(line=>/ DROP COLUMN /.test(line)))deny("Only a computed rule change may drop a column");
+    return {};
+  }
+  if(statements.length!==changes.length*2)deny("A computed rule step must contain one DROP and one ADD COLUMN for each changed rule");
+  const map=recomputedPairs(statements);
+  if(Object.values(map).reduce((n,columns)=>n+Object.keys(columns).length,0)!==changes.length)
+    deny("A computed rule step must contain one DROP and one ADD COLUMN for each changed rule");
+  return map;
+}
 // db:stage: the installed migration is bound by hash to a preflight that passed,
 // so the columns it renames and the stored values it rewrites are read from its
 // own statements, in the forms that renamedColumns and rewrittenColumns accept.
 export function migrationColumnMoves(sql){
   const renamed={},rewritten={};
+  const recomputed=recomputedPairs(sql.split("\n").map(l=>l.trim()).filter(Boolean));
   for(const line of sql.split("\n").map(l=>l.trim())){
     const rename=/^ALTER TABLE ([a-z_][a-z0-9_]*) RENAME COLUMN ([a-z_][a-z0-9_]*) TO ([a-z_][a-z0-9_]*);$/.exec(line);
     if(rename){
@@ -171,7 +203,7 @@ export function migrationColumnMoves(sql){
       values.push([rewrite[4],rewrite[3]]);
     }
   }
-  return {renamed,rewritten};
+  return {renamed,rewritten,recomputed};
 }
 export function verifyRows(container,before,database="protocolia",{renamed={}}={}){
   const current=queryCatalog(container,"SELECT tablename FROM pg_catalog.pg_tables "+
@@ -209,6 +241,7 @@ export async function preflightMigration(args){
   if(sql.trim()&&schemaless)deny("A capability change must not produce SQL");
   const renamed=renamedColumns(plan,sql);
   const rewritten=rewrittenColumns(plan,sql);
+  const recomputed=recomputedColumns(plan,sql);
   const sqlHash=sha256(sql);
   const id="pia_preflight_"+randomBytes(8).toString("hex");
   const temp=mkdtempSync(join(tmpdir(),"pia-preflight-"));
@@ -247,7 +280,7 @@ export async function preflightMigration(args){
         "--no-owner","--no-acl","--exit-on-error","--single-transaction"],
         {stdin:fd,timeout:600000});
     }finally{closeSync(fd);}
-    const before=tableSnapshot(id,"protocolia",{rewritten});
+    const before=tableSnapshot(id,"protocolia",{rewritten,recomputed});
     // Applying only the SQL built from the already validated canonical diff.
     // -1 enforces transactional DDL: incompatible old rows leave no partial
     // schema changes. Network, application volume and original DB are absent.
