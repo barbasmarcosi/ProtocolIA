@@ -39,8 +39,16 @@ given so a run log can be checked.
 
 ## Evidence
 
-CI run identifiers for each stage are recorded when the consolidated release is
-prepared; see PRODUCT_COMPLETION.md.
+- Every stage marked VERIFIED_NATIVE except delivery passed on both targets in
+  Integration run https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49721846335
+  (PR #425, merged as ed5248d). Its workshop jobs print the pass lines named
+  above.
+- Delivery: the source bundle job passed in the full regression runs
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49725888383 (ed5248d)
+  and https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49736613014
+  (0a8045e, the consolidated commit).
+- A clean clone of 0a8045e installs and builds on both targets; see the
+  [consolidated release](../releases/consolidated-2026-12-16.md).
 
 ## Human stages
 

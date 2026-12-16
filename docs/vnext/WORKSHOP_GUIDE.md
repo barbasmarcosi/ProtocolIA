@@ -194,6 +194,14 @@ integrity verification. Automatic upgrade of these legacy seals remains pending.
   from the injected outage on a restored copy, and the live database container and
   rows were unchanged, on both targets, in
   https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49610633431.
+- A computed field took a new rule of the same column type, and every stored row
+  was recomputed by it. The maximum of a payment's amount was lowered below a
+  stored payment and refused, lowered to a value every row met and applied, with
+  a larger payment then refused, and widened back. Files under extensions/ stayed
+  byte-identical through every step, an edited generated file and a stray file
+  were refused, and the handoff's checks passed after the last step, on both
+  targets, in
+  https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49721846335.
 
 These proofs cover the exercised changes:
 - a new optional, nullable field of any supported kind on an existing entity;
