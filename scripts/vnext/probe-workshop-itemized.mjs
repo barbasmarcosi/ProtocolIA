@@ -59,7 +59,7 @@ async function freePort(){return await new Promise((yes,no)=>{
     s.close(err=>err?no(err):yes(p));});
 });}
 async function ready(base){for(let i=0;i<120;i++){
-  try{const res=await fetch(base+"/health",{signal:AbortSignal.timeout(2000)});
+  try{const res=await fetch(base+"/health",{headers:{Connection:"close"},signal:AbortSignal.timeout(2000)});
     if(res.status===200)return;}catch{}
   await new Promise(r=>setTimeout(r,1000));
 }throw Error("Generated application not healthy");}
@@ -72,9 +72,13 @@ function auth(role){const m=role==="reader";
   return "Basic "+Buffer.from((m?env.PROTOCOLIA_READER_USERNAME:env.PROTOCOLIA_MANAGER_USERNAME)+":"+
     (m?env.PROTOCOLIA_READER_PASSWORD:env.PROTOCOLIA_MANAGER_PASSWORD)).toString("base64");}
 let base;
+// Each request opens its own connection. The probe blocks its event loop on
+// docker and psql for several seconds at a time, longer than a generated app's
+// keep-alive; a pooled socket that the app closed meanwhile is otherwise reused
+// before the client sees the close, and the request fails with "other side closed".
 async function request(path,{method="GET",role="manager",body}={}){
   const res=await fetch(base+path,{
-    method,headers:{Authorization:auth(role),
+    method,headers:{Authorization:auth(role),Connection:"close",
       ...(body===undefined?{}:{"Content-Type":"application/json"})},
     ...(body===undefined?{}:{body:JSON.stringify(body)})
   });
@@ -761,7 +765,7 @@ try{
   const auditBeforeLookup=sql("SELECT COUNT(*) FROM protocolia_audit_event "+
     "WHERE operation_name='adjustWorkOrder' AND resource_id='OT-HTTP-ADJ'");
   const outcomeHttp=await fetch(base+outcomePath("OT-HTTP-ADJ","AH-PLUS-01"),
-    {headers:{Authorization:auth("manager")}});
+    {headers:{Authorization:auth("manager"),Connection:"close"}});
   assert.equal(outcomeHttp.headers.get("cache-control"),"no-store");
   const observed=await status(outcomePath("OT-HTTP-ADJ","AH-PLUS-01"),200);
   assert.deepEqual(observed,{adjustmentId:"AH-PLUS-01",delta:"0.20",
@@ -1713,6 +1717,62 @@ try{
     for(const plate of ["EVO-PLATE-23","EVO-PLATE-24"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS computed "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_COMPUTED_FIELD_EVOLUTION_PASS "+build.target);
+
+    // I14: an existing field loses its reference, then gains it again. Dropping the
+    // foreign key keeps every stored value; adding it checks every stored row, so
+    // the rehearsal fails while a row names no customer and the live database keeps
+    // its schema, and passes once those rows are gone.
+    const referencedText=readFileSync(sourceFile,"utf8");
+    const referencedLine='@reference("Customer","restrict") @minLength(1) @maxLength(32)\n    billingCustomerCode: string;';
+    assert.equal(referencedText.split(referencedLine).length,2,"one referenced billing field");
+    const plainText=referencedText.replace(referencedLine,"@minLength(1) @maxLength(32)\n    billingCustomerCode: string;");
+    writeFileSync(sourceFile,plainText);
+    const dropPlan=cli("plan",evolutionSource,root);
+    assert.ok(dropPlan.includes('"kind":"dropReference","entity":"Vehicle"'),dropPlan.slice(-3000));
+    assert.ok(dropPlan.includes("ALTER TABLE vehicle DROP CONSTRAINT fk_vehicle_billing_customer_code;"),dropPlan.slice(-3000));
+    const beforeDrop=snapshot();
+    await applyTier(evolveTier());
+    assert.deepEqual(snapshot(),beforeDrop,"Dropping a reference must leave every stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM pg_constraint WHERE conname='fk_vehicle_billing_customer_code'"),"0");
+    const rated=(plate,billingCustomerCode)=>({...tiered(plate,"basic"),hourlyRate:"40.00",serviceHours:"1.00",billingCustomerCode});
+    await status("/api/vehicles",201,{method:"POST",body:rated("EVO-PLATE-25","EVOLUTION-ORPHAN")});
+    await status("/api/customers",201,{method:"POST",body:{customerCode:"EVOLUTION-BILLING-2",
+      name:"Synthetic billing",contactNote:"Disposable CI"}});
+    await status("/api/vehicles",201,{method:"POST",body:rated("EVO-PLATE-26","EVOLUTION-BILLING-2")});
+    await status("/api/customers/EVOLUTION-BILLING-2",204,{method:"DELETE"});
+    assert.equal((await status("/api/vehicles/EVO-PLATE-26",200)).billingCustomerCode,"EVOLUTION-BILLING-2");
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    // The reference again: two stored rows name no customer, so the rehearsal fails.
+    writeFileSync(sourceFile,referencedText);
+    const addPlan=cli("plan",evolutionSource,root);
+    assert.ok(addPlan.includes('"kind":"addReference","entity":"Vehicle"'),addPlan.slice(-3000));
+    assert.ok(addPlan.includes("ALTER TABLE vehicle ADD CONSTRAINT fk_vehicle_billing_customer_code FOREIGN KEY (billing_customer_code) REFERENCES customer (customer_code) ON DELETE RESTRICT;"),addPlan.slice(-3000));
+    const orphanArchive=join(scratch,"workshop-reference-orphans.dump");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",orphanArchive);
+    const refusedReference=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",orphanArchive,"--report",join(scratch,"preflight-reference-orphans.json")],{encoding:"utf8"});
+    assert.notEqual(refusedReference.status,0,"Adding a reference that stored rows break must fail the rehearsal");
+    assert.equal(sql("SELECT count(*) FROM pg_constraint WHERE conname='fk_vehicle_billing_customer_code'"),"0");
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE plate IN ('EVO-PLATE-25','EVO-PLATE-26')"),"2");
+    for(const plate of ["EVO-PLATE-25","EVO-PLATE-26"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    const beforeAdd=snapshot();
+    await applyTier(evolveTier());
+    assert.deepEqual(snapshot(),beforeAdd,"Adding a reference must leave every stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM pg_constraint WHERE conname='fk_vehicle_billing_customer_code' AND contype='f'"),"1");
+    const unknownAgain=await request("/api/vehicles",{method:"POST",body:rated("EVO-PLATE-27","EVOLUTION-NOBODY")});
+    assert.ok([400,409].includes(unknownAgain.status),"Unknown billing customer must be refused, got "+unknownAgain.status);
+    // Only the billing reference names this customer, so the refused delete is the new key.
+    await status("/api/customers",201,{method:"POST",body:{customerCode:"EVOLUTION-BILLING-3",
+      name:"Synthetic billing",contactNote:"Disposable CI"}});
+    await status("/api/vehicles",201,{method:"POST",body:rated("EVO-PLATE-27","EVOLUTION-BILLING-3")});
+    await status("/api/customers/EVOLUTION-BILLING-3",409,{method:"DELETE"});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    await status("/api/vehicles/EVO-PLATE-27",204,{method:"DELETE"});
+    await status("/api/customers/EVOLUTION-BILLING-3",204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS reference-change "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REFERENCE_CHANGE_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){

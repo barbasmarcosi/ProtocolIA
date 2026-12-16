@@ -24,6 +24,7 @@ const safeName=value=> {
 };
 const snake=value=>safeName(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const withoutReference=field=>{const copy={...field};delete copy.reference;return copy;};
 function describe(field){return field.name+":"+field.type;}
 // Exact comparison of two plain base-10 strings such as "-12.5" and "99999999.99".
 function compareDecimal(a,b){
@@ -115,6 +116,7 @@ const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="re
 const backfillOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addRequiredField");
 const choicesOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeChoices");
 const computedOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addComputedField");
+const referenceOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>["addReference","dropReference"].includes(c.kind));
 // I13: the fields a computed value is taken from, for each kind of computed field.
 const COMPUTED_KEYS=["computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal"];
 function computedOperands(field){
@@ -126,7 +128,7 @@ function computedOperands(field){
   }
   return undefined;
 }
-const needsDerivedSql=plan=>computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const needsDerivedSql=plan=>referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -197,12 +199,13 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
     activeRenames.push(r);
   }
   // I10: a new required field whose stored rows get one declared value. A
-  // backfill whose field the old contract already has was applied earlier.
+  // backfill whose field the old contract already has, required, was applied
+  // earlier; any later change to that field is planned on its own below.
   const activeBackfills=[];
   for(const f of backfills){
     const oldEntity=before.get(f.entity),newEntity=after.get(f.entity);
     const oldField=oldEntity?.fields.find(x=>x.name===f.field),newField=newEntity?.fields.find(x=>x.name===f.field);
-    if(oldField&&newField&&same(oldField,newField)&&newField.required)continue;
+    if(oldField?.required&&newField?.required)continue;
     if(!oldEntity||oldField||!newField){
       blockers.push("Backfill does not match the contracts: "+String(f.entity)+"."+String(f.field));continue;
     }
@@ -349,6 +352,29 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
                 ...(removed.some(v=>!rewritten.some(r=>r.from===v))?["the step fails if any stored row holds a removed value without a rewrite"]:[])
               ].join("; ")});
           }
+        }
+        else if(!!field.reference!==!!value.reference&&same(withoutReference(field),withoutReference(value))){
+          // I14: a text field gains or loses its reference to another entity. Adding
+          // one adds the foreign key, which PostgreSQL checks against every stored
+          // row, so the step fails, changing nothing, while a row names no target.
+          // Removing one drops the foreign key and keeps every stored value.
+          const label=previous.name+"."+field.name,reference=value.reference??field.reference;
+          if(previous.publicIdentity===field.name||field.unique||field.choices||field.type!=="string")
+            blockers.push("Reference change on an identity, unique, choice or non-text field needs a fresh build: "+label);
+          else if(ROW_MEANING_KEYS.some(key=>field[key]!==undefined)||
+                  fieldInUse(oldIr,previous.name,field.name)||fieldInUse(nextIr,previous.name,field.name))
+            blockers.push("Reference change on a field that a rule or operation uses needs a fresh build: "+label);
+          else if(reference.onDelete!=="restrict"||reference.target===previous.name||
+                  ![oldIr,nextIr].every(ir=>ir.entities.some(e=>e.name===reference.target)))
+            blockers.push("A reference may only be added or removed toward another entity that both contracts have, restricting deletion: "+label);
+          else if(value.reference)
+            changes.push({kind:"addReference",entity:previous.name,field:field.name,target:reference.target,
+              clientImpact:"Requests whose "+label+" names no stored "+reference.target+" are refused, and a "+
+                reference.target+" that a row names can no longer be deleted; the step fails if any stored row names no "+reference.target});
+          else
+            changes.push({kind:"dropReference",entity:previous.name,field:field.name,target:reference.target,
+              clientImpact:label+" is no longer checked against "+reference.target+", and a "+reference.target+
+                " that rows name can be deleted; stored values are kept"});
         }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
@@ -624,8 +650,11 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
     blockers.push("A choice change must be its own evolution step");
   if(changes.some(c=>c.kind==="addComputedField")&&!changes.every(c=>c.kind==="addComputedField"))
     blockers.push("A new computed field must be its own evolution step");
+  const referenceKind=c=>c.kind==="addReference"||c.kind==="dropReference";
+  if(changes.some(referenceKind)&&!changes.every(referenceKind))
+    blockers.push("A reference change must be its own evolution step");
   if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices","addComputedField"]
-     .some(kind=>changes.every(c=>c.kind===kind))){
+     .some(kind=>changes.every(c=>c.kind===kind))&&!changes.every(referenceKind)){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
     for(const c of changes.filter(c=>c.kind==="addField"&&c.derived))
@@ -1001,7 +1030,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -1362,6 +1391,29 @@ export function backfillChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 /**
+ * I14: the new generated schema may differ from the old one only by the foreign
+ * key of each changed reference: added for a new reference, removed for a
+ * dropped one. Adding the key checks every stored row; dropping it keeps them.
+ */
+export function referenceChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  let before=[...beforeLines],after=[...afterLines];
+  for(const change of changes){
+    const table=snake(change.entity),column=snake(change.field),name="fk_"+table+"_"+column;
+    const key="ALTER TABLE "+table+" ADD CONSTRAINT "+name+" FOREIGN KEY ("+column+") REFERENCES "+snake(change.target)+" (";
+    const adding=change.kind==="addReference";
+    const found=(adding?after:before).filter(line=>line.startsWith(key));
+    if(found.length!==1||!/^[a-z][a-z0-9_]*\) ON DELETE RESTRICT;$/.test(found[0].slice(key.length))){
+      blockers.push("Generated schema has no foreign key for the changed reference: "+change.entity+"."+change.field);continue;
+    }
+    if(adding){after=after.filter(line=>line!==found[0]);sql.push(found[0]);}
+    else{before=before.filter(line=>line!==found[0]);sql.push("ALTER TABLE "+table+" DROP CONSTRAINT "+name+";");}
+  }
+  if(!blockers.length&&!same(before,after))
+    blockers.push("Generated schema changes more than the foreign keys of the changed references");
+  return {blockers,sql:blockers.length?[]:sql};
+}
+/**
  * I13: a new computed column. The new generated schema must be the old one with
  * exactly one new column line for each planned field, inside its own table, and
  * that line must be a stored generated column. PostgreSQL computes it for every
@@ -1476,6 +1528,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(referenceOnly(plan))
+    return referenceChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(computedOnly(plan))
     return computedChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges,referenceChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -662,6 +662,9 @@ test("I10 plans a required field with a declared backfill as its own step",()=>{
   assert.match(diffContracts(base,next).blockers.join(";"),/must be optional/);
   // Once applied, the declaration left in the contract changes nothing.
   assert.deepEqual(diffContracts(next,next,declared).changes,[]);
+  // A later change to the backfilled field is planned on its own.
+  const longer=withRequired(base,{...colour,maxLength:40});
+  assert.deepEqual(diffContracts(next,longer,declared).changes.map(c=>c.kind),["changeMaxLength"]);
   assert.match(diffContracts(base,base,declared).blockers.join(";"),/Backfill does not match/);
   // The value must meet the field's constraints.
   const bad=(field,value)=>diffContracts(base,withRequired(base,field),{backfills:[{entity:"Equipment",field:field.name,...value}]}).blockers.join(";");
@@ -878,4 +881,43 @@ test("I13 OpenAPI shows the computed field in responses only",()=>{
   assert.deepEqual(validateOpenApiEvolution(api(false),api(true),old,next,plan),[]);
   assert.match(validateOpenApiEvolution(api(false),api(true,true),old,next,plan).join(";"),/must not be part of a request/);
   assert.match(validateOpenApiEvolution(api(false),api(false),old,next,plan).join(";"),/missing from the response model/);
+});
+
+// I14: a text field gains or loses its reference to another entity.
+const unreferenced=change(ir=>{delete ir.entities[1].fields[1].reference;});
+test("I14 plans adding and removing a reference on an existing field",()=>{
+  const added=diffContracts(unreferenced,base);
+  assert.equal(added.compatible,true,JSON.stringify(added.blockers));
+  assert.deepEqual(added.changes.map(c=>[c.kind,c.entity,c.field,c.target]),[["addReference","Inspection","equipmentCode","Equipment"]]);
+  assert.match(added.changes[0].clientImpact,/the step fails if any stored row names no Equipment/);
+  const dropped=diffContracts(base,unreferenced);
+  assert.equal(dropped.compatible,true,JSON.stringify(dropped.blockers));
+  assert.deepEqual(dropped.changes.map(c=>[c.kind,c.field]),[["dropReference","equipmentCode"]]);
+  assert.match(dropped.changes[0].clientImpact,/stored values are kept/);
+  // A changed target, another change to the field, identity or unique fields,
+  // self-references and mixed steps are refused.
+  const retargeted=change(ir=>{ir.entities[1].fields[1].reference.target="Inspection";});
+  assert.equal(diffContracts(base,retargeted).compatible,false);
+  const longer=change(ir=>{const f=ir.entities[1].fields[1];delete f.reference;f.maxLength=60;});
+  assert.match(diffContracts(base,longer).blockers.join(";"),/Incompatible field\/constraint change/);
+  const uniqueField=change(ir=>{ir.entities[1].fields[1].unique=true;});
+  const uniqueUnreferenced=structuredClone(uniqueField);delete uniqueUnreferenced.entities[1].fields[1].reference;
+  assert.match(diffContracts(uniqueUnreferenced,uniqueField).blockers.join(";"),/identity, unique, choice or non-text/);
+  const selfRef=change(ir=>{ir.entities[1].fields[1].reference.target="Inspection";});
+  const selfPlain=structuredClone(selfRef);delete selfPlain.entities[1].fields[1].reference;
+  assert.match(diffContracts(selfPlain,selfRef).blockers.join(";"),/another entity that both contracts have/);
+  const mixed=structuredClone(base);mixed.entities[0].view="Other";
+  assert.match(diffContracts(unreferenced,mixed).blockers.join(";"),/reference change must be its own/);
+});
+test("I14 adds or drops only the foreign key",()=>{
+  const tables=["CREATE TABLE inspection (","  number VARCHAR(40) PRIMARY KEY NOT NULL,","  equipment_code VARCHAR(40) NOT NULL",");"];
+  const key="ALTER TABLE inspection ADD CONSTRAINT fk_inspection_equipment_code FOREIGN KEY (equipment_code) REFERENCES equipment (code) ON DELETE RESTRICT;";
+  const add=[{kind:"addReference",entity:"Inspection",field:"equipmentCode",target:"Equipment"}];
+  const drop=[{kind:"dropReference",entity:"Inspection",field:"equipmentCode",target:"Equipment"}];
+  assert.deepEqual(referenceChanges(tables,[...tables,key],add),{blockers:[],sql:[key]});
+  assert.deepEqual(referenceChanges([...tables,key],tables,drop),
+    {blockers:[],sql:["ALTER TABLE inspection DROP CONSTRAINT fk_inspection_equipment_code;"]});
+  assert.match(referenceChanges(tables,tables,add).blockers.join(";"),/no foreign key/);
+  assert.match(referenceChanges(tables,[...tables,key.replace("RESTRICT","CASCADE")],add).blockers.join(";"),/no foreign key/);
+  assert.match(referenceChanges(tables,[...tables,key,"CREATE INDEX extra ON inspection (number);"],add).blockers.join(";"),/more than the foreign keys/);
 });
