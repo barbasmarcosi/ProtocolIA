@@ -48,9 +48,14 @@ export function preflightOptions(args){
 // private temporary file. A second SHA-256 attests to the ordered multiset.
 // Unlike SUM(hashtextextended), no cancellation can hide two changed rows.
 // A column renamed in place is read under its new name and hashed under its
-// old one, so the digest still proves every stored value is unchanged.
-function exactRowsDigest(container,table,columns,database="protocolia",renamed={}){
-  const select=columns.map(c=>Object.hasOwn(renamed,c)?quoted(renamed[c])+" AS "+quoted(c):quoted(c)).join(",");
+// old one, so the digest still proves every stored value is unchanged. A
+// column with declared rewrites is hashed, before the SQL, with those values
+// already replaced, so the digest after it proves that only they changed.
+function exactRowsDigest(container,table,columns,database="protocolia",renamed={},rewritten={}){
+  const value=c=>Object.hasOwn(rewritten,c)?"CASE "+quoted(c)+" "+rewritten[c].map(([from,to])=>
+    "WHEN '"+from+"' THEN '"+to+"'").join(" ")+" ELSE "+quoted(c)+" END":quoted(c);
+  const select=columns.map(c=>Object.hasOwn(renamed,c)?quoted(renamed[c])+" AS "+quoted(c):
+    Object.hasOwn(rewritten,c)?value(c)+" AS "+quoted(c):quoted(c)).join(",");
   const sql="COPY (SELECT h FROM (SELECT encode(sha256(convert_to("+
     "row_to_json(t)::text,'UTF8')),'hex') AS h FROM (SELECT "+select+
     " FROM "+quoted(table)+") t) hashes ORDER BY h) TO STDOUT";
@@ -95,7 +100,7 @@ function queryCatalog(container,sql,database="protocolia"){
   return docker(["exec",container,"psql","-X","-U","protocolia",
     "-d",database,"-v","ON_ERROR_STOP=1","-At","-c",sql]);
 }
-export function tableSnapshot(container,database="protocolia"){
+export function tableSnapshot(container,database="protocolia",{rewritten={}}={}){
   const tables=queryCatalog(container,"SELECT tablename FROM pg_catalog.pg_tables "+
     "WHERE schemaname='public' ORDER BY tablename",database).split("\n").filter(Boolean);
   const snapshot={};
@@ -106,7 +111,7 @@ export function tableSnapshot(container,database="protocolia"){
       "WHERE table_schema='public' AND table_name='"+escaped+"' "+
       "ORDER BY ordinal_position",database).split("\n").filter(Boolean);
     if(!columns.length)deny("Missing columns in "+name);
-    const result=exactRowsDigest(container,name,columns,database);
+    const result=exactRowsDigest(container,name,columns,database,{},rewritten[name]??{});
     snapshot[name]={columns,...result};
     totalRows+=result.count;
   }
@@ -126,6 +131,24 @@ export function renamedColumns(plan,sql){
     map[table]??={};
     if(Object.hasOwn(map[table],from)||Object.values(map[table]).includes(to))deny("Column renamed twice: "+table+"."+from);
     map[table][from]=to;
+  }
+  return map;
+}
+// I12: the stored values a choice step rewrites, taken only from the plan's own
+// validated UPDATE statements, one for each declared rewrite.
+export function rewrittenColumns(plan,sql){
+  const declared=plan.changes.filter(change=>change.kind==="changeChoices").flatMap(change=>change.rewrites??[]);
+  const map={};
+  const found=sql.split("\n").map(line=>line.trim()).filter(line=>line.startsWith("UPDATE "))
+    .map(line=>/^UPDATE ([a-z_][a-z0-9_]*) SET ([a-z_][a-z0-9_]*) = '([a-z][a-z0-9_-]*)' WHERE \2 = '([a-z][a-z0-9_-]*)';$/.exec(line));
+  if(!plan.changes.some(change=>change.kind==="changeChoices"))return map;
+  if(found.some(match=>!match)||found.length!==declared.length)
+    deny("A choice step must contain one UPDATE statement for each declared rewrite");
+  for(const [,table,column,to,from] of found){
+    if(!declared.some(r=>r.from===from&&r.to===to))deny("Undeclared rewrite: "+table+"."+column);
+    map[table]??={};map[table][column]??=[];
+    if(map[table][column].some(([old])=>old===from))deny("Value rewritten twice: "+table+"."+column);
+    map[table][column].push([from,to]);
   }
   return map;
 }
@@ -164,6 +187,7 @@ export async function preflightMigration(args){
   if(!sql.trim()&&!schemaless)deny("No SQL schema migration to rehearse");
   if(sql.trim()&&schemaless)deny("A capability change must not produce SQL");
   const renamed=renamedColumns(plan,sql);
+  const rewritten=rewrittenColumns(plan,sql);
   const sqlHash=sha256(sql);
   const id="pia_preflight_"+randomBytes(8).toString("hex");
   const temp=mkdtempSync(join(tmpdir(),"pia-preflight-"));
@@ -202,7 +226,7 @@ export async function preflightMigration(args){
         "--no-owner","--no-acl","--exit-on-error","--single-transaction"],
         {stdin:fd,timeout:600000});
     }finally{closeSync(fd);}
-    const before=tableSnapshot(id);
+    const before=tableSnapshot(id,"protocolia",{rewritten});
     // Applying only the SQL built from the already validated canonical diff.
     // -1 enforces transactional DDL: incompatible old rows leave no partial
     // schema changes. Network, application volume and original DB are absent.

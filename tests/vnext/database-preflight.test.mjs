@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync} from "node:fs";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {preflightOptions,renamedColumns} from "../../packages/cli/database-preflight.mjs";
+import {preflightOptions,renamedColumns,rewrittenColumns} from "../../packages/cli/database-preflight.mjs";
 
 function fixture(){
   const root=mkdtempSync(join(tmpdir(),"pia-preflight-options-"));
@@ -51,4 +51,15 @@ test("I9 preflight reads renamed columns only from the plan's own rename stateme
     assert.throws(()=>renamedColumns(plan,wrong),/RENAME COLUMN/);
   const twice={changes:[plan.changes[0],plan.changes[0]]};
   assert.throws(()=>renamedColumns(twice,sql+"\n"+sql),/renamed twice/);
+});
+
+test("I12 takes rewritten values only from the plan's declared UPDATE statements",()=>{
+  const plan={changes:[{kind:"changeChoices",entity:"Vehicle",field:"serviceTier",rewrites:[{from:"fleet",to:"plus"}]}]};
+  const sql=["DO $pia$ BEGIN END $pia$;","UPDATE vehicle SET service_tier = 'plus' WHERE service_tier = 'fleet';",
+    "ALTER TABLE vehicle ADD CHECK (service_tier IN ('basic','plus'));"].join("\n");
+  assert.deepEqual(rewrittenColumns(plan,sql),{vehicle:{service_tier:[["fleet","plus"]]}});
+  assert.deepEqual(rewrittenColumns({changes:[{kind:"addField"}]},"ALTER TABLE x ADD COLUMN y TEXT;"),{});
+  assert.throws(()=>rewrittenColumns(plan,sql.replace("'fleet'","'basic'")),/Undeclared rewrite/);
+  assert.throws(()=>rewrittenColumns(plan,sql+"\nUPDATE vehicle SET mileage_km = 0;"),/one UPDATE statement/);
+  assert.throws(()=>rewrittenColumns(plan,sql.replace(/\nUPDATE[^\n]*/,"")),/one UPDATE statement/);
 });

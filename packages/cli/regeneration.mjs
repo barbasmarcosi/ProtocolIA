@@ -113,7 +113,8 @@ const decimalRangeOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind
 const requiredOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeRequired");
 const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="renameField");
 const backfillOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addRequiredField");
-const needsDerivedSql=plan=>backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const choicesOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeChoices");
+const needsDerivedSql=plan=>choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -148,7 +149,7 @@ function diffAtomicMetadata(oldIr,nextIr){
  if(!blockers.length)for(const f of added)changes.push({kind:'addField',entity:scope,field:structuredClone(f),atomicMetadata:true});
  return {compatible:blockers.length===0,changes,blockers,atomicMetadata:true};
 }
-export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
+export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}={}){
   if([oldIr,nextIr].some(ir=>ir.operations?.some(o=>["atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace"].includes(o.behavior?.kind))))
     throw Error("UNSUPPORTED_BATCH_INCREMENT_EVOLUTION: fresh disposable build only");
   if([oldIr,nextIr].some(ir=>ir.entities?.some(e=>e.maxCardinality!==undefined)))
@@ -195,6 +196,7 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
     }
     activeBackfills.push(f);
   }
+  const usedRewrites=[];
   for(const previous of oldIr.entities){
     const next=after.get(previous.name);
     if(!next){blockers.push("Removed entity "+previous.name);continue;}
@@ -303,6 +305,39 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
             clientImpact:value.required?"Requests without "+previous.name+"."+field.name+" are refused":
               "Responses may carry no value for "+previous.name+"."+field.name});
         }
+        else if(field.type==="string"&&value.type==="string"&&Array.isArray(field.choices)&&Array.isArray(value.choices)&&
+                same({...field,choices:0},{...value,choices:0})){
+          // I12: the values of a choice field. A new value leaves stored rows as they
+          // are. A removed value is checked against every stored row in one
+          // transaction: rows that hold it fail the step, unless the contract
+          // declares, with @protocolia-evolution rewrite, the remaining value they
+          // get. Only the declared rows change, and the rehearsal proves it.
+          const label=previous.name+"."+field.name;
+          const from=field.choices.map(c=>c.value),to=value.choices.map(c=>c.value);
+          const removed=from.filter(v=>!to.includes(v)),added=to.filter(v=>!from.includes(v));
+          const declared=rewrites.filter(r=>r.entity===previous.name&&r.field===field.name);
+          if(field.unique||field.reference||previous.publicIdentity===field.name)
+            blockers.push("Choice change on an identity, unique or reference field needs a fresh build: "+label);
+          else if(ROW_MEANING_KEYS.some(k=>field[k]!==undefined||value[k]!==undefined)||
+                  fieldInUse(oldIr,previous.name,field.name)||fieldInUse(nextIr,previous.name,field.name))
+            blockers.push("Choice change on a field that a rule or operation uses needs a fresh build: "+label);
+          else if(!removed.length&&!added.length)
+            blockers.push("A choice label change needs a fresh build: "+label);
+          else if(declared.some(r=>!removed.includes(r.from)||!to.includes(r.to)))
+            blockers.push("A rewrite must map a removed choice to a remaining one: "+label);
+          else{
+            usedRewrites.push(...declared);
+            const rewritten=declared.map(r=>({from:r.from,to:r.to}));
+            changes.push({kind:"changeChoices",entity:previous.name,field:field.name,from,to,
+              rewrites:rewritten,narrows:removed.length>0,
+              clientImpact:[
+                ...(added.length?[label+" now accepts "+added.map(v=>JSON.stringify(v)).join(", ")]:[]),
+                ...(removed.length?["Requests with "+label+" "+removed.map(v=>JSON.stringify(v)).join(", ")+" are refused"]:[]),
+                ...rewritten.map(r=>"stored rows with "+JSON.stringify(r.from)+" get "+JSON.stringify(r.to)),
+                ...(removed.some(v=>!rewritten.some(r=>r.from===v))?["the step fails if any stored row holds a removed value without a rewrite"]:[])
+              ].join("; ")});
+          }
+        }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
     }
@@ -343,6 +378,17 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
           ...(legacyField(field)?{}:{derived:true})});
       }
     }
+  }
+  // I12: a rewrite that this step does not use was applied by an earlier one: the
+  // field is unchanged, no longer offers the old value and still offers the new one.
+  for(const r of rewrites){
+    if(usedRewrites.includes(r))continue;
+    const oldField=before.get(r.entity)?.fields.find(f=>f.name===r.field);
+    const newField=after.get(r.entity)?.fields.find(f=>f.name===r.field);
+    const offers=(field,v)=>!!field?.choices?.some(c=>c.value===v);
+    if(oldField&&newField&&same(oldField,newField)&&!offers(newField,r.from)&&offers(newField,r.to))continue;
+    blockers.push("Rewrite does not match the contracts: "+String(r.entity)+"."+String(r.field)+" "+
+      JSON.stringify(r.from)+" to "+JSON.stringify(r.to));
   }
   // I1: a new entity gets a new, empty table. Its DDL is taken from the generator
   // itself (derivedSchemaSql), so the evolved schema matches a fresh build.
@@ -541,7 +587,9 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[]}={}){
     blockers.push("A field rename must be its own evolution step");
   if(changes.some(c=>c.kind==="addRequiredField")&&!changes.every(c=>c.kind==="addRequiredField"))
     blockers.push("A required field with a backfill must be its own evolution step");
-  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField"]
+  if(changes.some(c=>c.kind==="changeChoices")&&!changes.every(c=>c.kind==="changeChoices"))
+    blockers.push("A choice change must be its own evolution step");
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices"]
      .some(kind=>changes.every(c=>c.kind===kind))){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
@@ -832,6 +880,49 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
     }
     if(!seen)issues.push("Field rename missing from OpenAPI: "+change.entity+"."+change.from);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="changeChoices")){
+    // I12: the field's own enum schema changes its values and nothing else. It must
+    // be named only by this field, in the entity and the request models of its own
+    // operations, so no other field's values change with it.
+    const models=new Set([change.entity,...nextIr.operations
+      .filter(o=>o.entity===change.entity&&o.request).map(o=>o.request)]);
+    const label=change.entity+"."+change.field;
+    const refsOf=value=>{
+      const found=new Set();
+      const walk=v=>{
+        if(!v||typeof v!=="object")return;
+        if(typeof v.$ref==="string")found.add(v.$ref.slice("#/components/schemas/".length));
+        for(const item of Object.values(v))walk(item);
+      };
+      walk(value);return found;
+    };
+    const named=new Set();
+    for(const name of models){
+      const previous=beforeSchemas[name]?.properties?.[change.field],value=nextSchemas[name]?.properties?.[change.field];
+      if(!previous&&!value)continue;
+      if(!previous||!value||!same(canonical(previous),canonical(value))){
+        issues.push("Unexpected choice field schema: "+name+"."+change.field);continue;
+      }
+      for(const ref of refsOf(value))named.add(ref);
+    }
+    const [schema]=[...named];
+    if(named.size!==1||!same(beforeSchemas[schema]?.enum,change.from)||!same(nextSchemas[schema]?.enum,change.to)||
+       !same(canonical({...beforeSchemas[schema],enum:0}),canonical({...nextSchemas[schema],enum:0}))){
+      issues.push("Choice change missing from OpenAPI or not limited to its own values: "+label);continue;
+    }
+    const users=[];
+    const look=(value,where)=>{
+      if(!value||typeof value!=="object")return;
+      if(value.$ref==="#/components/schemas/"+schema)users.push(where);
+      for(const [key,item] of Object.entries(value))look(item,where);
+    };
+    for(const [name,model] of Object.entries(nextSchemas))
+      for(const [property,value] of Object.entries(model?.properties??{}))look(value,name+"."+property);
+    look(next.paths,"paths");
+    if(users.some(where=>![...models].some(name=>where===name+"."+change.field)))
+      issues.push("Choice values are shared with another field: "+label);
+    else nextSchemas[schema].enum=[...change.from];
+  }
   for(const name of reachableSchemas)delete nextSchemas[name];
   if(!same(canonical(oldApi),canonical(next)))
     issues.push("Undeclared OpenAPI model/validation/routing change");
@@ -858,7 +949,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -1218,6 +1309,50 @@ export function backfillChanges(beforeLines,afterLines,changes){
   if(others.length)blockers.push("Generated schema changes more than the backfilled columns: "+others[0].slice(0,100));
   return {blockers,sql:blockers.length?[]:sql};
 }
+/**
+ * I12: a choice field's CHECK (column IN (...)) list. Only that list may differ in
+ * the generated schema. The old check is dropped, each declared rewrite is one
+ * UPDATE of the rows that hold the removed value, and the new check is added
+ * last, so a stored row that still holds a removed value fails the transaction.
+ * A restored checkpoint prints the list as ANY (ARRAY[...]) instead of
+ * ANY ((ARRAY[...])::text[]), so the old check is found in either form.
+ */
+export function choiceChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  if(beforeLines.length!==afterLines.length)
+    return {blockers:["Generated schema changes more than choice lists"],sql};
+  const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field),c]));
+  const quote=v=>"'"+v+"'";
+  let table=null;
+  for(let i=0;i<beforeLines.length;i++){
+    const before=beforeLines[i],after=afterLines[i];
+    const opened=before.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened)table=opened[1];
+    else if(before===");")table=null;
+    if(before===after)continue;
+    const column=before.match(/^  ([a-z][a-z0-9_]*) /)?.[1];
+    const change=table&&column?expected.get(table+"."+column):undefined;
+    const list=new RegExp(" CHECK \\("+column+" IN \\(((?:'[a-z][a-z0-9_-]*',?)+)\\)\\)");
+    const a=before.match(list),b=after.match(list);
+    const values=m=>m[1].split(",").map(v=>v.slice(1,-1));
+    if(!change||!a||!b||before.replace(list,"")!==after.replace(list,"")||
+       !same(values(a),change.from)||!same(values(b),change.to)){
+      blockers.push("Generated schema changes more than choice lists: "+(table??"")+" "+before.trim().slice(0,80));
+      continue;
+    }
+    expected.delete(table+"."+column);
+    sql.push("DO $pia$ DECLARE found text; BEGIN SELECT k.conname INTO STRICT found FROM pg_constraint k "+
+      "JOIN pg_attribute a ON a.attrelid=k.conrelid AND a.attnum=k.conkey[1] "+
+      "WHERE k.conrelid='"+table+"'::regclass AND k.contype='c' AND cardinality(k.conkey)=1 "+
+      "AND a.attname='"+column+"' AND pg_get_constraintdef(k.oid) ~ '= ANY \\(\\(?ARRAY\\['; "+
+      "EXECUTE format('ALTER TABLE "+table+" DROP CONSTRAINT %I',found); END $pia$;");
+    for(const r of change.rewrites)
+      sql.push("UPDATE "+table+" SET "+column+" = "+quote(r.to)+" WHERE "+column+" = "+quote(r.from)+";");
+    sql.push("ALTER TABLE "+table+" ADD CHECK ("+column+" IN ("+change.to.map(quote).join(",")+"));");
+  }
+  for(const key of expected.keys())blockers.push("Generated schema has no column for the choice change: "+key);
+  return {blockers,sql:blockers.length?[]:sql};
+}
 export function requiredChanges(beforeLines,afterLines,changes){
   const blockers=[],sql=[];
   if(beforeLines.length!==afterLines.length)
@@ -1256,6 +1391,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(choicesOnly(plan))
+    return choiceChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(backfillOnly(plan))
     return backfillChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
@@ -1351,13 +1489,15 @@ function copyConsumer(oldDir,newDir){
 // unknown key, malformed name, value or repeated field refuses the whole step.
 const evolutionName=/^[a-z][A-Za-z0-9]{0,62}$/,entityName=/^[A-Z][A-Za-z0-9]{0,62}$/;
 // A backfill value is plain text without quotes or a plain base-10 number.
+const choiceValue=/^[a-z][a-z0-9_-]{0,63}$/;
 const backfillText=/^[A-Za-z0-9 _.,:-]{1,120}$/,backfillNumber=/^-?[0-9]{1,18}(\.[0-9]{1,12})?$/;
 export function evolutionDeclaration(value){
   const fail=detail=>{throw Error("INVALID_EVOLUTION_DECLARATION: "+detail);};
-  if(value===undefined)return {renames:[],backfills:[]};
+  if(value===undefined)return {renames:[],backfills:[],rewrites:[]};
   if(!value||typeof value!=="object"||Array.isArray(value))fail("expected an object");
-  for(const key of Object.keys(value))if(key!=="renames"&&key!=="backfills")fail("unknown key "+key);
-  const renames=value.renames??[],backfills=value.backfills??[];
+  for(const key of Object.keys(value))if(!["renames","backfills","rewrites"].includes(key))fail("unknown key "+key);
+  const renames=value.renames??[],backfills=value.backfills??[],rewrites=value.rewrites??[];
+  if(!Array.isArray(rewrites))fail("rewrites must be a list");
   if(!Array.isArray(renames))fail("renames must be a list");
   if(!Array.isArray(backfills))fail("backfills must be a list");
   const seen=new Set();
@@ -1387,7 +1527,23 @@ export function evolutionDeclaration(value){
       fail("invalid backfill number for "+f.entity+"."+f.field);
     claim(f.entity,f.field);
   }
+  const rewritten=new Set();
+  for(const r of rewrites){
+    if(!r||typeof r!=="object"||Array.isArray(r))fail("each rewrite must be an object");
+    if(Object.keys(r).sort().join(",")!=="entity,field,from,to")fail("each rewrite needs exactly entity, field, from and to");
+    if(typeof r.entity!=="string"||!entityName.test(r.entity))fail("invalid entity name");
+    if(typeof r.field!=="string"||!evolutionName.test(r.field))fail("invalid field name in "+r.entity);
+    if([r.from,r.to].some(v=>typeof v!=="string"||!choiceValue.test(v)))fail("invalid choice value in "+r.entity+"."+r.field);
+    if(r.from===r.to)fail("a value cannot be rewritten to itself: "+r.entity+"."+r.field);
+    const key=r.entity+"."+r.field;
+    if(seen.has(key))fail("field named in more than one declaration: "+key);
+    if(rewritten.has(key+"."+r.from))fail("value rewritten twice: "+key+" "+r.from);
+    rewritten.add(key+"."+r.from);
+  }
+  for(const r of rewrites)if(rewrites.some(x=>x.entity===r.entity&&x.field===r.field&&x.from===r.to))
+    fail("a rewritten value cannot be rewritten again: "+r.entity+"."+r.field+" "+r.to);
   return {renames:renames.map(r=>({entity:r.entity,from:r.from,to:r.to})),
+    rewrites:rewrites.map(r=>({entity:r.entity,field:r.field,from:r.from,to:r.to})),
     backfills:backfills.map(f=>({entity:f.entity,field:f.field,...(f.text!==undefined?{text:f.text}:{number:f.number})}))};
 }
 // The declarations are comment lines in the contract source, so they are part of
@@ -1395,19 +1551,22 @@ export function evolutionDeclaration(value){
 //   // @protocolia-evolution rename Vehicle.modelName to modelLabel
 //   // @protocolia-evolution backfill Vehicle.colour with "not recorded"
 //   // @protocolia-evolution backfill Vehicle.doors with 4
+//   // @protocolia-evolution rewrite Vehicle.serviceTier "fleet" to "plus"
 // Every line that names @protocolia-evolution must be exactly such a directive.
 export function evolutionDirectives(text){
-  const renames=[],backfills=[];
+  const renames=[],backfills=[],rewrites=[];
   for(const line of String(text).split("\n")){
     if(!line.includes("@protocolia-evolution"))continue;
     const rename=/^\s*\/\/ @protocolia-evolution rename ([A-Za-z0-9]+)\.([A-Za-z0-9]+) to ([A-Za-z0-9]+)\s*$/.exec(line);
     const backfill=/^\s*\/\/ @protocolia-evolution backfill ([A-Za-z0-9]+)\.([A-Za-z0-9]+) with (?:"([^"\\]*)"|(-?[0-9][0-9.]*))\s*$/.exec(line);
+    const rewrite=/^\s*\/\/ @protocolia-evolution rewrite ([A-Za-z0-9]+)\.([A-Za-z0-9]+) "([^"\\]*)" to "([^"\\]*)"\s*$/.exec(line);
     if(rename)renames.push({entity:rename[1],from:rename[2],to:rename[3]});
+    else if(rewrite)rewrites.push({entity:rewrite[1],field:rewrite[2],from:rewrite[3],to:rewrite[4]});
     else if(backfill)backfills.push({entity:backfill[1],field:backfill[2],
       ...(backfill[3]!==undefined?{text:backfill[3]}:{number:backfill[4]})});
     else throw Error("INVALID_EVOLUTION_DECLARATION: unrecognized directive: "+line.trim().slice(0,120));
   }
-  return {renames,backfills};
+  return {renames,backfills,rewrites};
 }
 function readEvolutionDeclaration(project){
   const files=[];
@@ -1420,7 +1579,8 @@ function readEvolutionDeclaration(project){
   };
   walk(join(project,"contracts"));
   const found=files.map(file=>evolutionDirectives(readFileSync(file,"utf8")));
-  return evolutionDeclaration({renames:found.flatMap(d=>d.renames),backfills:found.flatMap(d=>d.backfills)});
+  return evolutionDeclaration({renames:found.flatMap(d=>d.renames),backfills:found.flatMap(d=>d.backfills),
+    rewrites:found.flatMap(d=>d.rewrites)});
 }
 export async function evolve(action,projectPath,outputPath,options={}){
   if(!["plan","evolve"].includes(action)||!projectPath||!outputPath)

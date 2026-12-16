@@ -1595,6 +1595,83 @@ try{
     await status("/api/customers/EVOLUTION-BILLING",204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS reference-backfill "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REFERENCE_BACKFILL_EVOLUTION_PASS "+build.target);
+
+    // I12: the values of a choice field. A new optional choice field is added first;
+    // then a new value is accepted, a removed value that stored rows still hold
+    // fails the rehearsal, and a declared rewrite moves exactly those rows.
+    let tierStep=0;
+    const evolveTier=()=>{
+      tierStep++;
+      const archive=join(scratch,"workshop-tier-"+tierStep+".dump"),report=join(scratch,"preflight-tier-"+tierStep+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
+      return {archive,report};
+    };
+    const applyTier=async({archive,report})=>{
+      docker("stop","app");
+      cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
+      docker("up","--detach","--build","app");
+      await ready(base);
+    };
+    const tierEnum=values=>"  enum ServiceTier { "+values.map(v=>v[0].toUpperCase()+v.slice(1)+': "'+v+'"').join(", ")+" }\n";
+    const tierText=readFileSync(sourceFile,"utf8");
+    assert.match(tierText,/\n  model Health /);
+    const withTiers=(values,directive="")=>addFuel(addFuel(tierText.replace("\n  model Health ","\n"+directive+tierEnum(values)+"  model Health "),
+      "Vehicle","\n    serviceTier?: ServiceTier | null;"),"VehicleRequest","\n    serviceTier?: ServiceTier | null;");
+    writeFileSync(sourceFile,withTiers(["basic","plus","fleet"]));
+    assert.match(cli("plan",evolutionSource,root),/service_tier VARCHAR\(255\) CHECK \(service_tier IN \('basic','plus','fleet'\)\)/);
+    await applyTier(evolveTier());
+    const tiered=(plate,serviceTier)=>({plate,customerCode:"EVOLUTION-CUSTOMER",modelLabel:"Tiered synthetic",
+      mileageKm:18,fuelType:"petrol",billingCustomerCode:"EVOLUTION-CUSTOMER",...(serviceTier===undefined?{}:{serviceTier})});
+    await status("/api/vehicles",201,{method:"POST",body:tiered("EVO-PLATE-18","fleet")});
+    await status("/api/vehicles",201,{method:"POST",body:tiered("EVO-PLATE-19","basic")});
+    await status("/api/vehicles",201,{method:"POST",body:tiered("EVO-PLATE-20")});
+    await status("/api/vehicles",400,{method:"POST",body:tiered("EVO-PLATE-21","electric")});
+    // A new value: stored rows stay as they are.
+    writeFileSync(sourceFile,withTiers(["basic","plus","fleet","electric"]));
+    const addedPlan=cli("plan",evolutionSource,root);
+    assert.ok(addedPlan.includes('"kind":"changeChoices"'),addedPlan.slice(-3000));
+    assert.ok(addedPlan.includes("Vehicle.serviceTier now accepts \\\"electric\\\""),addedPlan.slice(-3000));
+    const beforeAdded=snapshot();
+    await applyTier(evolveTier());
+    assert.deepEqual(snapshot(),beforeAdded,"Adding a choice must leave every stored value as it was");
+    await status("/api/vehicles",201,{method:"POST",body:tiered("EVO-PLATE-21","electric")});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    // A removed value that a stored row holds fails the rehearsal; the live database
+    // keeps its rows and its check.
+    writeFileSync(sourceFile,withTiers(["basic","plus","electric"]));
+    const narrowArchive=join(scratch,"workshop-tier-narrow.dump");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",narrowArchive);
+    const refusedNarrow=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",narrowArchive,"--report",join(scratch,"preflight-tier-narrow.json")],{encoding:"utf8"});
+    assert.notEqual(refusedNarrow.status,0,"Removing a value that stored rows hold must fail the rehearsal");
+    assert.equal(sql("SELECT service_tier FROM vehicle WHERE plate='EVO-PLATE-18'"),"fleet");
+    // The declared rewrite: rows with "fleet" get "plus" and nothing else changes.
+    writeFileSync(sourceFile,withTiers(["basic","plus","electric"],'  // @protocolia-evolution rewrite Vehicle.serviceTier "fleet" to "plus"\n'));
+    const rewritePlan=cli("plan",evolutionSource,root);
+    assert.ok(rewritePlan.includes("UPDATE vehicle SET service_tier = 'plus' WHERE service_tier = 'fleet';"),rewritePlan.slice(-3000));
+    assert.ok(rewritePlan.includes("stored rows with \\\"fleet\\\" get \\\"plus\\\""),rewritePlan.slice(-3000));
+    const rewriteStep=evolveTier();
+    assert.equal(JSON.parse(readFileSync(rewriteStep.report,"utf8")).status,"pass");
+    const tierRows=(state,rewrite=row=>row)=>Object.fromEntries(Object.entries(state).map(([table,text])=>[table,
+      JSON.parse(text).map(row=>table==="vehicle"?rewrite(row):row)
+        .map(row=>JSON.stringify(Object.fromEntries(Object.keys(row).sort().map(key=>[key,row[key]])))).sort()]));
+    const expectedRows=tierRows(snapshot(),row=>row.service_tier==="fleet"?{...row,service_tier:"plus"}:row);
+    const fleetRows=Number(sql("SELECT count(*) FROM vehicle WHERE service_tier='fleet'"));
+    assert.ok(fleetRows>=1,"stored fleet rows");
+    await applyTier(rewriteStep);
+    assert.deepEqual(tierRows(snapshot()),expectedRows,"A rewrite must change only the declared stored values");
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE service_tier='fleet'"),"0");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-18",200)).serviceTier,"plus");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-19",200)).serviceTier,"basic");
+    assert.equal((await status("/api/vehicles/EVO-PLATE-20",200)).serviceTier??null,null);
+    await status("/api/vehicles",400,{method:"POST",body:tiered("EVO-PLATE-22","fleet")});
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    for(const plate of ["EVO-PLATE-18","EVO-PLATE-19","EVO-PLATE-20","EVO-PLATE-21"])
+      await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS choices "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_CHOICE_REWRITE_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){
