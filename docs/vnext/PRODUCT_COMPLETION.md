@@ -103,7 +103,7 @@ https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49601638576.
 These runs do not cover the following:
 - changes that replace stored values, beyond a declared rewrite of a removed
   choice value;
-- the evolution of computed rules, or changes to an existing reference.
+- changes to an existing computed rule, or to an existing reference.
 
 The exercise exposed generated operational SQL files omitted from the ownership
 seal. New builds seal those files and reject subsequent edits. Existing outputs
@@ -120,11 +120,11 @@ Rows marked pending have no verified support yet.
 | --- | --- | --- |
 | New entities | Related entity with operations, CI 49557490066 | Verified on both targets |
 | New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
-| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename, required field with a declared backfill, added choice value | Verified on both targets |
+| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename, required field with a declared backfill, added choice value, new computed field | Verified on both targets |
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
 | Relations | A new related entity; a new required reference on an existing entity with a declared backfill target | Verified on both targets; changing an existing reference is pending |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
-| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; decimals that money rules use and computed rules are pending |
+| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields is verified; decimals that money rules use and changes to an existing computed rule are pending |
 | Data migration | A declared backfill fills a new required field on every stored row; a declared rewrite moves stored rows off a removed choice value; other steps that replace stored values are refused | Verified on both targets; other value rewrites are refused |
 | Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
 | Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04 | Passed on earlier fixtures, not on the workshop |

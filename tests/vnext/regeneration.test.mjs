@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,renameSync,symlinkSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges} from "../../packages/cli/regeneration.mjs";
+import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
 
 const base={
@@ -271,7 +271,7 @@ test("I2 plans new optional fields of any supported kind, and refuses ones that 
   }
   assert.equal(diffContracts(base,field({})).changes[0].derived,undefined);
   for(const [extra,message] of [[{required:true,nullable:false},/optional, nullable/],[{unique:true},/optional, nullable/],
-    [{initial:"a"},/initial|existing rows/],[{serverTimestamp:true},/existing rows/],[{computedSum:["a"]},/existing rows/]]){
+    [{initial:"a"},/initial|existing rows/],[{serverTimestamp:true},/existing rows/],[{computedSum:["a"]},/existing rows|computed field/]]){
     assert.match(diffContracts(base,field(extra)).blockers.join(";"),message,JSON.stringify(extra));
   }
   const mixed=diffContracts(base,change(ir=>{
@@ -832,4 +832,50 @@ test("I12 OpenAPI accepts only the field's own enum values changing",()=>{
   const sharedOld=api(["basic","plus","fleet"]);sharedOld.components.schemas.Other=structuredClone(shared.components.schemas.Other);
   assert.match(validateOpenApiEvolution(sharedOld,shared,old,next,plan).join(";"),/shared with another field/);
   assert.ok(validateOpenApiEvolution(api(["basic","plus","fleet"]),api(["basic","fleet"]),old,next,plan).length);
+});
+
+// I13: a new computed field on an existing entity, read from stored fields.
+const rate={name:"rate",type:"decimal",required:true,nullable:false,unique:false,decimal:{precision:10,scale:2,min:"0"}};
+const hours={name:"hours",type:"decimal",required:true,nullable:false,unique:false,decimal:{precision:6,scale:2,min:"0"}};
+const computedValue={name:"value",type:"decimal",required:true,nullable:false,unique:false,decimal:{precision:16,scale:4,min:"0"},
+  computedProduct:["rate","hours"]};
+const withRate=(...extra)=>change(ir=>{ir.entities[0].fields.push(rate,hours,...extra);});
+test("I13 plans a new computed field that reads stored fields",()=>{
+  const plan=diffContracts(withRate(),withRate(computedValue));
+  assert.equal(plan.compatible,true,JSON.stringify(plan.blockers));
+  assert.deepEqual(plan.changes.map(c=>[c.kind,c.entity,c.field.name,c.operands]),[["addComputedField","Equipment","value",["rate","hours"]]]);
+  assert.match(plan.changes[0].clientImpact,/computes for every stored row from rate, hours; requests do not send it/);
+  // Fields the old contract lacks, changed operands, optional or unique results and
+  // other changes in the same step are refused.
+  assert.match(diffContracts(base,withRate(computedValue)).blockers.join(";"),/computed field|optional/);
+  const wider=change(ir=>{ir.entities[0].fields.push({...rate,decimal:{...rate.decimal,max:"5"}},hours,computedValue);});
+  assert.match(diffContracts(withRate(),wider).blockers.join(";"),/only read stored fields/);
+  assert.match(diffContracts(withRate(),withRate({...computedValue,nullable:true,required:false})).blockers.join(";"),/one required, non-unique computed value/);
+  assert.match(diffContracts(withRate(),withRate({...computedValue,unique:true})).blockers.join(";"),/one required, non-unique computed value/);
+  const mixed=withRate(computedValue);mixed.entities[0].view="Other";
+  assert.match(diffContracts(withRate(),mixed).blockers.join(";"),/computed field must be its own/);
+  assert.match(diffContracts(withRate(),withRate({...computedValue,computedProduct:["rate","missing"]})).blockers.join(";"),/only read stored fields/);
+});
+test("I13 adds only the stored generated column",()=>{
+  const before=["CREATE TABLE equipment (","  code VARCHAR(40) PRIMARY KEY NOT NULL,","  rate NUMERIC(10,2) NOT NULL",");"];
+  const column="  value NUMERIC(16,4) GENERATED ALWAYS AS (rate * hours) STORED NOT NULL CHECK (value>=0)";
+  const after=[before[0],before[1],before[2]+",",column,before[3]];
+  const changes=[{kind:"addComputedField",entity:"Equipment",field:computedValue}];
+  assert.deepEqual(computedChanges(before,after,changes),{blockers:[],
+    sql:["ALTER TABLE equipment ADD COLUMN value NUMERIC(16,4) GENERATED ALWAYS AS (rate * hours) STORED NOT NULL CHECK (value>=0);"]});
+  assert.match(computedChanges(before,[before[0],before[1],before[2]+",","  value NUMERIC(16,4) NOT NULL",before[3]],changes).blockers.join(";"),/no stored computed column/);
+  assert.match(computedChanges(before,[...after.slice(0,-1),"  extra INTEGER",before[3]].map((l,i,a)=>i===a.length-3?l+",":l),changes).blockers.join(";"),/more than the new computed columns/);
+  assert.match(computedChanges(before,before,changes).blockers.join(";"),/no column for the computed field/);
+});
+test("I13 OpenAPI shows the computed field in responses only",()=>{
+  const old=withRate(),next=withRate(computedValue);old.operations=[];next.operations=[{name:"createEquipment",entity:"Equipment",request:"EquipmentRequest",
+    capability:"equipment.write",method:"POST",path:"/api/equipment",behavior:{kind:"create"},statuses:[201]}];
+  old.operations=structuredClone(next.operations);
+  const api=(withValue,inRequest=false)=>({openapi:"3.0.0",paths:{},components:{schemas:{
+    Equipment:{type:"object",required:["code",...(withValue?["value"]:[])],properties:{code:{type:"string"},...(withValue?{value:{type:"string",format:"decimal"}}:{})}},
+    EquipmentRequest:{type:"object",properties:{code:{type:"string"},...(inRequest?{value:{type:"string"}}:{})}}}}});
+  const plan={changes:[{kind:"addComputedField",entity:"Equipment",field:computedValue}]};
+  assert.deepEqual(validateOpenApiEvolution(api(false),api(true),old,next,plan),[]);
+  assert.match(validateOpenApiEvolution(api(false),api(true,true),old,next,plan).join(";"),/must not be part of a request/);
+  assert.match(validateOpenApiEvolution(api(false),api(false),old,next,plan).join(";"),/missing from the response model/);
 });

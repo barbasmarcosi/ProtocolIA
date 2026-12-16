@@ -114,7 +114,19 @@ const requiredOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="
 const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="renameField");
 const backfillOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addRequiredField");
 const choicesOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeChoices");
-const needsDerivedSql=plan=>choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const computedOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addComputedField");
+// I13: the fields a computed value is taken from, for each kind of computed field.
+const COMPUTED_KEYS=["computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal"];
+function computedOperands(field){
+  if(Array.isArray(field.computedSum))return field.computedSum;
+  if(Array.isArray(field.computedProduct))return field.computedProduct;
+  if(field.computedRoundedProduct)return [field.computedRoundedProduct.left,field.computedRoundedProduct.right];
+  if(field.computedDiscountedTotal){
+    const d=field.computedDiscountedTotal;return [d.price,d.quantity,d.discount];
+  }
+  return undefined;
+}
+const needsDerivedSql=plan=>computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -344,6 +356,27 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
     for(const field of next.fields){
       if(oldFields.has(field.name))continue;
       if(activeRenames.some(r=>r.entity===previous.name&&r.to===field.name))continue;
+      const computedKeys=COMPUTED_KEYS.filter(key=>field[key]!==undefined);
+      if(computedKeys.length){
+        // I13: a new computed field. PostgreSQL computes it for every stored row from
+        // fields the row already has, so no value is invented and no stored value
+        // changes. The fields it reads must exist, unchanged, in the old contract.
+        const label=previous.name+"."+field.name;
+        const operands=computedOperands(field)??[];
+        const otherMeaning=ROW_MEANING_KEYS.filter(key=>field[key]!==undefined&&!COMPUTED_KEYS.includes(key));
+        if(computedKeys.length!==1||otherMeaning.length||!field.required||field.nullable||field.unique||field.reference)
+          blockers.push("A new computed field must be one required, non-unique computed value: "+label);
+        else if(!operands.length||operands.some(name=>{
+          const source=oldFields.get(name);
+          return !source||!same(source,newFields.get(name))||activeRenames.some(r=>r.entity===previous.name&&r.to===name)||
+            ROW_MEANING_KEYS.some(key=>source[key]!==undefined);
+        }))
+          blockers.push("A new computed field may only read stored fields that the old contract already has: "+label);
+        else changes.push({kind:"addComputedField",entity:previous.name,field:structuredClone(field),operands:[...operands],
+          clientImpact:"Responses carry "+label+", which the database computes for every stored row from "+
+            operands.join(", ")+"; requests do not send it"});
+        continue;
+      }
       const backfill=activeBackfills.find(f=>f.entity===previous.name&&f.field===field.name);
       if(backfill){
         const problem=backfillProblem(field,backfill,{entity:previous.name,oldIr});
@@ -589,7 +622,9 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
     blockers.push("A required field with a backfill must be its own evolution step");
   if(changes.some(c=>c.kind==="changeChoices")&&!changes.every(c=>c.kind==="changeChoices"))
     blockers.push("A choice change must be its own evolution step");
-  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices"]
+  if(changes.some(c=>c.kind==="addComputedField")&&!changes.every(c=>c.kind==="addComputedField"))
+    blockers.push("A new computed field must be its own evolution step");
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices","addComputedField"]
      .some(kind=>changes.every(c=>c.kind===kind))){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
@@ -880,6 +915,23 @@ export function validateOpenApiEvolution(oldApi,newApi,oldIr,nextIr,plan){
     }
     if(!seen)issues.push("Field rename missing from OpenAPI: "+change.entity+"."+change.from);
   }
+  for(const change of plan.changes.filter(c=>c.kind==="addComputedField")){
+    // I13: the entity's response model gains the property as required; request
+    // models do not carry it, because clients never send a computed value.
+    const field=change.field.name,label=change.entity+"."+field;
+    const beforeModel=beforeSchemas[change.entity],afterModel=nextSchemas[change.entity];
+    const added=afterModel?.properties?.[field];
+    if(!added||beforeModel?.properties?.[field]||!(afterModel.required??[]).includes(field)){
+      issues.push("Computed field missing from the response model: "+label);continue;
+    }
+    for(const op of nextIr.operations.filter(o=>o.entity===change.entity&&o.request))
+      if(nextSchemas[op.request]?.properties?.[field]!==undefined)
+        issues.push("A computed field must not be part of a request: "+op.request+"."+field);
+    delete afterModel.properties[field];
+    const rest=afterModel.required.filter(f=>f!==field);
+    if(rest.length||beforeModel?.required)afterModel.required=rest;else delete afterModel.required;
+    gatherRefs(added);
+  }
   for(const change of plan.changes.filter(c=>c.kind==="changeChoices")){
     // I12: the field's own enum schema changes its values and nothing else. It must
     // be named only by this field, in the entity and the request models of its own
@@ -949,7 +1001,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -1310,6 +1362,39 @@ export function backfillChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 /**
+ * I13: a new computed column. The new generated schema must be the old one with
+ * exactly one new column line for each planned field, inside its own table, and
+ * that line must be a stored generated column. PostgreSQL computes it for every
+ * stored row when the column is added.
+ */
+export function computedChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field.name),c]));
+  const kept=[];
+  let table=null;
+  for(const raw of afterLines){
+    const opened=raw.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+    if(opened)table=opened[1];
+    else if(raw===");")table=null;
+    const column=table?raw.match(/^  ([a-z][a-z0-9_]*) /)?.[1]:undefined;
+    const key=table&&column?table+"."+column:undefined;
+    if(key&&expected.has(key)){
+      const element=raw.trim().replace(/,$/,"");
+      if(!/ GENERATED ALWAYS AS \(.+\) STORED /.test(element)||/\b(PRIMARY KEY|REFERENCES|UNIQUE|DEFAULT)\b/.test(element))
+        blockers.push("Generated schema has no stored computed column for "+key);
+      else sql.push("ALTER TABLE "+table+" ADD COLUMN "+element+";");
+      expected.delete(key);
+      continue;
+    }
+    kept.push(raw);
+  }
+  const plain=lines=>lines.map(line=>line.replace(/,$/,""));
+  if(!same(plain(beforeLines),plain(kept)))
+    blockers.push("Generated schema changes more than the new computed columns");
+  for(const key of expected.keys())blockers.push("Generated schema has no column for the computed field: "+key);
+  return {blockers,sql:blockers.length?[]:sql};
+}
+/**
  * I12: a choice field's CHECK (column IN (...)) list. Only that list may differ in
  * the generated schema. The old check is dropped, each declared rewrite is one
  * UPDATE of the rows that hold the removed value, and the new check is added
@@ -1391,6 +1476,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(computedOnly(plan))
+    return computedChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(choicesOnly(plan))
     return choiceChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);

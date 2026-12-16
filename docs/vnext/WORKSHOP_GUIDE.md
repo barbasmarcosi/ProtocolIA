@@ -270,9 +270,25 @@ step, not an identity, unique or reference field, not used by a rule or
 operation, and its values may not be shared with another field. A change to
 labels alone needs a fresh build.
 
+A new computed field reads stored fields that the old contract already has:
+
+```
+@encode(string) @exactDecimal(16,4,"0") @computedProduct("hourlyRate","serviceHours")
+laborValue: decimal;
+```
+
+The plan adds it as a stored generated column, so the database computes the
+value for every stored row and for every later write; no other stored value
+changes. Responses carry the field and requests do not send it. The field must
+be its own step, required, not unique, carry exactly one computed rule
+(`computedSum`, `computedProduct`, `computedRoundedProduct` or
+`computedDiscountedTotal`), and read only fields that no rule gives a meaning.
+Changing the rule of an existing computed field is refused.
+
 The following are still refused:
 - unique new fields, and required new fields without a declared backfill;
-- fields that give existing rows a computed or rule-based value;
+- fields that give existing rows a rule-based value other than a new computed
+  field, and changes to an existing computed rule;
 - new references on existing entities without a declared backfill target, or
   that cascade deletion;
 - length, bound or required changes on identity, unique or reference fields;
