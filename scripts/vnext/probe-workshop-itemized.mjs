@@ -4,8 +4,8 @@
 import assert from "node:assert/strict";
 import {spawnSync} from "node:child_process";
 import {randomBytes,createHash} from "node:crypto";
-import {mkdtempSync,readFileSync,writeFileSync,rmSync,cpSync,existsSync} from "node:fs";
-import {join,resolve} from "node:path";
+import {mkdtempSync,mkdirSync,readFileSync,readdirSync,writeFileSync,rmSync,cpSync,existsSync} from "node:fs";
+import {dirname,join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {createServer} from "node:net";
 import {createRequire} from "node:module";
@@ -109,6 +109,9 @@ SELECT line FROM (
  UNION ALL SELECT 'index '||t.relname||' '||replace(pg_get_indexdef(i.indexrelid),'${schema}.','')
  FROM t JOIN pg_index i ON i.indrelid=t.oid
  UNION ALL SELECT 'trigger '||t.relname||' '||g.tgname FROM t JOIN pg_trigger g ON g.tgrelid=t.oid AND NOT g.tgisinternal
+ UNION ALL SELECT 'function '||p.proname||' '||md5(p.prosrc) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+  WHERE n.nspname='${schema}' AND p.proname IN (SELECT p2.proname FROM pg_proc p2 JOIN pg_namespace n2
+   ON n2.oid=p2.pronamespace WHERE n2.nspname='pia_fresh')
 ) x ORDER BY line;`).split("\n").filter(line=>line&&line!=="SET");
 async function freshSchemaDiff(){
   const {generatedBaseline}=await import("../../packages/cli/regeneration.mjs");
@@ -435,7 +438,57 @@ async function previewMobileSmoke(){
     console.log("PROTOCOLIA_S2C1A_PREVIEW_MOBILE_PASS "+build.target);
   }finally{await browser.close();}
 }
+// Phase J: the steps a new owner takes with the delivered tree before running it.
+// The handoff's own verification commands must pass as written; they run again on
+// the evolved tree at the end.
+function runHandoff(){
+  const handoff=readFileSync(join(root,"PROJECT_HANDOFF.md"),"utf8");
+  const commands=[...handoff.matchAll(/: node (protocolia-[a-z-]+\.mjs verify [^\n]+)/g)].map(m=>m[1].split(" "));
+  assert.equal(commands.length,2,"The handoff lists the source and Passport checks");
+  const statuses=commands.map(args=>{
+    const result=spawnSync(process.execPath,args,{cwd:root,encoding:"utf8",timeout:120000,maxBuffer:8*1024*1024});
+    assert.equal(result.status,0,args.join(" ")+"\n"+result.stdout+result.stderr);
+    return /"status": ?"([A-Z_]+)"/.exec(result.stdout)?.[1];
+  });
+  assert.deepEqual(statuses,["SOURCE_BYTES_REHYDRATABLE_NOT_ATTESTED","PASS_PORTABLE_INTEGRITY_ONLY"]);
+}
 try{
+  runHandoff();
+  // Requirements intake: the workshop's requirement map binds to operations the
+  // contract has, and every requirement stays NOT_RUN until its owner checks it.
+  const {generatePassport,verifyPassport}=await import("../research/project-passport.mjs");
+  const requirementMap=resolve("examples/vnext/workshop-context/requirements.json");
+  const journeyPassport=join(scratch,"journey-passport"),irPath=join(root,"protocolia-contract-ir.json");
+  generatePassport(irPath,journeyPassport,requirementMap);
+  verifyPassport(irPath,journeyPassport,requirementMap);
+  const trace=JSON.parse(readFileSync(join(journeyPassport,"docs/traceability.json"),"utf8"));
+  const operationNames=new Set(ir.operations.map(o=>o.name));
+  assert.equal(trace.requirementMappingProvided,true);
+  assert.ok(trace.requirements.filter(r=>r.operations.length).length>=9,"W01 to W09 map to operations");
+  for(const requirement of trace.requirements){
+    assert.equal(requirement.verification,"NOT_RUN",requirement.id+" must wait for its owner");
+    for(const name of requirement.operations)assert.ok(operationNames.has(name),requirement.id+" names "+name);
+  }
+  assert.ok(trace.requirements.some(r=>r.id.startsWith("W-GAP-")&&r.operations.length===0),"Open gaps stay without operations");
+  // Diagnosis: a contract error stops the build with its file, line and rule, and
+  // leaves no application behind.
+  const brokenSource=mkdtempSync(resolve("examples/vnext/.workshop-diagnosis-"));
+  try{
+    cpSync(join(root,"protocolia-contract-source"),brokenSource,{recursive:true});
+    const brokenFile=join(brokenSource,"contracts/main.tsp"),contractText=readFileSync(brokenFile,"utf8");
+    assert.ok(contractText.includes('@reference("Customer","restrict")'));
+    writeFileSync(brokenFile,contractText.replace('@reference("Customer","restrict")','@reference("Client","restrict")'));
+    const brokenOut=join(scratch,"diagnosis-app");
+    const failed=spawnSync(process.execPath,["packages/cli/protocolia.mjs","build",brokenSource,"--target",build.target,
+      "--out",brokenOut],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(failed.status,0,"A broken contract must not build");
+    // The TypeSpec compiler colours its diagnostics when CI asks for colour.
+    const diagnosis=(failed.stdout+failed.stderr).replace(/\x1B\[[0-9;]*m/g,"");
+    assert.match(diagnosis,/contracts\/main\.tsp:\d+:\d+ - error protocolia-invalid-reference: Vehicle\.customerCode must reference/);
+    assert.match(diagnosis,/PROTOCOLIA_APP_BUILD_FAILED/);
+    assert.equal(existsSync(brokenOut),false,"A failed build must leave no application");
+  }finally{rmSync(brokenSource,{recursive:true,force:true});}
+  console.log("PROTOCOLIA_WORKSHOP_DELIVERY_JOURNEY_PASS "+build.target);
   const port=await freePort();env.PROTOCOLIA_HOST_PORT=String(port);
   writeFileSync(join(scratch,"env"),
     Object.entries(env).map(([k,v])=>k+"="+v).join("\n")+"\n",{mode:0o600});
@@ -971,6 +1024,30 @@ try{
       assert.equal(result.status,0,(result.stdout+"\n"+result.stderr).slice(-5000));
       return result.stdout;
     };
+    // Phase I: human extensions on the workshop. The owner's files under extensions/
+    // must come through every evolution step byte for byte, and evolution must refuse
+    // while a generated file is edited or a stray file sits outside extensions/.
+    const ownedFiles={"extensions/README.md":"# Workshop extensions\nOwned by the workshop, not by ProtocolIA.\n",
+      "extensions/labor/rates.mjs":"export const weekendSurcharge=\"1.25\";\n",
+      "extensions/labor/notes/handover.txt":"Synthetic handover note, no personal data.\n"};
+    for(const [path,text] of Object.entries(ownedFiles)){
+      mkdirSync(dirname(join(root,path)),{recursive:true});writeFileSync(join(root,path),text);
+    }
+    const refusedPlan=()=>spawnSync(process.execPath,["packages/cli/protocolia.mjs","plan",evolutionSource,root],
+      {encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    const sealedFile=join(root,"protocolia-contract-ir.json"),sealedBytes=readFileSync(sealedFile);
+    writeFileSync(sealedFile,Buffer.concat([sealedBytes,Buffer.from("\n")]));
+    const editedGenerated=refusedPlan();
+    writeFileSync(sealedFile,sealedBytes);
+    assert.notEqual(editedGenerated.status,0,"Evolution must refuse an edited generated file");
+    assert.match(editedGenerated.stdout+editedGenerated.stderr,/Managed files modified\/removed\/added; refusing overwrite/);
+    writeFileSync(join(root,"workshop-notes.txt"),"stray\n");
+    const strayFile=refusedPlan();
+    rmSync(join(root,"workshop-notes.txt"));
+    assert.notEqual(strayFile.status,0,"Evolution must refuse a consumer file outside extensions/");
+    assert.match(strayFile.stdout+strayFile.stderr,/Unexpected consumer file outside extensions\//);
+    const ownedIntact=()=>{for(const [path,text] of Object.entries(ownedFiles))
+      assert.equal(readFileSync(join(root,path),"utf8"),text,"Owned extension changed: "+path);};
     const archive=join(scratch,"workshop.dump"),report=join(scratch,"preflight.json");
     cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
     cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
@@ -1784,6 +1861,113 @@ try{
     await status("/api/customers/EVOLUTION-BILLING-3",204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS reference-change "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_REFERENCE_CHANGE_EVOLUTION_PASS "+build.target);
+
+    // I16: the rule of an existing computed field. A billed-hours field is added
+    // first with a declared backfill; then the labour value reads it in place of the
+    // service hours. The database recomputes the value for every stored row from
+    // fields the row already has, and every other stored value stays as it was.
+    const billedText=readFileSync(sourceFile,"utf8");
+    const withBilled=addFuel(addFuel(billedText,"Vehicle",
+      '\n    // @protocolia-evolution backfill Vehicle.billedHours with 2.00\n    @encode(string) @exactDecimal(6,2,"0")\n    billedHours: decimal;'),
+      "VehicleRequest",'\n    @encode(string) @exactDecimal(6,2,"0") billedHours: decimal;');
+    writeFileSync(sourceFile,withBilled);
+    await applyTier(evolveTier());
+    await status("/api/customers",201,{method:"POST",body:{customerCode:"EVOLUTION-BILLING-4",
+      name:"Synthetic billing",contactNote:"Disposable CI"}});
+    await status("/api/vehicles",201,{method:"POST",body:{...rated("EVO-PLATE-28","EVOLUTION-BILLING-4"),serviceHours:"1.50",billedHours:"3.00"}});
+    assert.equal(Number((await status("/api/vehicles/EVO-PLATE-28",200)).laborValue),60);
+    const laborRule='@computedProduct("hourlyRate","serviceHours")';
+    assert.equal(withBilled.split(laborRule).length,2,"one labour value rule");
+    writeFileSync(sourceFile,withBilled.replace(laborRule,'@computedProduct("hourlyRate","billedHours")'));
+    const rulePlan=cli("plan",evolutionSource,root);
+    assert.ok(rulePlan.includes('"kind":"changeComputedRule","entity":"Vehicle"'),rulePlan.slice(-3000));
+    assert.ok(rulePlan.includes("ALTER TABLE vehicle DROP COLUMN labor_value;"),rulePlan.slice(-3000));
+    assert.match(rulePlan,/ALTER TABLE vehicle ADD COLUMN labor_value NUMERIC\(16,4\) GENERATED ALWAYS AS \(hourly_rate \* billed_hours\) STORED NOT NULL/);
+    const laborless=withoutLabor(snapshot());
+    const ruleVehicles=sql("SELECT count(*) FROM vehicle");
+    const ruleStep=evolveTier();
+    assert.equal(JSON.parse(readFileSync(ruleStep.report,"utf8")).status,"pass");
+    await applyTier(ruleStep,"computed-rule");
+    assert.deepEqual(withoutLabor(snapshot()),laborless,"A computed rule change must leave every other stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM vehicle"),ruleVehicles);
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE labor_value IS DISTINCT FROM hourly_rate * billed_hours"),"0");
+    assert.equal(sql("SELECT is_generated FROM information_schema.columns WHERE table_name='vehicle' AND column_name='labor_value'"),"ALWAYS");
+    assert.equal(Number((await status("/api/vehicles/EVO-PLATE-28",200)).laborValue),120);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    await status("/api/vehicles/EVO-PLATE-28",204,{method:"DELETE"});
+    await status("/api/customers/EVOLUTION-BILLING-4",204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS computed-rule "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_COMPUTED_RULE_EVOLUTION_PASS "+build.target);
+
+    // I17: the maximum of a money rule's amount. Payment.amount is the amount that the
+    // debit, reversal and reconciliation rules move. Its maximum narrows only when every
+    // stored payment fits, and widens again; its minimum stays. The database functions
+    // that check provider receipts carry that maximum and are replaced as generated.
+    const moneyText=readFileSync(sourceFile,"utf8");
+    const paymentMax=max=>'@exactDecimal(14,2,"0.01","'+max+'")';
+    assert.equal(moneyText.split(paymentMax("999999999999.99")).length-1,2,"Payment and PaymentRequest amount");
+    const moneyStep=(max,name)=>{
+      writeFileSync(sourceFile,moneyText.replaceAll(paymentMax("999999999999.99"),paymentMax(max)));
+      const plan=cli("plan",evolutionSource,root);
+      assert.ok(plan.includes('"kind":"changeDecimalRange","entity":"Payment","field":"amount"'),plan.slice(-3000));
+      assert.match(plan,/"moneyAmount":true/);
+      const archive=join(scratch,"workshop-money-"+name+".dump"),report=join(scratch,"preflight-money-"+name+".json");
+      cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",archive);
+      return {archive,report,plan};
+    };
+    const providerChecks=max=>sql("SELECT count(*) FROM pg_proc WHERE proname IN ('protocolia_record_provider_receipt_candidate',"+
+      "'protocolia_record_provider_lifecycle_observation') AND prosrc LIKE '%v_amount>"+max+"::NUMERIC%'");
+    const moneyAvailable=async()=>cents((await status("/api/work-orders/OT-EVO-MONEY",200)).available);
+    await status("/api/work-orders",201,{method:"POST",body:order("OT-EVO-MONEY",[charge("EVO-MONEY-1","60000.00")])});
+    await status("/api/payments",201,{method:"POST",body:pay("P-EVO-MONEY-1","OT-EVO-MONEY","500.00")});
+    assert.ok(Number(sql("SELECT max(amount) FROM payment"))<=50000,"Stored payments must fit the narrower maximum");
+    const moneyTooLow=moneyStep("400.00","too-low");
+    const refusedMoney=spawnSync(process.execPath,["packages/cli/protocolia.mjs","db:preflight",evolutionSource,root,
+      "--checkpoint",moneyTooLow.archive,"--report",moneyTooLow.report],{encoding:"utf8",timeout:600000,maxBuffer:8*1024*1024});
+    assert.notEqual(refusedMoney.status,0,"A money maximum that a stored payment exceeds must not pass the rehearsal");
+    assert.match(refusedMoney.stdout+refusedMoney.stderr,/is violated by some row/);
+    assert.equal(existsSync(moneyTooLow.report),false,"A refused rehearsal must not leave an approval report");
+    await ready(base);
+    const moneyNarrowed=moneyStep("50000.00","narrow");
+    assert.ok(moneyNarrowed.plan.includes("ALTER TABLE payment ADD CHECK (amount<=50000.00);"),moneyNarrowed.plan.slice(-3000));
+    for(const name of ["protocolia_record_provider_receipt_candidate(","protocolia_record_provider_lifecycle_observation("])
+      assert.ok(moneyNarrowed.plan.includes("CREATE OR REPLACE FUNCTION "+name),name);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",moneyNarrowed.archive,"--report",moneyNarrowed.report);
+    const moneyRows=snapshot();
+    await applyTier(moneyNarrowed,"money-narrow");
+    assert.deepEqual(snapshot(),moneyRows,"A money maximum change must not touch stored rows");
+    assert.equal(providerChecks("50000.00"),"2");
+    assert.equal(providerChecks("999999999999.99"),"0");
+    await status("/api/payments",400,{method:"POST",body:pay("P-EVO-MONEY-2","OT-EVO-MONEY","50000.01")});
+    await status("/api/payments/P-EVO-MONEY-2",404);
+    await status("/api/payments",201,{method:"POST",body:pay("P-EVO-MONEY-3","OT-EVO-MONEY","50000.00")});
+    assert.equal(await moneyAvailable(),950000n);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS money-narrow "+build.target);
+    writeFileSync(sourceFile,moneyText);
+    const widenPlan=cli("plan",evolutionSource,root);
+    assert.ok(widenPlan.includes('"to":{"min":"0.01","max":"999999999999.99"}'),widenPlan.slice(-3000));
+    const widenArchive=join(scratch,"workshop-money-widen.dump"),widenReport=join(scratch,"preflight-money-widen.json");
+    cli("db:checkpoint",root,"--project",project,"--env-file",join(scratch,"env"),"--out",widenArchive);
+    cli("db:preflight",evolutionSource,root,"--checkpoint",widenArchive,"--report",widenReport);
+    const widenRows=snapshot();
+    await applyTier({archive:widenArchive,report:widenReport},"money-widen");
+    assert.deepEqual(snapshot(),widenRows,"A money maximum change must not touch stored rows");
+    assert.equal(providerChecks("999999999999.99"),"2");
+    await status("/api/payments/P-EVO-MONEY-3/reverse",200,{method:"POST"});
+    await status("/api/payments",201,{method:"POST",body:pay("P-EVO-MONEY-4","OT-EVO-MONEY","50000.01")});
+    assert.equal(await moneyAvailable(),949999n);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS money-widen "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_MONEY_MAXIMUM_EVOLUTION_PASS "+build.target);
+    ownedIntact();
+    assert.deepEqual(readdirSync(join(root,"extensions"),{recursive:true}).sort(),
+      ["README.md","labor","labor/notes","labor/notes/handover.txt","labor/rates.mjs"]);
+    console.log("PROTOCOLIA_WORKSHOP_HUMAN_EXTENSIONS_PRESERVED_PASS "+build.target);
+    runHandoff();
+    console.log("PROTOCOLIA_WORKSHOP_DELIVERY_AFTER_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){

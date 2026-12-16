@@ -25,6 +25,7 @@ const safeName=value=> {
 const snake=value=>safeName(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 const withoutReference=field=>{const copy={...field};delete copy.reference;return copy;};
+const withoutComputed=field=>{const copy={...field};for(const key of COMPUTED_KEYS)delete copy[key];return copy;};
 function describe(field){return field.name+":"+field.type;}
 // Exact comparison of two plain base-10 strings such as "-12.5" and "99999999.99".
 function compareDecimal(a,b){
@@ -91,6 +92,38 @@ function decimalInUse(ir,entityName,fieldName){
     const rest={...f};delete rest.name;return JSON.stringify(rest).includes(quoted);
   }));
 }
+// I17: the amount of a money rule. True when every use of the decimal is as the
+// amount that an exact money rule moves (a debit or its reversal, a reconciled
+// payment, a charge line summed into a total) or an audited value, and nothing
+// else names it. Balances and totals that a rule keeps are not amounts.
+const MONEY_AMOUNT_KEYS={quantityField:"operation",amountField:"child",chargeAmountField:"child"};
+function moneyAmountOnly(ir,entityName,fieldName){
+  let amount=false,other=false;
+  const visit=(value,op,holder,key)=>{
+    if(typeof value==="string"){
+      if(value!==fieldName&&!value.endsWith("."+fieldName))return;
+      if(key==="audit"){if(op.entity===entityName)return;other=true;return;}
+      const role=MONEY_AMOUNT_KEYS[key];
+      if(!role){other=true;return;}
+      const owner=role==="operation"?op.entity:holder?.childEntity;
+      if(owner===entityName)amount=true;
+      else if(!owner)other=true;
+      return;
+    }
+    if(Array.isArray(value)){for(const item of value)visit(item,op,holder,key);return;}
+    if(value&&typeof value==="object")for(const [k,v] of Object.entries(value))visit(v,op,value,k);
+  };
+  for(const op of ir.operations??[])visit(op.behavior??null,op,null,null);
+  const quoted=JSON.stringify(fieldName);
+  if((ir.entities??[]).some(e=>e.fields.some(f=>{
+    if(e.name===entityName&&f.name===fieldName)return false;
+    const rest={...f};delete rest.name;return JSON.stringify(rest).includes(quoted);
+  })))other=true;
+  // An entity's own rules (anything but its name, fields, view and labels) count too.
+  if((ir.entities??[]).some(e=>Object.entries(e).some(([key,value])=>
+    !["name","fields","view"].includes(key)&&!/^ui[A-Z]/.test(key)&&JSON.stringify(value).includes(quoted))))other=true;
+  return amount&&!other;
+}
 // I9: a field that an operation, another field or an entity rule names takes part in
 // behaviour; renaming it would change more than a column name.
 function fieldInUse(ir,entityName,fieldName){
@@ -116,6 +149,7 @@ const renameOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="re
 const backfillOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addRequiredField");
 const choicesOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeChoices");
 const computedOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="addComputedField");
+const computedRuleOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>c.kind==="changeComputedRule");
 const referenceOnly=plan=>plan.changes.length>0&&plan.changes.every(c=>["addReference","dropReference"].includes(c.kind));
 // I13: the fields a computed value is taken from, for each kind of computed field.
 const COMPUTED_KEYS=["computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal"];
@@ -128,7 +162,7 @@ function computedOperands(field){
   }
   return undefined;
 }
-const needsDerivedSql=plan=>referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
+const needsDerivedSql=plan=>computedRuleOnly(plan)||referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)||
   plan.changes.some(c=>c.kind==="addEntity"||c.kind==="addField"&&c.derived);
 const ROW_MEANING_KEYS=["ownerManaged","ownerScope","assignedReviewer","initial","fixedInitial",
   "serverTimestamp","computedSum","computedProduct","computedRoundedProduct","computedDiscountedTotal",
@@ -294,15 +328,20 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
           const to={min:value.decimal.min??null,max:value.decimal.max??null};
           if(field.unique||field.reference||previous.publicIdentity===field.name)
             blockers.push("Range change on an identity, unique or reference field needs a fresh build: "+label);
-          else if(ROW_MEANING_KEYS.some(k=>field[k]!==undefined||value[k]!==undefined)||
-                  decimalInUse(oldIr,previous.name,field.name)||decimalInUse(nextIr,previous.name,field.name))
+          else if(ROW_MEANING_KEYS.some(k=>field[k]!==undefined||value[k]!==undefined))
             blockers.push("Range change on a decimal that a rule or operation uses needs a fresh build: "+label);
+          else if((decimalInUse(oldIr,previous.name,field.name)||decimalInUse(nextIr,previous.name,field.name))&&
+                  !(moneyAmountOnly(oldIr,previous.name,field.name)&&moneyAmountOnly(nextIr,previous.name,field.name)&&
+                    from.min===to.min&&from.max!==null&&to.max!==null))
+            blockers.push("Range change on a decimal that a rule or operation uses needs a fresh build; only the maximum of a money rule's amount may change: "+label);
           else{
+            const moneyAmount=decimalInUse(oldIr,previous.name,field.name)||decimalInUse(nextIr,previous.name,field.name);
             const narrows=to.min!==null&&(from.min===null||compareDecimal(to.min,from.min)>0)||
               to.max!==null&&(from.max===null||compareDecimal(to.max,from.max)<0);
             changes.push({kind:"changeDecimalRange",entity:previous.name,field:field.name,from,to,narrows,
-              clientImpact:(narrows?"Requests with "+label+" outside "+range(to)+" are refused":
-                label+" now accepts "+range(to))+"; OpenAPI does not show these bounds"});
+              ...(moneyAmount?{moneyAmount:true}:{}),clientImpact:(narrows?"Requests with "+label+" outside "+range(to)+" are refused":
+                label+" now accepts "+range(to))+"; OpenAPI does not show these bounds"+
+                (moneyAmount?"; the money rules that move this amount keep their minimum and are regenerated with the new maximum":"")});
           }
         }
         else if(field.required===!value.required&&field.nullable===!value.nullable&&
@@ -375,6 +414,31 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
             changes.push({kind:"dropReference",entity:previous.name,field:field.name,target:reference.target,
               clientImpact:label+" is no longer checked against "+reference.target+", and a "+reference.target+
                 " that rows name can be deleted; stored values are kept"});
+        }
+        else if(COMPUTED_KEYS.some(key=>field[key]!==undefined)&&COMPUTED_KEYS.some(key=>value[key]!==undefined)&&
+                same(withoutComputed(field),withoutComputed(value))){
+          // I16: the rule of an existing computed field. The value is derived, not
+          // stored information: the database drops the generated column and adds it
+          // again with the new rule, computing it for every stored row from fields
+          // the row already has. Every other stored value stays as it was, and the
+          // rehearsal proves the new values equal the new rule over the old rows.
+          const label=previous.name+"."+field.name;
+          const operands=computedOperands(value)??[];
+          const otherMeaning=ROW_MEANING_KEYS.filter(key=>(field[key]!==undefined||value[key]!==undefined)&&!COMPUTED_KEYS.includes(key));
+          if(COMPUTED_KEYS.filter(key=>value[key]!==undefined).length!==1||otherMeaning.length||
+             !value.required||value.nullable||value.unique||value.reference||previous.publicIdentity===field.name)
+            blockers.push("A computed rule change must keep one required, non-unique computed value: "+label);
+          else if(fieldInUse(oldIr,previous.name,field.name)||fieldInUse(nextIr,previous.name,field.name))
+            blockers.push("A computed field that a rule, operation or other field uses keeps its rule: "+label);
+          else if(!operands.length||operands.includes(field.name)||operands.some(name=>{
+            const source=oldFields.get(name);
+            return !source||!same(source,newFields.get(name))||activeRenames.some(r=>r.entity===previous.name&&(r.to===name||r.from===name))||
+              ROW_MEANING_KEYS.some(key=>source[key]!==undefined);
+          }))
+            blockers.push("A computed rule may only read stored fields that both contracts have unchanged: "+label);
+          else changes.push({kind:"changeComputedRule",entity:previous.name,field:structuredClone(value),operands:[...operands],
+            clientImpact:"Responses carry "+label+" computed by the new rule from "+operands.join(", ")+
+              "; the database recomputes it for every stored row, and requests do not send it"});
         }
         else blockers.push("Incompatible field/constraint change "+previous.name+"."+field.name);
       }
@@ -650,10 +714,12 @@ export function diffContracts(oldIr,nextIr,{renames=[],backfills=[],rewrites=[]}
     blockers.push("A choice change must be its own evolution step");
   if(changes.some(c=>c.kind==="addComputedField")&&!changes.every(c=>c.kind==="addComputedField"))
     blockers.push("A new computed field must be its own evolution step");
+  if(changes.some(c=>c.kind==="changeComputedRule")&&!changes.every(c=>c.kind==="changeComputedRule"))
+    blockers.push("A computed rule change must be its own evolution step");
   const referenceKind=c=>c.kind==="addReference"||c.kind==="dropReference";
   if(changes.some(referenceKind)&&!changes.every(referenceKind))
     blockers.push("A reference change must be its own evolution step");
-  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices","addComputedField"]
+  if(!changes.every(structuralChange)&&!["changeCapability","changeMaxLength","changeIntRange","changeDecimalRange","changeRequired","renameField","addRequiredField","changeChoices","addComputedField","changeComputedRule"]
      .some(kind=>changes.every(c=>c.kind===kind))&&!changes.every(referenceKind)){
     if(addedEntities.size)
       blockers.push("Adding an entity must be its own evolution step; apply other contract changes separately");
@@ -1030,7 +1096,7 @@ export function additiveSql(plan,nextIr){
   if(!plan.compatible)throw Error("Refusing destructive migration: "+plan.blockers.join("; "));
   if(needsDerivedSql(plan)){
     if(!Array.isArray(plan.derivedSql)||!plan.derivedSql.length||
-       !(plan.changes.every(structuralChange)||referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
+       !(plan.changes.every(structuralChange)||computedRuleOnly(plan)||referenceOnly(plan)||computedOnly(plan)||choicesOnly(plan)||backfillOnly(plan)||renameOnly(plan)||lengthOnly(plan)||rangeOnly(plan)||decimalRangeOnly(plan)||requiredOnly(plan)))
       throw Error("Entity or field SQL was not derived from the generator");
     return plan.derivedSql.join("\n");
   }
@@ -1259,6 +1325,30 @@ export function rangeChanges(beforeLines,afterLines,changes){
   if(beforeLines.length!==afterLines.length)
     return {blockers:["Generated schema changes more than "+what(changes)],sql};
   const expected=new Map(changes.map(c=>[snake(c.entity)+"."+snake(c.field),c]));
+  // Phase I: a money rule's amount may change its maximum. The generated database
+  // functions that check that amount carry the maximum as a literal, so the only
+  // other lines that may differ are lines inside a function where every old
+  // maximum is the new one; each such function is replaced whole, as generated.
+  const maxima=new Map();
+  for(const c of changes.filter(c=>c.moneyAmount&&c.from.max!==c.to.max)){
+    if(maxima.has(c.from.max)&&maxima.get(c.from.max)!==c.to.max)
+      return {blockers:["Two money amounts with the same maximum change it to different values"],sql};
+    maxima.set(c.from.max,c.to.max);
+  }
+  const functions=[];
+  for(let i=0,open=null;i<beforeLines.length;i++){
+    const started=beforeLines[i].match(/^CREATE FUNCTION ([a-z_][a-z0-9_]*)\(/);
+    if(started&&!open)open={name:started[1],start:i,tag:null};
+    if(!open)continue;
+    const tag=beforeLines[i].match(/ AS (\$[a-z_]*\$)/);
+    if(tag&&!open.tag)open.tag=tag[1];
+    if(open.tag&&beforeLines[i].endsWith(open.tag+";")&&(i>open.start||beforeLines[i].indexOf(open.tag)<beforeLines[i].lastIndexOf(open.tag))){
+      functions.push({...open,end:i});open=null;
+    }
+  }
+  const inFunction=i=>functions.find(f=>f.start<=i&&i<=f.end);
+  const literal=value=>new RegExp("(?<![0-9.])"+value.replace(/\./g,"\\.")+"::NUMERIC(?![0-9])","g");
+  const replaced=new Set();
   let table=null;
   for(let i=0;i<beforeLines.length;i++){
     const before=beforeLines[i],after=afterLines[i];
@@ -1266,6 +1356,14 @@ export function rangeChanges(beforeLines,afterLines,changes){
     if(opened)table=opened[1];
     else if(before===");")table=null;
     if(before===after)continue;
+    // The provider tables close with an indented line, so a function ends any table.
+    const owner=inFunction(i);
+    if(owner)table=null;
+    if(owner&&i>owner.start&&i<owner.end&&maxima.size){
+      let moved=before,hit=false;
+      for(const [from,to] of maxima)moved=moved.replace(literal(from),()=>{hit=true;return to+"::NUMERIC";});
+      if(hit&&moved===after){replaced.add(owner);continue;}
+    }
     const typed=before.match(/^  ([a-z][a-z0-9_]*) (INTEGER|NUMERIC\([0-9]+,[0-9]+\)) /);
     const column=typed?.[1];
     const candidate=table&&column?expected.get(table+"."+column):undefined;
@@ -1292,6 +1390,9 @@ export function rangeChanges(beforeLines,afterLines,changes){
       sql.push("ALTER TABLE "+table+" ADD "+added.text+";");
   }
   for(const key of expected.keys())blockers.push("Generated schema has no column for the range change: "+key);
+  for(const f of functions.filter(f=>replaced.has(f)))
+    sql.push(["CREATE OR REPLACE FUNCTION"+afterLines[f.start].slice("CREATE FUNCTION".length),
+      ...afterLines.slice(f.start+1,f.end+1)].join("\n"));
   return {blockers,sql:blockers.length?[]:sql};
 }
 /**
@@ -1447,6 +1548,45 @@ export function computedChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 /**
+ * I16: a computed field's rule. Each planned column line may differ only in the
+ * expression of its stored generated column, with the same name, type and checks; every
+ * other line of the generated schema must be unchanged. The column is dropped and
+ * added again with the new rule, so PostgreSQL computes it for every stored row.
+ */
+export function computedRuleChanges(beforeLines,afterLines,changes){
+  const blockers=[],sql=[];
+  const expected=new Set(changes.map(c=>snake(c.entity)+"."+snake(c.field.name)));
+  const generated=/^([a-z][a-z0-9_]*) (.+?) GENERATED ALWAYS AS \((.+?)\) STORED (NOT NULL.*)$/;
+  const split=lines=>{
+    const kept=[],found=new Map();let table=null;
+    for(const raw of lines){
+      const opened=raw.match(/^CREATE TABLE ([a-z][a-z0-9_]*) \($/);
+      if(opened)table=opened[1];
+      else if(raw===");")table=null;
+      const column=table?raw.match(/^  ([a-z][a-z0-9_]*) /)?.[1]:undefined;
+      if(column&&expected.has(table+"."+column)){found.set(table+"."+column,raw.trim().replace(/,$/,""));continue;}
+      kept.push(raw.replace(/,$/,""));
+    }
+    return {kept,found};
+  };
+  const before=split(beforeLines),after=split(afterLines);
+  if(!same(before.kept,after.kept))blockers.push("Generated schema changes more than the computed rules");
+  for(const key of expected){
+    const old=before.found.get(key)?.match(generated),next=after.found.get(key)?.match(generated);
+    if(!old||!next||/\b(PRIMARY KEY|REFERENCES|UNIQUE|DEFAULT)\b/.test(after.found.get(key)))
+      blockers.push("Generated schema has no stored computed column for "+key);
+    else if(old[1]!==next[1]||old[2]!==next[2]||old[4]!==next[4])
+      blockers.push("A computed rule change must keep the column's name, type and checks: "+key);
+    else if(old[3]===next[3])
+      blockers.push("Generated schema does not change the computed rule of "+key);
+    else{
+      const [table,column]=key.split(".");
+      sql.push("ALTER TABLE "+table+" DROP COLUMN "+column+";","ALTER TABLE "+table+" ADD COLUMN "+after.found.get(key)+";");
+    }
+  }
+  return {blockers,sql:blockers.length?[]:sql};
+}
+/**
  * I12: a choice field's CHECK (column IN (...)) list. Only that list may differ in
  * the generated schema. The old check is dropped, each declared rewrite is one
  * UPDATE of the rows that hold the removed value, and the new check is added
@@ -1528,6 +1668,9 @@ export function requiredChanges(beforeLines,afterLines,changes){
   return {blockers,sql:blockers.length?[]:sql};
 }
 export async function derivedSchemaSql(oldIr,oldOpenApi,newIr,newOpenApi,target,plan){
+  if(computedRuleOnly(plan))
+    return computedRuleChanges(await generatedBaseline(oldIr,oldOpenApi,target),
+      await generatedBaseline(newIr,newOpenApi,target),plan.changes);
   if(referenceOnly(plan))
     return referenceChanges(await generatedBaseline(oldIr,oldOpenApi,target),
       await generatedBaseline(newIr,newOpenApi,target),plan.changes);
