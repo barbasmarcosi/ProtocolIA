@@ -219,8 +219,9 @@ unique and reference fields, and fields that a rule or operation names, keep
 their names. The line can stay in the contract after the step; a rename that is
 already applied changes nothing. `db:preflight` reads the renamed column under
 its old name, so its row digests still prove that every stored value is
-unchanged. The staged runtime rehearsal (`db:stage`) does not support a rename
-step yet and refuses it.
+unchanged. The staged runtime rehearsal (`db:stage`) reads the renames and
+rewrites from the approved migration itself, so the staged app must hold every
+stored value under its new column name and nothing else may differ.
 
 To add a required field to an entity that already has rows, declare the value
 that every stored row gets, with a comment line in the contract:
@@ -237,8 +238,8 @@ value and then makes the column required, in one transaction that the
 checkpoint rehearsal runs first; any other stored value stays as it was. The
 field must be its own step, not unique, not a reference and carry no rule that
 gives rows a meaning (owners, reviewers, states, computed values). Without the
-line, a required new field is refused. The staged runtime rehearsal
-(`db:stage`) has not been exercised on a backfill step.
+line, a required new field is refused. The workshop runs `db:stage` on the
+rename, backfill and choice rewrite steps.
 
 A new required reference on an existing entity is declared the same way, with
 the public identity of one row that already exists in the target entity:

@@ -1392,6 +1392,14 @@ try{
       assert.equal(docker("ps","--quiet","db"),drillDb,"The drill must not replace the live database");
       assert.deepEqual(snapshot(),drillRows,"The drill must not change the live database");
     };
+    // The staged runtime rehearsal alone, for a step that moves stored values:
+    // the evolved app must start on a restored checkpoint and hold the rows as the
+    // migration declares them (renamed columns, rewritten values), nothing else.
+    const stageOnly=(archive,report,name)=>{
+      const stageArgs=[root,"--checkpoint",archive,"--report",report,"--out",join(scratch,"workshop-stage-"+name+".json")];
+      assert.match(cli("db:stage",...stageArgs),/PROTOCOLIA_V11_RUNTIME_STAGE_PASS/);
+      assert.match(cli("db:stage:verify",...stageArgs),/PROTOCOLIA_V11_RUNTIME_STAGE_RECEIPT_VERIFIED/);
+    };
     const applyDecimal=async(step,beforeRebuild)=>{
       cli("db:preflight",evolutionSource,root,"--checkpoint",step.archive,"--report",step.report);
       const before=snapshot();
@@ -1465,6 +1473,7 @@ try{
     const beforeRename=rowsOf(snapshot(),true);
     docker("stop","app");
     cli("evolve:verified",evolutionSource,root,"--checkpoint",renameArchive,"--report",renameReport);
+    stageOnly(renameArchive,renameReport,"rename");
     docker("up","--detach","--build","app");
     await ready(base);
     assert.deepEqual(rowsOf(snapshot(),false),beforeRename,"A rename must keep every stored value");
@@ -1519,6 +1528,7 @@ try{
     const beforeFuel=withoutFuel(snapshot());
     docker("stop","app");
     cli("evolve:verified",evolutionSource,root,"--checkpoint",fuelArchive,"--report",fuelReport);
+    stageOnly(fuelArchive,fuelReport,"backfill");
     docker("up","--detach","--build","app");
     await ready(base);
     assert.deepEqual(withoutFuel(snapshot()),beforeFuel,"A backfill must leave every other stored value as it was");
@@ -1611,9 +1621,10 @@ try{
       cli("db:preflight",evolutionSource,root,"--checkpoint",archive,"--report",report);
       return {archive,report};
     };
-    const applyTier=async({archive,report})=>{
+    const applyTier=async({archive,report},staged)=>{
       docker("stop","app");
       cli("evolve:verified",evolutionSource,root,"--checkpoint",archive,"--report",report);
+      if(staged)stageOnly(archive,report,staged);
       docker("up","--detach","--build","app");
       await ready(base);
     };
@@ -1663,7 +1674,7 @@ try{
     const expectedRows=tierRows(snapshot(),row=>row.service_tier==="fleet"?{...row,service_tier:"plus"}:row);
     const fleetRows=Number(sql("SELECT count(*) FROM vehicle WHERE service_tier='fleet'"));
     assert.ok(fleetRows>=1,"stored fleet rows");
-    await applyTier(rewriteStep);
+    await applyTier(rewriteStep,"rewrite");
     assert.deepEqual(tierRows(snapshot()),expectedRows,"A rewrite must change only the declared stored values");
     assert.equal(sql("SELECT count(*) FROM vehicle WHERE service_tier='fleet'"),"0");
     assert.equal((await status("/api/vehicles/EVO-PLATE-18",200)).serviceTier,"plus");

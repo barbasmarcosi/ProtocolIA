@@ -120,12 +120,12 @@ Rows marked pending have no verified support yet.
 | --- | --- | --- |
 | New entities | Related entity with operations, CI 49557490066 | Verified on both targets |
 | New attributes | Nullable, choice and decimal fields, CI 46570128240 and 49563120160 | Verified on both targets |
-| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename, required field with a declared backfill, added choice value, new computed field | Verified on both targets |
+| Compatible changes | Capability move, wider length, added or wider integer bounds, optional field, declared field rename (CI 49629324006), required field with a declared backfill (CI 49636442607), added choice value (CI 49676726069), new computed field (CI 49683763701) | Verified on both targets |
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
-| Relations | A new related entity; a new required reference on an existing entity with a declared backfill target; a reference added to or removed from an existing field | Verified on both targets; changing a reference's target entity is refused |
+| Relations | A new related entity, CI 49557490066; a new required reference on an existing entity with a declared backfill target, CI 49665237910; a reference added to or removed from an existing field, CI 49701950702 | Verified on both targets; changing a reference's target entity is refused |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
 | Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields is verified; decimals that money rules use and changes to an existing computed rule are pending |
-| Data migration | A declared backfill fills a new required field on every stored row; a declared rewrite moves stored rows off a removed choice value; other steps that replace stored values are refused | Verified on both targets; other value rewrites are refused |
+| Data migration | A declared backfill fills a new required field on every stored row, CI 49636442607; a declared rewrite moves stored rows off a removed choice value, CI 49676726069; other steps that replace stored values are refused. The staged runtime rehearsal (db:stage) runs on the rename, backfill and rewrite steps and checks the rows against the moves the approved migration declares | Verified on both targets; other value rewrites are refused |
 | Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
 | Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04 | Passed on earlier fixtures, not on the workshop |
 | Contract compatibility | The planner checks OpenAPI changes and states the client impact of each step | Verified by unit tests and every workshop step |
