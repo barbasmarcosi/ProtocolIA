@@ -1672,6 +1672,47 @@ try{
       await status("/api/vehicles/"+plate,204,{method:"DELETE"});
     console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS choices "+build.target);
     console.log("PROTOCOLIA_WORKSHOP_VERIFIED_CHOICE_REWRITE_EVOLUTION_PASS "+build.target);
+
+    // I13: a new computed field on an existing entity. Two stored decimals are added
+    // first, each with a declared backfill; then a generated column reads them, so
+    // every stored row gets the computed value and its other columns stay as they were.
+    await status("/api/vehicles",201,{method:"POST",body:tiered("EVO-PLATE-23","basic")});
+    const rateText=readFileSync(sourceFile,"utf8");
+    const withRates=addFuel(addFuel(rateText,"Vehicle",
+      '\n    // @protocolia-evolution backfill Vehicle.hourlyRate with 40.00\n    @encode(string) @exactDecimal(10,2,"0")\n    hourlyRate: decimal;'+
+      '\n    // @protocolia-evolution backfill Vehicle.serviceHours with 1.50\n    @encode(string) @exactDecimal(6,2,"0")\n    serviceHours: decimal;'),
+      "VehicleRequest",'\n    @encode(string) @exactDecimal(10,2,"0") hourlyRate: decimal;\n    @encode(string) @exactDecimal(6,2,"0") serviceHours: decimal;');
+    writeFileSync(sourceFile,withRates);
+    await applyTier(evolveTier());
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE hourly_rate <> 40.00 OR service_hours <> 1.50"),"0");
+    const ratedVehicles=Number(sql("SELECT count(*) FROM vehicle"));
+    writeFileSync(sourceFile,addFuel(withRates,"Vehicle",
+      '\n    @encode(string) @exactDecimal(16,4,"0") @computedProduct("hourlyRate","serviceHours")\n    laborValue: decimal;'));
+    const computedPlan=cli("plan",evolutionSource,root);
+    assert.ok(computedPlan.includes('"kind":"addComputedField","entity":"Vehicle"'),computedPlan.slice(-3000));
+    assert.match(computedPlan,/ALTER TABLE vehicle ADD COLUMN labor_value NUMERIC\(16,4\) GENERATED ALWAYS AS \(hourly_rate \* service_hours\) STORED NOT NULL/);
+    const withoutLabor=state=>Object.fromEntries(Object.entries(state).map(([table,text])=>[table,
+      JSON.parse(text).map(row=>{
+        const copy={...row};
+        if(table==="vehicle")delete copy.labor_value;
+        return JSON.stringify(Object.fromEntries(Object.keys(copy).sort().map(key=>[key,copy[key]])));
+      }).sort()]));
+    const beforeLabor=withoutLabor(snapshot());
+    const computedStep=evolveTier();
+    assert.equal(JSON.parse(readFileSync(computedStep.report,"utf8")).status,"pass");
+    await applyTier(computedStep);
+    assert.deepEqual(withoutLabor(snapshot()),beforeLabor,"A computed field must leave every stored value as it was");
+    assert.equal(sql("SELECT count(*) FROM vehicle"),String(ratedVehicles));
+    assert.equal(sql("SELECT count(*) FROM vehicle WHERE labor_value IS DISTINCT FROM hourly_rate * service_hours"),"0");
+    assert.equal(sql("SELECT is_generated FROM information_schema.columns WHERE table_name='vehicle' AND column_name='labor_value'"),"ALWAYS");
+    assert.equal(Number((await status("/api/vehicles/EVO-PLATE-23",200)).laborValue),60);
+    await status("/api/vehicles",201,{method:"POST",body:{...tiered("EVO-PLATE-24","plus"),hourlyRate:"55.50",serviceHours:"2.25"}});
+    assert.equal(Number((await status("/api/vehicles/EVO-PLATE-24",200)).laborValue),124.875);
+    assert.deepEqual(await freshSchemaDiff(),[],"Evolved schema must equal a fresh build of the new contract");
+    assert.match(cli("plan",evolutionSource,root),/"changes":\[\]/);
+    for(const plate of ["EVO-PLATE-23","EVO-PLATE-24"])await status("/api/vehicles/"+plate,204,{method:"DELETE"});
+    console.log("PROTOCOLIA_EVOLVED_SCHEMA_EQUALS_FRESH_PASS computed "+build.target);
+    console.log("PROTOCOLIA_WORKSHOP_VERIFIED_COMPUTED_FIELD_EVOLUTION_PASS "+build.target);
   }finally{rmSync(evolutionSource,{recursive:true,force:true});}
 
 }catch(error){
