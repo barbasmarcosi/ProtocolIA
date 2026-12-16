@@ -285,12 +285,22 @@ be its own step, required, not unique, carry exactly one computed rule
 `computedDiscountedTotal`), and read only fields that no rule gives a meaning.
 Changing the rule of an existing computed field is refused.
 
+An existing text field can gain or lose its reference to another entity. Adding
+`@reference("Customer","restrict")` adds the foreign key, which checks every
+stored row: the checkpoint rehearsal fails while any row names a customer that
+does not exist, and the live database is not touched. Removing the decorator
+drops the foreign key and keeps every stored value; from then on the field is
+not checked and a customer that rows name can be deleted. The change must be
+its own step, toward another entity that both contracts have, and the field may
+not be an identity, unique, choice field or one that a rule or operation uses.
+Pointing a reference at a different entity needs a fresh build.
+
 The following are still refused:
 - unique new fields, and required new fields without a declared backfill;
 - fields that give existing rows a rule-based value other than a new computed
   field, and changes to an existing computed rule;
 - new references on existing entities without a declared backfill target, or
-  that cascade deletion;
+  that cascade deletion, and references that change their target entity;
 - length, bound or required changes on identity, unique or reference fields;
 - bound changes on a decimal that an operation or another field uses, such as
   money totals and balances, and any change to a decimal's precision or scale;
