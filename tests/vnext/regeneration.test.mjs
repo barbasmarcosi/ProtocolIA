@@ -5,6 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {diffContracts,additiveSql,validateOpenApiEvolution,entityInsertions,schemaInsertions,authorizationChange,lengthChanges,rangeChanges,requiredChanges,renameChanges,evolutionDeclaration,evolutionDirectives,backfillChanges,choiceChanges,computedChanges,referenceChanges} from "../../packages/cli/regeneration.mjs";
 import {sealApp,verifyApp} from "../../packages/cli/ownership.mjs";
+import {migrationColumnMoves} from "../../packages/cli/database-preflight.mjs";
 
 const base={
   irVersion:"vnext-a0.1",namespace:"Acme",
@@ -920,4 +921,18 @@ test("I14 adds or drops only the foreign key",()=>{
   assert.match(referenceChanges(tables,tables,add).blockers.join(";"),/no foreign key/);
   assert.match(referenceChanges(tables,[...tables,key.replace("RESTRICT","CASCADE")],add).blockers.join(";"),/no foreign key/);
   assert.match(referenceChanges(tables,[...tables,key,"CREATE INDEX extra ON inspection (number);"],add).blockers.join(";"),/more than the foreign keys/);
+});
+
+test("I15 db:stage reads renames and rewrites only from the approved migration's own statements",()=>{
+  const sql=["BEGIN;","ALTER TABLE vehicle RENAME COLUMN model_name TO model_label;",
+    "UPDATE vehicle SET service_tier = 'plus' WHERE service_tier = 'fleet';",
+    "UPDATE vehicle SET service_tier = 'basic' WHERE service_tier = 'legacy';",
+    "UPDATE vehicle SET fuel_type = 'not recorded';","ALTER TABLE vehicle ADD COLUMN x TEXT;","COMMIT;"].join("\n");
+  assert.deepEqual(migrationColumnMoves(sql),{renamed:{vehicle:{model_name:"model_label"}},
+    rewritten:{vehicle:{service_tier:[["fleet","plus"],["legacy","basic"]]}}});
+  assert.deepEqual(migrationColumnMoves("ALTER TABLE x ADD COLUMN y TEXT;"),{renamed:{},rewritten:{}});
+  // A statement with another shape moves nothing, so the rows must stay as they were.
+  assert.deepEqual(migrationColumnMoves("UPDATE vehicle SET tier = 'a' WHERE other = 'b';"),{renamed:{},rewritten:{}});
+  assert.throws(()=>migrationColumnMoves("ALTER TABLE v RENAME COLUMN a TO b;\nALTER TABLE v RENAME COLUMN a TO c;"),/renamed twice/);
+  assert.throws(()=>migrationColumnMoves("UPDATE v SET t = 'a' WHERE t = 'b';\nUPDATE v SET t = 'c' WHERE t = 'b';"),/rewritten twice/);
 });
