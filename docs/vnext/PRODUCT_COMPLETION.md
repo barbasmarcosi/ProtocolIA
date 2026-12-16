@@ -18,7 +18,7 @@ Capabilities left for a later stage are in BACKLOG.md.
 | Safe evolution | Checkpoint, preflight, verified evolution and isolated recovery preserve rows and audit | PASS for bounded nullable customer-field evolution on both workshop targets, CI 46570128240; new related entity, CI 49557490066; new optional choice and decimal fields, CI 49563120160; operations moved to a new capability, CI 49569175435; text maximum length widened and narrowed, CI 49575478074; integer bounds added and widened, CI 49580598231; a field made optional and then required again, CI 49592283467; decimal bounds narrowed and widened, CI 49601638576. Each on both targets with evolved-schema equal to a fresh build; narrowing that stored rows break, or a required field that a stored row lacks, is refused on the checkpoint |
 | Useful application | Owner validates daily tasks against a bounded requirement list | Requirement list available in examples/vnext/workshop-context/requirements.json, all entries pending owner confirmation; owner use and acceptance pending |
 | UI | Mobile flows pass, keyboard and accessibility review covers supported interactions | Mobile, keyboard, contrast, accessible row groups and stable validation labels verified through PR #193, CI 46641447968; manual screen-reader review pending |
-| Release | Pinned toolchain, scope, reproducible install and complete evidence | Source archive with tested-commit manifest and checksum available from workshop CI; setup diagnosis and guide available; tagged release pending |
+| Release | Pinned toolchain, scope, reproducible install and complete evidence | Consolidated release of 2026-12-16 at commit 0a8045e: clean install and identical generated sources on both targets, scope, evidence and limits in docs/releases/consolidated-2026-12-16.md; a new tag is the owner's decision |
 
 ## Reproduce the reference application
 
@@ -34,8 +34,9 @@ npm run app:test -- /tmp/workshop-nest
 
 Use --target modular-spring and a separate output directory for Spring.
 Read the generated AGENTS.md and PROJECT_HANDOFF.md before editing.
-The workflow v12h-s2b-immutable-exact-lines verifies both targets, portable
-sources and documentation, PostgreSQL behavior and mobile UI.
+The Integration job workshop-lines-generated-itemized-acceptance verifies both
+targets, portable sources and documentation, PostgreSQL behavior, mobile UI and
+evolution.
 
 Requirements and decision declarations can be passed with --passport-requirements
 and --passport-decisions. Unsupported requirements remain explicit open decisions.
@@ -129,10 +130,10 @@ Rows marked pending have no verified support yet.
 | Incompatible changes | Narrowing that stored rows break and a required field that a row lacks are refused on the checkpoint, CI 49575478074, 49580598231, 49592283467 and 49601638576; other kinds are refused by the planner | Verified refusal on both targets |
 | Relations | A new related entity, CI 49557490066; a new required reference on an existing entity with a declared backfill target, CI 49665237910; a reference added to or removed from an existing field, CI 49701950702 | Verified on both targets; changing a reference's target entity is refused |
 | Permissions | Writes moved to a new capability, CI 49569175435 | Verified on both targets |
-| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields and a new rule for an existing computed field, recomputed for every stored row, are verified; so is the maximum of a money rule's amount, with the generated provider receipt functions replaced; money totals, balances and minimums keep their bounds |
-| Data migration | A declared backfill fills a new required field on every stored row, CI 49636442607; a declared rewrite moves stored rows off a removed choice value, CI 49676726069; other steps that replace stored values are refused. The staged runtime rehearsal (db:stage) runs on the rename, backfill and rewrite steps and checks the rows against the moves the approved migration declares | Verified on both targets; other value rewrites are refused |
+| Invariants | Text length, integer and decimal bounds, and required fields; CI 49601638576 for decimals | Verified on both targets; a new computed field read from stored fields and a new rule for an existing computed field, recomputed for every stored row, are verified (CI 49721846335); so is the maximum of a money rule's amount, with the generated provider receipt functions replaced (CI 49721846335); money totals, balances and minimums keep their bounds |
+| Data migration | A declared backfill fills a new required field on every stored row, CI 49636442607; a declared rewrite moves stored rows off a removed choice value, CI 49676726069; other steps that replace stored values are refused. The staged runtime rehearsal (db:stage) runs on the rename, backfill, rewrite, computed rule and money maximum steps (CI 49721846335) and checks the rows against the moves the approved migration declares | Verified on both targets; other value rewrites are refused |
 | Information preservation | Row, journal and audit digests are compared after every step | Verified on both targets |
-| Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04; on the workshop, owned files under extensions/ stay byte-identical through every evolution step, and evolution refuses an edited generated file or a stray file outside extensions/ | Verified on both targets |
+| Human extensions | Owned extensions and ownership seals survive app:evolve, acceptance rows E9-03 and H12-04; on the workshop, owned files under extensions/ stay byte-identical through every evolution step, and evolution refuses an edited generated file or a stray file outside extensions/, CI 49721846335 | Verified on both targets |
 | Contract compatibility | The planner checks OpenAPI changes and states the client impact of each step | Verified by unit tests and every workshop step |
 | Migration planning and checkpoints | app:plan, db:checkpoint and an isolated rehearsal before every step | Verified on both targets |
 | Rollback and recovery | A failed rehearsal applies nothing. Checkpoint restore, crash recovery and source upgrade with isolation passed on the taller fixture in research run 49595617208 at commit 51cd6ca | Verified on the taller fixture; on the populated workshop the old image recovered from an injected outage on a restored copy, live database unchanged, both targets, CI 49610633431 |

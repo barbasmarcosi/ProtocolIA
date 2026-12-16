@@ -27,6 +27,17 @@ order they were found, not by priority.
   value. Refused.
 - Production cutover and rollback commands. Absent; acceptance row E9-09.
 
+## Release and security
+
+- The TypeSpec toolchain is pinned at 1.17.0. `npm audit` reports 7 advisories
+  (3 high, 4 moderate) in its development dependencies; the fix needs
+  `@typespec/compiler` 1.19.0, a toolchain change that needs its own review and
+  full regression.
+- The dependencies of generated applications were not audited in this stage.
+- Maven's compiled Spring jar is not byte-identical between builds (timestamps);
+  generated sources are. Reproducible jars would need Maven's reproducible-build
+  settings.
+
 ## CI
 
 - packages/cli/runtime-stage.mjs is not among the evolution guards of the CI

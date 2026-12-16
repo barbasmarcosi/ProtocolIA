@@ -1,6 +1,6 @@
 # ProtocolIA
 
-> [Roadmap de generalización · S21–S32](docs/vnext/GENERALIZACION.md) · **Roadmap operativo vigente (14/12/2026):** CoffeeMaker y WolfScheduler integrados; RealWorld en desarrollo. Estado comprobado, ramas pendientes y secuencia de ejecución.
+> [Roadmap de generalización · S21–S32](docs/vnext/GENERALIZACION.md) · **Etapa cerrada el 16/12/2026** con la [versión consolidada](docs/releases/consolidated-2026-12-16.md). La generalización a sistemas desconocidos no está resuelta (S31 y S32) y es la prioridad siguiente.
 
 **Contracts before code. Evidence before claims. Intelligence only where it is needed.**
 
@@ -8,8 +8,13 @@ ProtocolIA is a provider-independent research and engineering project for compil
 
 ## Current development workflow
 
-See the [pinned developer candidate](docs/releases/developer-candidate-2026-12-01.md)
-for exact source retrieval, verified scope and remaining release limits.
+See the [consolidated release of 2026-12-16](docs/releases/consolidated-2026-12-16.md)
+for exact source retrieval, clean-install and reproducibility results, verified
+scope, security findings and limits. The [owner's journey](docs/vnext/PRODUCT_JOURNEY.md)
+maps each stage of using the product to its automated check and lists the stages
+that need a person. Work left for later is in the [backlog](docs/vnext/BACKLOG.md).
+The earlier [developer candidate of 2026-12-01](docs/releases/developer-candidate-2026-12-01.md)
+is kept as history.
 
 Agents continuing development should start with [the operational entry point](AGENTS.md).
 Check tool availability with `npm run app:doctor -- --target nestjs` (or
@@ -71,7 +76,8 @@ Run `app:test` separately for the generated stack.
 
 For versioned detail mutations, `app:test` reads the parent document and sends
 its ETag in `If-Match`. To exercise stale writes and the generated batch editor
-on both targets, use the [version-aware acceptance workflow](.github/workflows/v11-generic-if-match.yml).
+on both targets, use the version-aware acceptance jobs of the Regression workflow
+(the original [version-aware workflow](.github/ci/archive/v11-generic-if-match.yml) is archived).
 For Spring Boot use `--target modular-spring` with an empty output directory.
 
 **Architecture:** `@protocolia/domain` TypeSpec decorators → canonical

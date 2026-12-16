@@ -1,6 +1,6 @@
 # ProtocolIA — Master Execution Roadmap (historic P0–P6)
 
-> [Roadmap de generalización · S21–S32](vnext/GENERALIZACION.md) · **Roadmap operativo vigente (14/12/2026).** Consultar primero para continuar el trabajo actual; P0–P6 se conserva como registro histórico.
+> [Roadmap de generalización · S21–S32](vnext/GENERALIZACION.md) · **Roadmap operativo vigente.** La etapa cerró el 16/12/2026 con la [versión consolidada](releases/consolidated-2026-12-16.md); la prioridad siguiente es la generalización (S31 y S32). Consultar primero para continuar el trabajo actual; P0–P6 se conserva como registro histórico.
 
 > **New authoritative product execution roadmap, 2026-10-13:** [vNext A0–A5](vnext/02_IMPLEMENTATION_PLAN.md) and [runbook](vnext/04_EXECUTION_RUNBOOK.md). The P0–P6 plan below is preserved for historical action/security/agent-research streams. **It no longer defines the next steps of contract-to-working-application product development.** The cost-per-mission/agent-token objective below is *historical*, not an acceptance criterion for vNext. The new contract-first architecture uses TypeSpec, technology-neutral IR, and replaceable generators (JHipster-first pending A0). No A0–A5 stage has been implemented yet.
 

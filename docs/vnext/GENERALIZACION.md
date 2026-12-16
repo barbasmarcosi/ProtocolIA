@@ -52,6 +52,22 @@ La pregunta central es cuánto trabajo específico exige el próximo dominio. Lo
 
 Última comprobación local de S20 — 510 pruebas aprobadas, control independiente de TypeSpec/IR/OpenAPI y 12 entradas sin cambios de resultado frente a S19. [Calidad](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139620), [integración](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139589) e [investigación](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49056139530) aprobadas. Integración emparejó eventos con Nest y líneas de pedido con Spring. Ambos casos se probaron localmente con Nest. La prueba móvil local usó Chromium con Nest.
 
+### Cierre de etapa (16 de diciembre de 2026)
+
+Esta etapa cerró con la [versión consolidada](../releases/consolidated-2026-12-16.md):
+evolución verificada (fase I), recorrido del dueño en el taller (fase J,
+[PRODUCT_JOURNEY.md](PRODUCT_JOURNEY.md)) y consolidación (fase K).
+
+**La generalización a sistemas desconocidos no está resuelta.** S31 no llegó a 5/5
+([S31.md](../../experiments/five-system-holdout/S31.md)). S32, el sexto sistema,
+quedó PARTIAL en su primera corrida congelada y en la segunda, con 0 de 85
+escenarios comparables coincidentes
+([S32-RUN1.md](../../experiments/five-system-holdout/S32-RUN1.md),
+[S32-RUN2.md](../../experiments/five-system-holdout/S32-RUN2.md)). Ambos resultados
+quedan como evidencia y son el trabajo prioritario de la etapa siguiente. Toda
+mejora posterior se informa como evolución posterior a la prueba holdout, nunca
+como resultado holdout. Lo demás que quedó fuera está en [BACKLOG.md](BACKLOG.md).
+
 ### Punto de continuación (14 de diciembre de 2026)
 
 | Referencia | Estado y evidencia |
