@@ -7,8 +7,9 @@ using ProtocolIA.Domain;
 namespace DynamicOrders {
   @entity @view("Órdenes")
   model PurchaseOrder {
-    @publicIdentity @unique @minLength(1) @maxLength(40) code:string;
-    @minLength(1) @maxLength(119) title:string;
+    // Narrowing a public identity stays refused; a narrower title is now a supported change.
+    @publicIdentity @unique @minLength(1) @maxLength(39) code:string;
+    @minLength(1) @maxLength(120) title:string;
     @initial("draft") status:string;
   }
   @entity @view("Renglones")
@@ -27,8 +28,8 @@ namespace DynamicOrders {
     @minItems(1) @maxItems(20) lines:OrderLineInput[];
   }
   model PurchaseOrderRequest {
-    @minLength(1) @maxLength(40) code:string;
-    @minLength(1) @maxLength(119) title:string;
+    @minLength(1) @maxLength(39) code:string;
+    @minLength(1) @maxLength(120) title:string;
     @minItems(1) @maxItems(20) lines:OrderLineInput[];
   }
   model ProductChange {

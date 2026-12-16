@@ -10,6 +10,9 @@ const ident=x=>{
 };
 const state=x=>{ensure(typeof x==="string"&&/^[a-z][a-z0-9_]{0,32}$/.test(x),"unsafe state");return "'"+x+"'";};
 function description(ir,e){
+ // Check the entity's name before anything else, so that a free-form name fails
+ // closed even when the entity has no transitions to guard.
+ ident(e.name);
  const ops=ir.operations.filter(x=>x.entity===e.name);
  const create=ops.find(x=>x.behavior?.kind==="create");
  const get=ops.find(x=>x.behavior?.kind==="get");
