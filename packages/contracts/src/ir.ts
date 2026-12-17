@@ -127,6 +127,12 @@ export interface IrOperation {
     /** The one path parameter of a plain read, edit, transition or delete,
      *  named otherwise than the public identity it is bound to (same type). */
     pathIdentity?: string;
+    /** GEN-4: the first path parameter names the parent row through a required
+     *  restrict reference ("field") of this entity, by the parent's identity or
+     *  another unique field ("key"). Lists are scoped to it, keyed operations
+     *  answer 404 for a row of another parent and a create takes the reference
+     *  from the path; a missing parent answers 404. */
+    parent?: {parameter:string;field:string;key:string};
   };
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;
@@ -198,7 +204,10 @@ export interface IrOperation {
     reconcileExact?: {openingField:string;availableField:string;childEntity:string;referenceField:string;amountField:string;stateField:string;postedState:string;reversedState:string;chargeSource?:string;chargeSources?:string[];serverOnly?:boolean;lifecycle?:boolean;adjustmentPreview?:boolean;adjustmentJournal?:boolean};
     release?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
     audit?: string[];
-    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"]}[];
+    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"];
+      /** GEN-4: rows related to the named target row through a link entity
+       *  ("field" is the target's key); on the path the target must exist. */
+      link?:{entity:string;source:string;target:string};path?:true}[];
     sort?: {field:string;direction:"asc"|"desc"};
   };
   capability: string;

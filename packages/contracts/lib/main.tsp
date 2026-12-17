@@ -238,6 +238,18 @@ namespace ProtocolIA.Domain {
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
   extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);
+  // GEN-4: a path parameter that names the parent row through a required restrict
+  // reference of the operation's entity, by the parent's identity or by another
+  // unique field of the parent ("key"). Lists are scoped to that parent; keyed
+  // reads and writes answer 404 for a row of another parent; a create takes the
+  // reference from the path. A missing parent answers 404.
+  extern dec parentPath(target: ModelProperty, field: valueof string, key?: valueof string);
+  // GEN-4: a queryPage filter through an intermediate (link) entity whose
+  // required restrict references "source" (to the listed entity) and "target"
+  // (to another entity) relate both; the value names the target row by its
+  // identity or by another unique field ("key"). On a path parameter the target
+  // must exist (404).
+  extern dec linkFilter(target: ModelProperty, link: valueof string, source: valueof string, targetReference: valueof string, key?: valueof string);
   extern dec queryOrder(target: Operation, field: valueof string, direction: valueof string);
   extern dec overdueAlert(target: Model, dueField: valueof string, stateField: valueof string,
     terminalState: valueof string, recipientField: valueof string, channel: valueof string);

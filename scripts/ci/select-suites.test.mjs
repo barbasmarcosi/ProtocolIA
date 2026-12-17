@@ -264,6 +264,23 @@ test('declared transport forms add their own witness and the list/error/transiti
  assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-notice-board-http.mjs')).checks,p.checks);
 });
 
+test('relational scope adds its own witness and replays every transport witness, nothing unrelated',()=>{
+ const paths=['packages/adapters/parent-path.mjs','packages/adapters/query-plan.mjs','packages/adapters/transport-wire.mjs','packages/adapters/typed-storage.mjs',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java',
+  'packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/modular/templates/web/src/RelatedNavigation.js',
+  'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'tests/vnext/gen4-relational.test.mjs','tests/vnext/gen2-typed-storage.test.mjs',
+  'examples/vnext/course-catalog/contracts/main.tsp','examples/vnext/course-catalog/tspconfig.yaml','scripts/vnext/probe-course-catalog-http.mjs',
+  '.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md','docs/vnext/GENERALIZACION_EJECUCION.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/owner-scope.mjs','packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-course-catalog-http.mjs')).checks,p.checks);
+});
+
 test('declared account lifecycle adds the library witness and the local-owner witness, nothing unrelated',()=>{
  const paths=['packages/adapters/account-roles.mjs','packages/adapters/account-roles.d.mts','packages/adapters/key-availability.mjs','packages/adapters/key-availability.d.mts',
   'packages/adapters/account-profile.mjs','packages/adapters/account-ui.mjs','packages/adapters/public-read.mjs','packages/adapters/jhipster/src/index.ts',

@@ -288,6 +288,20 @@ const transportWirePaths=new Set([...typedStoragePaths,
  'examples/vnext/notice-board/contracts/main.tsp','examples/vnext/notice-board/tspconfig.yaml',
  'scripts/vnext/probe-notice-board-http.mjs'
 ]);
+// GEN-4: children addressed under their parent (@parentPath), a parent
+// named by another unique field, and reads through a link entity on the path
+// or a query filter (@linkFilter). It edits the shared dispatch, create and
+// queryPage paths of both runtimes, the query plan, the shared screen's
+// routing and related navigation, so besides its own second-domain witness
+// (HTTP, database, a parent removed during concurrent creates, browser and
+// OpenAPI conformance) it replays every GEN-3 witness. No financial, tenant,
+// JWT or provider change.
+const relationalScopePaths=new Set([...transportWirePaths,
+ 'packages/adapters/parent-path.mjs','packages/adapters/modular/templates/web/src/RelatedNavigation.js',
+ 'tests/vnext/gen4-relational.test.mjs',
+ 'examples/vnext/course-catalog/contracts/main.tsp','examples/vnext/course-catalog/tspconfig.yaml',
+ 'scripts/vnext/probe-course-catalog-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -493,6 +507,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/parent-path.mjs','scripts/vnext/probe-course-catalog-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>relationalScopePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope']};
  }
  if(!full&&['packages/adapters/transport-wire.mjs','scripts/vnext/probe-notice-board-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>transportWirePaths.has(p)||routing.has(p))){

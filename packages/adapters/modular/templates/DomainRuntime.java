@@ -498,6 +498,7 @@ public class DomainRuntime {
     Manifest.Op matched = null;
     String publicKey = null;
     String adjustmentKey = null;
+    String parentKey = null;
     for (var op : Manifest.OPS) {
       if (!op.method().equals(request.getMethod())) continue;
       String pattern = op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}", "([^/]+)");
@@ -507,6 +508,12 @@ public class DomainRuntime {
         if (matcher.groupCount() > 0) publicKey = URLDecoder.decode(matcher.group(1), StandardCharsets.UTF_8);
         if (Set.of("lookupExactAdjustment","resourceChildDelete").contains(matched.kind()) && matcher.groupCount() == 2)
           adjustmentKey = URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8);
+        // GEN-4: a parent or link named on the path comes first; a keyed row follows it.
+        var scopedQuery=Manifest.QUERIES.get(op.name());
+        if (Manifest.PARENT_SCOPES.containsKey(op.name()) || scopedQuery!=null&&scopedQuery.scope()!=null) {
+          parentKey = publicKey;
+          publicKey = matcher.groupCount() == 2 ? URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8) : null;
+        }
         break;
       }
     }
@@ -771,6 +778,26 @@ public class DomainRuntime {
       Object payload=projectedResourceMutation(entity,authorized,publicKey,body,user.getName());
       return ResponseEntity.status(authorized.kind().equals("create")?201:200).header("Cache-Control","no-store").header("Vary","Authorization").body(payload);
     }
+    // GEN-4: a parent named on the path needs its read grant and must exist; a
+    // keyed row must belong to it (404 otherwise); a create takes the reference
+    // from the path, never from the body. The reference is immutable and row
+    // identities are never reused, so this check cannot race with the write.
+    Map<String,Object> createBody=body;
+    var parentScope=Manifest.PARENT_SCOPES.get(matched.name());
+    if(parentScope!=null){
+      if(parentScope.requiredRead().stream().anyMatch(c->user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(c))))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing parent read authority");
+      Object parent=pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
+      if(parentScope.member()!=null){
+        if(jdbc.queryForList(parentScope.member(),new MapSqlParameterSource().addValue("id",keyValue(entity,publicKey)).addValue("parent",parent)).size()!=1)
+          throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      }else{
+        if(body!=null&&body.containsKey(parentScope.field()))throw new InvalidInputField(parentScope.field(),"server_managed");
+        var found=jdbc.queryForList(parentScope.resolve(),new MapSqlParameterSource().addValue("parent",parent));
+        if(found.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        if(body!=null){createBody=new LinkedHashMap<>(body);createBody.put(parentScope.field(),found.get(0).get("k"));}
+      }
+    }
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
     boolean reviewer=review!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(review.decide()));
@@ -791,7 +818,13 @@ public class DomainRuntime {
           if(body!=null&&job.clientDenied().stream().anyMatch(body::containsKey))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Job progress is written by the processor");
         }
-        result = create(entity, matched, body, user,request.getHeader("If-Match"),false);
+        try{result = create(entity, matched, createBody, user,request.getHeader("If-Match"),false);}
+        catch(ResponseStatusException ex){
+          // GEN-4: the parent named on the path was removed before the insert.
+          if(parentScope!=null&&ex.getStatusCode().value()==400&&foreignKeyViolation(ex,"fk_"+entity.table()+"_"+parentScope.column()))
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+          throw ex;
+        }
       }
       case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
       case "importRecords" -> result = importRecords(entity, matched, body, user);
@@ -824,7 +857,7 @@ public class DomainRuntime {
         var plan=Manifest.QUERIES.get(matched.name());
         if(plan==null||plan.requiredRead().stream().anyMatch(c->user.getAuthorities().stream()
             .noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        result=queryPage(entity,wireQuery(matched,query),matched);
+        result=queryPage(entity,wireQuery(matched,query),matched,parentKey);
       }
       case "inboxPage", "ackNotification" -> result = inbox(entity, matched, publicKey, query, body, user, request);
       case "auditPage" -> result = auditPage(entity, publicKey, query, matched);
@@ -2619,7 +2652,7 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource unavailable");
     } catch (DataIntegrityViolationException ex) {
       if (constraintSqlState(ex,"23503"))
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource does not exist");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource does not exist",ex);
       if (constraintSqlState(ex,"23505")){
         var issue=accountUniqueIssue(e,op,ex);if(issue!=null)throw issue;
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value");
@@ -2685,9 +2718,38 @@ public class DomainRuntime {
     return Map.of("items", items, "total", total.intValue(), "limit", limit, "offset", offset);
   }
 
-  private Map<String,Object> queryPage(Manifest.Entity entity,Map<String,String> query,Manifest.Op operation) {
+  // GEN-4: a parent or link key from the path, bounded like the field it names (400 otherwise).
+  private static Object pathKey(String raw,String name,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern){
+    if(raw==null)throw new InvalidInputField(name,"invalid_type");
+    if(type.equals("int32")){
+      if(!raw.matches("^(0|-?[1-9][0-9]{0,9})$"))throw new InvalidInputField(name,"invalid_type");
+      long v=Long.parseLong(raw);
+      if(v<Integer.MIN_VALUE||v>Integer.MAX_VALUE||min!=null&&v<min||max!=null&&v>max)throw new InvalidInputField(name,"out_of_range");
+      return Integer.valueOf((int)v);
+    }
+    if(!type.equals("string"))throw new IllegalStateException("Invalid generated path key");
+    if(raw.isBlank()||minLength!=null&&raw.length()<minLength||maxLength!=null&&raw.length()>maxLength||pattern!=null&&!Pattern.matches(pattern,raw))
+      throw new InvalidInputField(name,"invalid_format");
+    return raw;
+  }
+  private static boolean foreignKeyViolation(Throwable error,String constraint){
+    for(Throwable cause=error;cause!=null;cause=cause.getCause())
+      if(cause instanceof org.postgresql.util.PSQLException pg&&"23503".equals(pg.getSQLState())&&pg.getServerErrorMessage()!=null&&
+         constraint.equals(pg.getServerErrorMessage().getConstraint()))return true;
+    return false;
+  }
+  private Map<String,Object> queryPage(Manifest.Entity entity,Map<String,String> query,Manifest.Op operation,String pathValue) {
     Manifest.QuerySpec plan=Manifest.QUERIES.get(operation.name());
     if(plan==null)throw new IllegalStateException("Unresolved generated query");
+    // GEN-4: the parent or linked row named on the path must exist (404); its identity scopes the rows.
+    Object scoped=null;
+    if(plan.scope()!=null){
+      var s=plan.scope();
+      Object key=pathKey(pathValue,s.name(),s.type(),s.minLength(),s.maxLength(),s.min(),s.max(),s.pattern());
+      var found=jdbc.queryForList(s.resolve(),new MapSqlParameterSource().addValue("parent",key));
+      if(found.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      scoped=found.get(0).get("k");
+    }
     var allowed=new java.util.HashSet<String>();
     allowed.add("limit");allowed.add("offset");
     for(var f:plan.filters())allowed.add(f.name());
@@ -2704,6 +2766,7 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Page out of bounds");
     var args=new MapSqlParameterSource().addValue("limit",limit).addValue("offset",offset);
     var where=new StringBuilder(" WHERE TRUE");
+    if(plan.scope()!=null){args.addValue("pia_scope",scoped);where.append(" AND ").append(plan.scope().predicate().replace("?",":pia_scope"));}
     var lower=new java.util.HashMap<String,Comparable>();
     var upper=new java.util.HashMap<String,Comparable>();
     for(var filter:plan.filters()){
@@ -2733,6 +2796,11 @@ public class DomainRuntime {
           throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid timestamp filter");
         }
       }else throw new IllegalStateException("Unsupported declared filter");
+      if(filter.predicate()!=null){
+        args.addValue(filter.name(),parsed);
+        where.append(" AND ").append(filter.predicate().replace("?",":"+filter.name()));
+        continue;
+      }
       if(filter.comparator().equals(">="))lower.put(filter.expression(),(Comparable)parsed);
       if(filter.comparator().equals("<="))upper.put(filter.expression(),(Comparable)parsed);
       // Only allowlisted columns can be searched; wildcard input stays literal.

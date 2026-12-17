@@ -13,6 +13,8 @@
 //   get, edit or transition (account operations keep their own profile).
 // - pathIdentity: the one path parameter of a plain read, edit, transition or
 //   delete, named otherwise than the public identity it is bound to.
+// - parent (GEN-4): a path parameter naming the parent row; see parent-path.mjs.
+import {assertParentPaths} from "./parent-path.mjs";
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PAGE_KINDS=new Set(["listPage","queryPage"]);
 const REQUEST_ENVELOPE_KINDS=new Set(["create","patchFields","patchTogether","login","updateAccount","resourceChildCreate"]);
@@ -32,6 +34,7 @@ export function pathIdentity(ir,op){
   return {parameter:name,key:e.publicIdentity};
 }
 export function assertTransportWire(ir){
+  assertParentPaths(ir);
   for(const op of ir.operations??[]){
     const w=op.wire,kind=op.behavior?.kind;
     if(kind==="transition"&&!["POST","PUT","PATCH"].includes(op.method))throw Error("Transition method must be POST, PUT or PATCH "+op.name);
@@ -40,7 +43,7 @@ export function assertTransportWire(ir){
        ((op.requestEnvelope!==undefined||op.responseEnvelope!==undefined)&&(w?.page||w?.acknowledgment!==undefined)))
       throw Error("Unsupported body envelope "+op.name);
     if(!w)continue;
-    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement","pathIdentity"].includes(k)))throw Error("Unsupported transport form "+op.name);
+    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement","pathIdentity","parent"].includes(k)))throw Error("Unsupported transport form "+op.name);
     if(w.page){
       const p=w.page,names=[p.index,p.size,p.items,p.number,p.sizeField,p.total,p.pages,p.first,p.last].filter(x=>x!==undefined);
       if(!PAGE_KINDS.has(kind)||op.method!=="GET"||op.responseMapping||typeof p.total!=="string"||names.some(n=>typeof n!=="string"||!NAME.test(n)||["constructor","prototype","__proto__"].includes(n))||
@@ -60,7 +63,7 @@ export function assertTransportWire(ir){
     if(w.replacement!==undefined&&(w.replacement!==true||!["patchFields","patchTogether"].includes(kind)||op.method!=="PUT"))
       throw Error("Invalid replacement "+op.name);
     if(w.pathIdentity!==undefined){
-      const e=(ir.entities??[]).find(x=>x.name===op.entity),names=[...String(op.path).matchAll(/\{([^}]+)\}/g)].map(m=>m[1]);
+      const e=(ir.entities??[]).find(x=>x.name===op.entity),names=[...String(op.path).matchAll(/\{([^}]+)\}/g)].map(m=>m[1]).slice(w.parent?1:0);
       if(!envelopeName(w.pathIdentity)||!PATH_IDENTITY_KINDS.has(kind)||!e||e.account||e.resourceAlias||
          names.length!==1||names[0]!==w.pathIdentity||w.pathIdentity===e.publicIdentity||
          !["string","int32"].includes(e.fields?.find(f=>f.name===e.publicIdentity)?.type))

@@ -42,6 +42,7 @@ import { readFileSync, writeFileSync, copyFileSync, mkdirSync, readdirSync, exis
 import { resolve, join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
+import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -265,7 +266,10 @@ export function generate(ir, openapi, outDir) {
         throw Error("Unsafe compound-key PATCH "+op.name);
     }
     const key=bound.resourceAlias?.field??bound.publicIdentity;
-    const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]);
+    // GEN-4: a parent placeholder (first) and a link key on the path are validated by parentScope/the query plan.
+    if(op.wire?.parent)parentScope(ir,op);
+    const pathKeys=new Set([op.wire?.parent?.parameter,...(op.behavior.kind==="queryPage"?(op.behavior.filters??[]).filter(f=>f.path).map(f=>f.parameter):[])].filter(Boolean));
+    const placeholders=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(m=>m[1]).filter(x=>!pathKeys.has(x));
     const requiresKey=["resourceChildCreate","resourceChildList","resourceRelate","resourceUnrelate","exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(op.behavior.kind);
     // S25: relate/unrelate name the related row (the reference's target) in the path.
     const relatedKey=["relate","unrelate"].includes(op.behavior.kind)?ir.entities.find(x=>x.name===bound.fields.find(f=>f.name===op.behavior.field)?.reference?.target)?.publicIdentity:undefined;
@@ -396,7 +400,8 @@ export function generate(ir, openapi, outDir) {
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
       if(kind==="create"&&byKind("relate",e.name).length?byKind(kind,e.name).length>1:byKind(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
-      if(byKind(kind,e.name).length>1)throw Error("Duplicate "+kind+" for "+e.name);
+      // GEN-4: an entity may add collection reads scoped by a parent or a link on the path.
+      if(byKind(kind,e.name).filter(o=>!scopedQuery(o)).length>1)throw Error("Duplicate "+kind+" for "+e.name);
     const edits=byKind("patchFields",e.name);
     const associated=ops.some(op=>op.behavior.createDetails?.childEntity===e.name);
     if(edits.length>1&&(edits.length>3||
@@ -532,8 +537,12 @@ export function generate(ir, openapi, outDir) {
     "  public record ReverseUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceColumn,String targetColumn,String amountColumn,int maxBalance,String parentWriteCapability) {}",
     "  public record ExactDebit(String balanceTable,String balanceKey,String balanceColumn,String referenceField,String amountField,String parentWriteCapability) {}",
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
-    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern) {}",
-    "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters) {}",
+    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String predicate) {}",
+    "  // GEN-4: a parent or link named on the path; resolve binds :parent, member :id and :parent, a predicate's ? is the bound value.",
+    "  public record QueryScope(String name,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String resolve,String predicate) {}",
+    "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters,QueryScope scope) {}",
+    "  public record ParentScope(String parameter,String field,String column,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,List<String> requiredRead,String resolve,String member) {}",
+    "  public static final java.util.Map<String,ParentScope> PARENT_SCOPES=java.util.Map.ofEntries("+ops.filter(o=>o.wire?.parent&&o.behavior.kind!=="queryPage").map(o=>{const p=parentScope(ir,o),q=v=>v==null?"null":j(v);return "java.util.Map.entry("+j(o.name)+",new ParentScope("+[j(p.parameter),j(p.field),j(p.column),j(p.type),n(p.minLength),n(p.maxLength),n(p.min),n(p.max),q(p.pattern),"List.of("+p.requiredRead.map(j).join(",")+")",j(p.resolve),q(p.member)].join(",")+"))";}).join(",")+");",
     "  public record AtomicHistory(String sql,List<String> requiredRead) {}",
     "  public static final java.util.Map<String,AtomicHistory> ATOMIC_HISTORIES=java.util.Map.ofEntries(",
     (atomic?.histories??[]).map(p=>"java.util.Map.entry("+j(p.name)+",new AtomicHistory("+j(p.sqlSpring)+",List.of("+atomic.requiredRead.map(j).join(",")+")))").join(",\n"),
@@ -575,9 +584,10 @@ export function generate(ir, openapi, outDir) {
     queryPlans.map(({op,plan})=>"    java.util.Map.entry("+j(op.name)+",new QuerySpec("+
       ["List.of("+plan.requiredRead.map(j).join(",")+")",j(plan.projection),j(plan.source),j(plan.order),"List.of("+
         plan.filters.map(f=>"new QueryFilter("+[
-          j(f.name),j(f.expression),j(f.comparator),j(f.type),
-          n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null"
-        ].join(",")+")").join(",")+")"].join(",")+
+          j(f.name),f.expression?j(f.expression):"null",f.comparator?j(f.comparator):"null",j(f.type),
+          n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null",f.predicate?j(f.predicate):"null"
+        ].join(",")+")").join(",")+")",
+        plan.scope?"new QueryScope("+[j(plan.scope.name),j(plan.scope.type),n(plan.scope.minLength),n(plan.scope.maxLength),n(plan.scope.min),n(plan.scope.max),plan.scope.pattern?j(plan.scope.pattern):"null",j(plan.scope.resolve),j(plan.scope.predicate)].join(",")+")":"null"].join(",")+
       "))").join(",\n"),
     "  );",
     "  public record GroupedPlacement(String functionName,String batch,String store,List<String> required) {}",
@@ -826,6 +836,7 @@ export function generate(ir, openapi, outDir) {
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
   const apiOnlyResources=entities.filter(entity=>managed?.entity===entity.name||contextualEntities.has(entity.name)||selfOnlyAccount(ir,entity)||ops.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const scopedEntry=op=>({method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),requiredCapabilities:buildQueryPlan(ir,op).requiredRead});
   const resources=entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ops.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -842,14 +853,15 @@ export function generate(ir, openapi, outDir) {
     entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,
-    transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
+    transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     patchFieldsOptions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="patchFields")
-      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
+      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     ...(atomic?.histories?.length?{atomicHistories:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicHistory").map(op=>({name:op.name,path:op.path,capability:op.capability,behavior:op.behavior,columns:atomic.histories.find(p=>p.name===op.name).columns,requiredRead:atomic.requiredRead}))}:{}),
     ...(atomic?{atomicCommands:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})}))}:{}),
-    operations:Object.fromEntries(ops.filter(op=>op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
+    ...(uiScopedQueries(ir,entity,ops,scopedEntry).length?{scopedQueries:uiScopedQueries(ir,entity,ops,scopedEntry)}:{}),
+    operations:Object.fromEntries(ops.filter(op=>op.entity===entity.name&&!scopedQuery(op)&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(op.password&&op.behavior.kind==="create")&&!(financialChild&&op.behavior.kind==="create")).map(op=>[
-      op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),
+      op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{}),
           ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(rankedCommands.has(op.name)?{requiredCapabilities:rankedCommands.get(op.name).requiredCapabilities}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),
