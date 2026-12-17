@@ -137,7 +137,10 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindManagedContextualPolicy} from "./managed-contextual-policy.mjs";',"managed-contextual-policy.mjs"]
     ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
-    {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[]},
+    {from:"../../packages/adapters/guarded-write.mjs",name:"guarded-write.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[
+      ['import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,referenceReads} from "./guarded-write.mjs";',"guarded-write.mjs"]
+    ]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/protected-collection.mjs",name:"protected-collection.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/versioning.mjs",name:"versioning.mjs",direct:true,edges:[]},
@@ -197,6 +200,7 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindRankedCollectionCommand} from "./ranked-collection-command.mjs";',"ranked-collection-command.mjs"]
     ]},
     {from:"../../packages/adapters/read-response.mjs",name:"read-response.mjs",direct:false,edges:[
+      ['import {isGenericEdit} from "./guarded-write.mjs";',"guarded-write.mjs"],
       ['import {protectedCollectionPlans} from "./protected-collection.mjs";',"protected-collection.mjs"],
       ['import {selectedReadPlans} from "./selected-read.mjs";',"selected-read.mjs"],
       ['import {accountRelationshipPlans} from "./account-relationships.mjs";',"account-relationships.mjs"],

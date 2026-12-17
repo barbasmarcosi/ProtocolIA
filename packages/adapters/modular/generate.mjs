@@ -43,6 +43,7 @@ import { resolve, join, dirname } from "node:path";
 import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
+import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -247,6 +248,8 @@ export function generate(ir, openapi, outDir) {
   // GEN-1: account roles and administration (closed, validated plans).
   assertTypedStorage(ir);
   assertTransportWire(ir);
+  // GEN-5: guarded writes (owner, override, parent owner; generic edits and boolean transitions).
+  const guardedWrites=assertGuardedWrites(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
   for(const op of ops){
@@ -254,7 +257,7 @@ export function generate(ir, openapi, outDir) {
     const bound=entityMap.get(op.entity);
     if(!bound || !/^[A-Z]+$/.test(op.method) ||
       !/^\/[A-Za-z0-9_\/{}-]+$/.test(op.path)) throw Error("Unsupported routing/entity binding");
-    if(op.method !== transportMethod(op,op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
+    if(op.method !== transportMethod(op,guardedWrites.get(op.name)?.replace?"PUT":op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
        !Array.isArray(op.statuses) || !op.statuses.includes(op.behavior.kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:accountAdmin.has(op.name)?accountAdmin.get(op.name).status:transportStatus(op,success[op.behavior.kind])))
       throw Error("Contract HTTP verb/status mismatch in " + op.name);
     if(op.behavior.kind==="patchTogether")assertPatchTogether(bound,op);
@@ -359,7 +362,7 @@ export function generate(ir, openapi, outDir) {
          op.behavior.reserve||op.behavior.release||op.behavior.from||op.behavior.to)
         throw Error("Invalid guarded FK reassignment "+op.name);
     }
-    if(op.behavior.kind==="transition"){
+    if(op.behavior.kind==="transition"&&guardedWrites.get(op.name)?.fieldType!=="boolean"){
       const f=bound.fields.find(x=>x.name===op.behavior.field);
       const b=op.behavior;
       const safe=x=>typeof x==="string" && /^[a-z][a-z0-9_-]{0,63}$/.test(x) &&
@@ -369,7 +372,7 @@ export function generate(ir, openapi, outDir) {
         throw Error("Invalid guarded transition "+op.name);
       if(!op.statuses.includes(409))throw Error("Transition must declare 409 "+op.name);
     }
-    if(["atomicIncrement","patchFields"].includes(op.behavior.kind)){
+    if(["atomicIncrement","patchFields"].includes(op.behavior.kind)&&!(guardedWrites.has(op.name)&&op.behavior.field===undefined)){
       const f=bound.fields.find(x=>x.name===op.behavior.field);
       if(!f||op.behavior.input!==op.behavior.field&&op.behavior.kind==="patchFields") throw Error("Unsupported field/input mapping");
       if(op.behavior.kind==="atomicIncrement"&&f.type!=="int32") throw Error("Atomic addition requires int32 field");
@@ -402,7 +405,7 @@ export function generate(ir, openapi, outDir) {
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       // GEN-4: an entity may add collection reads scoped by a parent or a link on the path.
       if(byKind(kind,e.name).filter(o=>!scopedQuery(o)).length>1)throw Error("Duplicate "+kind+" for "+e.name);
-    const edits=byKind("patchFields",e.name);
+    const edits=byKind("patchFields",e.name).filter(o=>!guardedWrites.has(o.name));
     const associated=ops.some(op=>op.behavior.createDetails?.childEntity===e.name);
     if(edits.length>1&&(edits.length>3||
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
@@ -448,7 +451,7 @@ export function generate(ir, openapi, outDir) {
       const expected=managedEntity&&(op.behavior.kind==="managedProvision"||Object.hasOwn(managed.adminOperations??{},op.behavior.kind))?managed.administration:managedEntity&&(op.behavior.kind==="managedLogout"||op.behavior.kind==="managedPasswordChange"||op.behavior.kind==="managedTransactionLog")?op.capability:relatedReads.get(op.name)?.feed?relatedReads.get(op.name).feed.capability:relatedReads.get(op.name)?.authoredChildren?(op.behavior.kind==="resourceChildList"?"public":relatedReads.get(op.name).authoredChildren.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:op.behavior.kind==="importRecords"?write:op.behavior.kind==="exportRecords"?read:["relate","unrelate"].includes(op.behavior.kind)?write:["login","managedPasswordResetRequest","managedPasswordResetComplete"].includes(op.behavior.kind)?"public":op.behavior.kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(op.behavior.kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):op.behavior.kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:op.behavior.kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:rankedCommands.has(op.name)?op.capability:["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","replaceDetails","delete"].includes(op.behavior.kind)?write:read;
       if(relatedReads.get(op.name)?.feed&&!readCaps.includes(op.capability))readCaps.push(op.capability);
       if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.authoredChildren&&op.behavior.kind!=="resourceChildList")&&!writeCaps.includes(op.capability))writeCaps.push(op.capability);
-      const ownerPatch=op.behavior.kind==="patchFields"&&e.fields.some(f=>f.ownerManaged);
+      const ownerPatch=op.behavior.kind==="patchFields"&&!guardedWrites.has(op.name)&&e.fields.some(f=>f.ownerManaged);
       const reviewedAdjustment=["adjustExact","lookupExactAdjustment"].includes(op.behavior.kind);
       if(reviewedAdjustment){
         if(op.behavior.kind==="adjustExact")assertExactAdjustment(ir,openapi,op,exactReconciliations);
@@ -541,6 +544,13 @@ export function generate(ir, openapi, outDir) {
     "  // GEN-4: a parent or link named on the path; resolve binds :parent, member :id and :parent, a predicate's ? is the bound value.",
     "  public record QueryScope(String name,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String resolve,String predicate) {}",
     "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters,QueryScope scope) {}",
+    "  // GEN-5: a write guarded by row ownership; lock binds :id (and :parent), a transition write :to, :id, :from.",
+    "  public record GuardedField(String name,String column,String type) {}",
+    "  public record ReferenceRead(String field,String capability) {}",
+    "  public record GuardedWrite(String entity,String table,String identity,String mode,List<GuardedField> fields,boolean replace,List<ReferenceRead> referenceReads,String fieldType,Object from,Object to,String ownerColumn,int denial,String override,boolean parentOwner,String lock,String write) {}",
+    "  public static final java.util.Map<String,GuardedWrite> GUARDED_WRITES=java.util.Map.ofEntries("+[...guardedWrites].map(([name,g])=>{const q=v=>v==null?"null":j(v),o=v=>v===undefined?"null":typeof v==="boolean"?(v?"Boolean.TRUE":"Boolean.FALSE"):j(v);return "java.util.Map.entry("+j(name)+",new GuardedWrite("+[j(g.entity),j(g.table),j(g.identity),j(g.mode),"List.of("+(g.fields??[]).map(f=>"new GuardedField("+[f.name,f.column,f.type].map(j).join(",")+")").join(",")+")",String(Boolean(g.replace)),"List.of("+(g.referenceReads??[]).map(r=>"new ReferenceRead("+j(r.field)+","+j(r.capability)+")").join(",")+")",q(g.fieldType),o(g.from),o(g.to),q(g.owner?.column),String(g.owner?.denial??403),q(g.owner?.override),String(Boolean(g.owner?.parent)),j(g.lock),q(g.write)].join(",")+"))";}).join(",")+");",
+    "  public static final java.util.Map<String,List<ReferenceRead>> CREATE_READS=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.composed?.createReads?.length).map(([name,s])=>"java.util.Map.entry("+j(name)+",List.of("+s.composed.createReads.map(r=>"new ReferenceRead("+j(r.field)+","+j(r.capability)+")").join(",")+"))").join(",")+");",
+    "  public static final java.util.Map<String,List<String>> TRANSITION_STATES=java.util.Map.ofEntries("+entities.filter(e=>transitionStates(ir,e).length).map(e=>"java.util.Map.entry("+j(e.name)+",List.of("+transitionStates(ir,e).map(j).join(",")+"))").join(",")+");",
     "  public record ParentScope(String parameter,String field,String column,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,List<String> requiredRead,String resolve,String member) {}",
     "  public static final java.util.Map<String,ParentScope> PARENT_SCOPES=java.util.Map.ofEntries("+ops.filter(o=>o.wire?.parent&&o.behavior.kind!=="queryPage").map(o=>{const p=parentScope(ir,o),q=v=>v==null?"null":j(v);return "java.util.Map.entry("+j(o.name)+",new ParentScope("+[j(p.parameter),j(p.field),j(p.column),j(p.type),n(p.minLength),n(p.maxLength),n(p.min),n(p.max),q(p.pattern),"List.of("+p.requiredRead.map(j).join(",")+")",j(p.resolve),q(p.member)].join(",")+"))";}).join(",")+");",
     "  public record AtomicHistory(String sql,List<String> requiredRead) {}",
@@ -849,13 +859,15 @@ export function generate(ir, openapi, outDir) {
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
     for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
     for(const field of entity.fields)if(field.serverIdentity)internal.add(field.name);
+    // GEN-5: a state flipped by a transition starts at its default.
+    for(const name of transitionStates(ir,entity))internal.add(name);
     return {
     entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,
     transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     patchFieldsOptions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="patchFields")
-      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
+      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(guardedWrites.get(op.name)?.fields&&!op.behavior.field?{editFields:op.editFields}:{}),...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     ...(atomic?.histories?.length?{atomicHistories:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicHistory").map(op=>({name:op.name,path:op.path,capability:op.capability,behavior:op.behavior,columns:atomic.histories.find(p=>p.name===op.name).columns,requiredRead:atomic.requiredRead}))}:{}),
     ...(atomic?{atomicCommands:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})}))}:{}),
     ...(uiScopedQueries(ir,entity,ops,scopedEntry).length?{scopedQueries:uiScopedQueries(ir,entity,ops,scopedEntry)}:{}),

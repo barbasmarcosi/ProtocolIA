@@ -1404,6 +1404,8 @@ export default function App(){
   const [detailErrors,setDetailErrors]=useState({});
   const [rename,setRename]=useState("");
   const [rootEditName,setRootEditName]=useState("");
+  // GEN-5: a contract edit of several fields at once (PUT replaces them all, PATCH sends what changed).
+  const [genericEdit,setGenericEdit]=useState({});
   const [clearRootValue,setClearRootValue]=useState(false);
   const [compoundEdit,setCompoundEdit]=useState({});
   const [reassigned,setReassigned]=useState("");
@@ -1513,16 +1515,23 @@ export default function App(){
   const active=config?.resources?.[resourceIndex]??config;
   const account=config?.account??null;
   const relatedLinks=active?relatedNavigation(config?.resources??[],active.entity,capabilities):[];
-  const rootEdits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
+  const rootEdits=(active?.patchFieldsOptions??[]).filter(op=>op.behavior?.field&&capabilities.includes(op.capability));
+  const genericEdits=(active?.patchFieldsOptions??[]).filter(op=>!op.behavior?.field&&Array.isArray(op.editFields)&&capabilities.includes(op.capability));
   const operations=useMemo(()=>{
     const base=active?.operations??{};
-    const edits=(active?.patchFieldsOptions??[]).filter(op=>capabilities.includes(op.capability));
+    const edits=(active?.patchFieldsOptions??[]).filter(op=>op.behavior?.field&&capabilities.includes(op.capability));
     const chosen=edits.find(op=>op.name===rootEditName)??edits[0];
     return chosen?{...base,patchFields:chosen}:base;
   },[active,rootEditName,capabilities]);
   const transitions=active?.transitions??[];
   const assignedField=active?.entity.fields.find(f=>f.assignedReviewer);
   const ownerField=active?.entity.fields.find(f=>f.ownerManaged);
+  // GEN-5: rows shared for reading are changed only by their owner or a holder of the override grant;
+  // the server decides, the screen only hides what it would refuse.
+  const sharedOwner=ownerField&&ownerField.ownerScope==="writes"&&!ownerField.ownerReference?ownerField:null;
+  const mayChange=(row,removing=false)=>!sharedOwner||!row||row[sharedOwner.name]===subject||
+    Boolean(sharedOwner.ownerOverride&&capabilities.includes(sharedOwner.ownerOverride.capability))||
+    (removing&&sharedOwner.ownerOverride?.parentOwner==="delete");
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability)&&
     (operations[kind].requiredCapabilities??[]).every(c=>capabilities.includes(c)));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
@@ -1722,7 +1731,8 @@ export default function App(){
     })))||
     active?.entity?.fields.some(field=>{
     if(field.ownerManaged||field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal||field.initial!==undefined)return false;
-    const initial=field.type==="int32"&&field.required?0:"";
+    // The same starting value createEmpty gives: a declared boolean default is not a change.
+    const initial=field.type==="boolean"&&field.default!==undefined?String(field.default):field.type==="int32"&&field.required?0:"";
     return String(form[field.name]??"")!==String(initial);
   })));
   navigationSnapshot.current={resourceIndex,createDirty,saving:creating&&loading};
@@ -1927,7 +1937,8 @@ export default function App(){
     return {cacheKey,revision:data.documentVersion};
   }
   async function request(kind,{body,code,query,parent}={}){
-    const operation=operations[kind]??transitions.find(x=>x.name===kind)??(active?.scopedQueries??[]).find(x=>x.name===kind);
+    const operation=operations[kind]??transitions.find(x=>x.name===kind)??(active?.scopedQueries??[]).find(x=>x.name===kind)??
+      genericEdits.find(x=>x.name===kind);
     // A child created under its parent sends the parent on the path only.
     if(operation?.parent?.field&&operation.behavior?.kind==="create"&&body&&typeof body==="object"){
       const {[operation.parent.field]:chosen,...rest}=body;parent=chosen;body=rest;
@@ -2242,7 +2253,7 @@ export default function App(){
         if(kind==="reassignReference")setReassigned(data[operations.reassignReference.behavior.field]);
       }
       const messages={create:"Registro creado correctamente.",delete:"Registro eliminado correctamente.",patchFields:"Cambios guardados correctamente.",patchTogether:operations.patchTogether?.behavior.input.split(",").length===2?"Ambos campos se actualizaron correctamente.":"La clave de negocio se actualizó correctamente.",reassignReference:"Asignación actualizada correctamente.",atomicIncrement:"Cantidad actualizada correctamente."};
-      setNotice(messages[kind]??"Operación realizada correctamente.");
+      setNotice(messages[kind]??(genericEdits.some(x=>x.name===kind)?"Cambios guardados correctamente.":"Operación realizada correctamente."));
       // The task ends after the list reload, so the menu cannot start another
       // task while this one's form cleanup is still pending.
       const finishing=taskMatches(kind)?messages[kind]??"Operación realizada correctamente.":null;
@@ -2442,7 +2453,7 @@ export default function App(){
         <div className="scroll data-table-scroll" tabIndex={0} role="region" aria-label={"Registros de "+(active.view||active.entity.name)}><table className="data-table"><thead><tr>{tableColumns.map(f=><th key={f.name} scope="col">{fieldLabel(f)}</th>)}<th scope="col" className="table-action">Acción</th></tr></thead>
         <tbody>{items.map(item=><tr key={item[active.entity.publicIdentity]}>
           {tableColumns.map(f=><td key={f.name}>{displayCell(f,item[f.name],referenceOptions)}</td>)}
-          <td className="table-action"><button className="ghost" data-testid={"open-detail-"+item[active.entity.publicIdentity]} onClick={event=>{detailOpener.current=event.currentTarget;setError("");setNotice("");setAuditOffset(0);setClearRootValue(false);setSelected(item);setDetailOpen(true);setRename(String(operations.patchFields?item[operations.patchFields.behavior.field]??"": ""));setCompoundEdit(Object.fromEntries((operations.patchTogether?.behavior.input??"").split(",").filter(Boolean).map(name=>[name,String(item[name]??"")])));setReassigned(String(operations.reassignReference?item[operations.reassignReference.behavior.field]??"":""));}}>Detalle</button></td>
+          <td className="table-action"><button className="ghost" data-testid={"open-detail-"+item[active.entity.publicIdentity]} onClick={event=>{detailOpener.current=event.currentTarget;setError("");setNotice("");setAuditOffset(0);setClearRootValue(false);setSelected(item);setGenericEdit({});setDetailOpen(true);setRename(String(operations.patchFields?item[operations.patchFields.behavior.field]??"": ""));setCompoundEdit(Object.fromEntries((operations.patchTogether?.behavior.input??"").split(",").filter(Boolean).map(name=>[name,String(item[name]??"")])));setReassigned(String(operations.reassignReference?item[operations.reassignReference.behavior.field]??"":""));}}>Detalle</button></td>
         </tr>)}</tbody></table></div>
         {items.length===0&&!loading&&<div className="empty-state" role="status">
           <span className="empty-state-illustration" aria-hidden="true">⌕</span>
@@ -2675,6 +2686,28 @@ export default function App(){
           <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
         <div className="actions record-actions">
+          {mayChange(selected)&&genericEdits.map(op=>{
+            const fields=op.editFields.map(name=>active.entity.fields.find(f=>f.name===name)).filter(Boolean);
+            const value=field=>genericEdit[op.name]?.[field.name]??(field.type==="boolean"?String(selected[field.name]??""):selected[field.name]??"");
+            const replace=op.method==="PUT";
+            return <form key={op.name} data-testid={"generic-edit-"+op.name} onSubmit={e=>{e.preventDefault();
+              const next=normalizePayload(fields,Object.fromEntries(fields.map(f=>[f.name,value(f)])));
+              const body=replace?next:Object.fromEntries(Object.entries(next).filter(([k,v])=>v!==selected[k]));
+              if(!Object.keys(body).length){setNotice("No hay cambios para guardar.");return;}
+              act(op.name,{code:selected[active.entity.publicIdentity],body}).then(data=>{if(data)setGenericEdit(prev=>({...prev,[op.name]:undefined}));});}}>
+              <div className="detail-action-block">
+                <h3>{replace?"Reemplazar datos":"Modificar datos"}</h3>
+                {replace&&<p className="field-help">Se guardan todos los campos juntos.</p>}
+                <div className="fields">{fields.map(field=><FormField key={field.name} field={field} value={value(field)}
+                  choices={referenceOptions[field.name]} referenceState={referenceStatus[field.name]}
+                  required={replace&&field.type!=="boolean"?field.required:false}
+                  auth={auth} onReferenceResolve={rememberReference}
+                  pickerOpen={activePicker===op.name+"."+field.name}
+                  onPickerOpenChange={open=>setActivePicker(open?op.name+"."+field.name:"")}
+                  onChange={(name,v)=>setGenericEdit(prev=>({...prev,[op.name]:{...(prev[op.name]??{}),[name]:v}}))}/>)}</div>
+                <button type="submit" data-testid={"save-"+op.name} disabled={loading}>{replace?"Reemplazar":"Guardar cambios"}</button>
+              </div>
+            </form>;})}
           {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:clearRootValue&&active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable?null:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="boolean"?rename==="true":rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
             {rootEdits.length>1&&<label className="field"><span>Campo a modificar</span>
               <select data-testid="root-edit-field" value={operations.patchFields.name} disabled={loading}
@@ -2748,7 +2781,7 @@ export default function App(){
           {transitions.filter(op=>capabilities.includes(op.capability) &&
             (!assignedField||(subject&&selected[assignedField.name]===subject&&
               ownerField&&selected[ownerField.name]!==subject&&can("get")))&&
-            selected[op.behavior.field]===op.behavior.from).map(op=>
+            mayChange(selected)&&String(selected[op.behavior.field])===String(op.behavior.from)).map(op=>
             <button type="button" className="ghost generated-state-action" key={op.name} data-testid={"transition-"+op.name}
               disabled={loading} onClick={()=>act(op.name,{code:selected[active.entity.publicIdentity]})}>
               <span>{transitionLabel(op)}</span>
@@ -2775,7 +2808,7 @@ export default function App(){
               onClick={()=>setAuditOffset(auditOffset+10)}>Siguiente</button>
           </div>
         </section>}
-        {can("delete")&&<button className="ghost" disabled={loading} onClick={()=>{
+        {can("delete")&&mayChange(selected,true)&&<button className="ghost" disabled={loading} onClick={()=>{
           if(!window.confirm("¿Eliminar "+selected[active.entity.publicIdentity]+"?"))return;
           act("delete",{code:selected[active.entity.publicIdentity]});
         }}>Eliminar</button>}

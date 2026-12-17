@@ -26,6 +26,7 @@ export const $lib = createTypeSpecLibrary({
     uniqueWhen: {description:"Partial unique business key limited to one declared finite state"},
     assignedReviewer: {description:"Designated subject for role-checked decisions"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
+    ownerOverride: {description:"GEN-5: actors besides the owner who may change or remove an owned row"},
     account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
     managedIdentity: {description:"Candidate managed identity and role-specific session policy"},
     managedContextualRead: {description:"Explicit role and relationship scoped read"},
@@ -513,6 +514,9 @@ function capability(context: DecoratorContext, target: Operation, name: string):
 function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
   context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
 }
+function ownerOverride(context: DecoratorContext, target: ModelProperty, capability: string, parentOwner?: string): void {
+  context.program.stateMap($lib.stateKeys.ownerOverride).set(target,{capability,...(parentOwner!==undefined?{parentOwner}:{})});
+}
 function parentPath(context: DecoratorContext, target: ModelProperty, field: string, key?: string): void {
   context.program.stateMap($lib.stateKeys.parentPath).set(target,{field,...(key!==undefined?{key}:{})});
 }
@@ -670,6 +674,7 @@ export const $decorators = {
     capability,
     queryFilter,
     parentPath,
+    ownerOverride,
     linkFilter,
     readPrincipalMembership,
     readCount,

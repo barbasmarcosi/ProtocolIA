@@ -1,3 +1,4 @@
+import {composedEntity} from "./guarded-write.mjs";
 // GEN-2: typed storage shared by both generated targets.
 // A persisted boolean, a literal default stored when a create omits the
 // property, and a public int32 identity assigned by a PostgreSQL identity
@@ -9,6 +10,7 @@
 // acknowledgment, body envelopes, per-operation projections and path binding)
 // compose with an integer identity; audit, preconditions and respondWith do not.
 // GEN-4: declared queries (parent paths and link filters) compose with it too.
+// GEN-5: so does a "writes" owner composed with guarded writes.
 const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","health"]);
 const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
@@ -44,7 +46,7 @@ export function assertTypedStorage(ir){
     if(!typed)continue;
     if(e.account||e.managedIdentity||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.versioned||e.versionedBy||
        e.uniqueTogether||e.uniqueWhen||e.maxCardinality||e.nonOverlapping||e.referenceTogether||e.deferred||e.overdueAlert||
-       e.fields.some(f=>f.ownerManaged||f.assignedReviewer||f.readCapability||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal))
+       e.fields.some(f=>f.ownerManaged&&!composedEntity(ir,e)||f.assignedReviewer||f.readCapability||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal))
       throw Error("Integer identity storage supports plain entities only "+e.name);
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const k=op.behavior?.kind;

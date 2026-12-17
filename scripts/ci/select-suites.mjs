@@ -302,6 +302,21 @@ const relationalScopePaths=new Set([...transportWirePaths,
  'examples/vnext/course-catalog/contracts/main.tsp','examples/vnext/course-catalog/tspconfig.yaml',
  'scripts/vnext/probe-course-catalog-http.mjs'
 ]);
+// GEN-5: a "writes"-owned entity composed with roles, references and
+// children: an override capability, the parent's owner deleting a child,
+// guarded generic edits (PUT replace / PATCH partial), boolean transitions and
+// owner-checked deletes, each locked and run in one transaction. It edits the
+// owner-scope compiler, the read-response guard, the shared dispatch and
+// create paths of both runtimes and the shared screen, so besides its own
+// second-domain witness (HTTP, database, concurrent writes, tampered requests,
+// browser and OpenAPI conformance) it replays every GEN-4 witness and the
+// local-owner witness. No financial, tenant, JWT or provider change.
+const ownerCompositionPaths=new Set([...relationalScopePaths,
+ 'packages/adapters/guarded-write.mjs','packages/adapters/owner-scope.mjs','packages/adapters/read-response.mjs',
+ 'packages/cli/passport-bundle.mjs','tests/vnext/gen5-ownership.test.mjs',
+ 'examples/vnext/recipe-share/contracts/main.tsp','examples/vnext/recipe-share/tspconfig.yaml',
+ 'scripts/vnext/probe-recipe-share-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -507,6 +522,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/guarded-write.mjs','scripts/vnext/probe-recipe-share-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>ownerCompositionPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition']};
  }
  if(!full&&['packages/adapters/parent-path.mjs','scripts/vnext/probe-course-catalog-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>relationalScopePaths.has(p)||routing.has(p))){

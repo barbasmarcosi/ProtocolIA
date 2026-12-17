@@ -4,6 +4,8 @@ export interface IrField {
   ownerManaged?: boolean;
   /** S26: "writes": the owner controls changes only; reads follow the read grant. */
   ownerScope?: "writes";
+  /** GEN-5: besides the owner, a holder of `capability` may change or remove the row; with parentOwner "delete", the parent row's owner may remove it. */
+  ownerOverride?: {capability:string;parentOwner?:"delete"};
   assignedReviewer?: true;
   readCapability?: string;
   type: "string" | "int32" | "utcDateTime" | "decimal" | "boolean";
