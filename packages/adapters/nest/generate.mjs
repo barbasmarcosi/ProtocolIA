@@ -1,7 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
-import {accountLoginWire} from "../account-login-wire.mjs";
+import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -701,6 +701,7 @@ export function generate(ir,spec,out){
     loginColumn:snake(accountEntity.account.login),capabilities:accountEntity.account.capabilities,scheme:accountEntity.account.scheme,...(accountEntity.account.identityMode?{identityMode:accountEntity.account.identityMode}:{})}:undefined;
   if(accountEntity)schema.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
+  if(accountEntity)schema.push(...accountLoginKeySql(ir));
   if(managed){schema.push(...managed.schema);if(administration)schema.push(...administration.schema);for(const p of contextualReads)schema.push(...p.schema);for(const [index,p] of contextualTransitions.entries())schema.push(...(index===0?p.schema:p.schema.slice(2)));for(const p of contextualCreates)schema.push(...p.schema);for(const p of contextualLists)schema.push(...p.schema);for(const p of contextualEdits)schema.push(...p.schema);for(const p of contextualReassigns)schema.push(...p.schema);for(const p of [...contextualProfiles,...contextualUpserts,...contextualCatalogs,...contextualRecords])schema.push(...p.schema);if(transactionLog)schema.push(...transactionLog.schema);for(const cap of accountEntity.account.capabilities)if(!reads.includes(cap)&&!writes.includes(cap)&&!audits.includes(cap)&&!assignments.includes(cap))reads.push(cap);}
   schema.push(...accountRelationships.schema);
   // S28: job processors (one PostgreSQL function per deferred entity).

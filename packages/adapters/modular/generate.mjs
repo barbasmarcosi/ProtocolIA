@@ -1,7 +1,7 @@
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
-import {accountLoginWire} from "../account-login-wire.mjs";
+import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -927,6 +927,7 @@ export function generate(ir, openapi, outDir) {
   for(const plan of allDeferred)sql.push(...plan.schema);
   if(accountEntity)sql.push("CREATE TABLE protocolia_account_credential (\n  account_id TEXT PRIMARY KEY REFERENCES "+snake(accountEntity.name)+
     "("+snake(accountEntity.publicIdentity)+") ON DELETE CASCADE,\n  password_hash TEXT NOT NULL CHECK (password_hash LIKE 'pbkdf2-sha256$%')\n);");
+  if(accountEntity)sql.push(...accountLoginKeySql(ir));
   if(managed)sql.push(...managed.schema);
   if(administration)sql.push(...administration.schema);
   for(const p of contextualReads)sql.push(...p.schema);

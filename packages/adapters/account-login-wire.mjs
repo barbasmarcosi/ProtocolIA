@@ -52,3 +52,29 @@ export function accountLoginWire(ir,op,api){
  }
  return plan;
 }
+// Two accounts must never answer the same login value through different
+// declared lookup fields: B's username equal to A's e-mail would make A's
+// sign-in ambiguous (and refused). Reject such a write in PostgreSQL, under a
+// per-value transaction lock so concurrent writers cannot both pass, with the
+// same SQLSTATE/constraint name as the column's own unique key.
+export function accountLoginKeySql(ir){
+ const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+ const columns=new Map();
+ for(const op of ir.operations??[]){if(!op.loginLookup)continue;
+  const e=ir.entities.find(x=>x.name===op.entity);
+  const list=columns.get(e.name)??new Set();for(const f of op.loginLookup.fields)list.add(snake(f));columns.set(e.name,list);}
+ const out=[];
+ for(const [name,set] of columns){
+  const e=ir.entities.find(x=>x.name===name),table=snake(name),id=snake(e.publicIdentity),cols=[...set].sort();
+  if(cols.length<2)continue;
+  const fn="pia_login_keys_"+table;
+  if(fn.length>63)throw Error("Account login wire: table name too long for login key guard");
+  const checks=cols.map(c=>' IF NEW."'+c+'" IS NOT NULL AND EXISTS (SELECT 1 FROM public.'+table+' a WHERE a."'+id+'" IS DISTINCT FROM NEW."'+id+'" AND NEW."'+c+'" IN ('+cols.filter(x=>x!==c).map(x=>'a."'+x+'"').join(",")+')) THEN\n'+
+   "  RAISE EXCEPTION 'login value already identifies another account' USING ERRCODE='23505', CONSTRAINT='"+table+"_"+c+"_key';\n END IF;").join("\n");
+  out.push("CREATE FUNCTION public."+fn+"() RETURNS trigger LANGUAGE plpgsql AS $pia$\nDECLARE v text;\nBEGIN\n"+
+   " FOR v IN SELECT DISTINCT x FROM unnest(ARRAY["+cols.map(c=>'NEW."'+c+'"::text').join(",")+"]) AS t(x) WHERE x IS NOT NULL ORDER BY 1 LOOP\n"+
+   "  PERFORM pg_advisory_xact_lock(hashtextextended('protocolia_login_key:"+table+":'||v,0));\n END LOOP;\n"+checks+"\n RETURN NEW;\nEND;\n$pia$;",
+   "CREATE TRIGGER "+fn+" BEFORE INSERT OR UPDATE OF "+cols.map(c=>'"'+c+'"').join(",")+" ON public."+table+" FOR EACH ROW EXECUTE FUNCTION public."+fn+"();");
+ }
+ return out;
+}
