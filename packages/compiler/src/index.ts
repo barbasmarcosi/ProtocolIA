@@ -4193,6 +4193,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const e=entities.find(x=>x.name===o.entity)!,source=sourceOperations.get(o.name)!,dto=modelOfType(declaredInput(p,source));
     const names=o.editFields!,put=o.method==="PUT";
     const driven=new Set(operations.filter(x=>x.entity===e.name&&x.behavior.kind==="transition").map(x=>x.behavior.field));
+    // A child's parent comes from the path on create and never moves (GEN-4).
+    const parentFields=new Set(operations.filter(x=>x.entity===e.name&&x.wire?.parent).map(x=>x.wire!.parent!.field));
     const bad=o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!names.length||names.length>16||new Set(names).size!==names.length||
       e.account||e.managedIdentity||e.versioned||e.versionedBy||e.resourceTags||e.resourceMembership||e.resourceChildren||e.uniqueTogether||e.uniqueWhen||e.nonOverlapping||e.referenceTogether||e.deferred||
       o.behavior.audit||o.behavior.input!==undefined||o.respondWith||o.precondition||o.capability==="public"||
@@ -4201,7 +4203,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const f=e.fields.find(x=>x.name===n),prop=dto.properties.get(n),actual=prop?field(p,prop):undefined;
         return !f||!prop||!actual||n===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp!==undefined||f.readCapability||f.assignedReviewer||
           f.initial!==undefined||f.fixedInitial||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
-          f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||
+          f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||parentFields.has(f.name)||
           !["string","int32","boolean"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
           actual.min!==f.min||actual.max!==f.max||actual.minLength!==f.minLength||actual.maxLength!==f.maxLength||actual.pattern!==f.pattern||
           JSON.stringify(actual.choices)!==JSON.stringify(f.choices)||actual.ownerManaged||actual.reference;

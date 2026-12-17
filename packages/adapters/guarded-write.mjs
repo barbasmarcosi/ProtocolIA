@@ -68,10 +68,11 @@ export function referenceReads(ir,e,names){
   }
   return out;
 }
-function editableField(e,name,op){
+function editableField(ir,e,name,op){
   const f=e.fields.find(x=>x.name===name);
   if(!f)fail(op,"unknown field "+name);
-  if(f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.computed||f.readCapability||
+  // A child's parent comes from the path on create and never moves (GEN-4).
+  if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.computed||f.readCapability||
      f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean"].includes(f.type))fail(op,"field "+name+" is not editable");
   return f;
 }
@@ -89,7 +90,7 @@ export function guardedWritePlan(ir,op){
   if(plan.mode==="edit"){
     const names=generic?op.editFields:[op.behavior.field];
     if(!Array.isArray(names)||names.length<1||names.length>16||new Set(names).size!==names.length)fail(op,"edit fields");
-    plan.fields=names.map(n=>{const f=editableField(e,n,op);return {name:f.name,column:snake(f.name),type:f.type,
+    plan.fields=names.map(n=>{const f=editableField(ir,e,n,op);return {name:f.name,column:snake(f.name),type:f.type,
       ...(f.reference?{reference:{target:f.reference.target}}:{})};});
     plan.replace=generic&&op.method==="PUT";
     plan.referenceReads=referenceReads(ir,e,names);

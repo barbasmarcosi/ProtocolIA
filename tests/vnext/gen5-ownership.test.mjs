@@ -218,6 +218,8 @@ test("ownership composition is refused when its parts are not plainly declared",
  const r=await build(free,{emit:false});
  assert.ok(r.codes.includes("protocolia-owner-cross-entity"),JSON.stringify(r.codes));
  // A multi-field edit names editable declared fields once.
+ // A child's parent never moves: an edit may not name its parent reference.
+ await refused(variant(recipes,['@editFields("rating,text")','@editFields("rating,text,recipe")'],['@minLength(1) @maxLength(400) text?: string;','@minLength(1) @maxLength(400) text?: string; recipe?: int32;']),/invalid-edit-fields/);
  for(const bad of ['@editFields("title,author")','@editFields("title,id")','@editFields("title,nope")','@editFields("title,title")','@editFields("title,published")'])
   await refused(variant(recipes,['@editFields("title,servings")',bad]),/invalid-edit-fields/);
  // PUT replaces every named field, so its body requires all of them.
@@ -231,6 +233,7 @@ test("the shared guard refuses tampered ownership IR on both generators",async()
   tamper(op=>{op("replaceRecipe").editFields=["title","author"];}),
   tamper(op=>{op("replaceRecipe").editFields=["title","id"];}),
   tamper(op=>{op("replaceRecipe").editFields=["title","title"];}),
+  tamper(op=>{op("changeReview").editFields=["rating","recipe"];}),
   tamper(op=>{op("changeRecipe").editFields=[];}),
   tamper(op=>{op("changeRecipe").audit=["title"];}),
   tamper(op=>{op("publishRecipe").capability="public";}),
