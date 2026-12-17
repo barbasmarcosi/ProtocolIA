@@ -43,6 +43,8 @@ export const $lib = createTypeSpecLibrary({
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
     loginBy: {description:"Explicit alternate unique account login fields"},
+    accountRoles: {description:"Declared roles of a generated local account: role field, initial role, grants per role and optional operator bootstrap role"},
+    assignRole: {description:"A role administration operation that assigns one fixed declared role"},
     respondWith: {description:"Answer with a named GET of the same key (S25/S26c)"},
     editFields: {description:"Atomic optional-subset edit of explicitly authorized resource fields"},
     deferred: {description:"Persisted asynchronous job entity (S28)"},
@@ -328,6 +330,12 @@ function password(context: DecoratorContext, target: ModelProperty): void {
 }
 function issueToken(context: DecoratorContext, target: Operation, field: string, schemeField?: string): void {
   context.program.stateMap($lib.stateKeys.issueToken).set(target,{field,...(schemeField!==undefined?{schemeField}:{})});
+}
+function accountRoles(context: DecoratorContext,target: Model,field:string,initial:string,grants:string,bootstrap?:string):void {
+  context.program.stateMap($lib.stateKeys.accountRoles).set(target,{field,initial,grants,...(bootstrap!==undefined?{bootstrap}:{})});
+}
+function assignRole(context: DecoratorContext,target: Operation,value:string):void {
+  context.program.stateMap($lib.stateKeys.assignRole).set(target,{value});
 }
 function loginBy(context: DecoratorContext,target: Operation,input:string,fields:string):void {
   context.program.stateMap($lib.stateKeys.loginBy).set(target,{input,fields});
@@ -666,6 +674,8 @@ export const $decorators = {
     accountProjection,
     issueToken,
     loginBy,
+    accountRoles,
+    assignRole,
     respondWith,
     editFields,
     deferred,

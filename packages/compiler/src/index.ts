@@ -38,8 +38,20 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
+const modelOfType=(t:Type|undefined):Model|undefined=>t?.kind==="Model"&&!t.indexer?t:undefined;
+// GEN-1: "role=grant,grant;role=grant" is parsed here and validated by the
+// account role plan; a malformed list yields an empty grant set (rejected).
+function accountRolesOf(meta: Record<string,unknown>):{field:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}{
+  const grants:Record<string,string[]>=Object.create(null);
+  for(const part of String(meta.grants).split(";")){
+    const [name,list,...rest]=part.split("=");
+    if(rest.length||name===undefined||list===undefined){grants[String(part)]=[];continue;}
+    grants[name.trim()]=list.split(",").map(v=>v.trim()).filter(Boolean);
+  }
+  return {field:String(meta.field),initial:String(meta.initial),grants:{...grants},...(meta.bootstrap!==undefined?{bootstrap:String(meta.bootstrap)}:{})};
+}
 function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: boolean; choices?: Array<{value:string;label:string}> } | null {
   let t: Type = prop.type;
   let nullable = false;
@@ -519,7 +531,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         maxAttempts:metadata(p,"deferred",m)!.maxAttempts===undefined?3:Number(metadata(p,"deferred",m)!.maxAttempts)}}:{}),
       ...(metadata(p,"account",m)?{account:{login:String(metadata(p,"account",m)!.login),
         capabilities:String(metadata(p,"account",m)!.capabilities).split(",").map(v=>v.trim()).filter(Boolean).sort(),
-        scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token",...(metadata(p,"account",m)!.identityMode===undefined?{}:{identityMode:String(metadata(p,"account",m)!.identityMode) as "generated"})}}:{}),
+        scheme:(metadata(p,"account",m)!.scheme===undefined?"Bearer":String(metadata(p,"account",m)!.scheme)) as "Bearer"|"Token",...(metadata(p,"account",m)!.identityMode===undefined?{}:{identityMode:String(metadata(p,"account",m)!.identityMode) as "generated"}),
+        ...(metadata(p,"accountRoles",m)?{roles:accountRolesOf(metadata(p,"accountRoles",m)!)}:{})}}:{}),
       ...(alert ? {overdueAlert:{
         dueField:String(alert.dueField),stateField:String(alert.stateField),
         terminalState:String(alert.terminalState),recipientField:String(alert.recipientField),
@@ -578,8 +591,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (!supported.includes(kind) || !entity) {
       reject("unsupported-behavior",op.name+" references unknown entity/behavior",op);continue;
     }
-    const signUp=kind==="create"&&!!entity?.account&&!!metadata(p,"issueToken",op);
-    if (cap.name === "public" && !["get","listPage","auditPage","health","login","managedPasswordResetRequest","managedPasswordResetComplete","accountProfile","resourceChildList","resourceTagList"].includes(kind) && !signUp) {
+    const signUp=kind==="create"&&!!entity?.account&&(!!metadata(p,"issueToken",op)||entity.account.identityMode==="generated");
+    if (cap.name === "public" && !["get","listPage","auditPage","health","login","managedPasswordResetRequest","managedPasswordResetComplete","accountProfile","resourceChildList","resourceTagList","keyAvailable"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
@@ -890,6 +903,40 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-resource-tag-list",op.name+" requires a bodyless public GET of an explicitly named active tag envelope",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind,field},capability:cap.name,statuses});continue;
+    }
+    // GEN-1: administration of another local account by its unique public key.
+    if(kind==="accountRole"||kind==="accountDelete"){
+      const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const deleting=kind==="accountDelete",field=behavior.field,fixed=metadata(p,"assignRole",op)?.value,roles=entity.account?.roles;
+      const roleField=roles?entity.fields.find(f=>f.name===roles.field):undefined;
+      const input=deleting||fixed!==undefined?undefined:(behavior.input??roles?.field);
+      const body=modelOfType(http.parameters.body?.type),prop=input!==undefined&&body?.properties.size===1?body.properties.get(String(input)):undefined;
+      const propType=prop?typeOfField(prop):undefined;
+      const success=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type,reply=modelOfType(success);
+      const literals=reply?[...reply.properties.values()]:[];
+      const ack=literals.length>0&&literals.length<=8&&literals.every(x=>!x.optional&&["String","Boolean","Number"].includes(x.type.kind))?Object.fromEntries(literals.map(x=>[x.name,(x.type as unknown as {value:string|number|boolean}).value])):undefined;
+      const sameChoices=!!propType?.choices&&!!roleField?.choices&&propType.choices.map(c=>c.value).sort().join()===roleField.choices.map(c=>c.value).sort().join();
+      const bad=diagnostics.length||!entity.account||typeof field!=="string"||op.parameters.properties.size!==(input===undefined?1:2)||
+        (deleting?fixed!==undefined||behavior.input!==undefined||http.parameters.body!==undefined:!roles||(fixed!==undefined?http.parameters.body!==undefined||behavior.input!==undefined||typeof fixed!=="string"||!roles.grants[fixed]:!prop||prop.optional||!sameChoices||propType?.nullable))||
+        (success!==undefined&&!ack)||!!metadata(p,"responseEnvelope",op)||!!metadata(p,"requestEnvelope",op);
+      if(bad){reject("invalid-account-administration",op.name+" must name another account by a unique public key and either remove it or assign a declared role (fixed, or one role input), answering 204 or a constant acknowledgment",op);continue;}
+      operations.push({name:op.name,entity:entity.name,method:http.verb.toUpperCase(),path:http.path,behavior:{kind,field:String(field),...(input!==undefined?{input:String(input)}:{})},capability:cap.name,statuses,
+        ...(fixed!==undefined?{assignRole:String(fixed)}:{}),...(ack?{accountReply:{acknowledgment:ack}}:{})});continue;
+    }
+    // GEN-1: explicit, granted availability of one unique client-supplied key.
+    if(kind==="keyAvailable"){
+      const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const field=behavior.field,input=behavior.input??behavior.field,ident=(v:unknown)=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v);
+      const f=ident(field)?entity.fields.find(x=>x.name===field):undefined,param=ident(input)?op.parameters.properties.get(String(input)):undefined;
+      const success=http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type;
+      const answer=success?.kind==="Model"&&!success.indexer&&success.properties.size===1?[...success.properties.values()][0]:undefined;
+      const bool=!!answer&&!answer.optional&&answer.type.kind==="Scalar"&&answer.type.name==="boolean";
+      if(diagnostics.length||!f||f.type!=="string"||!f.unique||f.ownerManaged||f.reference||f.readCapability||f.choices||f.name===entity.publicIdentity||entity.fields.some(x=>x.ownerManaged)||entity.managedIdentity||
+         !param||param.optional||typeOfField(param)?.type!=="string"||typeOfField(param)?.nullable||op.parameters.properties.size!==1||!http.parameters.parameters.every(x=>x.type==="query")||http.parameters.parameters.length!==1||
+         http.verb!=="get"||http.parameters.body!==undefined||!statuses.includes(200)||!(statuses.includes(400)||statuses.includes(422))||!bool||answer!.name===input||!!metadata(p,"responseEnvelope",op)||!!metadata(p,"requestEnvelope",op)){
+        reject("invalid-key-availability",op.name+" requires a GET with one required string query parameter answering one required boolean about a unique client-supplied string of a non-owner-scoped entity",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"GET",path:http.path,behavior:{kind,field:String(field),input:String(input)},capability:cap.name,statuses,keyAvailability:{response:answer!.name}});continue;
     }
     if(kind==="resourceChildCreate"||kind==="resourceChildList"||kind==="resourceChildDelete"){
       const [http,diagnostics]=getHttpOperation(p,op),statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
@@ -2975,8 +3022,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const request=op.parameters.properties.get("input")?.type;
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
+      // A declared account role is assigned by the database default and by
+      // administration, never by the create request (checked by the account profile).
       for(const choiceField of entity.fields.filter(field=>
-        field.choices?.length&&(kind==="create"||field.name===f))){
+        field.choices?.length&&(kind==="create"||field.name===f)&&field.name!==entity.account?.roles?.field)){
         const dto=props?.get(choiceField.name);
         const dtoChoices=dto?typeOfField(dto)?.choices:undefined;
         if((!dto&&choiceField.required&&choiceField.initial===undefined)||dto&&(
@@ -3644,10 +3693,31 @@ export function compileDomain(p: Program): IrDocument | undefined {
         lookup!==undefined&&!localLogin,
         schemeField!==undefined&&(!localLogin||!ok(schemeField)||schemeField===tok?.field||!result||result.properties.size!==2||!result.properties.has(String(schemeField))),
         tok!==undefined&&(!tokenOps||!result||typeOfField(result.properties.get(String(tok.field))!)?.type!=="string"),
-        tokenOps&&tok===undefined&&o.behavior.kind!=="currentAccount"
+        tokenOps&&tok===undefined&&o.behavior.kind!=="currentAccount"&&!(o.behavior.kind==="create"&&account?.identityMode==="generated"&&!managed)
       ];
       if(problems.some(Boolean)){reject("invalid-account-operation",o.name+" requires a valid credential body and declared token response; envelopes are optional and, when declared, must have one property",source);continue;}
       if(lookup!==undefined){o.loginLookup={input:loginInput,fields:String(lookup.fields??"").split(",").map(s=>s.trim())};}
+      // GEN-1: a generated local account's sign-up may acknowledge without a
+      // token, and sign-up or the current-account read may publish a closed
+      // subset of the profile. The identity and owner-managed columns stay out.
+      if(["create","currentAccount"].includes(o.behavior.kind)&&account?.identityMode==="generated"&&!managed){
+        const entity=entities.find(e=>e.name===o.entity)!;
+        const props=result?[...result.properties.values()]:[];
+        const literal=(t:Type)=>t.kind==="String"||t.kind==="Boolean"||t.kind==="Number";
+        if(o.behavior.kind==="create"&&tok===undefined&&props.length&&props.every(x=>literal(x.type))){
+          if(props.length>8||props.some(x=>x.optional||!ok(x.name))){reject("invalid-account-reply",o.name+" acknowledgment requires one to eight required literal fields",source);continue;}
+          o.accountReply={acknowledgment:Object.fromEntries(props.map(x=>[x.name,(x.type as unknown as {value:string|number|boolean}).value]))};
+        }else{
+          const keys=props.map(x=>x.name).filter(n=>n!==(tok?String(tok.field):undefined));
+          const profile=entity.fields.filter(f=>f.name!==entity.publicIdentity&&!f.ownerManaged).map(f=>f.name);
+          const bad=props.some(x=>x.optional)||(tok!==undefined&&!result?.properties.has(String(tok.field)))||
+            keys.some(k=>{const f=entity.fields.find(f=>f.name===k),t=typeOfField(result!.properties.get(k)!);
+              return !f||!profile.includes(k)||!t||t.type!==f.type||!!t.nullable!==!!f.nullable;})||
+            (tok===undefined&&!keys.length)||!result;
+          if(bad){reject("invalid-account-reply",o.name+" must answer with required profile fields of "+entity.name+" (no identity), an optional declared token, or a constant acknowledgment",source);continue;}
+          if(tok===undefined||keys.slice().sort().join()!==profile.slice().sort().join())o.accountReply={fields:keys};
+        }
+      }
       if(tokenOnly||schemeField!==undefined){
         const keys=[String(tok?.field),...(schemeField!==undefined?[String(schemeField)]:[])];
         if(!result||result.properties.size!==keys.length||keys.some(k=>{const f=result.properties.get(k);return !f||f.optional||typeOfField(f)?.type!=="string"||typeOfField(f)?.nullable;})){reject("invalid-account-operation",o.name+" requires a closed token response with required string fields",source);continue;}
@@ -3676,6 +3746,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
         o.emptyToNull=names.sort();
       }
       if(passwords.length)o.password=passwords[0].name;
+      // GEN-1: a sign-up or account edit may declare its own password bounds;
+      // undeclared bounds keep the reviewed default of 8 to 256 characters.
+      if(passwords.length&&o.behavior.kind!=="login"){
+        const min=getMinLength(p,passwords[0]),max=getMaxLength(p,passwords[0]);
+        if(min!==undefined||max!==undefined){
+          const bounds={min:min??8,max:max??256};
+          if(!Number.isInteger(bounds.min)||!Number.isInteger(bounds.max)||bounds.min<1||bounds.max>1024||bounds.min>bounds.max){reject("invalid-password-bounds",o.name+" password bounds must satisfy 1 <= minLength <= maxLength <= 1024",source);continue;}
+          o.passwordBounds=bounds;
+        }
+      }
       if(tok)o.issueToken=String(tok.field);
       if(req)o.requestEnvelope=String(req.name);
       if(res)o.responseEnvelope=String(res.name);

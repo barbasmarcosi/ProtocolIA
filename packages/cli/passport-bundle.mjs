@@ -64,8 +64,10 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
     "../../scripts/research/project-passport.mjs");
   const dependencies=[
     {from:"../../packages/adapters/account-login-wire.mjs",name:"account-login-wire.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/account-roles.mjs",name:"account-roles.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/account-profile.mjs",name:"account-profile.mjs",direct:true,edges:[
-      ["import {accountLoginWire} from './account-login-wire.mjs';","account-login-wire.mjs"]
+      ["import {accountLoginWire} from './account-login-wire.mjs';","account-login-wire.mjs"],
+      ["import {accountRolePlan,accountAdminPlans} from './account-roles.mjs';","account-roles.mjs"]
     ]},
     {from:"../../packages/adapters/authentication-attempt-policy.mjs",name:"authentication-attempt-policy.mjs",direct:false,edges:[]},
     {from:"../../packages/adapters/authentication-attempt-sql.mjs",name:"authentication-attempt-sql.mjs",direct:false,edges:[

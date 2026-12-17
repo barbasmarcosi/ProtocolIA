@@ -231,6 +231,24 @@ test('declared login lookup adds the second-domain lifecycle witness and nothing
  assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-account-lifecycle-http.mjs')).focus,'default');
 });
 
+test('declared account lifecycle adds the library witness and the local-owner witness, nothing unrelated',()=>{
+ const paths=['packages/adapters/account-roles.mjs','packages/adapters/account-roles.d.mts','packages/adapters/key-availability.mjs','packages/adapters/key-availability.d.mts',
+  'packages/adapters/account-profile.mjs','packages/adapters/account-ui.mjs','packages/adapters/public-read.mjs','packages/adapters/jhipster/src/index.ts',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/AccountTokens.java','packages/adapters/modular/templates/DomainRuntime.java',
+  'packages/adapters/modular/templates/SecurityConfig.java','packages/adapters/modular/templates/compose.yaml','packages/adapters/modular/templates/web/src/App.jsx',
+  'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts','packages/cli/passport-bundle.mjs','packages/cli/protocolia.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'scripts/research/project-passport.mjs','tests/vnext/semantic-surface.test.mjs','tests/vnext/gen1-account-lifecycle.test.mjs',
+  'examples/vnext/library-accounts/contracts/main.tsp','examples/vnext/library-accounts/tspconfig.yaml','scripts/vnext/probe-library-accounts-http.mjs',
+  '.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md','docs/vnext/GENERALIZACION_EJECUCION.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/owner-scope.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).focus,'witness');
+ assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-library-accounts-http.mjs')).focus,'default');
+});
+
 test('reviewed account transport selects account, error and identity collision witnesses without unrelated suites',()=>{
  const paths=['packages/adapters/account-relationships.mjs','packages/adapters/account-relationships.d.mts','packages/adapters/public-read.mjs','packages/cli/passport-bundle.mjs','tests/vnext/semantic-surface.test.mjs','scripts/research/project-passport.mjs','packages/adapters/jhipster/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/account-ui.mjs','packages/adapters/account-profile.mjs','scripts/vnext/probe-realworld-account-http.mjs','packages/compiler/src/index.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/SecurityConfig.java','examples/vnext/realworld-account-edge/contracts/main.tsp','examples/vnext/realworld-account-edge/tspconfig.yaml','tests/vnext/account-profile.test.mjs','.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md'];
  const p=selectExecution(paths);

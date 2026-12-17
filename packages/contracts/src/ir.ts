@@ -51,7 +51,9 @@ export interface IrField {
 }
 export interface IrEntity {
   /** S26: local account: login field, capabilities granted to its sessions, token scheme. */
-  account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};
+  account?: {login:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";
+    /** GEN-1: stored role of each account and the grants of each role. */
+    roles?:{field:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};
   managedIdentity?: unknown;
   /** S28: persisted job requests for a reset, processed asynchronously. */
   deferred?: {operation:string;key:string;state:string;attempts:string;outcome:string;maxAttempts:number};
@@ -105,12 +107,22 @@ export interface IrOperation {
   managedRecord?: unknown;
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;
+  /** GEN-1: declared password length bounds (code points); default 8..256. */
+  passwordBounds?: {min:number;max:number};
   /** Directional account relation and its explicitly published projection. */
   accountProjection?: {relation:string;lookup:string;fields:string[];membership:string;envelope:string};
   /** S26: response field carrying a newly issued account token. */
   issueToken?: string;
   loginLookup?: {input:string;fields:string[]};
   tokenResponse?: {schemeField?:string};
+  /** GEN-1: a generated account's sign-up or current-account answer that is
+   *  not the full profile plus token: a closed subset of profile fields (with
+   *  or without a token) or a constant acknowledgment with no account data. */
+  /** GEN-1: explicit availability answer of one unique key. */
+  keyAvailability?: {response:string};
+  /** GEN-1: the fixed role an accountRole operation assigns. */
+  assignRole?: string;
+  accountReply?: {fields?:string[];acknowledgment?:Record<string,string|number|boolean>};
   /** S25: answer with this GET operation of the same key. */
   respondWith?: string;
   /** Explicit, optional-subset edit of 2–8 scalar fields in one owned resource mutation. */
@@ -122,7 +134,7 @@ export interface IrOperation {
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedPasswordChange" | "managedPasswordResetRequest" | "managedPasswordResetComplete" | "managedContextRead" | "managedContextTransition" | "managedContextCreate" | "managedContextList" | "managedTransactionLog" | "managedContextEdit" | "managedContextReassign" | "managedContextProfile" | "managedContextUpsert" | "managedCatalogCreate" | "managedCatalogView" | "managedCatalogList" | "managedCatalogEdit" | "managedCatalogDelete" | "managedRecordCreate" | "managedRecordView" | "managedRecordList" | "managedRecordEdit" | "managedRecordDelete" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "accountRole" | "accountDelete" | "keyAvailable" | "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedPasswordChange" | "managedPasswordResetRequest" | "managedPasswordResetComplete" | "managedContextRead" | "managedContextTransition" | "managedContextCreate" | "managedContextList" | "managedTransactionLog" | "managedContextEdit" | "managedContextReassign" | "managedContextProfile" | "managedContextUpsert" | "managedCatalogCreate" | "managedCatalogView" | "managedCatalogList" | "managedCatalogEdit" | "managedCatalogDelete" | "managedRecordCreate" | "managedRecordView" | "managedRecordList" | "managedRecordEdit" | "managedRecordDelete" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};

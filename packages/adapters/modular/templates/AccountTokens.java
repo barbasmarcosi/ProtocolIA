@@ -57,10 +57,11 @@ final class AccountTokens {
     return stored != null && MessageDigest.isEqual(expected, key);
   }
 
-  static String password(Object value) {
+  // GEN-1: bounds come from the contract (default 8 to 256 code points).
+  static String password(Object value, int min, int max) {
     if (!(value instanceof String text)) return null;
     int length = text.codePointCount(0, text.length());
-    return length < 8 || length > 256 || text.indexOf(0) >= 0 ? null : text;
+    return length < min || length > max || text.indexOf(0) >= 0 ? null : text;
   }
 
   private static byte[] mac(String data) {

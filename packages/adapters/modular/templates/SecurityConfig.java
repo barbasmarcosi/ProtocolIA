@@ -376,7 +376,7 @@ public class SecurityConfig {
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
               request.getMethod().equals("GET")&&Manifest.OPS.stream().anyMatch(op->
                 op.method().equals("GET")&&op.capability().equals("public")&&
-                Set.of("get","listPage","accountProfile","resourceChildList","resourceTagList").contains(op.kind())&&
+                Set.of("get","listPage","accountProfile","resourceChildList","resourceTagList","keyAvailable").contains(op.kind())&&
                 request.getRequestURI().matches("^"+op.path().replaceAll("\\{[A-Za-z][A-Za-z0-9_]*\\}","([^/]+)")+"$"))).permitAll()
             // S26: account sign-up and sign-in are public; so is a managed password reset (UC11 S2).
             .requestMatchers((org.springframework.security.web.util.matcher.RequestMatcher) request ->
@@ -459,12 +459,16 @@ public class SecurityConfig {
             String token=header.substring(prefix.length());
             if(Manifest.ACCOUNT.scheme().equals("Token")||AccountTokens.isAccountToken(token)){
               String subject=AccountTokens.subject(token);
-              Integer found=subject==null?null:jdbc.getObject().queryForObject(
-                "SELECT count(*) FROM "+Manifest.ACCOUNT.table()+" WHERE "+Manifest.ACCOUNT.identityColumn()+"=?",Integer.class,subject);
+              // GEN-1: a declared role is read on every request, so a change applies at once.
+              var roles=Manifest.ACCOUNT_ROLES;
+              var foundRows=subject==null?List.<Map<String,Object>>of():jdbc.getObject().queryForList(
+                "SELECT "+(roles==null?"1":roles.column())+" AS role FROM "+Manifest.ACCOUNT.table()+" WHERE "+Manifest.ACCOUNT.identityColumn()+"=?",subject);
+              List<String> granted=foundRows.size()!=1?null:roles==null?Manifest.ACCOUNT.capabilities():roles.grants().get(String.valueOf(foundRows.get(0).get("role")));
+              Integer found=granted==null?null:1;
               if(found==null||found!=1){
                 if(declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Invalid account token"));}else response.sendError(401,"Invalid account token");return;
               }
-              var authorities=Manifest.ACCOUNT.capabilities().stream()
+              var authorities=granted.stream()
                 .map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority(c)).toList();
               var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
               context.setAuthentication(new org.springframework.security.authentication.UsernamePasswordAuthenticationToken(subject,null,authorities));

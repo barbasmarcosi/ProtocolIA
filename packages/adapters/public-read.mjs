@@ -34,10 +34,10 @@ function overlap(a,b){
 }
 export function assertPublicReadProfile(ir,api){
  const graph=assertReadResponseMappings(ir,api);
- // Account sign-up and sign-in (S26) are public by nature but are not reads; neither is a managed password reset (UC11 S2), checked by its own plan.
+ // Account sign-up and sign-in (S26) are public by nature but are not reads; a declared key availability (GEN-1) has its own closed plan; neither is a managed password reset (UC11 S2), checked by its own plan.
  // Validate the separate closed account projection before excluding it from ordinary CRUD.
  const contextual=accountRelationshipPlans(ir,api).plans;
- const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.behavior?.kind!=='managedPasswordResetRequest'&&o.behavior?.kind!=='managedPasswordResetComplete'&&o.password===undefined&&!contextual.has(o.name)&&!graph.plans.get(o.name)?.authoredChildren&&!graph.plans.get(o.name)?.tagCatalog);
+ const publicOps=ir.operations.filter(o=>o.capability==='public'&&o.behavior?.kind!=='health'&&o.behavior?.kind!=='login'&&o.behavior?.kind!=='keyAvailable'&&o.behavior?.kind!=='managedPasswordResetRequest'&&o.behavior?.kind!=='managedPasswordResetComplete'&&o.password===undefined&&!contextual.has(o.name)&&!graph.plans.get(o.name)?.authoredChildren&&!graph.plans.get(o.name)?.tagCatalog);
  if(!publicOps.length)return graph.plans;
  // Start with ordinary CRUD only. No alternate scope, joins, state-specific
  // authority, implicit projections, or server-written resource graphs.

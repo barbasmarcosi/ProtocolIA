@@ -1,13 +1,16 @@
 import {accountLoginWire} from './account-login-wire.mjs';
+import {accountRolePlan,accountAdminPlans} from './account-roles.mjs';
 // A local account can expose just its three session endpoints. Do not invent
 // a directory of private e-mail addresses or require a public CRUD surface.
 export function selfOnlyAccount(ir,entity){
  if(!entity.account)return false;
- const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","accountProfile","accountRelate","accountUnrelate"].includes(o.behavior.kind));
+ // GEN-1: roles and administration are checked by their own closed plans.
+ accountRolePlan(ir);accountAdminPlans(ir);
+ const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","accountProfile","accountRelate","accountUnrelate","keyAvailable","accountRole","accountDelete"].includes(o.behavior.kind));
  if(ops.some(o=>["get","listPage"].includes(o.behavior.kind))){if(entity.account.identityMode)throw Error("Generated account identity requires self-only profile");return false;}
  const kinds=["create","login","currentAccount",...(ops.some(o=>o.behavior.kind==="updateAccount")?["updateAccount"]:[])];
  if(ops.length!==kinds.length||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||
-    ops.some(o=>!kinds.includes(o.behavior.kind)||Object.keys(o.behavior).length!==1||o.responseMapping||!o.issueToken)||
+    ops.some(o=>!kinds.includes(o.behavior.kind)||Object.keys(o.behavior).length!==1||o.responseMapping||!(o.issueToken||o.accountReply&&["create","currentAccount"].includes(o.behavior.kind)))||
     ops.filter(o=>["create","login"].includes(o.behavior.kind)).some(o=>o.capability!=="public"||!o.password)||
     ops.some(o=>o.behavior.kind==="updateAccount"&&(entity.account.identityMode!=="generated"||!entity.account.capabilities.includes(o.capability)||o.method!=="PUT"))||
     !entity.account.capabilities.includes(ops.find(o=>o.behavior.kind==="currentAccount").capability))
@@ -42,7 +45,8 @@ export function accountSignUpShape(ir,op,api){
     (update&&(required.length||entity.account.identityMode!=="generated"))||
     fields.some(k=>k!==op.password&&!entity.fields.some(f=>f.name===k&&!f.ownerManaged&&!f.reference&&(!update||f.type==="string"&&f.initial===undefined&&f.serverTimestamp===undefined)))||
     (entity.account.identityMode==="generated"&&fields.includes(entity.publicIdentity))||
-    required.some(k=>!fields.includes(k))||(!update&&entity.fields.some(f=>f.required&&f.initial===undefined&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)&&!fields.includes(f.name))))
+    (entity.account.roles!==undefined&&fields.includes(entity.account.roles.field))||
+    required.some(k=>!fields.includes(k))||(!update&&entity.fields.some(f=>f.required&&f.initial===undefined&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)&&f.name!==entity.account.roles?.field&&!fields.includes(f.name))))
   throw Error("Invalid account signup DTO "+op.name);
  const emptyToNull=op.emptyToNull??[];
  if(!Array.isArray(emptyToNull)||emptyToNull.length>8||new Set(emptyToNull).size!==emptyToNull.length||emptyToNull.some(n=>!update||!fields.includes(n)||!entity.fields.some(f=>f.name===n&&f.type==="string"&&f.nullable&&!f.unique&&!f.reference&&!f.ownerManaged&&f.initial===undefined)))throw Error("Invalid account empty normalization "+op.name);
@@ -57,6 +61,17 @@ export function assertAccountResponse(ir,op,api){
  let shape=resolve(api.paths?.[op.path]?.[op.method.toLowerCase()]?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema);
  if(op.tokenResponse!==undefined){accountLoginWire(ir,op,api);return;}
  if(op.responseEnvelope)shape=resolve(shape?.properties?.[op.responseEnvelope]);
+ if(op.accountReply!==undefined){
+  const {fields,acknowledgment}=op.accountReply,ack=acknowledgment!==undefined;
+  const profile=entity.fields.filter(f=>f.name!==entity.publicIdentity&&!f.ownerManaged).map(f=>f.name);
+  const keys=ack?Object.keys(acknowledgment).sort():[...fields,...(op.issueToken?[op.issueToken]:[])].sort();
+  if(!["create","currentAccount"].includes(op.behavior.kind)||ack===(fields!==undefined)||(ack&&(op.behavior.kind!=="create"||op.issueToken||!keys.length||keys.length>8||
+     Object.values(acknowledgment).some(v=>!["string","number","boolean"].includes(typeof v))))||
+     (!ack&&(!Array.isArray(fields)||new Set(fields).size!==fields.length||fields.some(f=>!profile.includes(f))||(!fields.length&&!op.issueToken)))||
+     shape?.type!=="object"||Object.keys(shape.properties??{}).sort().join()!==keys.join()||[...(shape.required??[])].sort().join()!==keys.join())
+   throw Error("Generated account reply must be a closed profile subset or a constant acknowledgment");
+  return;
+ }
  const keys=[...entity.fields.filter(f=>f.name!==entity.publicIdentity).map(f=>f.name),op.issueToken].sort();
  if(!op.issueToken||entity.fields.some(f=>f.name===op.issueToken)||shape?.type!=="object"||
    Object.keys(shape.properties??{}).sort().join()!==keys.join()||[...(shape.required??[])].sort().join()!==keys.join())

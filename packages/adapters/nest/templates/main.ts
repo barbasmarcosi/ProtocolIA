@@ -7,7 +7,7 @@ import {AsyncLocalStorage} from "node:async_hooks";
 import {createRemoteJWKSet,jwtVerify} from "jose";
 import {existsSync,readFileSync,readdirSync} from "node:fs";
 import {join} from "node:path";
-import {Pool} from "pg";
+import {Pool,type PoolClient} from "pg";
 import {installBff,installBffSecurityHeaders} from "./BffSession";
 import {verifyProviderEnvelope,parseSandboxProviderKeys} from "./ProviderWebhookVerifier";
 import "reflect-metadata";
@@ -54,9 +54,9 @@ function verifyAccountToken(token:string):string{
      !Number.isSafeInteger(body.exp)||body.exp<=now||!Number.isSafeInteger(body.iat)||body.iat>now+30)throw Error("claims");
   return body.sub;
 }
-function accountPassword(value:unknown,field?:string):string{
+function accountPassword(value:unknown,field?:string,bounds:{min:number;max:number}={min:8,max:256}):string{
   const length=typeof value==="string"?[...value].length:0;
-  if(typeof value!=="string"||length<8||length>256||value.includes("\u0000"))throw new Problem(400,"Password must have 8 to 256 characters",field?[{field,code:"invalid_format",wireCode:value==null||value===""?"blank":"invalid_format"}]:undefined);
+  if(typeof value!=="string"||length<bounds.min||length>bounds.max||value.includes("\u0000"))throw new Problem(400,"Password must have "+bounds.min+" to "+bounds.max+" characters",field?[{field,code:"invalid_format",wireCode:value==null||value===""?"blank":"invalid_format"}]:undefined);
   return value;
 }
 
@@ -85,9 +85,9 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
-type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated"};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
+type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
 // node-postgres emits an error on the pool when an idle connection dies.
 // Register this before the first connection: pg evicts the failed client,
@@ -946,6 +946,18 @@ class RuntimeService{
     return spec.operations.some(op=>op.entity===e.name&&op.kind==="create"&&
       op.capability===e.name.toLowerCase()+".write.tenant");
   }
+  // GEN-1: the operator names existing accounts (primary login values) that
+  // receive the declared bootstrap role at startup; nothing else assigns it
+  // outside an administrative operation.
+  async bootstrapAccountRoles():Promise<void>{
+    const a=spec.account,raw=process.env.PROTOCOLIA_ACCOUNT_BOOTSTRAP??"";
+    if(!raw.trim())return;
+    if(!a?.roles?.bootstrap)throw Error("PROTOCOLIA_ACCOUNT_BOOTSTRAP requires a declared bootstrap role");
+    const logins=raw.split(",").map(v=>v.trim());
+    if(logins.some(v=>!v||[...v].length>255||v.includes("\u0000"))||logins.length>16)throw Error("Invalid PROTOCOLIA_ACCOUNT_BOOTSTRAP");
+    const result=await this.sqlPool().query("UPDATE "+a.table+" SET "+a.roles.column+"=$2 WHERE "+a.loginColumn+"=ANY($1::text[]) AND "+a.roles.column+"=$3",[logins,a.roles.bootstrap,a.roles.initial]);
+    console.log("PROTOCOLIA_ACCOUNT_BOOTSTRAP_APPLIED "+result.rowCount);
+  }
   async login(req:any):Promise<{username:string;capabilities:string[];tenant?:string;localAccount?:true}>{
     const authorization=req.headers.authorization;
     if(spec.managedIdentity){
@@ -966,8 +978,10 @@ class RuntimeService{
         try{subject=verifyAccountToken(token);}catch{throw new Problem(401,"Invalid account token");}
         const a=spec.account;
         // A deleted account's tokens stop working at once.
-        const found=await this.sqlPool().query("SELECT 1 FROM "+a.table+" WHERE "+a.identityColumn+"=$1",[subject]);
+        // GEN-1: a declared role is read on every request, so a change applies at once.
+        const found=await this.sqlPool().query("SELECT "+(a.roles?a.roles.column:"1")+" AS role FROM "+a.table+" WHERE "+a.identityColumn+"=$1",[subject]);
         if(found.rowCount!==1)throw new Problem(401,"Invalid account token");
+        if(a.roles){const grants=a.roles.grants[found.rows[0].role];if(!Array.isArray(grants))throw new Problem(401,"Invalid account token");return {username:subject,capabilities:[...grants],localAccount:true};}
         return {username:subject,capabilities:[...a.capabilities],localAccount:true};
       }
     }
@@ -3046,13 +3060,17 @@ class RuntimeService{
         if(!a||!accountEntity||op.entity!==a.entity||op.capability!=="public")throw new Problem(403,"Invalid sign-up");
         if(Object.keys(req.query??{}).length||!isRecord(req.body))throw new Problem(400,"Expected a JSON object");
         if(!op.signUpShape||Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k))||op.signUpShape.required.some(k=>!Object.hasOwn(req.body,k)))throw new Problem(400,"Invalid registration fields");
-        const password=accountPassword(req.body[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined);
+        const password=accountPassword(req.body[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined,op.passwordBounds);
         const fields={...req.body};delete fields[op.password];
         if(a.identityMode==="generated")fields[accountEntity.publicIdentity]=randomUUID();
+        // GEN-1: a new account always starts with the declared initial role.
+        if(a.roles)fields[a.roles.field]=a.roles.initial;
         const record=await this.create(accountEntity,op,fields,"",[...a.capabilities],undefined,undefined,await hashPassword(password));
         const id=String(record[accountEntity.publicIdentity]);
         if(a.identityMode==="generated")delete record[accountEntity.publicIdentity];
-        respond(201,{...record,...(op.issueToken?{[op.issueToken]:signAccountToken(id)}:{})});return;
+        if(op.accountReply?.acknowledgment){respond(201,{...op.accountReply.acknowledgment});return;}
+        const published=op.accountReply?.fields?Object.fromEntries(op.accountReply.fields.map(k=>[k,record[k]??null])):record;
+        respond(201,{...published,...(op.issueToken?{[op.issueToken]:signAccountToken(id)}:{})});return;
       }
       if(op.resourceChildren){
         const listing=op.kind==="resourceChildList",auth=req.headers.authorization;
@@ -3096,6 +3114,65 @@ class RuntimeService{
         }
         if(!record)throw new Problem(404,"Not found");
         res.setHeader("Cache-Control","no-store");res.setHeader("Vary","Authorization");res.status(200).json({[p.envelope]:record});return;
+      }
+      if(op.accountAdmin){
+        const p=op.accountAdmin,session=await this.login(req);
+        if(!session?.localAccount)throw new Problem(401,"Account token required");
+        if(!session.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
+        if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
+        const key=req.params?.[p.keyParameter];
+        if(typeof key!=="string"||!key||[...key].length>255||key.includes("\u0000"))throw new Problem(404,"Not found");
+        let value=p.value;
+        if(p.kind==="accountRole"&&value===undefined){
+          const body=req.body;
+          if(!isRecord(body)||Object.keys(body).length!==1||typeof body[p.input!]!=="string"||!p.roles!.includes(body[p.input!] as string))throw new Problem(400,"Invalid "+p.input,[{field:p.input!,code:"invalid_value"}]);
+          value=body[p.input!] as string;
+        }else if(isRecord(req.body)&&Object.keys(req.body).length)throw new Problem(400,"Unexpected input");
+        const values:Record<string,string>={actor:session.username,key};
+        const run=(client:PoolClient,name:string)=>{const q=p.sql[name];return client.query(q.text,q.params.map(n=>values[n]));};
+        const client=await this.sqlPool().connect();
+        try{
+          await client.query("BEGIN");
+          const locked=await run(client,"lock");
+          // The actor's grant is re-read under lock; a concurrent change wins once.
+          const actor=locked.rows.find(r=>r.id===session.username);
+          const grants=actor?(spec.account!.roles?spec.account!.roles.grants[actor.role]:spec.account!.capabilities):undefined;
+          if(!actor||!grants?.includes(op.capability)){await client.query("ROLLBACK");throw new Problem(403,"Insufficient capability");}
+          const target=(await run(client,"target")).rows[0];
+          if(!target){await client.query("ROLLBACK");throw new Problem(404,"Not found");}
+          if(target.id===session.username){await client.query("ROLLBACK");throw new Problem(403,"An account cannot administer itself");}
+          values.target=target.id;
+          if(p.kind==="accountRole"){values.value=value!;await run(client,"change");}
+          else{
+            await run(client,"guard");
+            if((await run(client,"owned")).rows[0].owned===true){await client.query("ROLLBACK");throw new Problem(409,"Account still owns records");}
+            await run(client,"tombstone");await run(client,"remove");
+          }
+          await client.query("COMMIT");
+        }catch(error){
+          await client.query("ROLLBACK").catch(()=>undefined);
+          if(error instanceof Problem)throw error;
+          if((error as {code?:string})?.code==="23503")throw new Problem(409,"Account still owns records");
+          throw error;
+        }finally{client.release();}
+        res.setHeader("Cache-Control","no-store");
+        if(p.status===204)res.status(204).end();else res.status(200).json({...p.acknowledgment});
+        return;
+      }
+      if(op.kind==="keyAvailable"){
+        const k=op.keyAvailability;
+        if(!k)throw new Problem(403,"Invalid key availability");
+        if(op.capability!=="public"){
+          const session=await this.login(req);
+          if(!session?.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
+        }
+        const query=req.query??{},value=query[k.parameter];
+        if(Object.keys(query).length!==1||typeof value!=="string"||isRecord(req.body)&&Object.keys(req.body).length)throw new Problem(400,"Unexpected input");
+        const length=[...value].length;
+        if(length<k.minLength||length>k.maxLength||value.includes("\u0000"))throw new Problem(400,"Invalid "+k.parameter);
+        const result=await this.sqlPool().query(k.sql,[value]);
+        res.setHeader("Cache-Control","no-store");if(op.capability!=="public")res.setHeader("Vary","Authorization");
+        res.status(200).json({[k.response]:result.rows[0].available===true});return;
       }
       if(op.kind==="resourceTagList"){
         if(op.capability!=="public"||!op.relatedReadSql)throw new Problem(403,"Invalid active tag catalog");
@@ -3153,7 +3230,7 @@ class RuntimeService{
            Object.keys(req.body).some(k=>!op.signUpShape!.fields.includes(k)))throw new Problem(400,"Invalid account update fields");
         const input={...req.body};
         for(const name of op.signUpShape.emptyToNull??[])if(input[name]==="")input[name]=null;
-        const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined)):undefined;
+        const hash=op.password&&Object.hasOwn(input,op.password)?await hashPassword(accountPassword(input[op.password],op.errorBodies?.some(b=>b.status===422&&b.messages?.length)?op.password:undefined,op.passwordBounds)):undefined;
         if(op.password)delete input[op.password];
         const validated=validateInput(accountEntity,input,op.signUpShape.fields.filter(k=>k!==op.password),false);
         const cols=Object.keys(validated).map(k=>accountEntity.fields.find(f=>f.name===k)!);
@@ -3394,8 +3471,10 @@ class RuntimeService{
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
       let payload=this.readResponse(op,data);
-      if(op.kind==="currentAccount"&&op.issueToken&&isRecord(payload)){
-        payload={...payload,[op.issueToken]:signAccountToken(session.username)};
+      if(op.kind==="currentAccount"&&(op.issueToken||op.accountReply?.fields)&&isRecord(payload)){
+        const row=payload as Record<string,unknown>;
+        payload={...(op.accountReply?.fields?Object.fromEntries(op.accountReply.fields.map(k=>[k,row[k]??null])):row),
+          ...(op.issueToken?{[op.issueToken]:signAccountToken(session.username)}:{})};
         if(spec.account?.identityMode==="generated")delete (payload as Record<string,unknown>)[entity.publicIdentity];
         res.setHeader("Cache-Control","no-store");
       }
@@ -3479,6 +3558,7 @@ async function bootstrap(){
   if(execution==="runtime")await engine.verifyTenantSqlReady();
   await engine.verifyProviderIngress();
   await installBff(app,engine.bffPool(),engine);
+  await engine.bootstrapAccountRoles();
   await app.listen(Number(process.env.PORT??8080),"0.0.0.0");
   // S28: process queued jobs. Each step is one transaction in PostgreSQL;
   // several app instances share the queue through SKIP LOCKED.
