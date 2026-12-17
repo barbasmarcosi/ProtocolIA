@@ -74,7 +74,7 @@ function typeOfField(prop: ModelProperty): { type: IrField["type"]; nullable: bo
   }
   if (t.kind !== "Scalar") return null;
   const names: Record<string, IrField["type"]> = {
-    string: "string", int32: "int32", utcDateTime: "utcDateTime", decimal: "decimal",
+    string: "string", int32: "int32", utcDateTime: "utcDateTime", decimal: "decimal", boolean: "boolean",
   };
   return names[t.name] ? { type: names[t.name], nullable } : null;
 }
@@ -88,6 +88,16 @@ function decimalUnits(s:string,scale:number): bigint | undefined {
   return BigInt((negative?"-":"")+whole+fraction.padEnd(scale,"0"));
 }
 
+// GEN-2: a TypeSpec property default is a literal value; any other form is not executable.
+function declaredDefault(prop: ModelProperty): boolean | number | string | undefined {
+  const v=(prop as unknown as {defaultValue?:{valueKind?:string;value?:unknown}}).defaultValue;
+  if(!v)return undefined;
+  if(v.valueKind==="BooleanValue"&&typeof v.value==="boolean")return v.value;
+  if(v.valueKind==="StringValue"&&typeof v.value==="string")return v.value;
+  if(v.valueKind==="EnumValue"){const m=(v.value as {value?:unknown})?.value;if(typeof m==="string")return m;}
+  if(v.valueKind==="NumericValue"){const n=(v.value as {asNumber?:()=>number|null})?.asNumber?.();if(typeof n==="number")return n;}
+  return Number.NaN;
+}
 function field(p: Program, prop: ModelProperty): IrField | null {
   const parsed = typeOfField(prop);
   if (!parsed) return null;
@@ -98,6 +108,8 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true,...(metadata(p,"ownerIdentity",prop)?.scope!==undefined?{ownerScope:String(metadata(p,"ownerIdentity",prop)?.scope) as "writes"}:{})}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
+    ...(metadata(p,"serverIdentity",prop)?{serverIdentity:true as const}:{}),
+    ...(declaredDefault(prop)!==undefined?{default:declaredDefault(prop)}:{}),
     ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
     ...(spec?{decimal:{precision:Number(spec.precision),scale:Number(spec.scale),
@@ -218,6 +230,27 @@ export function compileDomain(p: Program): IrDocument | undefined {
             " requires decimal with @encode(string), @exactDecimal(precision,scale,min?,max?) and valid exact bounds",prop);
       }else if(value.decimal||metadata(p,"exactDecimal",prop))
         reject("invalid-exact-decimal",m.name+"."+prop.name+" @exactDecimal requires TypeSpec decimal",prop);
+      // GEN-2: persisted booleans are plain values; no ordering, identity, uniqueness or derivation.
+      if(value.type==="boolean"&&(value.unique||value.reference||value.choices||value.initial!==undefined||value.fixedInitial||
+         value.serverTimestamp!==undefined||value.computedSum||value.requiredWhen||value.forbidWhen||value.afterField||value.greaterThanField||
+         value.ownerManaged||value.assignedReviewer||value.uiControl!==undefined||getMinValue(p,prop)!==undefined||getMaxValue(p,prop)!==undefined||
+         metadata(p,"publicIdentity",prop)))
+        reject("invalid-boolean-field",m.name+"."+prop.name+" boolean supports only required/optional, nullable, a literal default and display hints",prop);
+      if(value.serverIdentity&&(!metadata(p,"publicIdentity",prop)||value.type!=="int32"||!value.required||value.nullable||
+         value.default!==undefined||value.reference||value.ownerManaged||value.initial!==undefined||value.computedSum||
+         getMinValue(p,prop)!==undefined||getMaxValue(p,prop)!==undefined||metadata(p,"account",m)||metadata(p,"resourceAlias",m)||
+         metadata(p,"managedIdentity",m)))
+        reject("invalid-server-identity",m.name+"."+prop.name+" @serverIdentity requires the required, non-null, unbounded int32 @publicIdentity of a plain entity",prop);
+      if(value.default!==undefined){
+        const d=value.default,minV=getMinValue(p,prop),maxV=getMaxValue(p,prop),minL=getMinLength(p,prop),maxL=getMaxLength(p,prop),pattern=getPattern(p,prop);
+        const fits=value.type==="boolean"?typeof d==="boolean":
+          value.type==="int32"?typeof d==="number"&&Number.isInteger(d)&&d>=-2147483648&&d<=2147483647&&(minV===undefined||d>=minV)&&(maxV===undefined||d<=maxV):
+          value.type==="string"?typeof d==="string"&&d.trim()!==""&&!/[\u0000-\u001f']/.test(d)&&(minL===undefined||[...d].length>=minL)&&(maxL===undefined||[...d].length<=maxL)&&
+            (pattern===undefined||new RegExp(pattern).test(d))&&(!value.choices||value.choices.some(c=>c.value===d)):false;
+        if(!fits||value.required||metadata(p,"publicIdentity",prop)||value.unique||value.reference||value.initial!==undefined||
+           value.fixedInitial||value.serverTimestamp!==undefined||value.computedSum||value.requiredWhen||value.forbidWhen||value.ownerManaged)
+          reject("invalid-default",m.name+"."+prop.name+" default must be a literal of the field type that satisfies its constraints, on an optional non-identity field",prop);
+      }
       if(value.uiLabel!==undefined&&(value.uiLabel.trim()!==value.uiLabel||
          !value.uiLabel.length||value.uiLabel.length>90||/[\r\n<>]/.test(value.uiLabel)))
         reject("invalid-ui-label",m.name+"."+prop.name+" uiLabel must be a single-line 1..90 character display caption",prop);
@@ -545,12 +578,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if (!f.reference) continue;
       const target = entities.find(x=>x.name===f.reference?.target);
       const key = target?.fields.find(x=>x.name===target.publicIdentity);
-      if (!target || !key || target.name===entity.name || f.type!=="string" ||
+      // GEN-2: a typed reference carries the target identity's own type (string, or int32 with no extra bounds).
+      const integer=f.type==="int32"&&key?.type==="int32"&&f.min===undefined&&f.max===undefined&&!f.serverIdentity&&f.default===undefined;
+      if (!target || !key || target.name===entity.name || (f.type!=="string"&&!integer) ||
           f.nullable || !f.required || f.reference.onDelete!=="restrict" ||
-          key.type!=="string" ||
+          (key.type!=="string"&&!integer) ||
           (f.maxLength!==undefined && key.maxLength!==undefined && f.maxLength < key.maxLength)) {
         reject("invalid-reference",entity.name+"."+f.name+
-          " must reference another entity's public string identity with onDelete=restrict and sufficient length",
+          " must reference another entity's public string or int32 identity, with its type, onDelete=restrict and sufficient length",
           models.find(m=>m.name===entity.name)!);
       }
     }

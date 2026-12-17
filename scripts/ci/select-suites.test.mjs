@@ -231,6 +231,22 @@ test('declared login lookup adds the second-domain lifecycle witness and nothing
  assert.equal(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-account-lifecycle-http.mjs')).focus,'default');
 });
 
+test('typed storage adds its own witness and the create/validation regressions, nothing unrelated',()=>{
+ const paths=['packages/adapters/typed-storage.mjs','packages/adapters/typed-storage.d.mts','packages/adapters/jhipster/src/index.ts',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/web/src/App.jsx',
+  'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'scripts/research/project-passport.mjs','tests/vnext/gen2-typed-storage.test.mjs',
+  'examples/vnext/inspection-log/contracts/main.tsp','examples/vnext/inspection-log/tspconfig.yaml','scripts/vnext/probe-inspection-log-http.mjs',
+  '.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md','docs/vnext/GENERALIZACION_EJECUCION.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','coffee-common','wolf-composed','typed-storage']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/owner-scope.mjs','packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-inspection-log-http.mjs')).checks,p.checks);
+});
+
 test('declared account lifecycle adds the library witness and the local-owner witness, nothing unrelated',()=>{
  const paths=['packages/adapters/account-roles.mjs','packages/adapters/account-roles.d.mts','packages/adapters/key-availability.mjs','packages/adapters/key-availability.d.mts',
   'packages/adapters/account-profile.mjs','packages/adapters/account-ui.mjs','packages/adapters/public-read.mjs','packages/adapters/jhipster/src/index.ts',

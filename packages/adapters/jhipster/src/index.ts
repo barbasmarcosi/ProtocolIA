@@ -21,11 +21,12 @@ function identifier(value: string): string {
 }
 function fieldToJdl(field: IrField): string {
   if(field.serverTimestamp)throw new Error("JDL cannot express a server clock field: "+field.name);
+  if(field.default!==undefined)throw new Error("JDL cannot express a declared default: "+field.name);
   if (field.nullable && field.required) {
     throw new Error("JDL cannot express a required-but-nullable field: " + field.name);
   }
   const kind: Record<IrField["type"], string> = {
-    string: "String", int32: "Integer", utcDateTime: "Instant", decimal: "BigDecimal",
+    string: "String", int32: "Integer", utcDateTime: "Instant", decimal: "BigDecimal", boolean: "Boolean",
   };
   const parts = [identifier(field.name), kind[field.type]];
   if (field.required) parts.push("required");
@@ -61,6 +62,8 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   if(ir.entities.some(e=>e.managedIdentity!==undefined))blockers.push({code:"MANAGED_IDENTITY_UNSUPPORTED",detail:"Managed identity requires the checked persistent session and role runtime"});
   for (const entity of ir.entities) {
     for(const field of entity.fields.filter(f=>f.serverTimestamp))blockers.push({code:"SERVER_TIMESTAMP_UNSUPPORTED",detail:entity.name+"."+field.name+" requires database clock assignment"});
+    for(const field of entity.fields.filter(f=>f.default!==undefined))blockers.push({code:"DECLARED_DEFAULT_UNSUPPORTED",detail:entity.name+"."+field.name+" requires a stored default for an omitted property"});
+    for(const field of entity.fields.filter(f=>f.serverIdentity))blockers.push({code:"SERVER_IDENTITY_UNSUPPORTED",detail:entity.name+"."+field.name+" requires a database-assigned public integer identity"});
     for(const field of entity.fields.filter(f=>f.required&&f.nullable))blockers.push({code:"REQUIRED_NULLABLE_FIELD_UNSUPPORTED",detail:entity.name+"."+field.name+" cannot be represented faithfully in JDL"});
     if(entity.referenceTogether) blockers.push({code:"COMPOUND_REFERENCE_UNSUPPORTED",detail:entity.name+" requires a compound referential invariant"});
     if(entity.maxCardinality!==undefined) blockers.push({code:"CARDINALITY_UNSUPPORTED",detail:entity.name+" requires a transactional cardinality invariant"});
@@ -165,7 +168,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
   }
   return {
     adapter:"jhipster-spring",generatorVersion:"9.4.0",
-    canEmitJdl:!blockers.some(b=>["REQUIRED_NULLABLE_FIELD_UNSUPPORTED","SERVER_TIMESTAMP_UNSUPPORTED"].includes(b.code)),fullContractSupported:blockers.length===0,blockers,
+    canEmitJdl:!blockers.some(b=>["REQUIRED_NULLABLE_FIELD_UNSUPPORTED","SERVER_TIMESTAMP_UNSUPPORTED","DECLARED_DEFAULT_UNSUPPORTED","SERVER_IDENTITY_UNSUPPORTED"].includes(b.code)),fullContractSupported:blockers.length===0,blockers,
   };
 }
 

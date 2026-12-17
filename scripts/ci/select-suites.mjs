@@ -251,6 +251,23 @@ const accountLifecyclePaths=new Set([...accountLoginPaths,
  'examples/vnext/library-accounts/contracts/main.tsp','examples/vnext/library-accounts/tspconfig.yaml',
  'scripts/vnext/probe-library-accounts-http.mjs'
 ]);
+// GEN-2: typed storage (persisted boolean, literal default on absence,
+// database-assigned int32 public identity, typed int32 reference). It edits
+// the shared create/validation paths of both runtimes and the shared create
+// form, so besides its own second-domain witness (HTTP, database, forged
+// identity, concurrent inserts and browser) it replays the account, error-body,
+// CoffeeMaker (API and browser) and composed WolfScheduler witnesses. No
+// financial, tenant, JWT or provider change.
+const typedStoragePaths=new Set([
+ 'packages/adapters/typed-storage.mjs','packages/adapters/typed-storage.d.mts',
+ 'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs',
+ 'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
+ 'packages/adapters/modular/templates/web/src/App.jsx','packages/adapters/jhipster/src/index.ts',
+ 'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+ 'scripts/research/project-passport.mjs','tests/vnext/gen2-typed-storage.test.mjs','tests/vnext/semantic-surface.test.mjs',
+ 'examples/vnext/inspection-log/contracts/main.tsp','examples/vnext/inspection-log/tspconfig.yaml',
+ 'scripts/vnext/probe-inspection-log-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -456,6 +473,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/typed-storage.mjs','scripts/vnext/probe-inspection-log-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>typedStoragePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','coffee-common','wolf-composed','typed-storage']};
  }
  if(!full&&['packages/adapters/account-login-wire.mjs','scripts/vnext/probe-account-lifecycle-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLoginPaths.has(p)||routing.has(p))){

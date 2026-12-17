@@ -524,6 +524,7 @@ public class DomainRuntime {
         (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals(authorized.capability())))) {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     }
+    requireIntegerPath(matched,publicKey);
     if (matched.exactReverse()!=null && (user==null || user.getAuthorities().stream()
         .noneMatch(a -> a.getAuthority().equals(authorized.exactReverse().parentWriteCapability()))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -1797,6 +1798,17 @@ public class DomainRuntime {
   private Map<String,Object> row(Manifest.Entity e, String id) {
     return row(e,id,null);
   }
+  /** GEN-2: a server-assigned int32 identity is bound as INTEGER (already validated as canonical int32). */
+  private static Object keyValue(Manifest.Entity e,String id){
+    return id!=null&&Manifest.SERVER_IDENTITIES.contains(e.name())?Integer.valueOf(id):id;
+  }
+  private static void requireIntegerPath(Manifest.Op op,String value){
+    if(!Manifest.INTEGER_PATHS.containsKey(op.name()))return;
+    String name=Manifest.INTEGER_PATHS.get(op.name());
+    boolean valid=value!=null&&value.matches("^(0|-?[1-9][0-9]{0,9})$");
+    if(valid){long n=Long.parseLong(value);valid=n>=Integer.MIN_VALUE&&n<=Integer.MAX_VALUE;}
+    if(!valid)throw new InvalidInputField(name,"invalid_type");
+  }
   /** Rows only their owner may read (S26: an owner scope "writes" keeps reads open). */
   private static boolean privateOwner(Manifest.Entity e) {
     return e.ownerField()!=null&&!Manifest.OWNER_SHARED_READS.contains(e.name());
@@ -1815,7 +1827,7 @@ public class DomainRuntime {
       String tenant=currentTenant(e);
       String condition=(!privateOwner(e)?"":" AND "+visibility(e,reviewer))+
         (tenant==null?"":" AND "+scopeColumn(e)+"=:tenant");
-      var args=new MapSqlParameterSource().addValue("key",id);
+      var args=new MapSqlParameterSource().addValue("key",keyValue(e,id));
       if(privateOwner(e))args.addValue("owner",subject);
       if(tenant!=null)args.addValue("tenant",tenant);
       String read=Manifest.CONTEXTUAL_READS.get(e.name());
@@ -1852,7 +1864,8 @@ public class DomainRuntime {
   private void validate(Manifest.Entity e, Map<String,Object> body, boolean create, Set<String> writable) {
     if (body == null || !writable.containsAll(body.keySet())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown input property");
     if (create) {
-      for (var f : e.fields()) if (f.required() && !serverTimestamp(e,f) && !f.computed() && !body.containsKey(f.name()) && f.initial()==null)
+      for (var f : e.fields()) if (f.required() && !serverTimestamp(e,f) && !f.computed() && !body.containsKey(f.name()) && f.initial()==null &&
+          !(Manifest.SERVER_IDENTITIES.contains(e.name())&&f.name().equals(e.identity())))
         throw new InvalidInputField(f.name(),"required");
     }
     if (create) for (var f : e.fields()) {
@@ -1902,6 +1915,8 @@ public class DomainRuntime {
         if((f.decimalMin()!=null && decimal.compareTo(new BigDecimal(f.decimalMin()))<0) ||
            (f.decimalMax()!=null && decimal.compareTo(new BigDecimal(f.decimalMax()))>0))
           throw new InvalidInputField(f.name(),"out_of_range");
+      } else if (f.type().equals("boolean")) {
+        if (!(v instanceof Boolean)) throw new InvalidInputField(f.name(),"invalid_type");
       } else if (f.type().equals("utcDateTime")) {
         if (!(v instanceof String s)) throw new InvalidInputField(f.name(),"invalid_type");
         try { if(portableTimestamp(e,f))parsePortableTimestamp(s);else OffsetDateTime.parse(s); } catch (RuntimeException ex) { throw new InvalidInputField(f.name(),"invalid_format"); }
@@ -2221,6 +2236,10 @@ public class DomainRuntime {
   }
   private Map<String,Object> create(Manifest.Entity e, Manifest.Op op, Map<String,Object> body,
       Authentication user,String ifMatch,boolean nested) {
+    // GEN-2: a server-assigned identity is never accepted from the client.
+    boolean assignedIdentity=Manifest.SERVER_IDENTITIES.contains(e.name());
+    if(assignedIdentity&&body!=null&&body.containsKey(e.identity()))
+      throw new InvalidInputField(e.identity(),"server_managed");
     var alias=Manifest.RESOURCE_ALIASES.get(e.name());
     if(alias!=null){
       if(body==null||body.containsKey(e.identity())||body.containsKey(alias.field()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Generated identity and alias are server-managed");
@@ -2320,6 +2339,11 @@ public class DomainRuntime {
       for(int i=0;i<derivedReference.fields().size();i++)body.put(derivedReference.fields().get(i),related.get(0).get(derivedReference.columns().get(i)));
     }
     validate(e, body, true, fields);
+    // GEN-2: declared defaults fill absent properties only (explicit null is validated above).
+    for(var f:e.fields()){
+      Object declared=Manifest.FIELD_DEFAULTS.get(e.name()+"."+f.name());
+      if(declared!=null&&!body.containsKey(f.name())){body=new java.util.LinkedHashMap<>(body);body.put(f.name(),declared);}
+    }
     if(derivedLedger!=null&&derivedLedger.serverOnly()){
       BigDecimal total=BigDecimal.ZERO;
       for(String source:derivedLedger.chargeSources())
@@ -2509,9 +2533,10 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Document detail limit reached");
     }
     var params = new MapSqlParameterSource();
-    for (var f : e.fields()) if (!f.computed()&&!serverTimestamp(e,f)) params.addValue(f.name(), sqlValue(f, body.get(f.name())));
-    String names = e.fields().stream().filter(f -> !f.computed()&&!serverTimestamp(e,f)).map(Manifest.Field::column).reduce((a,b)->a+","+b).orElseThrow();
-    String values = e.fields().stream().filter(f -> !f.computed()&&!serverTimestamp(e,f)).map(f -> ":" + f.name()).reduce((a,b)->a+","+b).orElseThrow();
+    java.util.function.Predicate<Manifest.Field> persisted=f->!f.computed()&&!serverTimestamp(e,f)&&!(assignedIdentity&&f.name().equals(e.identity()));
+    for (var f : e.fields()) if (persisted.test(f)) params.addValue(f.name(), sqlValue(f, body.get(f.name())));
+    String names = e.fields().stream().filter(persisted).map(Manifest.Field::column).reduce((a,b)->a+","+b).orElseThrow();
+    String values = e.fields().stream().filter(persisted).map(f -> ":" + f.name()).reduce((a,b)->a+","+b).orElseThrow();
     String tenant=currentTenant(e);
     if(tenant!=null){
       // The tenant key is not in TypeSpec, body or API DTO.
@@ -2529,8 +2554,14 @@ public class DomainRuntime {
       (relation==null?"VALUES ("+values+")":"SELECT "+values+" WHERE EXISTS (SELECT 1 FROM "+
         relation.parentTable()+" WHERE "+relation.parentKey()+"=:parentKey AND "+
         relation.parentOwnerColumn()+"=:authenticatedOwner)");
+    Integer assignedId=null;
     try {
-      int changed=jdbc.update(insert,params);
+      int changed;
+      if(assignedIdentity){
+        var ids=jdbc.queryForList(insert+" RETURNING "+e.identityColumn(),params,Integer.class);
+        changed=ids.size();
+        if(changed==1)assignedId=ids.get(0);
+      }else changed=jdbc.update(insert,params);
       if(relation!=null&&changed==0)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Referenced resource unavailable");
     } catch (DataIntegrityViolationException ex) {
@@ -2554,7 +2585,8 @@ public class DomainRuntime {
     }
     if(details!=null)for(var detail:details)create(detailEntity,detailCreate,detail,user,null,true);
     if(versionedParent!=null)incrementDocumentVersion(versionedParent,versionedParentId);
-    return row(e, (String) body.get(e.identity()),subject);
+    if(assignedIdentity&&assignedId==null)throw new IllegalStateException("Server identity was not assigned");
+    return row(e, assignedIdentity?String.valueOf(assignedId):(String) body.get(e.identity()),subject);
   }
 
   private Map<String,Object> page(Manifest.Entity e, Map<String,String> query, Manifest.Op op, String subject,boolean reviewer) {
@@ -2770,7 +2802,7 @@ public class DomainRuntime {
     String col = e.fields().stream().filter(f -> f.name().equals(op.field())).findFirst().orElseThrow().column();
     if(e.ownerField()!=null&&(subject==null||e.ownerField().equals(op.field())))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-    var params=new MapSqlParameterSource().addValue("key",id).addValue("value",body.get(op.input()));
+    var params=new MapSqlParameterSource().addValue("key",keyValue(e,id)).addValue("value",body.get(op.input()));
     if(e.ownerField()!=null)params.addValue("owner",subject);
     String guard=e.ownerField()==null?"":" AND "+e.ownerColumn()+"=:owner";
     if(!op.audit().isEmpty()){
@@ -2944,7 +2976,7 @@ public class DomainRuntime {
           if(row.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
           if(!actor.getName().equals(row.get(0).get("resource_owner")))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
           affected=jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",row.get(0).get("resource_id"),"owner",actor.getName()));
-        }else affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",id)):
+        }else affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",keyValue(e,id))):
           jdbc.update("DELETE FROM "+e.table()+" WHERE "+(Manifest.RESOURCE_ALIASES.containsKey(e.name())?Manifest.RESOURCE_ALIASES.get(e.name()).column():e.identityColumn())+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));
       }catch(DataIntegrityViolationException ex){
         if(constraintSqlState(ex,"23503"))
