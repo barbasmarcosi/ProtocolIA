@@ -1012,17 +1012,18 @@ public class DomainRuntime {
     var a=Manifest.ACCOUNT;
     if(a==null||accountOp==null||accountOp.password()==null||!op.entity().equals(a.entity())||!op.capability().equals("public"))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-    if(!query.isEmpty()||body==null||!new java.util.TreeSet<>(body.keySet()).equals(new java.util.TreeSet<>(List.of(a.login(),accountOp.password()))))
+    String loginInput=accountOp.loginInput()==null?a.login():accountOp.loginInput();
+    if(!query.isEmpty()||body==null||!new java.util.TreeSet<>(body.keySet()).equals(new java.util.TreeSet<>(List.of(loginInput,accountOp.password()))))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     var loginEntity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     var loginField=loginEntity.fields().stream().filter(f->f.name().equals(a.login())).findFirst().orElseThrow();
     boolean typed=hasWireMessages(op,422);
     if(typed){
-      Object raw=body.get(a.login()),secret=body.get(accountOp.password());
-      if(!(raw instanceof String text)||text.isBlank()||loginField.minLength()!=null&&text.length()<loginField.minLength()||loginField.maxLength()!=null&&text.length()>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),text))throw new InvalidInputField(a.login(),"invalid_format",raw==null||raw instanceof String blankText&&blankText.isBlank()?"blank":"invalid_format");
+      Object raw=body.get(loginInput),secret=body.get(accountOp.password());
+      if(!(raw instanceof String text)||text.isBlank()||(accountOp.loginInput()==null?(loginField.minLength()!=null&&text.length()<loginField.minLength()||loginField.maxLength()!=null&&text.length()>loginField.maxLength()||loginField.pattern()!=null&&!Pattern.matches(loginField.pattern(),text)):text.codePointCount(0,text.length())>255))throw new InvalidInputField(loginInput,"invalid_format",raw==null||raw instanceof String blankText&&blankText.isBlank()?"blank":"invalid_format");
       if(!(secret instanceof String secretText)||secretText.isEmpty()||secretText.codePointCount(0,secretText.length())>256)throw new InvalidInputField(accountOp.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");
     }
-    if(!(body.get(a.login()) instanceof String login)||login.isEmpty()||login.length()>255||
+    if(!(body.get(loginInput) instanceof String login)||login.isEmpty()||(accountOp.loginInput()==null?login.length():login.codePointCount(0,login.length()))>255||
        !(body.get(accountOp.password()) instanceof String password)||password.length()>256)
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     if(Manifest.MANAGED_IDENTITY){
@@ -1047,12 +1048,19 @@ public class DomainRuntime {
         return ResponseEntity.status(401).header("Cache-Control","no-store").body(Map.of("message","Invalid credentials"));
       return ResponseEntity.ok().header("Cache-Control","no-store").body(Map.of(accountOp.issueToken(),token));
     }
+    var columns=accountOp.loginColumns();
+    String predicate=columns.isEmpty()?"a."+a.loginColumn()+"=:login":columns.stream().map(c->"a.\""+c+"\"=:login").collect(java.util.stream.Collectors.joining(" OR ","(",")"));
     var rows=jdbc.queryForList("SELECT a."+a.identityColumn()+"::text AS id,c.password_hash AS hash FROM "+a.table()+
-      " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE a."+a.loginColumn()+"=:login",
+      " a LEFT JOIN protocolia_account_credential c ON c.account_id=a."+a.identityColumn()+" WHERE "+predicate+(columns.isEmpty()?"":" LIMIT 2"),
       new MapSqlParameterSource("login",login));
-    String hash=rows.isEmpty()?null:(String)rows.get(0).get("hash");
-    if(!AccountTokens.verify(password,hash)||rows.isEmpty())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    String hash=rows.size()==1?(String)rows.get(0).get("hash"):null;
+    if(!AccountTokens.verify(password,hash)||rows.size()!=1)throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     String id=(String)rows.get(0).get("id");
+    if(accountOp.tokenOnly()){
+      var payload=new LinkedHashMap<String,Object>();payload.put(accountOp.issueToken(),AccountTokens.sign(id));
+      if(accountOp.schemeField()!=null)payload.put(accountOp.schemeField(),a.scheme());
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,payload));
+    }
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     return ResponseEntity.ok().header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
   }

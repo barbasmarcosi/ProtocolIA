@@ -42,6 +42,7 @@ export const $lib = createTypeSpecLibrary({
     password: {description:"Write-only account secret, stored only as a salted hash (S26)"},
     accountProjection: {description:"Public account projection and local-subject membership relationship"},
     issueToken: {description:"Response field carrying a newly issued account token (S26)"},
+    loginBy: {description:"Explicit alternate unique account login fields"},
     respondWith: {description:"Answer with a named GET of the same key (S25/S26c)"},
     editFields: {description:"Atomic optional-subset edit of explicitly authorized resource fields"},
     deferred: {description:"Persisted asynchronous job entity (S28)"},
@@ -325,8 +326,11 @@ function accountProjection(context: DecoratorContext,target: Operation,relation:
 function password(context: DecoratorContext, target: ModelProperty): void {
   context.program.stateMap($lib.stateKeys.password).set(target,{enabled:true});
 }
-function issueToken(context: DecoratorContext, target: Operation, field: string): void {
-  context.program.stateMap($lib.stateKeys.issueToken).set(target,{field});
+function issueToken(context: DecoratorContext, target: Operation, field: string, schemeField?: string): void {
+  context.program.stateMap($lib.stateKeys.issueToken).set(target,{field,...(schemeField!==undefined?{schemeField}:{})});
+}
+function loginBy(context: DecoratorContext,target: Operation,input:string,fields:string):void {
+  context.program.stateMap($lib.stateKeys.loginBy).set(target,{input,fields});
 }
 function textRecords(context: DecoratorContext, target: Operation, fields: string, tailWhen?: string, identityFrom?: string): void {
   context.program.stateMap($lib.stateKeys.textRecords).set(target,{fields,...(tailWhen!==undefined?{tailWhen}:{}),...(identityFrom!==undefined?{identityFrom}:{})});
@@ -661,6 +665,7 @@ export const $decorators = {
     password,
     accountProjection,
     issueToken,
+    loginBy,
     respondWith,
     editFields,
     deferred,

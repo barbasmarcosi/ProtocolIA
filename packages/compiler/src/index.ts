@@ -10,6 +10,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
+import {accountLoginWire} from "../../adapters/account-login-wire.mjs";
 import {bindManagedIdentity,assertManagedIdentityLoginSchema} from "../../adapters/managed-identity-plan.mjs";
 import {bindManagedContextualPolicy,managedContextualWireResponses,MANAGED_CONTEXTUAL_FAMILIES} from "../../adapters/managed-contextual-policy.mjs";
 import {bindManagedTransactionLog,assertManagedTransactionLogSchema} from "../../adapters/managed-transaction-log.mjs";
@@ -3624,6 +3625,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const result=unwrap(modelOf(success),res?.name);
       const passwords=body?[...body.properties.values()].filter(x=>metadata(p,"password",x)):[];
       const account=entities.find(e=>e.name===o.entity)?.account;
+      const accountModel=models.find(m=>m.name===o.entity);
+      const managed=accountModel&&metadata(p,"managedIdentity",accountModel);
+      const lookup=metadata(p,"loginBy",source);
+      const loginInput=lookup?String(lookup.input??""):account?.login??"";
+      const loginProp=body?.properties.get(loginInput);
+      const localLogin=o.behavior.kind==="login"&&account?.identityMode==="generated"&&!managed;
+      const tokenOnly=localLogin&&tok!==undefined&&result?.properties.size===1&&result.properties.has(String(tok.field));
+      const schemeField=tok?.schemeField;
       const tokenOps=["login","currentAccount","updateAccount"].includes(o.behavior.kind)||o.behavior.kind==="create"&&!!account;
       const problems=[
         !ok(req?.name)||!ok(res?.name)||!ok(tok?.field),
@@ -3631,11 +3640,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
         res!==undefined&&!result,
         passwords.length>1||(passwords.length===1&&(!account||!["create","login","updateAccount"].includes(o.behavior.kind)||passwords[0].optional!==(o.behavior.kind==="updateAccount")||typeOfField(passwords[0])?.type!=="string")),
         (o.behavior.kind==="login"||o.behavior.kind==="create"&&!!account)&&passwords.length!==1,
-        o.behavior.kind==="login"&&(body?.properties.size!==2||!body.properties.has(account?.login??"")),
+        o.behavior.kind==="login"&&(body?.properties.size!==2||!loginProp||(lookup!==undefined&&(!localLogin||loginProp.optional||typeOfField(loginProp)?.type!=="string"||typeOfField(loginProp)?.nullable))),
+        lookup!==undefined&&!localLogin,
+        schemeField!==undefined&&(!localLogin||!ok(schemeField)||schemeField===tok?.field||!result||result.properties.size!==2||!result.properties.has(String(schemeField))),
         tok!==undefined&&(!tokenOps||!result||typeOfField(result.properties.get(String(tok.field))!)?.type!=="string"),
         tokenOps&&tok===undefined&&o.behavior.kind!=="currentAccount"
       ];
-      if(problems.some(Boolean)){reject("invalid-account-operation",o.name+" requires one required string @password on account sign-up or login bodies, @issueToken on a string response field and one-property envelopes",source);continue;}
+      if(problems.some(Boolean)){reject("invalid-account-operation",o.name+" requires a valid credential body and declared token response; envelopes are optional and, when declared, must have one property",source);continue;}
+      if(lookup!==undefined){o.loginLookup={input:loginInput,fields:String(lookup.fields??"").split(",").map(s=>s.trim())};}
+      if(tokenOnly||schemeField!==undefined){
+        const keys=[String(tok?.field),...(schemeField!==undefined?[String(schemeField)]:[])];
+        if(!result||result.properties.size!==keys.length||keys.some(k=>{const f=result.properties.get(k);return !f||f.optional||typeOfField(f)?.type!=="string"||typeOfField(f)?.nullable;})){reject("invalid-account-operation",o.name+" requires a closed token response with required string fields",source);continue;}
+        o.tokenResponse=schemeField===undefined?{}:{schemeField:String(schemeField)};
+      }
       const respond=metadata(p,"respondWith",source);
       if(respond){
         const target=operations.find(x=>x.name===String(respond.operation));
@@ -3662,6 +3679,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(tok)o.issueToken=String(tok.field);
       if(req)o.requestEnvelope=String(req.name);
       if(res)o.responseEnvelope=String(res.name);
+      try{accountLoginWire({entities},o);}catch(error){reject("invalid-account-operation",String(error),source);}
     }
   }
   // Register the closed managed-identity candidate only after password/token

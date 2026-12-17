@@ -6,6 +6,8 @@ order they were found, not by priority.
 
 ## Generalization (next-stage priority)
 
+The executable sequence, gates and CI discipline are in [GEN-0…GEN-9](GENERALIZACION_EJECUCION.md). Start at GEN-0, not the historical S21–S32 continuation points.
+
 - Generalization to systems the engine has not seen is not solved. S31 passed its
   automated witnesses on one engine tree but is not 5/5
   (experiments/five-system-holdout/S31.md). S32, the sixth system, ended

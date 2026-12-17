@@ -1,3 +1,4 @@
+import {accountLoginWire} from './account-login-wire.mjs';
 // A local account can expose just its three session endpoints. Do not invent
 // a directory of private e-mail addresses or require a public CRUD surface.
 export function selfOnlyAccount(ir,entity){
@@ -54,6 +55,7 @@ export function assertAccountResponse(ir,op,api){
  if(entity?.account?.identityMode!=="generated"||!["create","login","currentAccount","updateAccount"].includes(op.behavior.kind))return;
  const resolve=s=>s?.$ref?api.components?.schemas?.[s.$ref.split("/").at(-1)]:s;
  let shape=resolve(api.paths?.[op.path]?.[op.method.toLowerCase()]?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema);
+ if(op.tokenResponse!==undefined){accountLoginWire(ir,op,api);return;}
  if(op.responseEnvelope)shape=resolve(shape?.properties?.[op.responseEnvelope]);
  const keys=[...entity.fields.filter(f=>f.name!==entity.publicIdentity).map(f=>f.name),op.issueToken].sort();
  if(!op.issueToken||entity.fields.some(f=>f.name===op.issueToken)||shape?.type!=="object"||

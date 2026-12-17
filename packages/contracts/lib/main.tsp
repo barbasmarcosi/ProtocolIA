@@ -36,7 +36,8 @@ namespace ProtocolIA.Domain {
   // directional relationship relative to the verified local account.
   extern dec accountProjection(target: Operation, relation: valueof string, lookup: valueof string, fields: valueof string, membership: valueof string, envelope: valueof string);
   // S26: the operation's response carries a newly issued account token in `field`.
-  extern dec issueToken(target: Operation, field: valueof string);
+  extern dec issueToken(target: Operation, field: valueof string, schemeField?: valueof string);
+  extern dec loginBy(target: Operation, input: valueof string, fields: valueof string);
   // S25: after the operation, answer with the named GET of the same key
   // (for relate/unrelate: the related row as the signed-in subject sees it).
   extern dec respondWith(target: Operation, operation: valueof string);

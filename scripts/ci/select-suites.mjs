@@ -225,6 +225,17 @@ const accountEdgePaths=new Set([
  'examples/vnext/realworld-account-edge/contracts/main.tsp','examples/vnext/realworld-account-edge/tspconfig.yaml',
  'tests/vnext/account-profile.test.mjs','scripts/vnext/probe-realworld-account-http.mjs'
 ]);
+// S32 recovery (GEN-0): declared login lookup and token-only session answers.
+// Extends the reviewed account edge with the login-wire module, its login-key
+// guard, the generated login form field and a second-domain lifecycle witness
+// (HTTP, database, concurrency and browser). No financial or unrelated suites.
+const accountLoginPaths=new Set([...accountEdgePaths,
+ 'packages/adapters/account-login-wire.mjs','packages/adapters/account-login-wire.d.mts',
+ 'packages/adapters/publication-ui.mjs','packages/adapters/modular/templates/web/src/App.jsx',
+ 'tests/vnext/account-login-wire.test.mjs','tests/vnext/account-login-wire-generation.test.mjs',
+ 'examples/vnext/account-lifecycle/contracts/main.tsp','examples/vnext/account-lifecycle/tspconfig.yaml',
+ 'scripts/vnext/probe-account-lifecycle-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -426,6 +437,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&executable.includes('packages/adapters/account-profile.mjs')&&executable.includes('scripts/vnext/probe-realworld-account-http.mjs')&&
     executable.every(p=>accountEdgePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account']};
+ }
+ if(!full&&['packages/adapters/account-login-wire.mjs','scripts/vnext/probe-account-lifecycle-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>accountLoginPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle']};
  }
  if(!full&&['packages/adapters/interval-exclusion.mjs','packages/adapters/compound-reference.mjs',
     'tests/vnext/shared-interval.test.mjs','tests/vnext/clock-ui.test.mjs',

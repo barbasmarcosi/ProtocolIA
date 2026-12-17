@@ -1,6 +1,10 @@
 # ProtocolIA — Guidance for coding agents
 
-## Operational entry point (2026-12-01)
+## Operational entry point (2026-12-17)
+
+For the next product stage, use [GEN-0…GEN-9](docs/vnext/GENERALIZACION_EJECUCION.md) as the authoritative active roadmap. I–K are closed within the workshop scope; preserve the [consolidated release](docs/releases/consolidated-2026-12-16.md) and frozen S31/S32 evidence. GEN-0 reconciles and natively verifies the separate S32 recovery candidate before integration. Do not restart old milestones or mistake post-holdout recovery for holdout results.
+
+### Stable operating guidance (2026-12-01)
 
 ProtocolIA's product path is reviewed requirements → TypeSpec → semantic IR and
 OpenAPI → NestJS or modular Spring + React/PostgreSQL → independent tests →
