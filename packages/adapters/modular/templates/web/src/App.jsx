@@ -34,6 +34,12 @@ function pageQuery(operation,query){
 function pageUrl(operation,query){
   return operation.path+"?"+new URLSearchParams(pageQuery(operation,query));
 }
+// GEN-3: a declared response envelope ({"<name>":{...}}) wraps the payload.
+function unwrapResponse(operation,data){
+  if(!operation?.responseEnvelope)return data;
+  const inner=data&&typeof data==="object"?data[operation.responseEnvelope]:undefined;
+  return inner&&typeof inner==="object"&&!Array.isArray(inner)?inner:{};
+}
 function canonicalPage(operation,data,query){
   const p=operation?.wirePage;
   if(!p||!data||typeof data!=="object")return data;
@@ -1877,7 +1883,7 @@ export default function App(){
     const get=resource?.operations?.get;
     if(!get)throw Error("No se puede leer la revisión del documento.");
     const response=await authenticatedFetch(route(get,document.key),{headers:{"Authorization":auth},cache:"no-store"});
-    const data=await response.json().catch(()=>({}));
+    const data=unwrapResponse(get,await response.json().catch(()=>({})));
     if(!response.ok||!Number.isSafeInteger(data?.documentVersion))throw Error("No se pudo leer la revisión del documento.");
     return {cacheKey,revision:data.documentVersion};
   }
@@ -1899,11 +1905,11 @@ export default function App(){
       headers:{"Authorization":auth,...(terminal?{"If-Match":'"'+selected.documentVersion+'"'}:{}),
         ...(versioned?{"If-Match":'"'+versioned.revision+'"'}:{}),
         ...(body===undefined?{}:{"Content-Type":"application/json"})},
-      ...(body===undefined?{}:{body:JSON.stringify(body)})
+      ...(body===undefined?{}:{body:JSON.stringify(operation.requestEnvelope?{[operation.requestEnvelope]:body}:body)})
     });
     const text=await response.text();
     let data;try{data=JSON.parse(text);}catch{data={};}
-    if(response.ok)data=canonicalPage(operation,data,query);
+    if(response.ok)data=canonicalPage(operation,unwrapResponse(operation,data),query);
     if(versioned){
       const reached=Number(response.headers.get("X-ProtocolIA-Document-Version"));
       if(response.ok&&Number.isSafeInteger(reached)&&reached>0)documentRevisions.current.set(versioned.cacheKey,reached);
@@ -1918,7 +1924,7 @@ export default function App(){
         const get=operations.get;
         if(get&&selected&&selected[active.entity.publicIdentity]!==undefined){
           const fresh=await authenticatedFetch(route(get,selected[active.entity.publicIdentity]),{headers:{"Authorization":auth},cache:"no-store"}).catch(()=>null);
-          if(fresh?.ok){const record=await fresh.json().catch(()=>null);if(record)setSelected(record);}
+          if(fresh?.ok){const record=unwrapResponse(get,await fresh.json().catch(()=>null));if(record)setSelected(record);}
         }
         throw failure;
       }

@@ -1492,7 +1492,8 @@ public class DomainRuntime {
   private Object readResponse(Manifest.Op op,Object result){
     var mapping=Manifest.READ_RESPONSES.get(op.name());
     if(mapping==null)return result;
-    if(op.kind().equals("get"))return Map.of(mapping.envelope(),projectRead(mapping,result));
+    // GEN-3: a create, edit or transition may project the written row too.
+    if(Set.of("get","create","patchFields","patchTogether","transition").contains(op.kind()))return Map.of(mapping.envelope(),projectRead(mapping,result));
     if(!op.kind().equals("listPage")||mapping.count()==null||!(result instanceof Map<?,?> page)||
        !(page.get("items") instanceof List<?> items)||!(page.get("total") instanceof Number count))
       throw new IllegalStateException("Invalid projected page");

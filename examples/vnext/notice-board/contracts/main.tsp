@@ -8,6 +8,9 @@ using ProtocolIA.Domain;
 // envelope (base 0), a filtered page/size search (base 1, other names), a
 // canonical limit/offset list, a delete that answers a 200 literal
 // acknowledgment, a transition declared as PUT and a whole-body PUT edit.
+// Body envelopes ({notice:{...}}) on the create, read and edit of a notice, and
+// per-operation projections of a pin on its create, read, edit and transition,
+// in a contract that also has paged and acknowledged operations.
 // Authorization, guards and error responses stay those of the canonical form.
 @service(#{ title: "Notice Board" })
 namespace NoticeBoard {
@@ -33,6 +36,21 @@ namespace NoticeBoard {
     priority: int32;
     @initial("draft") @minLength(1) @maxLength(20)
     status: string;
+  }
+
+  // Pins answer with declared projections, not the canonical row.
+  @entity
+  @view("Fijados")
+  model Pin {
+    @publicIdentity @unique @minLength(1) @maxLength(40)
+    label: string;
+    @minLength(1) @maxLength(200)
+    note: string;
+    @minValue(0) @maxValue(99)
+    weight: int32;
+    featured: boolean;
+    @initial("draft") @minLength(1) @maxLength(20)
+    state: string;
   }
 
   model BoardRequest {
@@ -71,6 +89,22 @@ namespace NoticeBoard {
     @pageRole("total") count: int32;
     @pageRole("first") first: boolean;
   }
+  model NoticeEnvelope { notice: NoticeRequest; }
+  model NoticeReply { notice: Notice; }
+  model HeadlineEnvelope { notice: NoticeHeadline; }
+  model PinRequest {
+    @minLength(1) @maxLength(40) label: string;
+    @minLength(1) @maxLength(200) note: string;
+    @minValue(0) @maxValue(99) weight: int32;
+    featured: boolean;
+    @minLength(1) @maxLength(20) state: string;
+  }
+  model PinNote { @minLength(1) @maxLength(200) note: string; }
+  model PinCreated { pin: { label: string; featured: boolean; }; }
+  model PinDetail { pin: { label: string; note: string; weight: int32; state: string; }; }
+  model PinNoted { pin: { label: string; note: string; }; }
+  model PinList { pins: { label: string; state: string; }[]; total: int32; }
+  model PinState { pin: { label: string; state: string; }; }
   model Health { status: string; }
 
   @error model NotFound { @statusCode _: 404; message: string; }
@@ -103,13 +137,15 @@ namespace NoticeBoard {
 
   @route("/api/notices")
   @post @behavior("create", "Notice") @capability("notices.write")
-  op createNotice(@body input: NoticeRequest):
-    { @statusCode _: 201; @body notice: Notice; }
+  @requestEnvelope("notice") @responseEnvelope("notice")
+  op createNotice(@body input: NoticeEnvelope):
+    { @statusCode _: 201; @body reply: NoticeReply; }
     | Conflict | BadRequest | Unauthorized | Forbidden;
 
   @route("/api/notices/{code}")
   @get @behavior("get", "Notice") @capability("notices.read")
-  op getNotice(@path code: string): Notice | NotFound | Unauthorized | Forbidden;
+  @responseEnvelope("notice")
+  op getNotice(@path code: string): NoticeReply | NotFound | Unauthorized | Forbidden;
 
   @route("/api/notices")
   @get @behavior("listPage", "Notice") @capability("notices.read")
@@ -129,8 +165,9 @@ namespace NoticeBoard {
 
   @route("/api/notices/{code}/headline")
   @put @behavior("patchFields", "Notice", "headline", "headline") @capability("notices.write")
-  op replaceHeadline(@path code: string, @body input: NoticeHeadline):
-    Notice | NotFound | BadRequest | Unauthorized | Forbidden;
+  @requestEnvelope("notice") @responseEnvelope("notice")
+  op replaceHeadline(@path code: string, @body input: HeadlineEnvelope):
+    NoticeReply | NotFound | BadRequest | Unauthorized | Forbidden;
 
   @route("/api/notices/{code}/publish")
   @put @behavior("transition", "Notice", "status")
@@ -151,6 +188,36 @@ namespace NoticeBoard {
   op removeNotice(@path code: string):
     { @statusCode _: 200; @body ack: { success: true; message: "Notice removed"; }; }
     | NotFound | Conflict | Unauthorized | Forbidden;
+
+  @route("/api/pins")
+  @post @behavior("create", "Pin") @readResponse("pin", "label,featured") @capability("notices.write")
+  op createPin(@body input: PinRequest):
+    { @statusCode _: 201; @body pin: PinCreated; }
+    | Conflict | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/pins/{label}")
+  @get @behavior("get", "Pin") @readResponse("pin", "label,note,weight,state") @capability("notices.read")
+  op getPin(@path label: string): PinDetail | NotFound | Unauthorized | Forbidden;
+
+  @route("/api/pins")
+  @get @behavior("listPage", "Pin") @readResponse("pins", "label,state", "total") @capability("notices.read")
+  op listPins(
+    @query @minValue(1) @maxValue(20) limit?: int32 = 10,
+    @query @minValue(0) @maxValue(1000) offset?: int32 = 0
+  ): PinList | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/pins/{label}/note")
+  @put @behavior("patchFields", "Pin", "note", "note") @readResponse("pin", "label,note") @capability("notices.write")
+  op rewritePin(@path label: string, @body input: PinNote):
+    PinNoted | NotFound | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/pins/{label}/activate")
+  @post @behavior("transition", "Pin", "state")
+  @transition("draft", "active")
+  @readResponse("pin", "label,state")
+  @capability("notices.write")
+  op activatePin(@path label: string):
+    PinState | NotFound | Conflict | BadRequest | Unauthorized | Forbidden;
 
   @route("/health")
   @get @behavior("health", "Board") @capability("public")

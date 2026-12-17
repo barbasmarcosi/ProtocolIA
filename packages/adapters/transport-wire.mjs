@@ -8,13 +8,28 @@
 // - replacement: a patchFields/patchTogether declared PUT because its body
 //   requires every edited field.
 // - a transition may be declared PUT or PATCH; it still takes no body.
+// - body envelopes: a closed one-property {"<name>":{...}} wrapper around the
+//   request payload of a create or edit, or the success payload of a create,
+//   get, edit or transition (account operations keep their own profile).
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PAGE_KINDS=new Set(["listPage","queryPage"]);
+const REQUEST_ENVELOPE_KINDS=new Set(["create","patchFields","patchTogether","login","updateAccount","resourceChildCreate"]);
+const RESPONSE_ENVELOPE_KINDS=new Set(["create","get","patchFields","patchTogether","transition","login","currentAccount","updateAccount","resourceChildCreate"]);
+const envelopeName=v=>typeof v==="string"&&NAME.test(v)&&!["constructor","prototype","__proto__"].includes(v);
+
+/** The body envelopes an operation declares, as the shared UI manifest carries them. */
+export function bodyEnvelopes(op){
+  return {...(op.requestEnvelope!==undefined?{requestEnvelope:op.requestEnvelope}:{}),...(op.responseEnvelope!==undefined?{responseEnvelope:op.responseEnvelope}:{})};
+}
 
 export function assertTransportWire(ir){
   for(const op of ir.operations??[]){
     const w=op.wire,kind=op.behavior?.kind;
     if(kind==="transition"&&!["POST","PUT","PATCH"].includes(op.method))throw Error("Transition method must be POST, PUT or PATCH "+op.name);
+    if((op.requestEnvelope!==undefined&&(!REQUEST_ENVELOPE_KINDS.has(kind)||!envelopeName(op.requestEnvelope)))||
+       (op.responseEnvelope!==undefined&&(!RESPONSE_ENVELOPE_KINDS.has(kind)||!envelopeName(op.responseEnvelope)))||
+       ((op.requestEnvelope!==undefined||op.responseEnvelope!==undefined)&&(w?.page||w?.acknowledgment!==undefined)))
+      throw Error("Unsupported body envelope "+op.name);
     if(!w)continue;
     if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement"].includes(k)))throw Error("Unsupported transport form "+op.name);
     if(w.page){

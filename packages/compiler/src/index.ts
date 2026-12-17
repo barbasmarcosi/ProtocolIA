@@ -41,6 +41,15 @@ const supported: readonly string[] =
   ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
 
 const modelOfType=(t:Type|undefined):Model|undefined=>t?.kind==="Model"&&!t.indexer?t:undefined;
+// GEN-3: a declared request envelope ({"<name>":{...}}) is a closed wire
+// wrapper; every request check applies to the payload inside it. A malformed
+// envelope yields no payload, so the checks that need one fail closed.
+const declaredInput=(p:Program,o:Operation):Type|undefined=>{
+  const outer=o.parameters.properties.get("input")?.type,name=readDomainDecorator(p,"requestEnvelope",o)?.name;
+  if(name===undefined)return outer;
+  const m=modelOfType(outer),only=m&&m.properties.size===1?m.properties.get(String(name)):undefined;
+  return only&&!only.optional&&modelOfType(only.type)?only.type:undefined;
+};
 // GEN-1: "role=grant,grant;role=grant" is parsed here and validated by the
 // account role plan; a malformed list yields an empty grant set (rejected).
 function accountRolesOf(meta: Record<string,unknown>):{field:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}{
@@ -648,6 +657,26 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-page-wire",op.name+" declares page roles but is not a listPage or queryPage",op);continue;
       }
     }
+    // GEN-3: a declared body envelope is a closed one-property wrapper around
+    // the payload of an operation that has one; any other use is refused.
+    {
+      const reqEnv=metadata(p,"requestEnvelope",op)?.name,resEnv=metadata(p,"responseEnvelope",op)?.name;
+      if(reqEnv!==undefined||resEnv!==undefined){
+        const [h]=getHttpOperation(p,op);
+        const ident=(v:unknown)=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
+        const closed=(t:Type|undefined,name:unknown)=>{
+          const m=modelOfType(t),only=m&&m.properties.size===1?m.properties.get(String(name)):undefined;
+          return !!only&&!only.optional&&!!modelOfType(only.type);
+        };
+        const success=h?.responses.find(r=>r.statusCodes===200||r.statusCodes===201)?.responses[0]?.body?.type;
+        const requestKinds=["create","patchFields","patchTogether","login","updateAccount","resourceChildCreate"];
+        const responseKinds=["create","get","patchFields","patchTogether","transition","login","currentAccount","updateAccount","resourceChildCreate"];
+        if((reqEnv!==undefined&&(!requestKinds.includes(kind)||!ident(reqEnv)||!closed(h?.parameters.body?.type,reqEnv)))||
+           (resEnv!==undefined&&(!responseKinds.includes(kind)||!ident(resEnv)||!closed(success,resEnv)))){
+          reject("invalid-envelope",op.name+" body envelopes must name the one required object property that wraps the request or success payload of a create, get, edit or transition",op);continue;
+        }
+      }
+    }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
     const aggregateMeta=metadata(p,"readAggregate",op) as unknown as {name:string;function:string;child:string;reference:string;field?:string}[]|undefined;
     const nestedMeta=metadata(p,"readNested",op) as unknown as Record<string,string>[]|undefined;
@@ -660,8 +689,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const safe=(v:unknown):v is string=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(v)&&!["constructor","prototype"].includes(v);
       const fields=typeof readMeta.fields==="string"?readMeta.fields.split(","):[];
       const envelope=readMeta.envelope,count=readMeta.count;
-      if(!["get","listPage","selectOne","view"].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
-         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public"||
+      // GEN-3: a create, edit or transition may declare a closed scalar
+      // projection of the written row as its own success body.
+      const mutationProjection=["create","patchFields","patchTogether","transition"].includes(kind);
+      if(mutationProjection&&(relatedMeta||collectionMeta||throughMeta||countMeta||principalMeta||aggregateMeta||nestedMeta||
+         metadata(p,"responseEnvelope",op)||metadata(p,"respondWith",op)||entity.account||entity.resourceAlias||
+         fields.some(n=>!entity.fields.some(f=>f.name===n&&f.type==="boolean"&&f.required&&!f.nullable&&!f.readCapability)&&
+           !entity.fields.some(f=>f.name===n&&["string","int32"].includes(f.type)&&f.required&&!f.nullable&&!f.ownerManaged&&!f.readCapability&&!f.reference)))){
+        reject("invalid-read-response",op.name+" may project only required scalar fields of the written row, without another envelope or related reads",op);continue;
+      }
+      const booleanLeaf=(n:string)=>entity.fields.some(f=>f.name===n&&f.type==="boolean"&&f.required&&!f.nullable&&!f.readCapability&&!f.ownerManaged);
+      if(!["get","listPage","selectOne","view",...(mutationProjection?[kind]:[])].includes(kind)||!safe(envelope)||fields.length<1||fields.length>32||
+         new Set(fields).size!==fields.length||fields.some(n=>!safe(n)||!booleanLeaf(n)&&!entity.fields.some(f=>f.name===n&&f.required&&(!f.nullable||f.type==="string"&&!f.unique&&cap.name==="public")&&!f.ownerManaged&&!f.readCapability&&!f.reference&&(["string","int32"].includes(f.type)||f.type==="utcDateTime"&&!f.nullable&&!f.unique&&cap.name==="public"||
            // Protected projections planned by the S21–S23 profile also publish exact timestamps and decimals.
            protectedProjection&&!f.nullable&&(f.type==="utcDateTime"||f.type==="decimal"))))||
          (kind!=="listPage"?count!==undefined:!safe(count)||count===envelope)){
@@ -1393,7 +1432,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const deleting=kind==="ownedCollectionDelete";
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const key=entity.fields.find(f=>f.name===entity.publicIdentity);
       const parameter=op.parameters.properties.get(entity.publicIdentity);
       const same=(a:IrField,b?:ModelProperty)=>{const x=b?field(p,b):null;return !!x&&x.type===a.type&&x.required===a.required&&x.nullable===a.nullable&&x.min===a.min&&x.max===a.max&&x.minLength===a.minLength&&x.maxLength===a.maxLength&&x.pattern===undefined&&!x.choices;};
@@ -1423,7 +1462,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="atomicRelatedDecrement"||related){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const rawDiff=related?.difference;
       if(rawDiff!==undefined&&(!rawDiff||typeof rawDiff!=="object"||!["compareField","suppliedField","resultField"].every(k=>typeof (rawDiff as Record<string,unknown>)[k]==="string"))){
         reject("invalid-related-decrement",op.name+" requires a complete typed difference binding",op);continue;
@@ -1450,7 +1489,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="atomicBatchIncrement"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const rows=typeof behavior.input==="string"&&dto?.kind==="Model"?dto.properties.get(behavior.input):undefined;
       const row=rows?.type.kind==="Model"?rows.type.indexer?.value:undefined;
       const props=row?.kind==="Model"?[...row.properties.values()]:[];
@@ -1477,7 +1516,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="atomicCommand"||atomic){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
       const scalar=(f:ModelProperty|undefined,kind:string)=>!!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&
         getPattern(p,f)===(kind==="id"?COMMAND_ID_PATTERN:COMMAND_INTEGER_PATTERN)&&getMinLength(p,f)===1&&getMaxLength(p,f)===(kind==="id"?40:32);
@@ -1522,7 +1561,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(kind==="exactTablePreview"||exactTable){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
       const scalar=(f:ModelProperty|undefined)=>!!f&&!f.optional&&typeOfField(f)?.type==="string"&&!typeOfField(f)?.nullable&&
         getPattern(p,f)===INTEGER_WIRE_PATTERN&&getMinLength(p,f)===1&&getMaxLength(p,f)===INTEGER_WIRE_MAX;
@@ -1606,7 +1645,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const exact=(e:IrEntity|undefined,names:string[])=>!!e&&new Set(names).size===names.length&&e.fields.length===names.length&&names.every(n=>!!get(e,n));
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const dto=declaredInput(p,op),props=dto?.kind==="Model"?dto.properties:undefined;
       const row=props?.get("lines"),item=row?.type.kind==="Model"&&row.type.indexer?.value.kind==="Model"?row.type.indexer.value:undefined;
       const dtoField=(f:ModelProperty|undefined)=>f?field(p,f)??undefined:undefined;
       const model=models.find(m=>m.name===entity.name);
@@ -1688,7 +1727,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const pv=typeof placement?.bindings==="string"?placement.bindings.split(","):[];
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const dto=declaredInput(p,op),props=dto?.kind==="Model"?dto.properties:undefined;
       const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!)??undefined:undefined;
       const confirmation=props?.get(c.confirmation);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
@@ -1725,7 +1764,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const versioned=creators.length===1?metadata(p,"versionedDetails",creators[0]):undefined;
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type,props=dto?.kind==="Model"?dto.properties:undefined;
+      const dto=declaredInput(p,op),props=dto?.kind==="Model"?dto.properties:undefined;
       const dtoField=(n:string)=>props?.get(n)?field(p,props.get(n)!)??undefined:undefined;
       const confirmation=props?.get(c.confirmation);
       const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
@@ -1823,7 +1862,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         plain(catalogScopeField)&&plain(documentScopeField);
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(x=>x.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const props=dto?.kind==="Model"?dto.properties:undefined;
       const row=props?.get(cfg.rows);
       const item=row?.type.kind==="Model"&&row.type.indexer?.value.kind==="Model"?row.type.indexer.value:undefined;
@@ -2103,7 +2142,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const child=declared.get(String(details.childEntity));
       const relation=child?.fields.find(x=>x.name===details.parentField);
       const rowName=String(details.rowsField??"");
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       const rowProp=props?.get(rowName);
       const array=rowProp?.type;
@@ -2224,7 +2263,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const entries=parts.map(triple=>triple.split(","));
       const stock=declared.get(String(multiMovement.stockEntity));
       const available=stock?.fields.find(x=>x.name===multiMovement.availableField);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const props=dto?.kind==="Model"?dto.properties:undefined;
       const names=[entity.publicIdentity,...entries.flat()];
       const matched=!!props&&names.every(n=>{
@@ -2281,7 +2320,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           batch?.legs===reverseBatchMeta.legs;
       });
       const allReverse=relevant.filter(x=>!!metadata(p,"reverseBatch",x));
-      const createInput=creators[0]?.parameters.properties.get("input")?.type;
+      const createInput=(creators[0]?declaredInput(p,creators[0]):undefined);
       const prohibited=relevant.filter(x=>{
         const behavior=metadata(p,"behavior",x);
         return behavior?.entity===entity.name&&(
@@ -2339,7 +2378,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const creators=relevant.filter(x=>metadata(p,"behavior",x)?.kind==="create"&&
         metadata(p,"behavior",x)?.entity===entity.name&&sameRule(metadata(p,"moveUnits",x)));
       const creator=creators[0];
-      const createDto=creator?.parameters.properties.get("input")?.type;
+      const createDto=(creator?declaredInput(p,creator):undefined);
       const initFields=entity.fields.filter(x=>x.initial!==undefined);
       const invalidOps=relevant.filter(x=>metadata(p,"behavior",x)?.entity===entity.name &&
         !["create","get","listPage","transition","health"].includes(String(metadata(p,"behavior",x)?.kind)));
@@ -2370,7 +2409,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const source=entity.fields.find(x=>x.name===movement.sourceField);
       const target=entity.fields.find(x=>x.name===movement.targetField);
       const amount=entity.fields.find(x=>x.name===movement.quantityField);
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       const all=[entity.publicIdentity,String(movement.sourceField),String(movement.targetField),
         String(movement.quantityField)];
@@ -2406,7 +2445,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const balance=wallet?.fields.find(x=>x.name===exactDebit.availableField);
       const reference=entity.fields.find(x=>x.name===exactDebit.referenceField);
       const amount=entity.fields.find(x=>x.name===exactDebit.quantityField);
-      const payload=op.parameters.properties.get("input")?.type;
+      const payload=declaredInput(p,op);
       const props=payload?.kind==="Model"?payload.properties:undefined;
       const requestAmount=props?.get(String(exactDebit.quantityField));
       const requestReference=props?.get(String(exactDebit.referenceField));
@@ -2438,7 +2477,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const available = stock?.fields.find(x=>x.name===reservation.availableField);
       const relation = entity.fields.find(x=>x.name===reservation.referenceField);
       const amount = entity.fields.find(x=>x.name===reservation.quantityField);
-      const payload = op.parameters.properties.get("input")?.type;
+      const payload = declaredInput(p,op);
       const requestAmount = payload?.kind === "Model" ?
         payload.properties.get(String(reservation.quantityField)) : undefined;
       const requestRelation = payload?.kind === "Model" ?
@@ -2495,9 +2534,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("orphan-transition",op.name+" uses @transition without transition behavior",op);continue;
     }
     if (kind === "atomicIncrement" || kind === "patchFields") {
-      const outer = op.parameters.properties.get("input")?.type;
-      const envelope=kind==="patchFields"&&entity.resourceAlias&&metadata(p,"respondWith",op)?metadata(p,"requestEnvelope",op)?.name:undefined;
-      const payload=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
+      const outer = declaredInput(p,op);
+      const payload=outer;
       if (payload?.kind !== "Model" || !payload.properties.has(input!)) {
         reject("behavior-input",op.name+" input field "+ input +" not found in request model",op);
         continue;
@@ -2536,7 +2574,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     if(kind==="reassignReference"){
       const relation=f?entity.fields.find(x=>x.name===f):undefined;
-      const payload=op.parameters.properties.get("input")?.type;
+      const payload=declaredInput(p,op);
       const expected=payload?.kind==="Model"?payload.properties.get("expected"):undefined;
       const target=payload?.kind==="Model"?payload.properties.get(input??""):undefined;
       if(!relation?.reference||relation.type!=="string"||!relation.required||relation.nullable||
@@ -2759,7 +2797,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         !!metadata(p,"createDetails",candidate)?.chargeAmountField);
       const detail=creators.length===1?metadata(p,"createDetails",creators[0]):undefined;
       const charge=entity.fields.find(x=>x.name===detail?.chargeTotalField);
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       const id=props?.get("adjustmentId"),delta=props?.get("delta"),reason=props?.get("reason");
       const expectedDecimalNames=["expectedOpening","expectedAvailable","expectedReversedTotal"];
@@ -2987,7 +3025,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // HTTP 409. Do not permit FK reassignment through the ordinary patch path.
     if(kind==="patchFields"&&entity.uniqueTogether?.includes(f??"")){
       const keyField=entity.fields.find(x=>x.name===f);
-      const model=op.parameters.properties.get("input")?.type;
+      const model=declaredInput(p,op);
       const props=model?.kind==="Model"?model.properties:undefined;
       const fieldProp=props?.get(String(input));
       const actual=fieldProp?field(p,fieldProp):undefined;
@@ -3010,7 +3048,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
     }
     if(kind==="create"&&entity.referenceTogether?.mode==="derive"){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       const derived=entity.referenceTogether.local.slice(1);
       if(!props||derived.some(n=>props.has(n))){
@@ -3024,7 +3062,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
     }
     if(kind==="create"&&entity.uniqueTogether){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       for(const name of entity.uniqueTogether){
@@ -3047,7 +3085,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // Create payloads must preserve time types and optionality for ordering rules.
     if(kind==="create"){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       for(const order of entity.fields.filter(field=>field.afterField!==undefined)){
@@ -3068,7 +3106,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // CREATE payloads must preserve both operands' type, decimal wire encoding, bounds and optionality.
     if(kind==="create"){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       for(const compared of entity.fields.filter(field=>field.greaterThanField!==undefined)){
@@ -3093,7 +3131,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // Exact decimal fields must retain encoding and constraints in CREATE input DTOs.
     if(kind==="create"){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       // Read every declared TypeSpec operation: CREATE may precede the
@@ -3137,7 +3175,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // Source-declared enum membership must not be weakened in an HTTP request DTO.
     if(kind==="create"||kind==="patchFields"){
-      const request=op.parameters.properties.get("input")?.type;
+      const request=declaredInput(p,op);
       const props=request?.kind==="Model"?request.properties:undefined;
       let mismatch=false;
       // A declared account role is assigned by the database default and by
@@ -3158,7 +3196,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     if(kind==="create"||kind==="patchFields"){
       const guarded=entity.fields.filter(x=>x.requiredWhen||x.forbidWhen);
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const properties=dto?.kind==="Model"?dto.properties:undefined;
       let mismatch=false;
       for(const target of guarded){
@@ -3205,7 +3243,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const raw=patchSpec?.fields;
       const names=typeof raw==="string"?raw.split(",").map(x=>x.trim()):[];
       const expected=entity.uniqueTogether;
-      const dto=op.parameters.properties.get("input")?.type;
+      const dto=declaredInput(p,op);
       const props=dto?.kind==="Model"?dto.properties:undefined;
       const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
       let valid=!!expected&&expected.length>=2&&expected.length<=4&&names.length===expected.length&&
@@ -3370,7 +3408,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const fields=e.fields.filter(f=>f.serverTimestamp!==undefined);
     const f=e.fields.find(f=>f.name===b.field),create=operations.find(x=>x.entity===e.name&&x.behavior.kind==="create");
     const reads=operations.filter(x=>x.entity===e.name&&["get","listPage"].includes(x.behavior.kind));
-    const patch=ops.find(x=>x.name===o.name),dto=patch?.parameters.properties.get("input")?.type;
+    const patch=ops.find(x=>x.name===o.name),dto=(patch?declaredInput(p,patch):undefined);
     const prop=dto?.kind==="Model"&&f?dto.properties.get(f.name):undefined,parsed=prop?field(p,prop):undefined;
     return fields.length===2&&fields.filter(f=>f.serverTimestamp==="update").length===1&&fields.filter(f=>f.serverTimestamp===true).length===1&&
       operations.filter(x=>x.entity===e.name&&x.behavior.kind==="patchFields").length===1&&
@@ -3393,7 +3431,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const create=own.filter(o=>o.behavior.kind==="create");
     const reads=own.filter(o=>["get","listPage"].includes(o.behavior.kind));
     const declaration=create.length===1?ops.find(o=>o.name===create[0].name):undefined;
-    const dto=declaration?.parameters.properties.get("input")?.type;
+    const dto=(declaration?declaredInput(p,declaration):undefined);
     const permitted=["name","type","required","nullable","unique","serverTimestamp","uiLabel","uiHelp","uiSection","uiPlaceholder"];
     if(generated.length>2||generated.some(f=>(f.serverTimestamp!==true&&f.serverTimestamp!=="update")||f.type!=="utcDateTime"||!f.required||f.nullable||f.unique||f.name===entity.publicIdentity||Object.keys(f).some(k=>!permitted.includes(k)))||
        operations.some(o=>!ordinaryClockOp(o))||
@@ -3458,10 +3496,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     for(const patch of ops.filter(o=>entityOps.some(x=>x.name===o.name)&&metadata(p,"behavior",o)?.kind==="patchFields")){
       const meta=metadata(p,"behavior",patch);
       const target=entity.fields.find(x=>x.name===meta?.field);
-      const outer=patch.parameters.properties.get("input")?.type;
+      const outer=declaredInput(p,patch);
       const edit=entityOps.find(o=>o.name===patch.name)?.editFields;
-      const envelope=entity.resourceAlias&&metadata(p,"respondWith",patch)?metadata(p,"requestEnvelope",patch)?.name:undefined;
-      const request=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
+      const request=outer;
       if(edit){
         const valid=!!entity.resourceAlias&&request?.kind==="Model"&&request.properties.size===edit.length&&edit.every(n=>{
           const p0=request.properties.get(n),tags=entity.resourceTags;
@@ -3482,9 +3519,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("owner-field-dto",patch.name+" must patch exactly its authorized field with unchanged constraints",patch);
     }
     for(const operation of ops.filter(o=>entityOps.some(x=>x.name===o.name)&&metadata(p,"behavior",o)?.kind==="create")){
-      const outer=operation.parameters.properties.get("input")?.type;
-      const envelope=entity.resourceAlias?metadata(p,"requestEnvelope",operation)?.name:undefined;
-      const payload=envelope!==undefined&&outer?.kind==="Model"?outer.properties.get(String(envelope))?.type:outer;
+      const outer=declaredInput(p,operation);
+      const payload=outer;
       if(payload?.kind!=="Model"||payload.properties.has(owner.name))
         reject("owner-request-spoof",operation.name+" client request must omit server-managed "+owner.name,operation);
     }
@@ -3513,7 +3549,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const parent=entities.find(x=>x.name===replacement.entity);
     const child=entities.find(x=>x.name===plan?.childEntity);
     const source=ops.find(x=>x.name===replacement.name)!;
-    const payload=source.parameters.properties.get("input")?.type;
+    const payload=declaredInput(p,source);
     const props=payload?.kind==="Model"?payload.properties:undefined;
     const row=plan&&props?.get(plan.rowsField);
     const array=row?.type;

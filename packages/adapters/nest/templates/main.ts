@@ -2840,7 +2840,8 @@ class RuntimeService{
       if(!isRecord(value)||m.fields.some(k=>!Object.hasOwn(value,k)))throw Error("Missing projected read field");
       return Object.fromEntries(m.fields.map(k=>[k,value[k]]));
     };
-    if(op.kind==="get")return {[m.envelope]:project(data)};
+    // GEN-3: a create, edit or transition may project the written row too.
+    if(["get","create","patchFields","patchTogether","transition"].includes(op.kind))return {[m.envelope]:project(data)};
     if(op.kind!=="listPage"||!m.count||!isRecord(data)||!Array.isArray(data.items)||!Number.isInteger(data.total))throw Error("Invalid projected page");
     return {[m.envelope]:data.items.map(project),[m.count]:data.total};
   }

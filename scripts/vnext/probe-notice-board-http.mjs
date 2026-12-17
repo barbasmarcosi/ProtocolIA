@@ -1,7 +1,9 @@
 // GEN-3 transport witness (notice board, a domain outside the known
 // evaluation systems): declared page/size envelopes next to a canonical
 // limit/offset list, a 200 literal delete acknowledgment, a transition
-// declared as PUT and a whole-body PUT edit. Every request and response is
+// declared as PUT, a whole-body PUT edit, {notice:{...}} body envelopes on the
+// notice create, read and edit, and per-operation pin projections on a create,
+// read, edit and transition. Every request and response is
 // checked against the generated OpenAPI 3.1 document (2xx closed-world), and
 // state, absence, errors and authorization are checked in PostgreSQL.
 // Runs only against a generated app in a random disposable Compose project.
@@ -72,10 +74,24 @@ try{
   const created=[];
   for(let i=1;i<=12;i++){
     const code='N'+String(i).padStart(2,'0');
-    created.push(await call('POST','/api/notices',201,{body:{code,board:i%3===0?'hr':'ops',headline:'Notice '+i,priority:i%10,status:'draft'}}));
+    const reply=await call('POST','/api/notices',201,{body:{notice:{code,board:i%3===0?'hr':'ops',headline:'Notice '+i,priority:i%10,status:'draft'}}});
+    assert.deepEqual(Object.keys(reply),['notice']);created.push(reply.notice);
   }
   assert.equal(count('notice'),12);
   const codes=created.map(x=>x.code);
+  // Body envelopes: the wrapper is required on input and present on output;
+  // the flat form, an empty or non-object wrapper and extra keys are refused.
+  assert.deepEqual(created[0],{code:'N01',board:'ops',headline:'Notice 1',priority:1,status:'draft'});
+  assert.deepEqual(await call('GET','/api/notices/{code}',200,{values:{code:'N01'},auth:reader}),{notice:created[0]});
+  await call('GET','/api/notices/{code}',404,{values:{code:'missing'},auth:reader});
+  await call('GET','/api/notices/{code}',401,{values:{code:'N01'},auth:null});
+  for(const body of [{code:'F1',board:'ops',headline:'Flat',priority:1,status:'draft'},{},{notice:null},{notice:'x'},{notice:[]},
+    {notice:{code:'F2',board:'ops',headline:'Extra',priority:1,status:'draft'},extra:1},{notice:{code:'F3',board:'ops',headline:'',priority:1,status:'draft'}}])
+    await call('POST','/api/notices',400,{body,checkRequest:false});
+  await call('POST','/api/notices',409,{body:{notice:{code:'N01',board:'ops',headline:'Again',priority:1,status:'draft'}}});
+  await call('POST','/api/notices',403,{body:{notice:{code:'R1',board:'ops',headline:'Reader',priority:1,status:'draft'}},auth:reader});
+  assert.equal(count('notice',"code IN ('F1','F2','F3','R1')"),0);
+  assert.equal(count('notice'),12);
 
   // listPage, page/size from 0 with the declared envelope.
   const pageKeys=['content','last','page','size','totalElements','totalPages'];
@@ -116,7 +132,7 @@ try{
 
   // A coherent snapshot: total, page count and items always agree, even
   // while other requests insert rows in between.
-  const writes=Array.from({length:12},(_,i)=>send('POST','/api/notices',{code:'B'+String(i).padStart(2,'0'),board:'ops',headline:'Burst '+i,priority:1,status:'draft'},{Authorization:manager}));
+  const writes=Array.from({length:12},(_,i)=>send('POST','/api/notices',{notice:{code:'B'+String(i).padStart(2,'0'),board:'ops',headline:'Burst '+i,priority:1,status:'draft'}},{Authorization:manager}));
   const reads=Array.from({length:24},(_,i)=>send('GET','/api/notices?page='+(i%5)+'&size=5',undefined,{Authorization:reader}));
   for(const r of await Promise.all(reads)){
     assert.equal(r.status,200);spec.response('GET','/api/notices',200,r.text);
@@ -128,16 +144,17 @@ try{
   assert.equal(count('notice'),24);
 
   // Whole-body PUT edit: every edited field required, errors unchanged.
-  const edited=await call('PUT','/api/notices/{code}/headline',200,{values:{code:'N01'},body:{headline:'Updated headline'}});
-  assert.deepEqual(edited,{...created[0],headline:'Updated headline'});
+  const edited=await call('PUT','/api/notices/{code}/headline',200,{values:{code:'N01'},body:{notice:{headline:'Updated headline'}}});
+  assert.deepEqual(edited,{notice:{...created[0],headline:'Updated headline'}});
   assert.equal(sql("SELECT headline FROM notice WHERE code='N01'"),'Updated headline');
-  await call('PUT','/api/notices/{code}/headline',400,{values:{code:'N01'},body:{},checkRequest:false});
-  await call('PUT','/api/notices/{code}/headline',400,{values:{code:'N01'},body:{headline:''},checkRequest:false});
-  await call('PUT','/api/notices/{code}/headline',404,{values:{code:'missing'},body:{headline:'Ghost'}});
-  await call('PUT','/api/notices/{code}/headline',403,{values:{code:'N01'},body:{headline:'Denied'},auth:reader});
-  await call('PUT','/api/notices/{code}/headline',401,{values:{code:'N01'},body:{headline:'Denied'},auth:null});
+  for(const body of [{},{notice:{}},{notice:{headline:''}},{headline:'Flat'},{notice:null}])
+    await call('PUT','/api/notices/{code}/headline',400,{values:{code:'N01'},body,checkRequest:false});
+  await call('PUT','/api/notices/{code}/headline',404,{values:{code:'missing'},body:{notice:{headline:'Ghost'}}});
+  await call('PUT','/api/notices/{code}/headline',403,{values:{code:'N01'},body:{notice:{headline:'Denied'}},auth:reader});
+  await call('PUT','/api/notices/{code}/headline',401,{values:{code:'N01'},body:{notice:{headline:'Denied'}},auth:null});
+  assert.equal(sql("SELECT headline FROM notice WHERE code='N01'"),'Updated headline');
   // The method is part of the contract: PATCH is not an alias.
-  const patched=await send('PATCH','/api/notices/N01/headline',{headline:'Alias'},{Authorization:manager});
+  const patched=await send('PATCH','/api/notices/N01/headline',{notice:{headline:'Alias'}},{Authorization:manager});
   assert.ok(patched.status>=400&&patched.status<500,'PATCH alias -> '+patched.status);
   assert.equal(sql("SELECT headline FROM notice WHERE code='N01'"),'Updated headline');
 
@@ -166,13 +183,42 @@ try{
   await call('DELETE','/api/boards/{slug}',404,{values:{slug:'spare'}});
   assert.equal(count('board'),2);
 
+  // Per-operation projections: each operation answers only its declared fields
+  // of the written or read row, inside its own envelope; errors are unchanged.
+  const pin={label:'P1',note:'Kitchen rota',weight:3,featured:true,state:'draft'};
+  assert.deepEqual(await call('POST','/api/pins',201,{body:pin}),{pin:{label:'P1',featured:true}});
+  assert.deepEqual(await call('POST','/api/pins',201,{body:{...pin,label:'P2',featured:false}}),{pin:{label:'P2',featured:false}});
+  assert.equal(sql("SELECT note||'|'||weight||'|'||featured||'|'||state FROM pin WHERE label='P1'"),'Kitchen rota|3|true|draft');
+  await call('POST','/api/pins',409,{body:pin});
+  await call('POST','/api/pins',400,{body:{...pin,label:'P3',weight:100},checkRequest:false});
+  await call('POST','/api/pins',400,{body:{pin:{...pin,label:'P3'}},checkRequest:false});
+  await call('POST','/api/pins',403,{body:{...pin,label:'P3'},auth:reader});
+  assert.equal(count('pin'),2);
+  assert.deepEqual(await call('GET','/api/pins/{label}',200,{values:{label:'P1'},auth:reader}),{pin:{label:'P1',note:'Kitchen rota',weight:3,state:'draft'}});
+  await call('GET','/api/pins/{label}',404,{values:{label:'missing'},auth:reader});
+  assert.deepEqual(await call('PUT','/api/pins/{label}/note',200,{values:{label:'P1'},body:{note:'Fridge rota'}}),{pin:{label:'P1',note:'Fridge rota'}});
+  assert.equal(sql("SELECT note FROM pin WHERE label='P1'"),'Fridge rota');
+  await call('PUT','/api/pins/{label}/note',400,{values:{label:'P1'},body:{note:''},checkRequest:false});
+  await call('PUT','/api/pins/{label}/note',403,{values:{label:'P1'},body:{note:'Denied'},auth:reader});
+  await call('PUT','/api/pins/{label}/note',404,{values:{label:'missing'},body:{note:'Ghost'}});
+  assert.equal(sql("SELECT note FROM pin WHERE label='P1'"),'Fridge rota');
+  assert.deepEqual(await call('POST','/api/pins/{label}/activate',200,{values:{label:'P1'}}),{pin:{label:'P1',state:'active'}});
+  await call('POST','/api/pins/{label}/activate',409,{values:{label:'P1'}});
+  await call('POST','/api/pins/{label}/activate',403,{values:{label:'P2'},auth:reader});
+  assert.equal(sql("SELECT state FROM pin WHERE label='P2'"),'draft');
+  assert.deepEqual(await call('GET','/api/pins/{label}',200,{values:{label:'P1'},auth:reader}),{pin:{label:'P1',note:'Fridge rota',weight:3,state:'active'}});
+  assert.deepEqual(await call('GET','/api/pins',200,{auth:reader}),{pins:[{label:'P1',state:'active'},{label:'P2',state:'draft'}],total:2});
+  assert.deepEqual(await call('GET','/api/pins',200,{query:{limit:'1',offset:'1'},auth:reader}),{pins:[{label:'P2',state:'draft'}],total:2});
+  await call('GET','/api/pins',400,{query:{limit:'0'},auth:reader,checkRequest:false});
+
   if(process.env.PROTOCOLIA_BROWSER_VERIFY==='true'){
     const {chromium}=await import('playwright');
     const browser=await chromium.launch();
     try{
       const page=await browser.newPage({viewport:{width:1280,height:900}}),errors=[],seen=[];
       page.on('pageerror',e=>errors.push(String(e)));
-      page.on('request',r=>{if(r.url().includes('/api/notices'))seen.push(r.method()+' '+new URL(r.url()).pathname+new URL(r.url()).search);});
+      const bodies=[];
+      page.on('request',r=>{if(r.url().includes('/api/notices')){seen.push(r.method()+' '+new URL(r.url()).pathname+new URL(r.url()).search);if(r.postData())bodies.push(r.method()+' '+new URL(r.url()).pathname+' '+r.postData());}});
       await page.goto('http://127.0.0.1:'+port+'/');
       await page.getByTestId('username').fill(env.PROTOCOLIA_MANAGER_USERNAME);
       await page.getByTestId('password').fill(env.PROTOCOLIA_MANAGER_PASSWORD);
@@ -200,6 +246,25 @@ try{
       for(let i=0;i<50&&sql("SELECT status FROM notice WHERE code='N12'")!=='published';i++)await new Promise(r=>setTimeout(r,200));
       assert.equal(sql("SELECT status FROM notice WHERE code='N12'"),'published');
       assert.ok(seen.includes('PUT /api/notices/N12/headline')&&seen.includes('PUT /api/notices/N12/publish'),seen.join('\n'));
+      // The screen sends and reads the declared envelope.
+      assert.ok(bodies.includes('PUT /api/notices/N12/headline {"notice":{"headline":"Browser headline"}}'),bodies.join('\n'));
+      // The pin screen answers with projections only, so it is not offered as a CRUD screen.
+      assert.equal(await page.getByRole('button',{name:'Fijados',exact:true}).count(),0);
+      // A create from the screen is sent inside the envelope too.
+      await page.keyboard.press('Escape');
+      await page.getByTestId('open-create').click();
+      await page.getByTestId('create-code').fill('UI1');
+      await page.getByTestId('create-board').click();
+      await page.getByRole('option').filter({hasText:/Operations|ops/}).first().click();
+      await page.getByTestId('create-headline').fill('From the screen');
+      await page.getByTestId('create-priority').fill('4');
+      if(await page.getByTestId('create-status').count())await page.getByTestId('create-status').fill('draft');
+      await page.getByRole('button',{name:'Crear',exact:true}).click();
+      await page.getByText('Registro creado correctamente.').waitFor();
+      assert.equal(sql("SELECT board||'|'||headline||'|'||priority||'|'||status FROM notice WHERE code='UI1'"),'ops|From the screen|4|draft');
+      const posted=bodies.filter(x=>x.startsWith('POST /api/notices '));
+      assert.equal(posted.length,1,bodies.join('\n'));
+      assert.deepEqual(Object.keys(JSON.parse(posted[0].slice('POST /api/notices '.length))),['notice']);
       console.log('NOTICE_BOARD_BROWSER_PASS '+target);
       assert.deepEqual(errors,[]);
     }finally{await browser.close();}
