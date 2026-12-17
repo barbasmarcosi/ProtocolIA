@@ -236,6 +236,21 @@ const accountLoginPaths=new Set([...accountEdgePaths,
  'examples/vnext/account-lifecycle/contracts/main.tsp','examples/vnext/account-lifecycle/tspconfig.yaml',
  'scripts/vnext/probe-account-lifecycle-http.mjs'
 ]);
+// GEN-1: declared account lifecycle pieces (acknowledged sign-up, key
+// availability, declared roles, administration and removal, password bounds).
+// Extends the reviewed login edge with the role/availability modules, the
+// shared account token helper, the bootstrap variable, the boolean-literal
+// codegen relaxation (inactive without boolean enums) and a third-domain
+// witness (HTTP, database, concurrency, restart and browser). Owner rows are
+// guarded on removal, so the local-owner witness runs too.
+const accountLifecyclePaths=new Set([...accountLoginPaths,
+ 'packages/adapters/account-roles.mjs','packages/adapters/account-roles.d.mts',
+ 'packages/adapters/key-availability.mjs','packages/adapters/key-availability.d.mts',
+ 'packages/adapters/modular/templates/AccountTokens.java','packages/adapters/modular/templates/compose.yaml',
+ 'packages/cli/protocolia.mjs','tests/vnext/gen1-account-lifecycle.test.mjs',
+ 'examples/vnext/library-accounts/contracts/main.tsp','examples/vnext/library-accounts/tspconfig.yaml',
+ 'scripts/vnext/probe-library-accounts-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -437,6 +452,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&executable.includes('packages/adapters/account-profile.mjs')&&executable.includes('scripts/vnext/probe-realworld-account-http.mjs')&&
     executable.every(p=>accountEdgePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account']};
+ }
+ if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
  }
  if(!full&&['packages/adapters/account-login-wire.mjs','scripts/vnext/probe-account-lifecycle-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLoginPaths.has(p)||routing.has(p))){
