@@ -1,3 +1,4 @@
+import {composedEntity} from "./guarded-write.mjs";
 // GEN-4: parent-scoped addresses and link filters shared by both generators.
 //
 // - wire.parent: the first path parameter of a create, get, edit, transition,
@@ -23,11 +24,13 @@ const safe=v=>{if(typeof v!=="string"||!/^[A-Za-z][A-Za-z0-9_]*$/.test(v))throw 
 const snake=v=>safe(v).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const table=v=>'"'+snake(v)+'"',col=v=>'"'+snake(v)+'"';
 const restrict=f=>!!f?.reference&&f.reference.onDelete==="restrict"&&f.required===true&&!f.nullable;
-const plainEntity=e=>!!e&&!e.account&&!e.resourceAlias&&!e.fields.some(f=>f.ownerManaged||f.readCapability);
+// GEN-5: a "writes"-owned entity with guarded writes is addressed the same way.
+let composedOf=()=>false;
+const plainEntity=e=>!!e&&!e.account&&!e.resourceAlias&&!e.fields.some(f=>f.readCapability||f.ownerManaged&&!composedOf(e));
 const keyField=(e,name)=>{const f=e?.fields.find(x=>x.name===name);
   return f&&(f.name===e.publicIdentity||f.unique&&f.required)&&!f.nullable&&["string","int32"].includes(f.type)?f:undefined;};
 const reads=(ir,name)=>(ir.operations??[]).filter(o=>o.entity===name&&o.behavior?.kind==="get");
-const editsField=(o,field)=>o.behavior?.kind!=="create"&&(o.behavior?.field===field||Array.isArray(o.behavior?.fields)&&o.behavior.fields.includes(field)||o.behavior?.kind==="reassignReference");
+const editsField=(o,field)=>o.behavior?.kind!=="create"&&(o.behavior?.field===field||Array.isArray(o.editFields)&&o.editFields.includes(field)||Array.isArray(o.behavior?.fields)&&o.behavior.fields.includes(field)||o.behavior?.kind==="reassignReference");
 const bounds=f=>({type:f.type,minLength:f.minLength??null,maxLength:f.maxLength??null,min:f.min??null,max:f.max??null,pattern:f.pattern??null});
 const readGrant=(ir,name)=>{const r=reads(ir,name);if(r.length!==1||!r[0].capability)throw Error("Unproven parent read authority "+name);return r[0].capability==="public"?[]:[r[0].capability];};
 const placeholders=path=>[...String(path).matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
@@ -38,6 +41,7 @@ export function scopedQuery(op){
 }
 /** Runtime plan of an operation's parent path, or undefined. SQL uses :parent and :id. */
 export function parentScope(ir,op){
+  composedOf=e=>composedEntity(ir,e);
   const scope=op.wire?.parent;if(scope===undefined)return undefined;
   const e=ir.entities.find(x=>x.name===op.entity),kind=op.behavior?.kind;
   const fk=e?.fields.find(x=>x.name===scope.field),parent=ir.entities.find(x=>x.name===fk?.reference?.target);
@@ -60,6 +64,7 @@ export function parentScope(ir,op){
 }
 /** A link filter of a queryPage: its SQL predicate (? = the bound value) and, on the path, the target resolution. */
 export function linkPredicate(ir,op,filter){
+  composedOf=e=>composedEntity(ir,e);
   const e=ir.entities.find(x=>x.name===op.entity),link=ir.entities.find(x=>x.name===filter.link?.entity);
   const source=link?.fields.find(x=>x.name===filter.link?.source),target=link?.fields.find(x=>x.name===filter.link?.target);
   const other=ir.entities.find(x=>x.name===target?.reference?.target),key=keyField(other,filter.field);

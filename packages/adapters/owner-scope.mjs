@@ -1,3 +1,4 @@
+import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,referenceReads} from "./guarded-write.mjs";
 // S1a: fail-closed subject ownership for single-entity create/get/listPage.
 // No arbitrary predicates, interpolation of credentials, bypass capabilities or joins.
 const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]*$/.test(x);
@@ -251,6 +252,7 @@ export function compileOwnerScopes(ir){
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
       if(relationField(entity,f))continue;
+      if(composedReference(ir,entity,f))continue;
       if(f.ownerManaged&&localAccountOwner(ir,entity,f))continue;
       const parent=entities.get(f.reference.target);
       const owner=entity.fields.find(x=>x.ownerManaged);
@@ -270,11 +272,12 @@ export function compileOwnerScopes(ir){
     const review=assignedPlan(ir,entity);
     const owners=entity.fields.filter(f=>f.ownerManaged);
     if(!owners.length){
-      if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined))throw Error("Resource edit fields require owner "+entity.name);
+      if(ir.operations.some(o=>o.entity===entity.name&&o.editFields!==undefined&&!isGenericEdit(ir,o)))throw Error("Resource edit fields require owner "+entity.name);
       if(entity.resourceAlias!==undefined||entity.resourceTags!==undefined||entity.resourceMembership!==undefined||entity.resourceChildren!==undefined)throw Error("Stable resource alias requires local owner "+entity.name);
       if(entity.fields.some(f=>f.readCapability!==undefined))throw Error("Field read capability requires owner identity");
       continue;
     }
+    if(composedEntity(ir,entity)){result.set(entity.name,composedPlan(ir,entity));continue;}
     const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
@@ -346,4 +349,34 @@ export function compileOwnerScopes(ir){
     result.set(entity.name,{field:field.name,column:snake(field.name),...(localAccount?{localAccount:true}:{}),...(resourceAlias?{resourceAlias}:{}),...(tagPlans.has(entity.name)?{resourceTags:tagPlans.get(entity.name)}:{}),...(membership.has(entity.name)?{resourceMembership:membership.get(entity.name)}:{}),...(children.has(entity.name)?{resourceChildren:children.get(entity.name)}:{}),...(review?{review}:{}),...(relation?{relation}:{})});
   }
   return result;
+}
+// GEN-5: a "writes"-owned entity composed with roles, references and children.
+// Reads are shared (public or under a read grant); every write is guarded:
+// create stamps the owner from the session, edits, transitions and deletes
+// lock the row and allow the owner, the override capability or (delete) the
+// parent's owner. References need the target's read grant.
+function composedPlan(ir,entity){
+  const owners=entity.fields.filter(f=>f.ownerManaged),field=owners[0];
+  const ops=ir.operations.filter(o=>o.entity===entity.name&&o.behavior.kind!=="health");
+  const count=k=>ops.filter(o=>o.behavior.kind===k).length;
+  const bad=why=>{throw Error("Invalid GEN-5 owner composition "+entity.name+": "+why);};
+  if(owners.length!==1||!ident(entity.name)||!ident(entity.publicIdentity)||!ident(field.name)||!field.required||field.nullable||field.unique||
+     field.type!=="string"||field.reference||field.choices||field.initial!==undefined||(field.minLength??0)>1||(field.maxLength??255)<128)bad("owner field");
+  if(count("create")!==1||count("get")!==1)bad("create and get");
+  for(const o of ops){
+    const k=o.behavior.kind;
+    if(!["create","get","listPage","queryPage","patchFields","transition","delete"].includes(k))bad("operation kind "+o.name);
+    if(!o.capability||o.capability==="public"&&!["get","listPage","queryPage"].includes(k))bad("write authority "+o.name);
+    if(o.behavior.reserve||o.behavior.release||o.behavior.debitExact||o.behavior.reverseExact||o.behavior.reconcileExact||o.behavior.relatedSum||o.audit||o.precondition||o.respondWith)bad("unsupported behavior "+o.name);
+    if(["patchFields","transition","delete"].includes(k)){
+      if(!guardedWritePlan(ir,o))bad("unguarded write "+o.name);
+      if(![200,401,403,404].every(s=>o.statuses.includes(s))&&!(k==="delete"&&[401,403,404].every(s=>o.statuses.includes(s))))bad("statuses "+o.name);
+    }
+  }
+  if(ops.filter(o=>["patchFields","transition","delete"].includes(o.behavior.kind)).some(o=>ops.some(r=>["get","listPage","queryPage"].includes(r.behavior.kind)&&r.capability===o.capability)))bad("read and write share a grant");
+  for(const f of entity.fields.filter(x=>x.reference&&x!==field))if(!composedReference(ir,entity,f))bad("reference "+f.name);
+  const create=ops.find(o=>o.behavior.kind==="create");
+  const named=entity.fields.filter(f=>f.reference&&f.name!==create.wire?.parent?.field).map(f=>f.name);
+  return {field:field.name,column:snake(field.name),composed:{createReads:referenceReads(ir,entity,named),
+    ...(field.ownerOverride?{override:field.ownerOverride.capability}:{})}};
 }

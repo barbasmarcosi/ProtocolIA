@@ -19,6 +19,10 @@ namespace ProtocolIA.Domain {
   // private to its owner; with scope "writes" (S26) anyone holding the read
   // grant may read it, and only the owner may change or delete it.
   extern dec ownerIdentity(target: ModelProperty, scope?: valueof string);
+  /** GEN-5: on a "writes" owner field, a holder of `capability` may also change or
+   * remove rows of other owners; with parentOwner "delete", the owner of the
+   * row's parent (through its parent path reference) may remove it too. */
+  extern dec ownerOverride(target: ModelProperty, capability: valueof string, parentOwner?: valueof string);
   // S26: the entity is a local account. `login` is a unique string field used
   // to sign in; every authenticated account holds `capabilities` (comma list);
   // requests carry the issued token with the `scheme` ("Bearer" or "Token").

@@ -798,13 +798,23 @@ public class DomainRuntime {
         if(body!=null){createBody=new LinkedHashMap<>(body);createBody.put(parentScope.field(),found.get(0).get("k"));}
       }
     }
+    // GEN-5: a state flipped by a transition starts at its default.
+    if(matched.kind().equals("create")&&body!=null)for(String name:Manifest.TRANSITION_STATES.getOrDefault(entity.name(),List.of()))
+      if(body.containsKey(name))throw new InvalidInputField(name,"server_managed");
+    // GEN-5: naming a row through a reference needs that row's read grant.
+    if(matched.kind().equals("create")&&body!=null)for(var r:Manifest.CREATE_READS.getOrDefault(entity.name(),List.of()))
+      if(body.containsKey(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
+    var guarded=Manifest.GUARDED_WRITES.get(matched.name());
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
     boolean reviewer=review!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(review.decide()));
     if(review!=null&&matched.kind().equals("transition")&&(!reviewer||
         user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(review.read()))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-    switch (matched.kind()) {
+    if(guarded!=null){
+      Object parent=parentScope==null?null:pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
+      result=guardedWrite(entity,guarded,publicKey,parent,body,user);
+    }else switch (matched.kind()) {
       case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
       case "commitPricedDocument" -> result = commitPricedDocument(entity,body,user);
@@ -2894,6 +2904,77 @@ public class DomainRuntime {
     return row(e,id,subject);
   }
 
+  private static boolean granted(Authentication user,String capability){
+    return user!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(capability));
+  }
+  // GEN-5: lock the row, check owner/override/parent owner, then write, all in
+  // the @Transactional dispatch: any refusal or failure rolls back the whole operation.
+  private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,String id,Object parent,
+      Map<String,Object> body,Authentication user){
+    if(!g.entity().equals(e.name())||!g.table().equals(e.table()))throw new IllegalStateException("Guarded write plan mismatch");
+    if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(id==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+    List<String> names=List.of();
+    if(g.mode().equals("edit")){
+      var allowed=g.fields().stream().map(Manifest.GuardedField::name).toList();
+      if(body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected JSON object");
+      names=List.copyOf(body.keySet());
+      for(String name:names)if(!allowed.contains(name)){
+        var f=e.fields().stream().filter(x->x.name().equals(name)).findFirst().orElse(null);
+        boolean managed=f!=null&&(name.equals(e.ownerField())||name.equals(e.identity())||serverTimestamp(e,f));
+        throw new InvalidInputField(name,f==null?"unknown_field":managed?"server_managed":"not_editable");
+      }
+      if(names.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected at least one field");
+      if(g.replace())for(String name:allowed)if(!names.contains(name))throw new InvalidInputField(name,"required");
+      validate(e,body,false,Set.copyOf(allowed));
+      for(var r:g.referenceReads())
+        if(names.contains(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
+    }else if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected request body");
+    Object key=keyValue(e,id);
+    var lockArgs=new MapSqlParameterSource().addValue("id",key);
+    if(g.lock().contains(":parent"))lockArgs.addValue("parent",parent);
+    var locked=jdbc.queryForList(g.lock(),lockArgs);
+    if(locked.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    if(g.ownerColumn()!=null){
+      var row=locked.get(0);
+      boolean allowed=user.getName().equals(row.get("o"))||(g.override()!=null&&granted(user,g.override()))||
+        (g.mode().equals("delete")&&g.parentOwner()&&user.getName().equals(row.get("po")));
+      if(!allowed)throw new ResponseStatusException(g.denial()==404?HttpStatus.NOT_FOUND:HttpStatus.FORBIDDEN);
+    }
+    try{
+      switch(g.mode()){
+        case "edit" -> {
+          var fields=g.fields().stream().filter(f->body.containsKey(f.name())).toList();
+          var args=new MapSqlParameterSource().addValue("id",key);
+          var sets=new java.util.ArrayList<String>();
+          for(int i=0;i<fields.size();i++){
+            var f=fields.get(i);
+            sets.add("\""+f.column()+"\"=:v"+i);
+            args.addValue("v"+i,body.get(f.name()));
+          }
+          if(jdbc.update("UPDATE \""+g.table()+"\" SET "+String.join(",",sets)+" WHERE \""+g.identity()+"\"=:id",args)!=1)
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+        }
+        case "transition" -> {
+          if(jdbc.update(g.write(),new MapSqlParameterSource().addValue("to",g.to()).addValue("id",key).addValue("from",g.from()))!=1)
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"State changed");
+        }
+        default -> {
+          if(jdbc.update(g.write(),new MapSqlParameterSource().addValue("id",key))!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+          return null;
+        }
+      }
+    }catch(DataIntegrityViolationException ex){
+      if(constraintSqlState(ex,"23503")&&g.mode().equals("delete"))
+        throw new ResponseStatusException(HttpStatus.CONFLICT,"Referenced by another resource");
+      if(constraintSqlState(ex,"23503")){
+        for(var f:g.fields())if(foreignKeyViolation(ex,"fk_"+g.table()+"_"+f.column()))throw new InvalidInputField(f.name(),"reference");
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Constraint violation",ex);
+      }
+      throw ex;
+    }
+    return serialized(jdbc.queryForMap(selectSql(e)+" WHERE "+e.identityColumn()+" = :key",new MapSqlParameterSource().addValue("key",key)),e);
+  }
   private Map<String,Object> patch(Manifest.Entity e, Manifest.Op op, String id,
       Map<String,Object> body, String subject,String ifMatch) {
     if(op.audit().isEmpty()){

@@ -114,6 +114,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
   return {
     name: prop.name, type: parsed.type, required: !prop.optional,
     ...(metadata(p,"assignedReviewer",prop)?{assignedReviewer:true as const}:{}),
+    ...(metadata(p,"ownerOverride",prop)?{ownerOverride:{capability:String(metadata(p,"ownerOverride",prop)!.capability),...(metadata(p,"ownerOverride",prop)!.parentOwner!==undefined?{parentOwner:String(metadata(p,"ownerOverride",prop)!.parentOwner) as "delete"}:{})}}:{}),
     ...(metadata(p,"ownerIdentity",prop)?{ownerManaged:true,...(metadata(p,"ownerIdentity",prop)?.scope!==undefined?{ownerScope:String(metadata(p,"ownerIdentity",prop)?.scope) as "writes"}:{})}:{}),
     ...(metadata(p,"readCapability",prop)?{readCapability:String(metadata(p,"readCapability",prop)?.capability)}:{}),
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
@@ -601,6 +602,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   // S1d.2a: only a direct owner-to-owner child FK may cross private records.
   // Unowned-to-owned, owned-to-unowned, chains and multiple FKs remain forbidden.
+  // GEN-5: the reference named by a @parentPath (a child addressed under its
+  // parent) is explicit; it links under the parent's read grant, not its owner.
+  const parentPathFields=new Set<string>();
+  for(const op of ops.filter(x=>namespaces.has(x.namespace))){
+    const b=metadata(p,"behavior",op);
+    for(const prop of op.parameters.properties.values()){const m=metadata(p,"parentPath",prop);if(b&&m)parentPathFields.add(String(b.entity)+"."+String(m.field??""));}
+  }
   for(const entity of entities){
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
@@ -610,6 +618,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       // An owner reference may bind directly to the immutable local account.
       // The full operation/grant profile is validated after operation lowering.
       if(f.ownerManaged&&f.ownerScope==="writes"&&target?.account?.identityMode==="generated"&&refs.length===1)continue;
+      // GEN-5: a row whose owner controls only its changes (scope "writes") may
+      // name an unowned row, or (as a child under its @parentPath) a row of
+      // another "writes" owner, through a plain required restrict reference.
+      // Writing it needs the target's read grant, checked before the write.
+      const ownerField=entity.fields.find(x=>x.ownerManaged),targetOwner=target?.fields.find(x=>x.ownerManaged);
+      if(own&&ownerField?.ownerScope==="writes"&&!ownerField.reference&&target&&!target.account&&target.name!==entity.name&&
+         (!targetOwner||targetOwner.ownerScope==="writes"&&!targetOwner.reference&&parentPathFields.has(entity.name+"."+f.name))&&
+         !f.ownerManaged&&f.name!==entity.publicIdentity&&!f.unique&&f.initial===undefined&&f.required&&!f.nullable&&f.reference?.onDelete==="restrict")continue;
       if(!own||!parentOwn||refs.length!==1||target!.fields.some(x=>x.reference)||
         f.ownerManaged||f.name===entity.publicIdentity||f.unique||f.initial!==undefined)
         reject("owner-cross-entity",entity.name+" supports only one required owner-scoped FK to a root owner-scoped parent",models.find(m=>m.name===entity.name)!);
@@ -1922,7 +1938,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     const f = typeof behavior.field==="string" ? behavior.field : undefined;
     const input = typeof behavior.input==="string" ? behavior.input : undefined;
-    if ((kind === "atomicIncrement" || kind === "patchFields") &&
+    // GEN-5: a patchFields with @editFields and no single field edits several
+    // declared columns at once (PATCH: any non-empty subset; PUT: all of them).
+    const genericEdit=kind==="patchFields"&&!!metadata(p,"editFields",op)&&!entity.resourceAlias&&f===undefined&&input===undefined;
+    if ((kind === "atomicIncrement" || kind === "patchFields"&&!genericEdit) &&
       (!f || !input || !entity.fields.some((x)=>x.name===f))) {
       reject("behavior-field",op.name+" must bind a real entity field and input",op);continue;
     }
@@ -2513,7 +2532,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
     }
-    if (kind === "transition") {
+    // GEN-5: a typed boolean transition flips a required (or defaulted) non-null
+    // boolean between its two literal values; no request body.
+    const booleanState=kind==="transition"&&f?entity.fields.find((x)=>x.name===f):undefined;
+    if (kind === "transition" && booleanState?.type==="boolean") {
+      const trans = metadata(p,"transition",op);
+      const from = String(trans?.from), to = String(trans?.to);
+      // The state starts at its declared default: a create never supplies it.
+      if (booleanState.nullable || booleanState.required || booleanState.default===undefined ||
+          !["true","false"].includes(from) || !["true","false"].includes(to) || from===to ||
+          input !== undefined || op.parameters.properties.has("input")) {
+        reject("invalid-transition",op.name+" must flip a non-null boolean with a declared default between \"true\" and \"false\", without a request body",op);
+        continue;
+      }
+    }else if (kind === "transition") {
       const state = f ? entity.fields.find((x)=>x.name===f) : undefined;
       const trans = metadata(p,"transition",op);
       const from = trans?.from, to = trans?.to;
@@ -2533,7 +2565,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (metadata(p,"transition",op) && kind !== "transition") {
       reject("orphan-transition",op.name+" uses @transition without transition behavior",op);continue;
     }
-    if (kind === "atomicIncrement" || kind === "patchFields") {
+    if (kind === "atomicIncrement" || kind === "patchFields"&&!genericEdit) {
       const outer = declaredInput(p,op);
       const payload=outer;
       if (payload?.kind !== "Model" || !payload.properties.has(input!)) {
@@ -2718,9 +2750,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const bound=http0.parameters.parameters.some(x=>x.type==="path"&&x.name===prop.name&&x.param===prop);
       const type=typeOfField(prop);
       if(parentProps.length!==1||!["create","get","patchFields","transition","delete","queryPage"].includes(kind)||
-         entity.account||entity.resourceAlias||entity.fields.some(x=>x.ownerManaged||x.readCapability)||
+         entity.account||entity.resourceAlias||entity.fields.some(x=>x.readCapability||x.ownerManaged&&(x.ownerScope!=="writes"||x.reference))||
          !fk?.reference||fk.reference.onDelete!=="restrict"||!fk.required||fk.nullable||fk.name===entity.publicIdentity||
-         !parent||parent.account||parent.resourceAlias||parent.name===entity.name||parent.fields.some(x=>x.ownerManaged||x.readCapability)||
+         !parent||parent.account||parent.resourceAlias||parent.name===entity.name||parent.fields.some(x=>x.readCapability||x.ownerManaged&&(x.ownerScope!=="writes"||x.reference))||
          !key||!(key.name===parent.publicIdentity||key.unique&&kind==="queryPage")||key.nullable||!key.required&&key.name!==parent.publicIdentity||
          !["string","int32"].includes(key.type)||!bound||prop.optional||type?.type!==key.type||type.nullable||
          !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(prop.name)||names[0]!==prop.name||names.length!==(keyed?2:1)||
@@ -3550,7 +3582,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(scopedRead.some(f=>entityOps.some(o=>o.capability===f.readCapability)||
       entityOps.some(o=>o.behavior.field===f.name)))
       reject("invalid-field-read-capability",entity.name+" needs independent read capability not reusable as operation or PATCH capability",models.find(m=>m.name===entity.name)!);
-    const patches=entityOps.filter(o=>o.behavior.kind==="patchFields");
+    const patches=entityOps.filter(o=>o.behavior.kind==="patchFields"&&!(o.editFields!==undefined&&o.behavior.field===undefined&&!entity.resourceAlias));
     const invalidPatch=patches.some(o=>{
       const target=entity.fields.find(x=>x.name===o.behavior.field);
       return !target||target.name===owner.name||target.name===entity.publicIdentity||
@@ -3565,14 +3597,22 @@ export function compileDomain(p: Program): IrDocument | undefined {
         !!o.behavior.audit||!!o.behavior.reserve||!!o.behavior.release;
     });
     // S26: with owner scope "writes" the owner may also delete the row.
+    // GEN-5: the owner (or a declared override) may also edit several fields at
+    // once, drive a transition and remove the row, under either scope; with
+    // scope "writes", rows readable by grant may also be searched.
     const related=entityOps.some(o=>["relate","unrelate"].includes(o.behavior.kind));
+    const guarded=(o:IrOperation)=>o.behavior.kind==="patchFields"&&o.editFields!==undefined&&o.behavior.field===undefined&&!entity.resourceAlias||
+      o.behavior.kind==="transition"&&!entity.fields.some(f=>f.assignedReviewer)&&!o.behavior.audit&&!o.precondition||
+      o.behavior.kind==="delete"&&!entity.resourceAlias||
+      o.behavior.kind==="queryPage"&&owner.ownerScope==="writes";
     if(entityOps.some(o=>!["create","get","listPage","patchFields","relate","unrelate",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
+      !guarded(o)&&
       !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||
       // A relation junction (S25) may have no create of its own.
       ["create","get","listPage"].some(k=>{const n=entityOps.filter(o=>o.behavior.kind===k).length;return k==="create"&&related?n>1:n!==1;})||
       patches.length>1||invalidPatch)
       reject("owner-unsupported-behavior",entity.name+" requires create/get/listPage and at most one independently authorized owner-guarded string PATCH",models.find(m=>m.name===entity.name)!);
-    for(const patch of ops.filter(o=>entityOps.some(x=>x.name===o.name)&&metadata(p,"behavior",o)?.kind==="patchFields")){
+    for(const patch of ops.filter(o=>patches.some(x=>x.name===o.name))){
       const meta=metadata(p,"behavior",patch);
       const target=entity.fields.find(x=>x.name===meta?.field);
       const outer=declaredInput(p,patch);
@@ -3910,6 +3950,19 @@ export function compileDomain(p: Program): IrDocument | undefined {
   catch(e){reject("invalid-reference-together",String(e),models[0]);}
   // S26: account credentials, issued tokens and one-property body envelopes.
   {
+    // GEN-5: an override names who besides the owner may change or remove a row:
+    // holders of one capability and, for removal only, the owner of the row's
+    // parent (its one reference to a "writes" owned entity, whose parent path
+    // operations name it). Only on a "writes" owner, whose rows are readable.
+    for(const e of entities)for(const f of e.fields.filter(x=>x.ownerOverride)){
+      const o=f.ownerOverride!,parents=e.fields.filter(x=>x.reference&&entities.find(t=>t.name===x.reference!.target)?.fields.some(y=>y.ownerManaged&&y.ownerScope==="writes"));
+      const used=operations.some(x=>x.entity===e.name&&x.behavior.kind==="delete");
+      if(!f.ownerManaged||f.ownerScope!=="writes"||f.reference||e.account||e.resourceAlias||
+         !/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/.test(o.capability)||o.capability.length>128||
+         operations.some(x=>x.entity===e.name&&x.capability===o.capability)||
+         o.parentOwner!==undefined&&(o.parentOwner!=="delete"||parents.length!==1||!used))
+        reject("invalid-owner-override",e.name+"."+f.name+" @ownerOverride needs a \"writes\" owner, a capability not used by the entity's own operations and, for parentOwner \"delete\", one reference to a \"writes\" owned parent and a delete",models.find(m=>m.name===e.name)??models[0]);
+    }
     for(const e of entities)for(const f of e.fields)if(f.ownerScope!==undefined&&(f.ownerScope!=="writes"||!f.ownerManaged))
       reject("invalid-owner-scope",e.name+"."+f.name+" @ownerIdentity scope must be \"writes\"",models.find(m=>m.name===e.name)??models[0]);
     const accounts=entities.filter(e=>e.account);
@@ -4129,8 +4182,32 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const prop=dto?.kind==="Model"?dto.properties.get(t.name):undefined,item=prop?.type.kind==="Model"?prop.type.indexer?.value:undefined;
     if(!e.resourceAlias||!prop?.optional||getMaxItems(p,prop)!==t.maximum||item?.kind!=="Scalar"||item.name!=="string")reject("invalid-resource-tags",e.name+" requires an optional bounded string array on its projected create DTO",source??models[0]);
   }
-  for(const o of operations.filter(o=>o.editFields!==undefined))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
+  for(const o of operations.filter(o=>o.editFields!==undefined&&(o.behavior.field!==undefined||entities.find(e=>e.name===o.entity)?.resourceAlias)))if(o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!o.respondWith||!entities.find(e=>e.name===o.entity)?.resourceAlias)
     reject("invalid-edit-fields",o.name+" requires a projected stable-resource PATCH or PUT",sourceOperations.get(o.name)??models[0]);
+  // GEN-5: a multi-column edit of plain declared fields, in one UPDATE. PATCH
+  // takes any non-empty subset (every DTO property optional), PUT replaces them
+  // all (every DTO property required). Each DTO property repeats the stored
+  // field's type and constraints; identity, owner, state, derived, server and
+  // sensitive fields stay out, and so does a field that a transition drives.
+  for(const o of operations.filter(o=>o.editFields!==undefined&&o.behavior.field===undefined&&!entities.find(e=>e.name===o.entity)?.resourceAlias)){
+    const e=entities.find(x=>x.name===o.entity)!,source=sourceOperations.get(o.name)!,dto=modelOfType(declaredInput(p,source));
+    const names=o.editFields!,put=o.method==="PUT";
+    const driven=new Set(operations.filter(x=>x.entity===e.name&&x.behavior.kind==="transition").map(x=>x.behavior.field));
+    const bad=o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!names.length||names.length>16||new Set(names).size!==names.length||
+      e.account||e.managedIdentity||e.versioned||e.versionedBy||e.resourceTags||e.resourceMembership||e.resourceChildren||e.uniqueTogether||e.uniqueWhen||e.nonOverlapping||e.referenceTogether||e.deferred||
+      o.behavior.audit||o.behavior.input!==undefined||o.respondWith||o.precondition||o.capability==="public"||
+      ![200,400,404].every(c=>o.statuses.includes(c))||!dto||dto.properties.size!==names.length||
+      names.some(n=>{
+        const f=e.fields.find(x=>x.name===n),prop=dto.properties.get(n),actual=prop?field(p,prop):undefined;
+        return !f||!prop||!actual||n===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp!==undefined||f.readCapability||f.assignedReviewer||
+          f.initial!==undefined||f.fixedInitial||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
+          f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||
+          !["string","int32","boolean"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
+          actual.min!==f.min||actual.max!==f.max||actual.minLength!==f.minLength||actual.maxLength!==f.maxLength||actual.pattern!==f.pattern||
+          JSON.stringify(actual.choices)!==JSON.stringify(f.choices)||actual.ownerManaged||actual.reference;
+      });
+    if(bad)reject("invalid-edit-fields",o.name+" must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints",source);
+  }
   if(entities.some(e=>e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.fields.some(f=>f.ownerManaged&&f.reference))||operations.some(o=>["resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind))){
     try{compileOwnerScopes({entities,operations});}
     catch(e){reject("invalid-local-account-owner",String(e),models[0]);}

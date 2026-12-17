@@ -1,3 +1,4 @@
+import {isGenericEdit} from "./guarded-write.mjs";
 import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
 import {accountRelationshipPlans} from "./account-relationships.mjs";
@@ -512,7 +513,7 @@ export function relatedReadPlans(ir){
  }
  // Reuse the independently validated public GET projection, but select by the
  // immutable identity of the row returned by INSERT/UPDATE, not by its alias.
- for(const op of ir.operations.filter(o=>o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)||o.editFields!==undefined)){
+ for(const op of ir.operations.filter(o=>o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)||o.editFields!==undefined&&!isGenericEdit(ir,o))){
   const e=ir.entities.find(x=>x.name===op.entity),target=ir.operations.find(o=>o.name===op.respondWith),plan=plans.get(target?.name);
   if(!e?.resourceAlias||!["create","patchFields","resourceRelate","resourceUnrelate"].includes(op.behavior.kind)||target?.entity!==e.name||target.behavior.kind!=="get"||target.capability!=="public"||plan?.principalIssuer!=="local-account"||target.responseMapping?.through||target.responseMapping?.collection||target.responseMapping?.countRelation||target.responseMapping?.principalMembership)fail("projected resource mutation");
   const from=" WHERE s."+ident(e.resourceAlias.field)+" = ",to=" WHERE s."+ident(e.publicIdentity)+" = ";
