@@ -4,6 +4,8 @@ namespace ProtocolIA.Domain {
   extern dec recipientIdentity(target: Model);
   extern dec entity(target: Model);
   extern dec publicIdentity(target: ModelProperty);
+  /** GEN-2: the @publicIdentity int32 is assigned by the database; clients never send it. */
+  extern dec serverIdentity(target: ModelProperty);
   extern dec resourceAlias(target: Model, field: valueof string, source: valueof string, mode?: valueof string, ownerDenial?: valueof string);
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);

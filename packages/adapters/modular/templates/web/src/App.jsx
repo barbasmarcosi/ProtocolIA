@@ -47,6 +47,9 @@ function visibleColumns(entity){
   const candidates=[identity,named,...relations,...others,...preferred].filter(Boolean);
   return [...new Map(candidates.map(f=>[f.name,f])).values()].slice(0,5);
 }
+// GEN-2: a persisted boolean is shown and chosen as Sí/No; the wire value stays a JSON boolean.
+const BOOLEAN_CHOICES=[{value:"true",label:"Sí"},{value:"false",label:"No"}];
+const withBooleanChoices=field=>field.type==="boolean"?{...field,choices:BOOLEAN_CHOICES}:field;
 function cellText(value){
   if(value===null||value===undefined||value==="")return "Sin dato";
   const states={draft:"Borrador",closed:"Cerrado",active:"Activo",cancelled:"Cancelado"};
@@ -79,6 +82,7 @@ function relationshipName(field,value,referenceOptions){
   return ref?.displayName??cellText(value);
 }
 function displayCell(field,value,referenceOptions){
+  if(field.type==="boolean")return typeof value==="boolean"?(value?"Sí":"No"):cellText(value);
   if(!field.reference){
     const choice=field.choices?.find(option=>option.value===value);
     return choice?choice.label:(clockDisplay(field.uiControl,value)??cellText(value));
@@ -143,7 +147,7 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
     const text=String(value??"").trim();
     if(isRequiredInForm(field,values)&&!text){errors[field.name]="Este campo es obligatorio.";continue;}
     if(!text)continue;
-    if(field.choices?.length&&!field.choices.some(choice=>choice.value===text)){
+    if(withBooleanChoices(field).choices?.length&&!withBooleanChoices(field).choices.some(choice=>choice.value===text)){
       errors[field.name]="Elegí una opción válida.";continue;
     }
     if(field.type==="utcDateTime"&&
@@ -239,13 +243,18 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
 }
 function createEmpty(fields){
   return Object.fromEntries(fields.filter(f=>!f.ownerManaged&&!f.serverDerived&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(field=>[field.name,
-    field.initial??(field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
+    field.initial??(field.type==="boolean"?(field.default===undefined?"":String(field.default)):field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
 }
 function normalizePayload(fields,values){
   const result={};
   for(const field of fields){
     if(field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal)continue;
     const value=values[field.name];
+    if(field.type==="boolean"){
+      // Absence lets the server store the declared default (or null when nullable).
+      if(value===undefined||value===null||value==="")continue;
+      result[field.name]=value===true||value==="true";continue;
+    }
     if(field.type==="int32"){
       if(!field.required&&(value===undefined||value===null||String(value).trim()===""))continue;
       result[field.name]=Number(value);continue;
@@ -1045,7 +1054,9 @@ function LedgerReconciliationPanel({operation,identity,auth,child,revision=0,adj
       </div>}
   </section>;
 }
-function FormField({field,value,onChange,choices,referenceState,pickerOpen=false,onPickerOpenChange,validationError,auth,onReferenceResolve,required=field.required,conditionallyRequired=false}){
+function FormField({field:declaredField,value:rawValue,onChange,choices,referenceState,pickerOpen=false,onPickerOpenChange,validationError,auth,onReferenceResolve,required=declaredField.required,conditionallyRequired=false}){
+  const field=withBooleanChoices(declaredField);
+  const value=declaredField.type==="boolean"&&typeof rawValue==="boolean"?String(rawValue):rawValue;
   const fieldId=React.useId();
   const descriptionIds=[field.uiHelp?fieldId+"-hint":null,validationError?fieldId+"-error":null].filter(Boolean).join(" ")||undefined;
   if(field.reference){
@@ -2590,7 +2601,7 @@ export default function App(){
           <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
         <div className="actions record-actions">
-          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:clearRootValue&&active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable?null:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
+          {can("patchFields")&&<form onSubmit={e=>{e.preventDefault();act("patchFields",{code:selected[active.entity.publicIdentity],body:{[operations.patchFields.behavior.input]:clearRootValue&&active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable?null:active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="int32"?Number(rename):active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="boolean"?rename==="true":rename,...(operations.patchFields.behavior.audit?.length?{expected:selected[operations.patchFields.behavior.field]}:{})}});}}>
             {rootEdits.length>1&&<label className="field"><span>Campo a modificar</span>
               <select data-testid="root-edit-field" value={operations.patchFields.name} disabled={loading}
                 onChange={event=>{const next=rootEdits.find(op=>op.name===event.target.value);
@@ -2598,7 +2609,13 @@ export default function App(){
                 {rootEdits.map(op=><option key={op.name} value={op.name}>
                   {fieldLabel(active.entity.fields.find(f=>f.name===op.behavior.field))}</option>)}
               </select></label>}
-            <label className="field"><span>Modificar {operations.patchFields.behavior.field}</span><input data-testid="rename" value={rename} onChange={e=>setRename(e.target.value)}/></label>
+            {active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.type==="boolean"?
+              <label className="field"><span>Modificar {fieldLabel(active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field))}</span>
+                <select data-testid="rename" value={rename} required onChange={e=>setRename(e.target.value)}>
+                  <option value="" disabled>Seleccionar</option>
+                  {BOOLEAN_CHOICES.map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
+                </select></label>:
+              <label className="field"><span>Modificar {operations.patchFields.behavior.field}</span><input data-testid="rename" value={rename} onChange={e=>setRename(e.target.value)}/></label>}
             {active.entity.fields.find(f=>f.name===operations.patchFields.behavior.field)?.nullable&&
               <label className="field"><span>Borrar valor</span><input type="checkbox" data-testid="clear-root-value"
                 checked={clearRootValue} onChange={event=>setClearRootValue(event.target.checked)} disabled={loading}/></label>}

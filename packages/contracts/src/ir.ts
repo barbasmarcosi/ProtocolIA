@@ -6,7 +6,11 @@ export interface IrField {
   ownerScope?: "writes";
   assignedReviewer?: true;
   readCapability?: string;
-  type: "string" | "int32" | "utcDateTime" | "decimal";
+  type: "string" | "int32" | "utcDateTime" | "decimal" | "boolean";
+  /** GEN-2: the @publicIdentity int32 is assigned by the database (identity column); never accepted from a client. */
+  serverIdentity?: true;
+  /** GEN-2: literal stored when a create omits the property (absence); explicit null is a different value. */
+  default?: boolean | number | string;
   required: boolean;
   nullable: boolean;
   unique: boolean;

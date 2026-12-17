@@ -4,6 +4,7 @@ import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../accou
 import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
+import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -148,14 +149,14 @@ export function generate(ir,spec,out){
     uniqueTogetherSql(e); // Reject unsupported business rule before generation.
     uniqueWhenSql(e,ir.operations); // Check partial-key lifecycle before generation.
     entities.set(e.name,e);tables.add(snake(e.name));
-    if(!e.fields.some(f=>f.name===e.publicIdentity&&f.type==="string"&&f.unique&&f.required&&!f.nullable))
-      throw Error("Public identity must be required unique string");
+    if(!supportedPublicIdentity(e))
+      throw Error("Public identity must be a required unique string or a server-assigned int32");
     const columns=new Set();
     for(const f of e.fields){
       safe(f.name);
       if(columns.has(snake(f.name)))throw Error("Duplicate SQL column");
       columns.add(snake(f.name));
-      if(!["string","int32","utcDateTime","decimal"].includes(f.type))throw Error("Unsupported field type");
+      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type))throw Error("Unsupported field type");
       assertDecimalField(f,e.name+"."+f.name);
       assertComputedProduct(f,e);
       assertComputedRoundedProduct(f,e);
@@ -218,9 +219,10 @@ export function generate(ir,spec,out){
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const target=entities.get(f.reference.target);
     const targetField=target?.fields.find(x=>x.name===target.publicIdentity);
-    if(!target||target===e||!targetField||targetField.type!=="string"||f.type!=="string"||
+    const typed=targetField?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
+    if(!target||target===e||!targetField||(!typed&&(targetField.type!=="string"||f.type!=="string"))||
       f.reference.onDelete!=="restrict"||!f.required||f.nullable||
-      (f.maxLength??255)<(targetField.maxLength??255))
+      (!typed&&(f.maxLength??255)<(targetField.maxLength??255)))
       throw Error("Unsupported FK: "+e.name+"."+f.name);
   }
   const inboxes=compileRecipientInboxes(ir);
@@ -233,6 +235,7 @@ export function generate(ir,spec,out){
   const ownerScopes=compileOwnerScopes(ir);
   const keyAvailability=keyAvailabilityPlans(ir);
   // GEN-1: account roles and administration (validated plans, numbered SQL).
+  assertTypedStorage(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const numbered=sql=>{const order=[];const text=sql.replace(/:([a-z]+)\b/g,(_,n)=>{if(!order.includes(n))order.push(n);return "$"+(order.indexOf(n)+1);});return {text,params:order};};
   const adminManifest=name=>{const plan=accountAdmin.get(name);const sql=accountAdminSql(ir,plan,{actor:":actor",key:":key",target:":target",value:":value"});
@@ -429,13 +432,13 @@ export function generate(ir,spec,out){
         if(!field||!b.input||
            (kind==="patchFields"&&((field.nullable&&!(field.type==="string"&&(b.audit?.length===1||clockPatchAllowed(ir,op))))||field.initial!==undefined||
              field.computedSum||b.input!==b.field||
-             (field.type!=="string"&&!(field.type==="int32"&&b.audit?.length===1&&
+             (field.type!=="string"&&!(field.type==="boolean"&&!field.nullable&&!b.audit?.length)&&!(field.type==="int32"&&b.audit?.length===1&&
                (field.min??0)>=1&&(field.max??2147483647)<=1000000000))))||
            (kind==="atomicIncrement"&&field.type!=="int32"))
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
         ...(op.password?{password:op.password}:{}),...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
@@ -602,10 +605,10 @@ export function generate(ir,spec,out){
   const schema=[];
   for(const e of ir.entities){
     const fields=e.fields.map(f=>{
-      const col=snake(f.name),sqlType=f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
-        f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE";
+      const col=snake(f.name),sqlType=typedColumnSql(f)??(f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
+        f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE");
       const checks=[f.name===e.publicIdentity?"PRIMARY KEY":"",
-        f.required&&!f.nullable?"NOT NULL":"",
+        (f.required||f.default!==undefined)&&!f.nullable?"NOT NULL":"",
         f.unique&&f.name!==e.publicIdentity?"UNIQUE":"",
         f.type==="string"&&f.minLength!==undefined?"CHECK (char_length("+col+") >= "+f.minLength+")":"",
         f.type==="string"&&f.required&&!f.nullable?"CHECK ("+(allowsEmptyText(e,f)?col+" = '' OR ":"")+"char_length(btrim("+col+")) > 0)":"",
@@ -637,7 +640,7 @@ export function generate(ir,spec,out){
           snake(f.computedDiscountedTotal.price)+" * "+snake(f.computedDiscountedTotal.quantity)+
           " * (100 - "+snake(f.computedDiscountedTotal.discount)+")) / 100, "+
           f.decimal.scale+")) STORED":"";
-      return "  "+col+" "+sqlType+generated+serverTimestampDefault(f)+" "+checks.join(" ");
+      return "  "+col+" "+sqlType+generated+serverTimestampDefault(f)+defaultSql(f)+" "+checks.join(" ");
     });
     const conditional=e.fields.filter(f=>f.requiredWhen).map(f=>{
       const col=snake(f.name),source=snake(f.requiredWhen.field);
@@ -786,6 +789,7 @@ export function generate(ir,spec,out){
       [ledger.openingField,ledger.availableField,
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
     for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
+    for(const field of entity.fields)if(field.serverIdentity)internal.add(field.name);
     return {entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,

@@ -4,6 +4,7 @@ import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../accou
 import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
+import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -161,9 +162,8 @@ export function generate(ir, openapi, outDir) {
     uniqueWhenSql(e,ir.operations); // Reject unsafe partial uniqueness early.
     entityMap.set(e.name,e);
     tableNames.add(snake(e.name));
-    const identity=e.fields.find(f=>f.name===e.publicIdentity);
-    if(!identity||identity.type!=="string"||!identity.unique||!identity.required||identity.nullable)
-      throw Error("External identity must be a required unique string");
+    if(!supportedPublicIdentity(e))
+      throw Error("External identity must be a required unique string or a server-assigned int32");
     const cols=new Set();
     for(const f of e.fields){
       name(f.name);
@@ -192,7 +192,7 @@ export function generate(ir, openapi, outDir) {
           throw Error("Invalid conditional requirement "+e.name+"."+f.name);
       }
       if(f.pattern!==undefined&&!supportsDomainPattern(f))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
-      if(!["string","int32","utcDateTime","decimal"].includes(f.type))
+      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type))
         throw Error("Unsupported field type: "+f.type);
       assertDecimalField(f,e.name+"."+f.name);
       assertComputedProduct(f,e);
@@ -221,9 +221,10 @@ export function generate(ir, openapi, outDir) {
     if(!f.reference)continue;
     const parent=entityMap.get(f.reference.target);
     const pk=parent?.fields.find(x=>x.name===parent.publicIdentity);
+    const typed=pk?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
     if(!parent||parent===e||f.reference.onDelete!=="restrict"||
-       f.type!=="string"||!f.required||f.nullable||!pk||pk.type!=="string"||
-       (f.maxLength??255)<(pk.maxLength??255))
+       (!typed&&(f.type!=="string"||!pk||pk.type!=="string"))||!f.required||f.nullable||!pk||
+       (!typed&&(f.maxLength??255)<(pk.maxLength??255)))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
   const supported = new Set(["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","ownedCollectionDelete","ownedCollectionReplace","atomicRelatedDecrement","atomicBatchIncrement","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","queryPage","auditPage","inboxPage","ackNotification","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","replaceDetails","delete","health"]);
@@ -242,6 +243,7 @@ export function generate(ir, openapi, outDir) {
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ops)assertInboxOpenApi(openapi,op);
   // GEN-1: account roles and administration (closed, validated plans).
+  assertTypedStorage(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
   for(const op of ops){
@@ -367,7 +369,7 @@ export function generate(ir, openapi, outDir) {
       if(op.behavior.kind==="atomicIncrement"&&f.type!=="int32") throw Error("Atomic addition requires int32 field");
       if(op.behavior.kind==="patchFields"&&(
          (f.nullable&&!(f.type==="string"&&(op.behavior.audit?.length===1||clockPatchAllowed(ir,op))))||f.initial!==undefined||
-         (f.type!=="string"&&!(
+         (f.type!=="string"&&!(f.type==="boolean"&&!f.nullable&&!op.behavior.audit?.length)&&!(
            f.type==="int32"&&op.behavior.audit?.length===1&&
            (f.min??0)>=1&&(f.max??2147483647)<=1000000000))))
         throw Error("Current patchFields runtime requires string (nullable only with audit or a validated update clock) or audited bounded positive int32 field");
@@ -497,6 +499,9 @@ export function generate(ir, openapi, outDir) {
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
     "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique) {}",
+    "  public static final java.util.Set<String> SERVER_IDENTITIES=java.util.Set.of("+entities.filter(e=>e.fields.some(f=>f.serverIdentity&&f.name===e.publicIdentity)).map(e=>j(e.name)).join(",")+");",
+    "  public static final java.util.Map<String,Object> FIELD_DEFAULTS=java.util.Map.ofEntries("+entities.flatMap(e=>e.fields.filter(f=>f.default!==undefined).map(f=>"java.util.Map.entry("+j(e.name+"."+f.name)+","+(typeof f.default==="boolean"?(f.default?"Boolean.TRUE":"Boolean.FALSE"):typeof f.default==="number"?"Integer.valueOf("+f.default+")":j(f.default))+")")).join(",")+");",
+    "  public static final java.util.Map<String,String> INTEGER_PATHS=java.util.Map.ofEntries("+ops.flatMap(o=>integerPathParameters(ir,o).slice(0,1).map(p=>"java.util.Map.entry("+j(o.name)+","+j(p)+")")).join(",")+");",
     "  public record CreateIntegerBound(String field,int min,int max) {}",
     "  public static final java.util.Map<String,List<CreateIntegerBound>> CREATE_INTEGER_BOUNDS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="create").flatMap(o=>{
       const bounds=createIntegerBounds(openapi,o,entityMap.get(o.entity));
@@ -822,6 +827,7 @@ export function generate(ir, openapi, outDir) {
       [ledger.openingField,ledger.availableField,
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
     for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
+    for(const field of entity.fields)if(field.serverIdentity)internal.add(field.name);
     return {
     entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
@@ -865,11 +871,11 @@ export function generate(ir, openapi, outDir) {
     const table=snake(e.name),key=e.publicIdentity;
     const columns=e.fields.map(f=>{
       const col=snake(f.name);
-      const type=f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
-        f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE";
+      const type=typedColumnSql(f)??(f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
+        f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE");
       const checks=[];
       if(f.name===key)checks.push("PRIMARY KEY");
-      if(f.required&&!f.nullable)checks.push("NOT NULL");
+      if((f.required||f.default!==undefined)&&!f.nullable)checks.push("NOT NULL");
       if(f.unique&&f.name!==key)checks.push("UNIQUE");
       if(f.type==="string"&&f.minLength!==undefined)
         checks.push("CHECK (char_length("+col+") >= "+f.minLength+")");
@@ -903,7 +909,7 @@ export function generate(ir, openapi, outDir) {
           snake(f.computedDiscountedTotal.price)+" * "+snake(f.computedDiscountedTotal.quantity)+
           " * (100 - "+snake(f.computedDiscountedTotal.discount)+")) / 100, "+
           f.decimal.scale+")) STORED":"";
-      return "  "+col+" "+type+generated+serverTimestampDefault(f)+" "+checks.join(" ");
+      return "  "+col+" "+type+generated+serverTimestampDefault(f)+defaultSql(f)+" "+checks.join(" ");
     });
     const conditional=e.fields.filter(f=>f.requiredWhen).map(f=>{
       const col=snake(f.name),source=snake(f.requiredWhen.field);

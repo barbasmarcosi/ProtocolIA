@@ -45,6 +45,7 @@ export const $lib = createTypeSpecLibrary({
     loginBy: {description:"Explicit alternate unique account login fields"},
     accountRoles: {description:"Declared roles of a generated local account: role field, initial role, grants per role and optional operator bootstrap role"},
     assignRole: {description:"A role administration operation that assigns one fixed declared role"},
+    serverIdentity: {description:"GEN-2: the public integer identity is assigned by the database, never by the client"},
     respondWith: {description:"Answer with a named GET of the same key (S25/S26c)"},
     editFields: {description:"Atomic optional-subset edit of explicitly authorized resource fields"},
     deferred: {description:"Persisted asynchronous job entity (S28)"},
@@ -333,6 +334,9 @@ function issueToken(context: DecoratorContext, target: Operation, field: string,
 }
 function accountRoles(context: DecoratorContext,target: Model,field:string,initial:string,grants:string,bootstrap?:string):void {
   context.program.stateMap($lib.stateKeys.accountRoles).set(target,{field,initial,grants,...(bootstrap!==undefined?{bootstrap}:{})});
+}
+function serverIdentity(context: DecoratorContext,target: ModelProperty):void {
+  context.program.stateMap($lib.stateKeys.serverIdentity).set(target,{});
 }
 function assignRole(context: DecoratorContext,target: Operation,value:string):void {
   context.program.stateMap($lib.stateKeys.assignRole).set(target,{value});
@@ -676,6 +680,7 @@ export const $decorators = {
     loginBy,
     accountRoles,
     assignRole,
+    serverIdentity,
     respondWith,
     editFields,
     deferred,

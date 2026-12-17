@@ -60,7 +60,7 @@ function accountPassword(value:unknown,field?:string,bounds:{min:number;max:numb
   return value;
 }
 
-type Field={name:string;column:string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+type Field={name:string;column:string;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
@@ -85,7 +85,7 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={integerPath?:string[];rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -237,7 +237,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
   if(!isRecord(body))throw new Problem(400,"Expected JSON object");
   if(Object.keys(body).some(key=>!writable.includes(key)))throw new Problem(400,"Unknown field");
   if(create)for(const f of e.fields)
-    if(f.required&&!f.serverTimestamp&&f.initial===undefined&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!Object.hasOwn(body,f.name))
+    if(f.required&&!f.serverIdentity&&!f.serverTimestamp&&f.initial===undefined&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!Object.hasOwn(body,f.name))
       throw invalidField(f,"required");
   if(create)for(const f of e.fields){
     if(!f.requiredWhen||body[f.requiredWhen.field]!==f.requiredWhen.equals)continue;
@@ -253,6 +253,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
     if(!f)throw new Problem(400,"Unknown field");
     if(create&&f.initial!==undefined&&value!==f.initial)throw invalidField(f,"invalid_initial");
     if(value===null){if(!f.nullable)throw invalidField(f,"required");continue;}
+    if(f.type==="boolean"&&typeof value!=="boolean")throw invalidField(f,"invalid_type");
     if(f.type==="string"&&!checkString(value,f))throw invalidField(f,typeof value==="string"?"invalid_format":"invalid_type",typeof value==="string"&&!value.trim()?"blank":undefined);
     if(f.type==="string"&&f.choices?.length&&!f.choices.some(c=>c.value===value))
       throw invalidField(f,"invalid_choice");
@@ -1718,7 +1719,11 @@ class RuntimeService{
     const reconciled=spec.operations.find(x=>x.kind==="reconcileExact"&&x.entity===e.name)?.exactReconciliation;
     if(!isRecord(body)||e.fields.some(f=>f.fixedInitial&&Object.hasOwn(body,f.name)))
       throw new Problem(400,"Server-owned fixed field cannot be supplied");
-    const writable=e.fields.filter(f=>!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(f=>f.name);
+    const assigned=e.fields.find(f=>f.serverIdentity);
+    // GEN-2: the database assigns the identity; a client value is never accepted.
+    if(assigned&&isRecord(body)&&Object.hasOwn(body,assigned.name))
+      throw new Problem(400,"Validation failed",[{field:assigned.name,code:"server_managed"}]);
+    const writable=e.fields.filter(f=>!f.serverIdentity&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(f=>f.name);
     if(reconciled?.serverOnly&&
       (!isRecord(body)||[reconciled.openingField,reconciled.availableField]
         .some(name=>Object.hasOwn(body,name))))
@@ -1751,6 +1756,9 @@ class RuntimeService{
     const input={...validateInput(e,ownedBody,writable,true)};
     for(const f of e.fields)if(f.initial!==undefined && !Object.hasOwn(input,f.name))
       input[f.name]=f.initial;
+    // GEN-2: absence stores the declared default; an explicit null was already checked.
+    for(const f of e.fields)if(f.default!==undefined&&!Object.hasOwn(input,f.name))
+      input[f.name]=f.default;
     if(reconciled){
       const open=e.fields.find(f=>f.name===reconciled.openingField)!;
       const opening=decimalUnits(input[reconciled.openingField] as string,open.decimal!.scale);
@@ -1768,7 +1776,7 @@ class RuntimeService{
         input[reconciled.availableField]=value;
       }
     }
-    const persisted=e.fields.filter(f=>!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
+    const persisted=e.fields.filter(f=>!f.serverIdentity&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
     const cols=persisted.map(f=>f.column);
     const params=persisted.map(f=>f.type==="utcDateTime"&&input[f.name]!=null?
       parseTimestamp(input[f.name]):input[f.name]??null);
@@ -1788,7 +1796,8 @@ class RuntimeService{
       (relation?"SELECT ":"VALUES (")+cols.map((_,i)=>"$"+(i+1)).join(",")+
       (relation?" WHERE EXISTS (SELECT 1 FROM "+relation.parentTable+" WHERE "+
         relation.parentKey+"=$"+(cols.length+1)+" AND "+relation.parentOwnerColumn+
-        "=$"+(cols.length+2)+") RETURNING "+e.identityColumn:")");
+        "=$"+(cols.length+2)+") RETURNING "+e.identityColumn:")"+(assigned?" RETURNING "+e.identityColumn:""));
+    let assignedId:unknown;
     const insertParams=relation?[...params,input[relation.field],actor]:params;
     // B17: a direct child POST must not bypass @createDetails maxRows.
     // The header row lock serializes competing appends within one document.
@@ -1912,6 +1921,7 @@ class RuntimeService{
         }
         const created=await client.query(insert,insertParams);
         if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
+        if(assigned)assignedId=created.rows[0]?.[e.identityColumn];
         if(detailRows&&child){
           const writable=child.fields.filter(f=>!f.computedSum&&!f.computedProduct&&
             !f.computedRoundedProduct&&!f.computedDiscountedTotal);
@@ -1942,14 +1952,17 @@ class RuntimeService{
         await client.query("BEGIN");
         const created=await client.query(insert,insertParams);
         if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
+        if(assigned)assignedId=created.rows[0]?.[e.identityColumn];
         await client.query("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES ($1,$2)",[String(input[e.publicIdentity]),credential]);
         await client.query("COMMIT");
       }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     }else {
       const created=await this.sqlPool().query(insert,insertParams);
       if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
+      if(assigned)assignedId=created.rows[0]?.[e.identityColumn];
     }
-    return this.row(e,String(input[e.publicIdentity]),actor,tenant);
+    if(assigned&&!Number.isInteger(assignedId))throw new Error("Database did not assign an identity");
+    return this.row(e,String(assigned?assignedId:input[e.publicIdentity]),actor,tenant);
   }
   // S28: one processing step of a job queue (claims, runs and settles due jobs).
   async processJobs(functionName:string):Promise<number>{
@@ -2812,6 +2825,12 @@ class RuntimeService{
   }
   private async dispatchOperation(op:Operation,req:any,res:any):Promise<void>{
     try{
+      // GEN-2: an int32 identity in the path is parsed before any lookup or SQL.
+      for(const name of op.integerPath??[]){
+        const raw=req.params?.[name];
+        if(typeof raw!=="string"||!/^(0|-?[1-9][0-9]{0,9})$/.test(raw)||Number(raw)<-2147483648||Number(raw)>2147483647)
+          throw new Problem(400,"Validation failed",[{field:name,code:"invalid_type"}]);
+      }
       // One-property request envelope ({"user":{...}}): the operation sees its content.
       if(op.requestEnvelope){
         const b=req.body;
