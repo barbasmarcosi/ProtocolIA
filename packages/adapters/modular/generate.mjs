@@ -5,7 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
-import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes} from "../transport-wire.mjs";
+import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -273,7 +273,7 @@ export function generate(ir, openapi, outDir) {
       if(placeholders.length!==1||placeholders[0]!==relatedKey)throw Error("Related row key must be {"+relatedKey+"} in "+op.name);
     }else if(accountAdmin.has(op.name)){
       if(placeholders.length!==1||placeholders[0]!==accountAdmin.get(op.name).keyParameter)throw Error("Account administration key must be {"+accountAdmin.get(op.name).keyParameter+"} in "+op.name);
-    }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
+    }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==(pathIdentity(ir,op)?.parameter??key)))
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="resourceChildDelete"?(placeholders.length!==2||placeholders[0]!==bound.resourceAlias?.field||placeholders[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):

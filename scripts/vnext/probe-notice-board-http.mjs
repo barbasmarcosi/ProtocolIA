@@ -3,7 +3,9 @@
 // limit/offset list, a 200 literal delete acknowledgment, a transition
 // declared as PUT, a whole-body PUT edit, {notice:{...}} body envelopes on the
 // notice create, read and edit, and per-operation pin projections on a create,
-// read, edit and transition. Every request and response is
+// read, edit and transition, freely named path parameters bound to the row
+// identity, and a server-assigned int32 identity composed with every
+// transport form. Every request and response is
 // checked against the generated OpenAPI 3.1 document (2xx closed-world), and
 // state, absence, errors and authorization are checked in PostgreSQL.
 // Runs only against a generated app in a random disposable Compose project.
@@ -194,22 +196,54 @@ try{
   await call('POST','/api/pins',400,{body:{pin:{...pin,label:'P3'}},checkRequest:false});
   await call('POST','/api/pins',403,{body:{...pin,label:'P3'},auth:reader});
   assert.equal(count('pin'),2);
-  assert.deepEqual(await call('GET','/api/pins/{label}',200,{values:{label:'P1'},auth:reader}),{pin:{label:'P1',note:'Kitchen rota',weight:3,state:'draft'}});
-  await call('GET','/api/pins/{label}',404,{values:{label:'missing'},auth:reader});
-  assert.deepEqual(await call('PUT','/api/pins/{label}/note',200,{values:{label:'P1'},body:{note:'Fridge rota'}}),{pin:{label:'P1',note:'Fridge rota'}});
+  assert.deepEqual(await call('GET','/api/pins/{pin}',200,{values:{pin:'P1'},auth:reader}),{pin:{label:'P1',note:'Kitchen rota',weight:3,state:'draft'}});
+  await call('GET','/api/pins/{pin}',404,{values:{pin:'missing'},auth:reader});
+  assert.deepEqual(await call('PUT','/api/pins/{pin}/note',200,{values:{pin:'P1'},body:{note:'Fridge rota'}}),{pin:{label:'P1',note:'Fridge rota'}});
   assert.equal(sql("SELECT note FROM pin WHERE label='P1'"),'Fridge rota');
-  await call('PUT','/api/pins/{label}/note',400,{values:{label:'P1'},body:{note:''},checkRequest:false});
-  await call('PUT','/api/pins/{label}/note',403,{values:{label:'P1'},body:{note:'Denied'},auth:reader});
-  await call('PUT','/api/pins/{label}/note',404,{values:{label:'missing'},body:{note:'Ghost'}});
+  await call('PUT','/api/pins/{pin}/note',400,{values:{pin:'P1'},body:{note:''},checkRequest:false});
+  await call('PUT','/api/pins/{pin}/note',403,{values:{pin:'P1'},body:{note:'Denied'},auth:reader});
+  await call('PUT','/api/pins/{pin}/note',404,{values:{pin:'missing'},body:{note:'Ghost'}});
   assert.equal(sql("SELECT note FROM pin WHERE label='P1'"),'Fridge rota');
-  assert.deepEqual(await call('POST','/api/pins/{label}/activate',200,{values:{label:'P1'}}),{pin:{label:'P1',state:'active'}});
-  await call('POST','/api/pins/{label}/activate',409,{values:{label:'P1'}});
-  await call('POST','/api/pins/{label}/activate',403,{values:{label:'P2'},auth:reader});
+  assert.deepEqual(await call('POST','/api/pins/{pin}/activate',200,{values:{pin:'P1'}}),{pin:{label:'P1',state:'active'}});
+  await call('POST','/api/pins/{pin}/activate',409,{values:{pin:'P1'}});
+  await call('POST','/api/pins/{pin}/activate',403,{values:{pin:'P2'},auth:reader});
   assert.equal(sql("SELECT state FROM pin WHERE label='P2'"),'draft');
-  assert.deepEqual(await call('GET','/api/pins/{label}',200,{values:{label:'P1'},auth:reader}),{pin:{label:'P1',note:'Fridge rota',weight:3,state:'active'}});
+  assert.deepEqual(await call('GET','/api/pins/{pin}',200,{values:{pin:'P1'},auth:reader}),{pin:{label:'P1',note:'Fridge rota',weight:3,state:'active'}});
   assert.deepEqual(await call('GET','/api/pins',200,{auth:reader}),{pins:[{label:'P1',state:'active'},{label:'P2',state:'draft'}],total:2});
   assert.deepEqual(await call('GET','/api/pins',200,{query:{limit:'1',offset:'1'},auth:reader}),{pins:[{label:'P2',state:'draft'}],total:2});
   await call('GET','/api/pins',400,{query:{limit:'0'},auth:reader,checkRequest:false});
+
+  // Server-assigned int32 identity addressed by a freely named {ticketId}.
+  const tickets=[];
+  for(let i=1;i<=6;i++){
+    const r=await call('POST','/api/tickets',201,{body:{ticket:{title:'Ticket '+i,...(i%2?{urgent:true}:{}),state:'open'}}});
+    assert.deepEqual(Object.keys(r),['ticket']);tickets.push(r.ticket);
+  }
+  const ids=tickets.map(t=>t.id);
+  assert.ok(ids.every(Number.isInteger)&&new Set(ids).size===6&&ids.every((x,i)=>!i||x>ids[i-1]),JSON.stringify(ids));
+  assert.deepEqual(tickets[1],{id:ids[1],title:'Ticket 2',urgent:false,state:'open'});
+  await call('POST','/api/tickets',400,{body:{ticket:{id:999,title:'Forged',state:'open'}},checkRequest:false});
+  await call('POST','/api/tickets',400,{body:{title:'Flat',state:'open'},checkRequest:false});
+  assert.equal(count('ticket'),6);
+  assert.deepEqual(await call('GET','/api/tickets/{ticketId}',200,{values:{ticketId:ids[0]},auth:reader}),{ticket:tickets[0]});
+  for(const bad of ['x','1.5','01','2147483648'])
+    assert.deepEqual((await call('GET','/api/tickets/{ticketId}',400,{values:{ticketId:bad},auth:reader,checkRequest:false})).errors?.map(e=>e.field)??['ticketId'],['ticketId']);
+  await call('GET','/api/tickets/{ticketId}',404,{values:{ticketId:ids[5]+100},auth:reader});
+  const tp=await call('GET','/api/tickets',200,{query:{page:'2',size:'4'},auth:reader});
+  assert.deepEqual({...tp,tickets:tp.tickets.map(t=>t.id)},{tickets:ids.slice(4),page:2,total:6,last:true});
+  assert.deepEqual(await call('PUT','/api/tickets/{ticketId}/title',200,{values:{ticketId:ids[0]},body:{title:'Renamed'}}),{...tickets[0],title:'Renamed'});
+  await call('PUT','/api/tickets/{ticketId}/title',400,{values:{ticketId:'x'},body:{title:'Bad'},checkRequest:false});
+  await call('PUT','/api/tickets/{ticketId}/title',403,{values:{ticketId:ids[0]},body:{title:'Denied'},auth:reader});
+  assert.equal((await call('PUT','/api/tickets/{ticketId}/close',200,{values:{ticketId:ids[1]}})).state,'closed');
+  await call('PUT','/api/tickets/{ticketId}/close',409,{values:{ticketId:ids[1]}});
+  await call('PUT','/api/tickets/{ticketId}/close',404,{values:{ticketId:ids[5]+100}});
+  await call('PUT','/api/tickets/{ticketId}/close',400,{values:{ticketId:'x'},checkRequest:false});
+  await call('PUT','/api/tickets/{ticketId}/close',403,{values:{ticketId:ids[2]},auth:reader});
+  assert.equal(sql('SELECT state FROM ticket WHERE id='+ids[2]),'open');
+  assert.deepEqual(await call('DELETE','/api/tickets/{ticketId}',200,{values:{ticketId:ids[5]}}),{deleted:true});
+  await call('DELETE','/api/tickets/{ticketId}',404,{values:{ticketId:ids[5]}});
+  await call('DELETE','/api/tickets/{ticketId}',400,{values:{ticketId:'x'},checkRequest:false});
+  assert.equal(count('ticket'),5);
 
   if(process.env.PROTOCOLIA_BROWSER_VERIFY==='true'){
     const {chromium}=await import('playwright');
@@ -250,6 +284,22 @@ try{
       assert.ok(bodies.includes('PUT /api/notices/N12/headline {"notice":{"headline":"Browser headline"}}'),bodies.join('\n'));
       // The pin screen answers with projections only, so it is not offered as a CRUD screen.
       assert.equal(await page.getByRole('button',{name:'Fijados',exact:true}).count(),0);
+      // The ticket screen pages with page/size from 1 and closes a ticket
+      // through its freely named path parameter.
+      await page.keyboard.press('Escape');
+      const ticketCalls=[];page.on('request',r=>{if(r.url().includes('/api/tickets'))ticketCalls.push(r.method()+' '+new URL(r.url()).pathname+new URL(r.url()).search);});
+      await page.getByRole('button',{name:'Tickets',exact:true}).click();
+      await page.getByTestId('open-detail-'+ids[2]).waitFor();
+      await page.getByTestId('open-detail-'+ids[2]).click();
+      await page.getByTestId('transition-closeTicket').click();
+      for(let i=0;i<50&&sql('SELECT state FROM ticket WHERE id='+ids[2])!=='closed';i++)await new Promise(r=>setTimeout(r,200));
+      assert.equal(sql('SELECT state FROM ticket WHERE id='+ids[2]),'closed');
+      assert.ok(ticketCalls.includes('PUT /api/tickets/'+ids[2]+'/close'),ticketCalls.join('\n'));
+      assert.ok(ticketCalls.some(x=>/^GET \/api\/tickets\?page=1&size=\d+$/.test(x))&&!ticketCalls.some(x=>/[?&](limit|offset)=/.test(x)),ticketCalls.join('\n'));
+      await page.keyboard.press('Escape');
+      await page.getByRole('button',{name:'Avisos',exact:true}).click();
+      // The notice screen keeps the page it was left on.
+      await page.locator('[data-testid^="open-detail-N"],[data-testid="open-detail-B00"]').first().waitFor();
       // A create from the screen is sent inside the envelope too.
       await page.keyboard.press('Escape');
       await page.getByTestId('open-create').click();

@@ -3324,7 +3324,7 @@ public class DomainRuntime {
     try {
       changed = jdbc.update("UPDATE "+e.table()+" SET "+col+"=:target WHERE "+
           e.identityColumn()+"=:key AND "+col+"=:source",
-          Map.of("key",id,"source",op.fromState(),"target",op.toState()));
+          Map.of("key",keyValue(e,id),"source",op.fromState(),"target",op.toState()));
     } catch (DataIntegrityViolationException ex) {
       if (constraintSqlState(ex,"23505"))
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Business key already active");

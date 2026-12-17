@@ -11,10 +11,13 @@
 // - body envelopes: a closed one-property {"<name>":{...}} wrapper around the
 //   request payload of a create or edit, or the success payload of a create,
 //   get, edit or transition (account operations keep their own profile).
+// - pathIdentity: the one path parameter of a plain read, edit, transition or
+//   delete, named otherwise than the public identity it is bound to.
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PAGE_KINDS=new Set(["listPage","queryPage"]);
 const REQUEST_ENVELOPE_KINDS=new Set(["create","patchFields","patchTogether","login","updateAccount","resourceChildCreate"]);
 const RESPONSE_ENVELOPE_KINDS=new Set(["create","get","patchFields","patchTogether","transition","login","currentAccount","updateAccount","resourceChildCreate"]);
+const PATH_IDENTITY_KINDS=new Set(["get","patchFields","patchTogether","transition","delete"]);
 const envelopeName=v=>typeof v==="string"&&NAME.test(v)&&!["constructor","prototype","__proto__"].includes(v);
 
 /** The body envelopes an operation declares, as the shared UI manifest carries them. */
@@ -22,6 +25,12 @@ export function bodyEnvelopes(op){
   return {...(op.requestEnvelope!==undefined?{requestEnvelope:op.requestEnvelope}:{}),...(op.responseEnvelope!==undefined?{responseEnvelope:op.responseEnvelope}:{})};
 }
 
+/** The declared name of the path parameter bound to the row identity, and that identity. */
+export function pathIdentity(ir,op){
+  const name=op.wire?.pathIdentity;if(name===undefined)return undefined;
+  const e=(ir.entities??[]).find(x=>x.name===op.entity);
+  return {parameter:name,key:e.publicIdentity};
+}
 export function assertTransportWire(ir){
   for(const op of ir.operations??[]){
     const w=op.wire,kind=op.behavior?.kind;
@@ -31,7 +40,7 @@ export function assertTransportWire(ir){
        ((op.requestEnvelope!==undefined||op.responseEnvelope!==undefined)&&(w?.page||w?.acknowledgment!==undefined)))
       throw Error("Unsupported body envelope "+op.name);
     if(!w)continue;
-    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement"].includes(k)))throw Error("Unsupported transport form "+op.name);
+    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement","pathIdentity"].includes(k)))throw Error("Unsupported transport form "+op.name);
     if(w.page){
       const p=w.page,names=[p.index,p.size,p.items,p.number,p.sizeField,p.total,p.pages,p.first,p.last].filter(x=>x!==undefined);
       if(!PAGE_KINDS.has(kind)||op.method!=="GET"||op.responseMapping||typeof p.total!=="string"||names.some(n=>typeof n!=="string"||!NAME.test(n)||["constructor","prototype","__proto__"].includes(n))||
@@ -50,6 +59,13 @@ export function assertTransportWire(ir){
     }
     if(w.replacement!==undefined&&(w.replacement!==true||!["patchFields","patchTogether"].includes(kind)||op.method!=="PUT"))
       throw Error("Invalid replacement "+op.name);
+    if(w.pathIdentity!==undefined){
+      const e=(ir.entities??[]).find(x=>x.name===op.entity),names=[...String(op.path).matchAll(/\{([^}]+)\}/g)].map(m=>m[1]);
+      if(!envelopeName(w.pathIdentity)||!PATH_IDENTITY_KINDS.has(kind)||!e||e.account||e.resourceAlias||
+         names.length!==1||names[0]!==w.pathIdentity||w.pathIdentity===e.publicIdentity||
+         !["string","int32"].includes(e.fields?.find(f=>f.name===e.publicIdentity)?.type))
+        throw Error("Invalid path identity binding "+op.name);
+    }
   }
 }
 /** The method an operation must declare: its canonical one unless a declared form allows another. */

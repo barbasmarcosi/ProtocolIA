@@ -2701,6 +2701,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       wire={...wire,replacement:true};
     }
+    // GEN-3: a plain read, edit, transition or delete addresses its row by its
+    // one path parameter. The name is free: a parameter named otherwise than
+    // the public identity, of the same type, is bound to it explicitly and both
+    // runtimes read the declared name. Any other mismatch stays refused.
+    if(["get","patchFields","patchTogether","transition","delete"].includes(kind)&&!entity.account&&!entity.resourceAlias){
+      const names=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      if(names.length===1&&names[0]!==entity.publicIdentity){
+        const param=op.parameters.properties.get(names[0]),id=entity.fields.find(x=>x.name===entity.publicIdentity);
+        const bound=http0.parameters.parameters.some(x=>x.type==="path"&&x.name===names[0]&&x.param===param);
+        const type=param&&!param.optional&&bound?typeOfField(param)?.type:undefined;
+        if(!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(names[0])||!id||!["string","int32"].includes(id.type)||type!==id.type||
+           op.parameters.properties.has(entity.publicIdentity)){
+          reject("invalid-path-binding",op.name+" path parameter "+names[0]+" must have the type of "+entity.name+"."+entity.publicIdentity+" to address the row",op);
+          continue;
+        }
+        wire={...wire,pathIdentity:names[0]};
+      }
+    }
     let queryFilters: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"]}[]|undefined;
     let querySort: {field:string;direction:"asc"|"desc"}|undefined;
     if(kind==="queryPage"){

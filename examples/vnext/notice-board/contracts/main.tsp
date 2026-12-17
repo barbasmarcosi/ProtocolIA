@@ -10,7 +10,9 @@ using ProtocolIA.Domain;
 // acknowledgment, a transition declared as PUT and a whole-body PUT edit.
 // Body envelopes ({notice:{...}}) on the create, read and edit of a notice, and
 // per-operation projections of a pin on its create, read, edit and transition,
-// in a contract that also has paged and acknowledged operations.
+// in a contract that also has paged and acknowledged operations. Path
+// parameters may be named freely: a ticket (server-assigned int32 identity) and
+// a pin are addressed by {ticketId} and {pin}, bound to their identities.
 // Authorization, guards and error responses stay those of the canonical form.
 @service(#{ title: "Notice Board" })
 namespace NoticeBoard {
@@ -50,6 +52,19 @@ namespace NoticeBoard {
     weight: int32;
     featured: boolean;
     @initial("draft") @minLength(1) @maxLength(20)
+    state: string;
+  }
+
+  // Server-assigned int32 identity composed with every transport form.
+  @entity
+  @view("Tickets")
+  model Ticket {
+    @publicIdentity @unique @serverIdentity
+    id: int32;
+    @minLength(1) @maxLength(80)
+    title: string;
+    urgent?: boolean = false;
+    @initial("open") @minLength(1) @maxLength(20)
     state: string;
   }
 
@@ -105,6 +120,20 @@ namespace NoticeBoard {
   model PinNoted { pin: { label: string; note: string; }; }
   model PinList { pins: { label: string; state: string; }[]; total: int32; }
   model PinState { pin: { label: string; state: string; }; }
+  model TicketRequest {
+    @minLength(1) @maxLength(80) title: string;
+    urgent?: boolean = false;
+    @minLength(1) @maxLength(20) state: string;
+  }
+  model TicketEnvelope { ticket: TicketRequest; }
+  model TicketReply { ticket: Ticket; }
+  model TicketTitle { @minLength(1) @maxLength(80) title: string; }
+  model TicketPage {
+    @pageRole("items") tickets: Ticket[];
+    @pageRole("index") page: int32;
+    @pageRole("total") total: int32;
+    @pageRole("last") last: boolean;
+  }
   model Health { status: string; }
 
   @error model NotFound { @statusCode _: 404; message: string; }
@@ -195,9 +224,9 @@ namespace NoticeBoard {
     { @statusCode _: 201; @body pin: PinCreated; }
     | Conflict | BadRequest | Unauthorized | Forbidden;
 
-  @route("/api/pins/{label}")
+  @route("/api/pins/{pin}")
   @get @behavior("get", "Pin") @readResponse("pin", "label,note,weight,state") @capability("notices.read")
-  op getPin(@path label: string): PinDetail | NotFound | Unauthorized | Forbidden;
+  op getPin(@path pin: string): PinDetail | NotFound | Unauthorized | Forbidden;
 
   @route("/api/pins")
   @get @behavior("listPage", "Pin") @readResponse("pins", "label,state", "total") @capability("notices.read")
@@ -206,18 +235,53 @@ namespace NoticeBoard {
     @query @minValue(0) @maxValue(1000) offset?: int32 = 0
   ): PinList | BadRequest | Unauthorized | Forbidden;
 
-  @route("/api/pins/{label}/note")
+  @route("/api/pins/{pin}/note")
   @put @behavior("patchFields", "Pin", "note", "note") @readResponse("pin", "label,note") @capability("notices.write")
-  op rewritePin(@path label: string, @body input: PinNote):
+  op rewritePin(@path pin: string, @body input: PinNote):
     PinNoted | NotFound | BadRequest | Unauthorized | Forbidden;
 
-  @route("/api/pins/{label}/activate")
+  @route("/api/pins/{pin}/activate")
   @post @behavior("transition", "Pin", "state")
   @transition("draft", "active")
   @readResponse("pin", "label,state")
   @capability("notices.write")
-  op activatePin(@path label: string):
+  op activatePin(@path pin: string):
     PinState | NotFound | Conflict | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets")
+  @post @behavior("create", "Ticket") @requestEnvelope("ticket") @responseEnvelope("ticket") @capability("notices.write")
+  op openTicket(@body input: TicketEnvelope):
+    { @statusCode _: 201; @body reply: TicketReply; }
+    | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets/{ticketId}")
+  @get @behavior("get", "Ticket") @responseEnvelope("ticket") @capability("notices.read")
+  op getTicket(@path ticketId: int32): TicketReply | NotFound | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets")
+  @get @behavior("listPage", "Ticket") @capability("notices.read")
+  op listTickets(
+    @query @pageRole("index", 1) @minValue(1) @maxValue(100) page?: int32 = 1,
+    @query @pageRole("size") @minValue(1) @maxValue(10) size?: int32 = 4
+  ): TicketPage | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets/{ticketId}/title")
+  @put @behavior("patchFields", "Ticket", "title", "title") @capability("notices.write")
+  op retitleTicket(@path ticketId: int32, @body input: TicketTitle):
+    Ticket | NotFound | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets/{ticketId}/close")
+  @put @behavior("transition", "Ticket", "state")
+  @transition("open", "closed")
+  @capability("notices.write")
+  op closeTicket(@path ticketId: int32):
+    Ticket | NotFound | Conflict | BadRequest | Unauthorized | Forbidden;
+
+  @route("/api/tickets/{ticketId}")
+  @delete @behavior("delete", "Ticket") @capability("notices.write")
+  op dropTicket(@path ticketId: int32):
+    { @statusCode _: 200; @body ack: { deleted: true; }; }
+    | NotFound | Conflict | BadRequest | Unauthorized | Forbidden;
 
   @route("/health")
   @get @behavior("health", "Board") @capability("public")

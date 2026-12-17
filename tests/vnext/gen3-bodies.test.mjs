@@ -199,3 +199,71 @@ test("the shared guards refuse tampered envelopes and projections on both genera
  for(const [ir,pattern] of cases)
   for(const generate of [nest,spring])assert.throws(()=>generate(structuredClone(ir),structuredClone(r.openapi),resolve("tests/vnext/.gen3b-unused")),pattern);
 });
+
+test("workshop: path parameters are named freely and bound to the row identity",async()=>{
+ const named=variant(['@route("/api/tools/{tag}") @get','@route("/api/tools/{toolTag}") @get'],['op getTool(@path tag: string)','op getTool(@path toolTag: string)'],
+  ['@route("/api/bins/{code}/seal")','@route("/api/bins/{bin}/seal")'],['op seal(@path code: string)','op seal(@path bin: string)']);
+ const r=await build(named);
+ assert.deepEqual(r.errors,{});
+ const op=n=>r.ir.operations.find(o=>o.name===n);
+ assert.equal(op("getTool").wire.pathIdentity,"toolTag");assert.equal(op("seal").wire.pathIdentity,"bin");
+ assert.equal(op("rename").wire?.pathIdentity,undefined);
+ assert.ok(r.openapi.paths["/api/tools/{toolTag}"].get.parameters.some(p=>p.name==="toolTag"&&p.in==="path"));
+ const nestOps=JSON.parse(r.nest.manifest).operations??JSON.parse(r.nest.manifest).ops;
+ assert.deepEqual(nestOps.find(o=>o.name==="getTool").pathIdentity,{parameter:"toolTag",key:"tag"});
+ assert.match(r.spring.manifest,/"\/api\/tools\/\{toolTag\}"/);
+ // The parameter must carry the identity's type, and only one parameter addresses the row.
+ await refused(variant(['@route("/api/tools/{tag}") @get','@route("/api/tools/{n}") @get'],['op getTool(@path tag: string)','op getTool(@path n: int32)']),/invalid-path-binding/);
+ await refused(variant(['@route("/api/tools/{tag}") @get','@route("/api/tools/{toolTag}") @get'],['op getTool(@path tag: string)','op getTool(@path toolTag: string, @query tag?: string)']),/invalid-path-binding/);
+ // Tampered bindings are refused by the shared guard on both generators.
+ const tamper=(name,f)=>{const ir=structuredClone(r.ir);f(ir.operations.find(o=>o.name===name));return ir;};
+ for(const ir of [tamper("listTools",o=>{o.wire={...o.wire,pathIdentity:"sheet"};}),tamper("getTool",o=>{o.wire.pathIdentity="other";}),
+   tamper("getTool",o=>{o.wire.pathIdentity="tag";}),tamper("addRack",o=>{o.wire={pathIdentity:"code"};})]){
+  assert.throws(()=>assertTransportWire(ir),/path identity binding/);
+  for(const generate of [nest,spring])assert.throws(()=>generate(structuredClone(ir),structuredClone(r.openapi),resolve("tests/vnext/.gen3b-unused")),/path identity binding/);
+ }
+});
+
+test("a server-assigned int32 identity composes with transitions, envelopes, projections and named paths",async()=>{
+ const counter=`import "@typespec/http";
+import "@protocolia/domain";
+using TypeSpec.Http;
+using ProtocolIA.Domain;
+@service(#{ title: "Counter" })
+namespace Counter {
+  @entity model Visit {
+    @publicIdentity @unique @serverIdentity id: int32;
+    @minLength(1) @maxLength(40) desk: string;
+    @initial("waiting") @minLength(1) @maxLength(20) state: string;
+  }
+  model VisitIn { @minLength(1) @maxLength(40) desk: string; @minLength(1) @maxLength(20) state: string; }
+  model VisitEnvelope { visit: VisitIn; }
+  model VisitReply { visit: Visit; }
+  model Called { visit: { id: int32; state: string; }; }
+  model Page { items: Visit[]; limit: int32; offset: int32; total: int32; }
+  model Health { status: string; }
+  @error model NotFound { @statusCode _: 404; message: string; }
+  @error model Conflict { @statusCode _: 409; message: string; }
+  @error model BadRequest { @statusCode _: 400; message: string; }
+  @route("/api/visits") @post @behavior("create", "Visit") @requestEnvelope("visit") @responseEnvelope("visit") @capability("visits.write")
+  op arrive(@body input: VisitEnvelope): { @statusCode _: 201; @body r: VisitReply; } | BadRequest;
+  @route("/api/visits/{visitId}") @get @behavior("get", "Visit") @responseEnvelope("visit") @capability("visits.read")
+  op getVisit(@path visitId: int32): VisitReply | NotFound | BadRequest;
+  @route("/api/visits") @get @behavior("listPage", "Visit") @capability("visits.read")
+  op listVisits(@query @minValue(1) @maxValue(50) limit?: int32 = 25, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): Page | BadRequest;
+  @route("/api/visits/{visitId}/call") @put @behavior("transition", "Visit", "state") @transition("waiting", "called") @readResponse("visit", "id,state") @capability("visits.write")
+  op call(@path visitId: int32): Called | NotFound | Conflict | BadRequest;
+  @route("/health") @get @behavior("health", "Visit") @capability("public")
+  op health(): Health;
+}
+`;
+ const r=await build(counter);
+ assert.deepEqual(r.errors,{});
+ const op=n=>r.ir.operations.find(o=>o.name===n);
+ assert.equal(op("call").wire.pathIdentity,"visitId");assert.deepEqual(op("call").responseMapping,{envelope:"visit",fields:["id","state"]});
+ const nestOps=JSON.parse(r.nest.manifest).operations??JSON.parse(r.nest.manifest).ops;
+ assert.deepEqual(nestOps.find(o=>o.name==="call").integerPath,["visitId"]);
+ assert.deepEqual(nestOps.find(o=>o.name==="getVisit").integerPath,["visitId"]);
+ assert.match(r.spring.manifest,/Map\.entry\("call","visitId"\)/);
+ assert.match(r.spring.manifest,/Map\.entry\("getVisit","visitId"\)/);
+});

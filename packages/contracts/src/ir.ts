@@ -124,6 +124,9 @@ export interface IrOperation {
     /** A PUT edit whose body requires every edited field (replacement of the
      *  declared field set, never of unnamed columns). */
     replacement?: true;
+    /** The one path parameter of a plain read, edit, transition or delete,
+     *  named otherwise than the public identity it is bound to (same type). */
+    pathIdentity?: string;
   };
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;
