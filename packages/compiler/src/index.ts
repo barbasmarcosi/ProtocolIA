@@ -2701,12 +2701,41 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       wire={...wire,replacement:true};
     }
+    // GEN-4: a path parameter may name the parent row through a required
+    // restrict reference of the entity, by the parent's identity or another
+    // unique field of it on a collection read. It comes first in the path; a keyed operation also
+    // names its own row. Whole-contract conditions (immutable reference,
+    // identities never reused, parent read authority) are checked once all
+    // operations are known.
+    const parentProps=[...op.parameters.properties.values()].filter(x=>metadata(p,"parentPath",x));
+    if(parentProps.length){
+      const prop=parentProps[0],meta=metadata(p,"parentPath",prop);
+      const fk=entity.fields.find(x=>x.name===String(meta?.field??""));
+      const parent=fk?.reference?declared.get(fk.reference.target):undefined;
+      const key=parent?.fields.find(x=>x.name===String(meta?.key??parent.publicIdentity));
+      const names=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const keyed=["get","patchFields","transition","delete"].includes(kind);
+      const bound=http0.parameters.parameters.some(x=>x.type==="path"&&x.name===prop.name&&x.param===prop);
+      const type=typeOfField(prop);
+      if(parentProps.length!==1||!["create","get","patchFields","transition","delete","queryPage"].includes(kind)||
+         entity.account||entity.resourceAlias||entity.fields.some(x=>x.ownerManaged||x.readCapability)||
+         !fk?.reference||fk.reference.onDelete!=="restrict"||!fk.required||fk.nullable||fk.name===entity.publicIdentity||
+         !parent||parent.account||parent.resourceAlias||parent.name===entity.name||parent.fields.some(x=>x.ownerManaged||x.readCapability)||
+         !key||!(key.name===parent.publicIdentity||key.unique&&kind==="queryPage")||key.nullable||!key.required&&key.name!==parent.publicIdentity||
+         !["string","int32"].includes(key.type)||!bound||prop.optional||type?.type!==key.type||type.nullable||
+         !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(prop.name)||names[0]!==prop.name||names.length!==(keyed?2:1)||
+         op.parameters.properties.has(fk.name)&&fk.name!==prop.name){
+        reject("invalid-parent-path",op.name+" "+prop.name+" must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type",op);
+        continue;
+      }
+      wire={...wire,parent:{parameter:prop.name,field:fk.name,key:key.name}};
+    }
     // GEN-3: a plain read, edit, transition or delete addresses its row by its
     // one path parameter. The name is free: a parameter named otherwise than
     // the public identity, of the same type, is bound to it explicitly and both
     // runtimes read the declared name. Any other mismatch stays refused.
     if(["get","patchFields","patchTogether","transition","delete"].includes(kind)&&!entity.account&&!entity.resourceAlias){
-      const names=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
+      const names=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).filter(x=>x!==wire?.parent?.parameter);
       if(names.length===1&&names[0]!==entity.publicIdentity){
         const param=op.parameters.properties.get(names[0]),id=entity.fields.find(x=>x.name===entity.publicIdentity);
         const bound=http0.parameters.parameters.some(x=>x.type==="path"&&x.name===names[0]&&x.param===param);
@@ -2719,21 +2748,26 @@ export function compileDomain(p: Program): IrDocument | undefined {
         wire={...wire,pathIdentity:names[0]};
       }
     }
-    let queryFilters: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"]}[]|undefined;
+    let queryFilters: NonNullable<IrOperation["behavior"]["filters"]>|undefined;
     let querySort: {field:string;direction:"asc"|"desc"}|undefined;
     if(kind==="queryPage"){
       const sort=metadata(p,"queryOrder",op);
       const sortField=entity.fields.find(x=>x.name===sort?.field);
       const filterProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"queryFilter",x));
+      const linkProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"linkFilter",x));
       const paging=wire?.page?[wire.page.index,wire.page.size]:["limit","offset"];
-      const allowed=new Set([...paging,...filterProperties.map(x=>x.name)]);
+      const allowed=new Set([...paging,...filterProperties.map(x=>x.name),...linkProperties.map(x=>x.name),
+        ...(wire?.parent?[wire.parent.parameter]:[])]);
+      const pathNames=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
       if(f!==undefined||input!==undefined||auditMeta||reservation||release||
          metadata(p,"transition",op)||op.parameters.properties.has("input")||
          !sortField||!["asc","desc"].includes(String(sort?.direction))||
-         !filterProperties.length||filterProperties.length>8||
+         !(filterProperties.length+linkProperties.length+(wire?.parent?1:0))||filterProperties.length+linkProperties.length>8||
          paging.some(x=>!op.parameters.properties.has(x))||
          [...op.parameters.properties.keys()].some(key=>!allowed.has(key))||
-         filterProperties.some(prop=>!prop.optional)){
+         filterProperties.some(prop=>!prop.optional||metadata(p,"parentPath",prop))||
+         linkProperties.some(prop=>metadata(p,"queryFilter",prop)||metadata(p,"parentPath",prop))||
+         pathNames.length>1||pathNames.some(n=>n!==wire?.parent?.parameter&&!linkProperties.some(x=>x.name===n&&!x.optional))){
         reject("query-shape",op.name+" must be read-only, sorted and bind 1–8 optional typed query filters",op);
         continue;
       }
@@ -2757,6 +2791,32 @@ export function compileDomain(p: Program): IrDocument | undefined {
           ...(via?{via:via.name}:{}),operator:operator as "eq"|"gte"|"lte"|"contains",type:actual.type});
       }
       if(queryFilters.length!==filterProperties.length)continue;
+      // GEN-4: link filters relate the listed rows to another entity through a
+      // link entity with one required restrict reference to each.
+      for(const prop of linkProperties){
+        const meta=metadata(p,"linkFilter",prop);
+        const link=declared.get(String(meta?.link??""));
+        const source=link?.fields.find(x=>x.name===String(meta?.source??""));
+        const target=link?.fields.find(x=>x.name===String(meta?.target??""));
+        const other=target?.reference?declared.get(target.reference.target):undefined;
+        const key=other?.fields.find(x=>x.name===String(meta?.key??other.publicIdentity));
+        const type=typeOfField(prop);
+        const onPath=pathNames.includes(prop.name);
+        const bound=!onPath||http0.parameters.parameters.some(x=>x.type==="path"&&x.name===prop.name&&x.param===prop);
+        const restrict=(x:IrField|undefined)=>!!x?.reference&&x.reference.onDelete==="restrict"&&x.required&&!x.nullable;
+        if(!link||link===entity||link.account||link.resourceAlias||link.fields.some(x=>x.ownerManaged||x.readCapability)||
+           !restrict(source)||source!.reference!.target!==entity.name||!restrict(target)||target===source||
+           !other||other.account||other.resourceAlias||other.fields.some(x=>x.ownerManaged||x.readCapability)||
+           !key||!(key.name===other.publicIdentity||key.unique)||key.nullable||!["string","int32"].includes(key.type)||
+           type?.type!==key.type||type.nullable||!bound||onPath===prop.optional||
+           !/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(prop.name)){
+          reject("invalid-link-filter",op.name+"."+prop.name+" must relate "+entity.name+" to another entity through a link entity with one required restrict reference to each, by the other entity's identity or a unique field of the same type",op);
+          break;
+        }
+        queryFilters.push({parameter:prop.name,field:key.name,operator:"eq",type:key.type,
+          link:{entity:link.name,source:source!.name,target:target!.name},...(onPath?{path:true as const}:{})});
+      }
+      if(queryFilters.length!==filterProperties.length+linkProperties.length)continue;
       querySort={field:sortField.name,direction:sort?.direction as "asc"|"desc"};
     }
     if(kind==="auditPage"){
@@ -2875,8 +2935,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       continue;
     }
     if(kind==="queryPage" && (http.verb!=="get"||http.parameters.body!==undefined||
-         http.path.includes("{")||!statuses.includes(200)||!statuses.includes(400))){
-      reject("query-http",op.name+" must be bounded GET with 200/400 and no body/path keys",op);
+         (http.path.includes("{")&&!(wire?.parent||queryFilters?.some(x=>x.path)))||!statuses.includes(200)||!statuses.includes(400)||
+         (http.path.includes("{")&&!statuses.includes(404)))){
+      reject("query-http",op.name+" must be bounded GET with 200/400 (and 404 for a parent or link path key) and no body or other path keys",op);
       continue;
     }
     if(kind==="inboxPage"||kind==="ackNotification"){
@@ -3600,6 +3661,38 @@ export function compileDomain(p: Program): IrDocument | undefined {
       eligible.some(f=>!sameField(f,item.get(f.name)))){
       reject("invalid-replace-details",replacement.name+
         " must replace exactly 1..20 typed children of one versioned parent, with both child audits and parent-write permission",source);
+    }
+  }
+  // GEN-4: a parent-scoped address is checked before the write, so the parent
+  // a row belongs to must never change: the reference is written only by the
+  // create, and the row's identity is never reused by another row (assigned
+  // by the database, or the entity has no delete). The caller must also be
+  // able to read the parent (and, through a link, the link and its target).
+  {
+    const readsOf=(name:string)=>operations.filter(o=>o.entity===name&&o.behavior.kind==="get");
+    const edits=(o:IrOperation,field:string)=>{
+      const fields=(o.behavior as unknown as {fields?:unknown}).fields;
+      return o.behavior.kind!=="create"&&(o.behavior.field===field||Array.isArray(fields)&&fields.includes(field)||
+        o.behavior.kind==="reassignReference");
+    };
+    for(const o of operations){
+      const e=declared.get(o.entity),source=sourceOperations.get(o.name)!;
+      const scope=o.wire?.parent;
+      if(scope&&e){
+        const fk=e.fields.find(x=>x.name===scope.field),parent=declared.get(fk?.reference?.target??"");
+        const identity=e.fields.find(x=>x.name===e.publicIdentity);
+        if(!parent||readsOf(parent.name).length!==1||
+           operations.some(x=>x.entity===e.name&&edits(x,scope.field))||
+           !identity?.serverIdentity&&operations.some(x=>x.entity===e.name&&x.behavior.kind==="delete")){
+          reject("invalid-parent-path",o.name+" requires one parent read, a reference written only by the create and row identities that are never reused (server-assigned, or no delete)",source);
+        }
+      }
+      for(const filter of o.behavior.filters??[]){
+        if(!filter.link)continue;
+        const link=declared.get(filter.link.entity),target=declared.get(link?.fields.find(x=>x.name===filter.link!.target)?.reference?.target??"");
+        if(!link||!target||readsOf(link.name).length!==1||readsOf(target.name).length!==1)
+          reject("invalid-link-filter",o.name+" requires one read of the link entity and one of its target",source);
+      }
     }
   }
   // B16: a declared dynamic detail may expose up to three independent

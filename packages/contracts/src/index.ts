@@ -103,6 +103,8 @@ export const $lib = createTypeSpecLibrary({
     behavior: {description:"ProtocolIA behavior contract metadata"},
     capability: {description:"ProtocolIA capability contract metadata"},
     queryFilter: {description:"Explicit typed HTTP query filter on an entity or one FK hop"},
+    parentPath: {description:"GEN-4: path parameter scoping an operation to a parent row through a reference"},
+    linkFilter: {description:"GEN-4: queryPage filter through an intermediate link entity"},
     readPrincipalMembership: {description:"Verified JWT principal membership of an explicitly counted relation"},
     readCount: {description:"Explicit public count of protected junction membership"},
     readThrough: {description:"Explicit public junction projection with declared cardinality semantics"},
@@ -511,6 +513,12 @@ function capability(context: DecoratorContext, target: Operation, name: string):
 function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
   context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
 }
+function parentPath(context: DecoratorContext, target: ModelProperty, field: string, key?: string): void {
+  context.program.stateMap($lib.stateKeys.parentPath).set(target,{field,...(key!==undefined?{key}:{})});
+}
+function linkFilter(context: DecoratorContext, target: ModelProperty, link: string, source: string, targetReference: string, key?: string): void {
+  context.program.stateMap($lib.stateKeys.linkFilter).set(target,{link,source,target:targetReference,...(key!==undefined?{key}:{})});
+}
 function readPrincipalMembership(context: DecoratorContext, target: Operation, name: string, issuer: string): void {
   context.program.stateMap($lib.stateKeys.readPrincipalMembership).set(target,{name,issuer});
 }
@@ -661,6 +669,8 @@ export const $decorators = {
     behavior,
     capability,
     queryFilter,
+    parentPath,
+    linkFilter,
     readPrincipalMembership,
     readCount,
     readThrough,

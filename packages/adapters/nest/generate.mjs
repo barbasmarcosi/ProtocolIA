@@ -40,6 +40,7 @@ import {providerJournalRuntimeIsolationSql} from "../provider-journal-runtime-is
 import {compileRecipientInboxes,recipientInboxSql,assertInboxOpenApi} from "../recipient-inbox.mjs";
 import {createHash} from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
+import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -271,7 +272,8 @@ export function generate(ir,spec,out){
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
       if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
-      if(of(kind,e.name).length>1)throw Error("Duplicate "+kind+" on "+e.name);
+      // GEN-4: an entity may add collection reads scoped by a parent or a link on the path.
+      if(of(kind,e.name).filter(o=>!scopedQuery(o)).length>1)throw Error("Duplicate "+kind+" on "+e.name);
     const edits=of("patchFields",e.name);
     const associated=ir.operations.some(op=>op.behavior.createDetails?.childEntity===e.name);
     if(edits.length>1&&(edits.length>3||
@@ -353,7 +355,10 @@ export function generate(ir,spec,out){
       if(!/^\/[A-Za-z0-9_/{}/-]+$/.test(op.path)||routeKeys.has(op.method+" "+op.path))
         throw Error("Duplicate/invalid route "+op.name);
       routeKeys.add(op.method+" "+op.path);
-      const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]);
+      // GEN-4: a parent placeholder (first) and a link key on the path are validated by parentScope/the query plan.
+      if(op.wire?.parent)parentScope(ir,op);
+      const pathKeys=new Set([op.wire?.parent?.parameter,...(kind==="queryPage"?(b.filters??[]).filter(f=>f.path).map(f=>f.parameter):[])].filter(Boolean));
+      const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]).filter(x=>!pathKeys.has(x));
       const keyed=["resourceChildCreate","resourceChildList","resourceRelate","resourceUnrelate","exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
       if(kind==="resourceChildDelete"?(tokens.length!==2||tokens[0]!==e.resourceAlias?.field||tokens[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
@@ -440,7 +445,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.wire?.parent&&kind!=="queryPage"?{parentScope:parentScope(ir,op)}:{}),...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
         ...(op.password?{password:op.password}:{}),...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
@@ -784,6 +789,7 @@ export function generate(ir,spec,out){
   // do not hide the entity's ordinary screens (S29); mapped reads still do.
   const ownResponseShape=new Set(["view","selectOne"]);
   const apiOnlyResources=ir.entities.filter(entity=>managed?.entity===entity.name||contextualEntities.has(entity.name)||selfOnlyAccount(ir,entity)||ir.operations.some(op=>!ownResponseShape.has(op.behavior.kind)&&((op.entity===entity.name&&op.responseMapping)||op.responseMapping?.through?.link===entity.name||op.responseMapping?.countRelation?.link===entity.name))).map(entity=>entity.name);
+  const scopedEntry=op=>({method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),requiredCapabilities:buildQueryPlan(ir,op).requiredRead});
   const resources=ir.entities.filter(entity=>!apiOnlyResources.includes(entity.name)).map(entity=>{
     const ledger=ir.operations.find(op=>op.entity===entity.name&&
       op.behavior.kind==="reconcileExact")?.behavior.reconcileExact;
@@ -800,16 +806,17 @@ export function generate(ir,spec,out){
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,
     transitions:ir.operations.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition")
-      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
+      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     patchFieldsOptions:ir.operations.filter(op=>op.entity===entity.name&&op.behavior.kind==="patchFields")
-      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
+      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{})})),
     ...(atomic?.histories?.length?{atomicHistories:ir.operations.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicHistory").map(op=>({name:op.name,path:op.path,capability:op.capability,behavior:op.behavior,columns:atomic.histories.find(p=>p.name===op.name).columns,requiredRead:atomic.requiredRead}))}:{}),
     ...(atomic?{atomicCommands:ir.operations.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})}))}:{}),
+    ...(uiScopedQueries(ir,entity,ir.operations,scopedEntry).length?{scopedQueries:uiScopedQueries(ir,entity,ir.operations,scopedEntry)}:{}),
     operations:Object.fromEntries(ir.operations.filter(op=>
-      op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
+      op.entity===entity.name&&!scopedQuery(op)&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(op.behavior.kind==="create"&&op.password)&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
-        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),
+        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),...(uiParent(ir,op)?{parent:uiParent(ir,op)}:{}),
           ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(rankedCommands.has(op.name)?{requiredCapabilities:rankedCommands.get(op.name).requiredCapabilities}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),

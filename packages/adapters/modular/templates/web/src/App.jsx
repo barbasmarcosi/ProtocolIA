@@ -46,8 +46,28 @@ function canonicalPage(operation,data,query){
   const size=pageLimit(operation,Number(query?.limit??p.sizeDefault));
   return {items:data[p.items],total:data[p.total],limit:size,offset:Number(query?.offset??0)};
 }
-function route(operation, code) {
-  return operation.path.replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g,encodeURIComponent(code));
+// GEN-4: an operation addressed under its parent fills the parent's path
+// parameter from the record's foreign key, remembered from the records the
+// screen has read, or from the value given (a create's body, a scoped list's
+// parent). It never guesses: an unknown parent stops the request.
+const recordParents=new Map();
+function rememberParents(resource,data){
+  const fields=new Set([...Object.values(resource?.operations??{}),...(resource?.transitions??[]),...(resource?.patchFieldsOptions??[])]
+    .map(op=>op?.parent?.field).filter(Boolean));
+  if(!fields.size||!data||typeof data!=="object")return;
+  const id=resource.entity.publicIdentity;
+  for(const record of Array.isArray(data.items)?data.items:[data])
+    if(record&&typeof record==="object"&&record[id]!==undefined&&record[id]!==null)for(const field of fields)
+      if(record[field]!==undefined&&record[field]!==null)recordParents.set(resource.entity.name+"\u0000"+record[id]+"\u0000"+field,record[field]);
+}
+function route(operation, code, parentKey) {
+  const p=operation.parent;
+  return operation.path.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g,(_,name)=>{
+    if(!p||name!==p.parameter)return encodeURIComponent(code);
+    const value=parentKey??(p.field?recordParents.get(p.child+"\u0000"+code+"\u0000"+p.field):code);
+    if(value===undefined||value===null||value==="")throw Error("No se pudo identificar el registro principal de esta operación.");
+    return encodeURIComponent(value);
+  });
 }
 function adjustmentOutcomeRoute(operation,identity,adjustmentId){
   return operation.path.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g,(_,key)=>
@@ -1184,15 +1204,20 @@ function FormField({field:declaredField,value:rawValue,onChange,choices,referenc
   </label>;
 }
 // Route state is bound to the generated manifest, never arbitrary URL paths.
+// A list's route filters: the search's own, and the parent of a scoped list.
+function routeFilters(resource){
+  return [...new Set([...(resource?.operations?.queryPage?.behavior?.filters??[]).map(f=>f.parameter),
+    ...(resource?.scopedQueries??[]).map(q=>q.parent.parameter)])];
+}
 function readWorkspaceRoute(config){
   const resources=config.resources?.length?config.resources:[config],p=new URLSearchParams(window.location.search);
   const matched=resources.findIndex(r=>r.entity.name===p.get("resource"));
   const resourceIndex=matched<0?0:matched,raw=p.get("offset");
   const offset=raw&&/^\d+$/.test(raw)&&Number(raw)<=250000&&Number(raw)%25===0?Number(raw):0;
   const appliedFilters={};
-  for(const f of resources[resourceIndex].operations?.queryPage?.behavior?.filters??[]){
-    const value=p.get("filter."+f.parameter);
-    if(value!==null&&value.length<=200)appliedFilters[f.parameter]=value;
+  for(const parameter of routeFilters(resources[resourceIndex])){
+    const value=p.get("filter."+parameter);
+    if(value!==null&&value.length<=200)appliedFilters[parameter]=value;
   }
   return {resourceIndex,offset,appliedFilters,draftFilters:{...appliedFilters}};
 }
@@ -1201,10 +1226,10 @@ function workspaceUrl(resource,view){
   url.searchParams.set("resource",resource.entity.name);url.searchParams.delete("offset");
   if(view.offset>0)url.searchParams.set("offset",String(view.offset));
   for(const key of [...url.searchParams.keys()])if(key.startsWith("filter."))url.searchParams.delete(key);
-  for(const f of resource.operations?.queryPage?.behavior?.filters??[]){
-    const value=view.appliedFilters?.[f.parameter];
+  for(const parameter of routeFilters(resource)){
+    const value=view.appliedFilters?.[parameter];
     if(value!==undefined&&value!==""&&String(value).length<=200)
-      url.searchParams.set("filter."+f.parameter,String(value));
+      url.searchParams.set("filter."+parameter,String(value));
   }
   return url.pathname+url.search+url.hash;
 }
@@ -1849,7 +1874,21 @@ export default function App(){
       return {...prev,[key]:[choice,...entries.filter(x=>String(x.key)!==String(choice.key))].slice(0,60)};
     });
   }
+  // A list under a parent (e.g. a course's students through enrollments)
+  // is used when its parent is the active filter and the search has no
+  // filter of that name.
+  function scopedListing(){
+    for(const q of active?.scopedQueries??[]){
+      const value=appliedFilters[q.parent.parameter];
+      if(value===undefined||value==="")continue;
+      if(can("queryPage")&&searchFilters.some(f=>f.parameter===q.parent.parameter))continue;
+      if(capabilities.includes(q.capability)&&(q.requiredCapabilities??[]).every(c=>capabilities.includes(c)))return q;
+    }
+    return null;
+  }
   function listing(){
+    const scoped=scopedListing();
+    if(scoped)return {kind:scoped.name,query:{limit:pageLimit(scoped,limit),offset},parent:appliedFilters[scoped.parent.parameter]};
     const kind=can("queryPage")?"queryPage":"listPage";
     const query={limit:pageLimit(operations[kind],limit),offset};
     if(kind==="queryPage")for(const filter of searchFilters){
@@ -1887,8 +1926,12 @@ export default function App(){
     if(!response.ok||!Number.isSafeInteger(data?.documentVersion))throw Error("No se pudo leer la revisión del documento.");
     return {cacheKey,revision:data.documentVersion};
   }
-  async function request(kind,{body,code,query}={}){
-    const operation=operations[kind]??transitions.find(x=>x.name===kind);
+  async function request(kind,{body,code,query,parent}={}){
+    const operation=operations[kind]??transitions.find(x=>x.name===kind)??(active?.scopedQueries??[]).find(x=>x.name===kind);
+    // A child created under its parent sends the parent on the path only.
+    if(operation?.parent?.field&&operation.behavior?.kind==="create"&&body&&typeof body==="object"){
+      const {[operation.parent.field]:chosen,...rest}=body;parent=chosen;body=rest;
+    }
     if(!operation)throw Error("Operation is not in the contract: "+kind);
     const versioned=operation.precondition==="ifMatch"?await documentRevision(active.entity,body,code):null;
     const suffix=query?"?"+new URLSearchParams(pageQuery(operation,query)):"";
@@ -1900,7 +1943,7 @@ export default function App(){
     if(terminal&&(!Number.isSafeInteger(selected?.documentVersion)||
       selected.documentVersion<1||selected[active.entity.publicIdentity]!==code))
       throw Error("Actualizá el documento para obtener una versión antes de cerrarlo.");
-    const response=await authenticatedFetch(route(operation,code)+suffix,{
+    const response=await authenticatedFetch(route(operation,code,parent)+suffix,{
       method:operation.method,
       headers:{"Authorization":auth,...(terminal?{"If-Match":'"'+selected.documentVersion+'"'}:{}),
         ...(versioned?{"If-Match":'"'+versioned.revision+'"'}:{}),
@@ -1909,7 +1952,7 @@ export default function App(){
     });
     const text=await response.text();
     let data;try{data=JSON.parse(text);}catch{data={};}
-    if(response.ok)data=canonicalPage(operation,unwrapResponse(operation,data),query);
+    if(response.ok){data=canonicalPage(operation,unwrapResponse(operation,data),query);rememberParents(active,data);}
     if(versioned){
       const reached=Number(response.headers.get("X-ProtocolIA-Document-Version"));
       if(response.ok&&Number.isSafeInteger(reached)&&reached>0)documentRevisions.current.set(versioned.cacheKey,reached);
@@ -1959,7 +2002,7 @@ export default function App(){
     setLoading(true);setError("");
     try{
       const args=listing();
-      const data=await request(args.kind,{query:args.query});
+      const data=await request(args.kind,{query:args.query,parent:args.parent});
       if(!Array.isArray(data.items))throw Error("Invalid paginated response");
       if(epoch===listRequestEpoch.current){setItems(data.items);setTotal(data.total);}
     }catch(e){if(epoch===listRequestEpoch.current)setError(e.message);}

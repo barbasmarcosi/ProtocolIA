@@ -8,7 +8,8 @@
 // GEN-3: transitions and the declared transport forms (page/size, delete
 // acknowledgment, body envelopes, per-operation projections and path binding)
 // compose with an integer identity; audit, preconditions and respondWith do not.
-const PLAIN_KINDS=new Set(["create","get","listPage","patchFields","delete","transition","health"]);
+// GEN-4: declared queries (parent paths and link filters) compose with it too.
+const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","health"]);
 const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 
@@ -48,13 +49,15 @@ export function assertTypedStorage(ir){
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const k=op.behavior?.kind;
       if(!PLAIN_KINDS.has(k)||op.audit?.length||!projectionOnly(op.responseMapping)||op.precondition||op.respondWith)
-        throw Error("Integer identity storage supports create/get/listPage/patchFields/transition/delete only "+op.name);
+        throw Error("Integer identity storage supports create/get/listPage/queryPage/patchFields/transition/delete only "+op.name);
     }
   }
   // No other behaviour may address a typed entity: they all read a string key.
   const typedNames=ir.entities.filter(e=>integerTargets.has(e.name)||e.fields.some(f=>f.reference&&integerTargets.has(f.reference.target))).map(e=>e.name);
   for(const op of ir.operations.filter(o=>!typedNames.includes(o.entity))){
-    const {entity:_,...rest}=op,text=JSON.stringify(rest);
+    // GEN-4: a link filter names its link entity; parent-path.mjs checks it.
+    const {entity:_,...rest}=op,text=JSON.stringify({...rest,behavior:{...rest.behavior,
+      ...(rest.behavior?.filters?{filters:rest.behavior.filters.map(({link,...f})=>f)}:{})}});
     for(const t of typedNames)if(text.includes('"'+t+'"'))throw Error("Behaviour "+op.name+" cannot address integer identity storage "+t);
   }
 }

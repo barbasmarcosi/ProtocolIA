@@ -171,7 +171,7 @@ test("typed storage refuses behaviours that still assume a string key",async()=>
  const a=clone();a.entities.find(e=>e.name==="Vehicle").versioned=true;
  assert.throws(()=>assertTypedStorage(a),/plain entities only Vehicle/);
  const b=clone();b.operations.find(o=>o.name==="setService").audit=["inService"];
- assert.throws(()=>assertTypedStorage(b),/create\/get\/listPage\/patchFields\/transition\/delete only setService/);
+ assert.throws(()=>assertTypedStorage(b),/create\/get\/listPage\/queryPage\/patchFields\/transition\/delete only setService/);
  const c=clone();c.operations.find(o=>o.name==="getDriver").relatedRead={entity:"Vehicle"};
  assert.throws(()=>assertTypedStorage(c),/cannot address integer identity storage Vehicle/);
  const d=clone();d.entities.find(e=>e.name==="Trip").fields.find(f=>f.name==="vehicle").type="string";

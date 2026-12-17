@@ -73,8 +73,12 @@ type ReverseUnits={stockTable:string;stockKeyColumn:string;availableColumn:strin
 type ExactDebit={balanceTable:string;balanceKey:string;balanceColumn:string;referenceField:string;amountField:string;parentWriteCapability:string};
 type ExactReverse=ExactDebit&{referenceColumn:string;amountColumn:string;maxBalance:string};
 type Release={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceColumn:string;amountColumn:string;stockWriteCapability:string};
-type QueryFilter={name:string;expression:string;comparator:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
-type QuerySpec={requiredRead:string[];projection:string;source:string;order:string;filters:QueryFilter[]};
+type QueryFilter={name:string;expression?:string;comparator?:string;predicate?:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
+// GEN-4: a parent or a link named on the path; resolve uses :parent, member :id and :parent.
+type PathKey={type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
+type QueryScope=PathKey&{name:string;resolve:string;predicate:string};
+type ParentScope=PathKey&{parameter:string;field:string;column:string;requiredRead:string[];resolve:string;member?:string};
+type QuerySpec={requiredRead:string[];projection:string;source:string;order:string;filters:QueryFilter[];scope?:QueryScope};
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
@@ -86,7 +90,7 @@ type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type WirePage={index:string;size:string;base:0|1;indexMax:number;sizeMin:number;sizeMax:number;sizeDefault:number;items:string;number?:string;sizeField?:string;total?:string;pages?:string;first?:string;last?:string};
-type Operation={integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -217,6 +221,25 @@ function checkString(value:unknown,f:Field):boolean{
   return typeof value==="string"&&(value.trim().length>0||(f.allowEmptyText===true&&value===""))&&
     value.length>=(f.minLength??0)&&value.length<=(f.maxLength??255)&&
     (f.pattern===undefined||new RegExp(f.pattern).exec(value)?.[0]===value);
+}
+// GEN-4: a parent or link key from the path, bounded like the field it names (400 otherwise).
+function pathKey(raw:unknown,key:PathKey,name:string):string|number{
+  if(typeof raw!=="string")throw new Problem(400,"Validation failed",[{field:name,code:"invalid_type"}]);
+  if(key.type==="int32"){
+    if(!/^(0|-?[1-9][0-9]{0,9})$/.test(raw))throw new Problem(400,"Validation failed",[{field:name,code:"invalid_type"}]);
+    const n=Number(raw);
+    if(n<-2147483648||n>2147483647||key.min!=null&&n<key.min||key.max!=null&&n>key.max)throw new Problem(400,"Validation failed",[{field:name,code:"out_of_range"}]);
+    return n;
+  }
+  if(key.type!=="string")throw new Error("Invalid generated path key");
+  if(!raw.trim()||key.minLength!=null&&raw.length<key.minLength||key.maxLength!=null&&raw.length>key.maxLength||
+     key.pattern!=null&&new RegExp(key.pattern).exec(raw)?.[0]!==raw)
+    throw new Problem(400,"Validation failed",[{field:name,code:"invalid_format"}]);
+  return raw;
+}
+// Generated SQL names its values (:parent, :id); bind them positionally.
+function namedSql(sql:string,names:string[]):string{
+  return sql.replace(/:([a-z]+)\b/g,(_,name)=>{const i=names.indexOf(name);if(i<0)throw new Error("Unbound generated parameter");return "$"+(i+1);});
 }
 // Exact base-10 wire values are strings; never convert via IEEE-754 Number.
 function decimalUnits(value:string,scale:number):bigint{
@@ -1334,9 +1357,17 @@ class RuntimeService{
     const items=result.rows.filter((r:any)=>r._pia_pos!=null).map(({_pia_total,_pia_pos,...r}:any)=>r);
     return {items,total:result.rows[0]._pia_total,limit,offset};
   }
-  private async queryPage(entity:Entity,op:Operation,query:Record<string,unknown>):Promise<unknown>{
+  private async queryPage(entity:Entity,op:Operation,query:Record<string,unknown>,params:Record<string,unknown>={}):Promise<unknown>{
     const plan=op.query;
     if(!plan)throw new Error("Missing generated query plan");
+    // GEN-4: the parent or linked row named on the path must exist (404); its identity scopes the rows.
+    let scoped:unknown;
+    if(plan.scope){
+      const key=pathKey(params[plan.scope.name],plan.scope,plan.scope.name);
+      const found=await this.sqlPool().query(namedSql(plan.scope.resolve,["parent"]),[key]);
+      if(found.rowCount!==1)throw new Problem(404,"Not found");
+      scoped=found.rows[0].k;
+    }
     const allowed=new Set(["limit","offset",...plan.filters.map(f=>f.name)]);
     if(Object.keys(query).some(k=>!allowed.has(k)))throw new Problem(400,"Unknown query parameter");
     const intBound=(value:unknown,fallback:number)=>{
@@ -1352,6 +1383,7 @@ class RuntimeService{
       throw new Problem(400,"Invalid pagination");
     const values:unknown[]=[];
     let clause=" WHERE TRUE";
+    if(plan.scope){values.push(scoped);clause+=" AND "+plan.scope.predicate.replace("?","$"+values.length);}
     const lower=new Map<string,number>(),upper=new Map<string,number>();
     for(const filter of plan.filters){
       if(!Object.hasOwn(query,filter.name))continue;
@@ -1373,9 +1405,10 @@ class RuntimeService{
       }else if(filter.type==="utcDateTime"){
         value=parseTimestamp(raw);
       }else throw new Error("Invalid generated query type");
-      if(filter.comparator===">=")lower.set(filter.expression,
+      if(filter.predicate){values.push(value);clause+=" AND "+filter.predicate.replace("?","$"+values.length);continue;}
+      if(filter.comparator===">=")lower.set(filter.expression!,
         filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
-      if(filter.comparator==="<=")upper.set(filter.expression,
+      if(filter.comparator==="<=")upper.set(filter.expression!,
         filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
       // A literal, case-insensitive substring; SQL wildcard characters are escaped.
       if(filter.comparator==="ILIKE")value="%"+raw.replace(/!/g,"!!").replace(/%/g,"!%").replace(/_/g,"!_")+"%";
@@ -3451,6 +3484,24 @@ class RuntimeService{
         res.setHeader("Cache-Control","no-store");res.setHeader("Vary","Authorization");
         res.status(op.kind==="create"?201:200).json(payload);return;
       }
+      // GEN-4: a parent named on the path needs its read grant and must exist; a
+      // keyed row must belong to it (404 otherwise); a create takes the reference
+      // from the path, never from the body. The reference is immutable and row
+      // identities are never reused, so this check cannot race with the write.
+      if(op.parentScope){
+        const scope=op.parentScope;
+        if(scope.requiredRead.some(c=>!session.capabilities.includes(c)))throw new Problem(403,"Missing parent read authority");
+        const parent=pathKey(req.params?.[scope.parameter],scope,scope.parameter);
+        if(scope.member){
+          const member=await this.sqlPool().query(namedSql(scope.member,["id","parent"]),[identity,parent]);
+          if(member.rowCount!==1)throw new Problem(404,"Not found");
+        }else{
+          if(isRecord(req.body)&&Object.hasOwn(req.body,scope.field))throw new Problem(400,"Validation failed",[{field:scope.field,code:"server_managed"}]);
+          const found=await this.sqlPool().query(namedSql(scope.resolve,["parent"]),[parent]);
+          if(found.rowCount!==1)throw new Problem(404,"Not found");
+          if(isRecord(req.body))req.body={...req.body,[scope.field]:found.rows[0].k};
+        }
+      }
       let data:unknown;
       switch(op.kind){
         case "placeGroupedDocument":data=await this.placeGroupedDocument(op,req.body,session.capabilities,session.username);break;
@@ -3495,7 +3546,7 @@ class RuntimeService{
         case "queryPage":
           if(!op.query?.requiredRead.every(c=>session.capabilities.includes(c)))
             throw new Problem(403,"Missing related read authority");
-          data=await this.queryPage(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{});break;
+          data=await this.queryPage(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},req.params??{});break;
         case "inboxPage":case "ackNotification":data=await this.inbox(entity,op,req,session.username);break;
         case "auditPage":data=await this.auditPage(entity,identity,op,req.query??{});break;
         case "patchFields":data=await this.patch(entity,op,identity,req.body,session.username,req.headers["if-match"]);break;
@@ -3541,8 +3592,12 @@ class RuntimeService{
       res.status(["create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument"].includes(op.kind)?201:200).json(op.responseEnvelope?{[op.responseEnvelope]:payload}:payload);
       },session.username);
     }catch(error){
-      if(op.kind==="delete"&&(error as {code?:string})?.code==="23503"){
+      const failed=error as {code?:string;constraint?:string},target=this.entities.get(op.entity);
+      if(op.kind==="delete"&&failed?.code==="23503"){
         sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"));
+      }else if(op.kind==="create"&&op.parentScope&&failed?.code==="23503"&&target&&failed.constraint==="fk_"+target.table+"_"+op.parentScope.column){
+        // GEN-4: the parent named on the path was removed before the insert.
+        sendProblem(res,new Problem(404,"Not found"),op.errorBodies);
       }else{
         const e=this.entities.get(op.entity),pg=error as {code?:string;constraint?:string};
         const match=spec.account?.entity===op.entity&&pg?.code==="23505"&&e?.fields.find(f=>f.unique&&f.name!==e.publicIdentity&&e.table.length+f.column.length+5<=63&&pg.constraint===e.table+"_"+f.column+"_key"&&op.errorBodies?.some(b=>b.status===409&&b.messages?.some(m=>m.key===f.name&&m.code==="duplicate")));
