@@ -2090,7 +2090,8 @@ export default function App(){
     const chosen=String(accountValues[passwordField]??"");
     const length=[...chosen].length;
     if(!length)found[passwordField]="Elegí una contraseña.";
-    else if(length<8||length>256)found[passwordField]="Usá entre 8 y 256 caracteres.";
+    const bounds=account.signUp.passwordBounds??{min:8,max:256};
+    if(length&&(length<bounds.min||length>bounds.max))found[passwordField]="Usá entre "+bounds.min+" y "+bounds.max+" caracteres.";
     setAccountErrors(found);
     if(Object.keys(found).length){
       setLoginError("");
@@ -2241,7 +2242,7 @@ export default function App(){
               onChange={e=>{const name=account.signUp?.password??"password",value=e.target.value;
                 setAccountValues(old=>({...old,[name]:value}));
                 setAccountErrors(old=>({...old,[name]:""}));}}/>
-            <span className="field-hint" id="signup-password-hint">Entre 8 y 256 caracteres.</span>
+            <span className="field-hint" id="signup-password-hint">{"Entre "+(account.signUp?.passwordBounds?.min??8)+" y "+(account.signUp?.passwordBounds?.max??256)+" caracteres."}</span>
             {accountErrors[account.signUp?.password??"password"]&&
               <span className="field-error" id="signup-password-error">{accountErrors[account.signUp?.password??"password"]}</span>}
           </label>

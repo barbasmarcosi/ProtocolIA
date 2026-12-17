@@ -428,6 +428,59 @@ public class DomainRuntime {
         .filter(declared::contains).distinct().sorted().toList());
   }
 
+  // GEN-1: the operator names existing accounts (primary login values) that
+  // receive the declared bootstrap role at startup; nothing else assigns it
+  // outside an administrative operation.
+  @org.springframework.context.event.EventListener(org.springframework.boot.context.event.ApplicationReadyEvent.class)
+  public void bootstrapAccountRoles(){
+    String raw=System.getenv().getOrDefault("PROTOCOLIA_ACCOUNT_BOOTSTRAP","");
+    if(raw.isBlank())return;
+    var roles=Manifest.ACCOUNT_ROLES;
+    if(Manifest.ACCOUNT==null||roles==null||roles.bootstrap()==null)throw new IllegalStateException("PROTOCOLIA_ACCOUNT_BOOTSTRAP requires a declared bootstrap role");
+    var logins=java.util.Arrays.stream(raw.split(",",-1)).map(String::trim).toList();
+    if(logins.size()>16||logins.stream().anyMatch(v->v.isEmpty()||v.codePointCount(0,v.length())>255||v.indexOf(0)>=0))throw new IllegalStateException("Invalid PROTOCOLIA_ACCOUNT_BOOTSTRAP");
+    int changed=jdbc.update("UPDATE "+Manifest.ACCOUNT.table()+" SET "+roles.column()+"=:bootstrap WHERE "+Manifest.ACCOUNT.loginColumn()+" IN (:logins) AND "+roles.column()+"=:initial",
+      new MapSqlParameterSource().addValue("bootstrap",roles.bootstrap()).addValue("logins",logins).addValue("initial",roles.initial()));
+    System.out.println("PROTOCOLIA_ACCOUNT_BOOTSTRAP_APPLIED "+changed);
+  }
+  // GEN-1: change an account's declared role or remove an account. The actor's
+  // role is re-read under a row lock; an account never administers itself.
+  private ResponseEntity<Object> accountAdministration(Manifest.Op op,String key,Map<String,Object> body,Map<String,String> query,Authentication user,HttpServletRequest request){
+    var p=Manifest.ACCOUNT_ADMIN.get(op.name());
+    if(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount")))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
+    if(key==null||key.isEmpty()||key.codePointCount(0,key.length())>255||key.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    String value=p.value();
+    if(p.kind().equals("accountRole")&&value==null){
+      if(body==null||body.size()!=1||!(body.get(p.input()) instanceof String chosen)||!p.roles().contains(chosen))throw new InvalidInputField(p.input(),"invalid_value");
+      value=chosen;
+    }else if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected input");
+    var args=new MapSqlParameterSource().addValue("actor",user.getName()).addValue("key",key);
+    var locked=jdbc.queryForList(p.sql().get("lock"),args);
+    var actor=locked.stream().filter(r->user.getName().equals(String.valueOf(r.get("id")))).findFirst().orElse(null);
+    List<String> grants=actor==null?null:Manifest.ACCOUNT_ROLES==null?Manifest.ACCOUNT.capabilities():Manifest.ACCOUNT_ROLES.grants().get(String.valueOf(actor.get("role")));
+    if(grants==null||!grants.contains(op.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    var target=jdbc.queryForList(p.sql().get("target"),args);
+    if(target.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    String targetId=String.valueOf(target.get(0).get("id"));
+    if(targetId.equals(user.getName()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"An account cannot administer itself");
+    args.addValue("target",targetId);
+    try{
+      if(p.kind().equals("accountRole"))jdbc.update(p.sql().get("change"),args.addValue("value",value));
+      else{
+        jdbc.queryForList(p.sql().get("guard"),args);
+        if(Boolean.TRUE.equals(jdbc.queryForList(p.sql().get("owned"),args).get(0).get("owned")))throw new ResponseStatusException(HttpStatus.CONFLICT,"Account still owns records");
+        jdbc.update(p.sql().get("tombstone"),args);
+        jdbc.update(p.sql().get("remove"),args);
+      }
+    }catch(org.springframework.dao.DataIntegrityViolationException error){
+      throw new ResponseStatusException(HttpStatus.CONFLICT,"Account still owns records");
+    }
+    if(p.status()==204)return ResponseEntity.noContent().header("Cache-Control","no-store").build();
+    return ResponseEntity.ok().header("Cache-Control","no-store").body(new java.util.LinkedHashMap<String,Object>(p.acknowledgment()));
+  }
+
   @Transactional
   @RequestMapping("/api/**")
   public ResponseEntity<Object> dispatch(
@@ -463,6 +516,7 @@ public class DomainRuntime {
     if (matched.kind().equals("create") && accountOp != null && accountOp.password() != null)
       return accountSignUp(matched, accountOp, body, query);
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
+    if(Manifest.ACCOUNT_ADMIN.containsKey(matched.name()))return accountAdministration(matched,publicKey,rawBody,query,user,request);
     Manifest.Op authorized = matched;
     if((Set.of("currentAccount","updateAccount").contains(authorized.kind())||(!authorized.capability().equals("public")&&Manifest.LOCAL_ACCOUNT_OWNERS.contains(authorized.entity())))&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -619,6 +673,19 @@ public class DomainRuntime {
       if(rows.isEmpty())throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
+    }
+    if(authorized.kind().equals("keyAvailable")){
+      var k=Manifest.KEY_AVAILABILITY.get(authorized.name());
+      if(k==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      if(!authorized.capability().equals("public")&&(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(authorized.capability()))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+      String value=query.get(k.parameter());
+      if(query.size()!=1||value==null||request.getParameterValues(k.parameter())==null||request.getParameterValues(k.parameter()).length!=1||body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected input");
+      int length=value.codePointCount(0,value.length());
+      if(length<k.minLength()||length>k.maxLength()||value.indexOf(0)>=0)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid "+k.parameter());
+      var rows=jdbc.queryForList(k.sql(),new MapSqlParameterSource().addValue("value",value,java.sql.Types.VARCHAR));
+      var response=ResponseEntity.ok().header("Cache-Control","no-store");
+      if(!authorized.capability().equals("public"))response.header("Vary","Authorization");
+      return response.body(Map.of(k.response(),Boolean.TRUE.equals(rows.get(0).get("available"))));
     }
     if(authorized.kind().equals("resourceTagList")){
       String sql=Manifest.RELATED_READ_SQL.get(authorized.name());
@@ -821,11 +888,12 @@ public class DomainRuntime {
       if(reached instanceof String r&&r.matches("[1-9][0-9]{0,9}"))response.header("X-ProtocolIA-Document-Version",r);
     }
     Object payload=readResponse(matched,result);
-    if(matched.kind().equals("currentAccount")&&accountOp!=null&&accountOp.issueToken()!=null&&payload instanceof Map<?,?> m){
-      var copy=new LinkedHashMap<String,Object>();
-      m.forEach((k,v)->copy.put(String.valueOf(k),v));
+    if(matched.kind().equals("currentAccount")&&accountOp!=null&&(accountOp.issueToken()!=null||accountOp.replyFields()!=null)&&payload instanceof Map<?,?> m){
+      var all=new LinkedHashMap<String,Object>();
+      m.forEach((k,v)->all.put(String.valueOf(k),v));
+      var copy=published(accountOp,all);
       if(Manifest.ACCOUNT.generatedIdentity())copy.remove(entity.identity());
-      copy.put(accountOp.issueToken(),AccountTokens.sign(user.getName()));
+      if(accountOp.issueToken()!=null)copy.put(accountOp.issueToken(),AccountTokens.sign(user.getName()));
       response.header("Cache-Control","no-store");
       payload=copy;
     }
@@ -843,6 +911,13 @@ public class DomainRuntime {
   }
   private static Object wrapEnvelope(Manifest.AccountOp op, Object payload){
     return op==null||op.responseEnvelope()==null?payload:Map.of(op.responseEnvelope(),payload);
+  }
+  /** GEN-1: publish only the declared profile fields when the contract names a subset. */
+  private static Map<String,Object> published(Manifest.AccountOp op, Map<String,Object> record){
+    var copy=new LinkedHashMap<String,Object>();
+    if(op==null||op.replyFields()==null){copy.putAll(record);return copy;}
+    for(String k:op.replyFields())copy.put(k,record.get(k));
+    return copy;
   }
   private Map<String,Object> withToken(Manifest.AccountOp op, Map<String,Object> record, String subject){
     var copy=new LinkedHashMap<String,Object>(record);
@@ -1271,20 +1346,24 @@ public class DomainRuntime {
     if(!query.isEmpty()||body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     if(accountOp.signUpFields().isEmpty()||!accountOp.signUpFields().containsAll(body.keySet())||!body.keySet().containsAll(accountOp.signUpRequired()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid registration fields");
-    String password=AccountTokens.password(body.get(accountOp.password()));
+    String password=AccountTokens.password(body.get(accountOp.password()),accountOp.passwordMin(),accountOp.passwordMax());
     if(password==null){
       if(hasWireMessages(op,422))throw new InvalidInputField(accountOp.password(),"invalid_format",body.get(accountOp.password())==null||"".equals(body.get(accountOp.password()))?"blank":"invalid_format");
-      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have 8 to 256 characters");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Password must have "+accountOp.passwordMin()+" to "+accountOp.passwordMax()+" characters");
     }
     var fields=new LinkedHashMap<String,Object>(body);
     fields.remove(accountOp.password());
     var entity=Manifest.ENTITIES.stream().filter(e->e.name().equals(a.entity())).findFirst().orElseThrow();
     if(a.generatedIdentity())fields.put(entity.identity(),java.util.UUID.randomUUID().toString());
+    // GEN-1: a new account always starts with the declared initial role.
+    if(Manifest.ACCOUNT_ROLES!=null)fields.put(Manifest.ACCOUNT_ROLES.field(),Manifest.ACCOUNT_ROLES.initial());
     Map<String,Object> record=create(entity,op,fields,null,null,false);
     String id=String.valueOf(record.get(entity.identity()));
     jdbc.update("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES (:id,:hash)",
       new MapSqlParameterSource("id",id).addValue("hash",AccountTokens.hash(password)));
-    return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,row(entity,id),id)));
+    if(accountOp.acknowledgment()!=null)
+      return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,new LinkedHashMap<String,Object>(accountOp.acknowledgment())));
+    return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,published(accountOp,row(entity,id)),id)));
   }
 
   // Dispatch is @Transactional: row lock, profile update and password change commit together.
@@ -1298,7 +1377,7 @@ public class DomainRuntime {
     String hash=null;
     if(shape.password()!=null&&fields.containsKey(shape.password())){
       Object secret=fields.remove(shape.password());
-      String password=AccountTokens.password(secret);
+      String password=AccountTokens.password(secret,shape.passwordMin(),shape.passwordMax());
       if(password==null){if(hasWireMessages(op,422))throw new InvalidInputField(shape.password(),"invalid_format",secret==null||"".equals(secret)?"blank":"invalid_format");throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid password");}
       hash=AccountTokens.hash(password);
     }

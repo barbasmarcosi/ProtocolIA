@@ -103,7 +103,15 @@ function main(){
   const props="library=spring-boot,interfaceOnly=true,skipDefaultInterface=true,useSpringBoot4=true,useJackson3=true,useResponseEntity=false,useSpringBuiltInValidation=true,useTags=true,openApiNullable=false,useSwaggerUI=false,annotationLibrary=none,documentationProvider=none,hideGenerationTimestamp=true,apiPackage=dev.protocolia.generated.api,modelPackage=dev.protocolia.generated.model,basePackage=dev.protocolia.generated";
   const globals="apis,models,apiTests=false,modelTests=false,apiDocs=false,modelDocs=false,supportingFiles=ApiUtil.java";
   const upstream=join(tooling,"generated");
-  run("java",["-jar",jar,"generate","-g","spring","-i",openapiPath,"-o",upstream,
+  // OpenAPI Generator 7.26 emits uncompilable Java for boolean enums (a
+  // literal such as `registered: true`). The runtime serves the contract's
+  // own OpenAPI; only the generator's typing input drops boolean enums.
+  const codegenSpec=join(tooling,"openapi-codegen.json");
+  const relax=v=>{if(Array.isArray(v))return v.map(relax);if(!v||typeof v!=="object")return v;
+    const o=Object.fromEntries(Object.entries(v).map(([k,x])=>[k,relax(x)]));
+    if(o.type==="boolean"&&Array.isArray(o.enum))delete o.enum;return o;};
+  writeFileSync(codegenSpec,JSON.stringify(relax(JSON.parse(readFileSync(openapiPath,"utf8"))),null,2)+"\n");
+  run("java",["-jar",jar,"generate","-g","spring","-i",codegenSpec,"-o",upstream,
     "--additional-properties="+props,"--global-property="+globals]);
   const from=join(upstream,"src/main/java/dev/protocolia/generated");
   const to=join(out,"src/main/java/dev/protocolia/generated");

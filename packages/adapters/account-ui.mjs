@@ -16,7 +16,8 @@ function wire(op){
     ...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{}),
     ...(op.password?{password:op.password}:{}),
     ...(op.loginLookup?{loginInput:op.loginLookup.input}:{}),
-    ...(op.issueToken?{token:op.issueToken}:{})
+    ...(op.issueToken?{token:op.issueToken}:{}),
+    ...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{})
   };
 }
 
@@ -33,7 +34,8 @@ export function accountUiManifest(ir){
     loginField:entity.account.login,
     scheme:entity.account.scheme,
     capabilities:[...entity.account.capabilities],
-    fields:entity.fields.filter(f=>writable(f)&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)).map(field=>({
+    // A declared account role is never chosen at sign-up.
+    fields:entity.fields.filter(f=>writable(f)&&f.name!==entity.account.roles?.field&&!(entity.account.identityMode==="generated"&&f.name===entity.publicIdentity)).map(field=>({
       name:field.name,type:field.type,required:field.required,nullable:field.nullable,
       ...(field.min!==undefined?{min:field.min}:{}),
       ...(field.max!==undefined?{max:field.max}:{}),

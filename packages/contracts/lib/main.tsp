@@ -38,6 +38,10 @@ namespace ProtocolIA.Domain {
   // S26: the operation's response carries a newly issued account token in `field`.
   extern dec issueToken(target: Operation, field: valueof string, schemeField?: valueof string);
   extern dec loginBy(target: Operation, input: valueof string, fields: valueof string);
+  /** GEN-1: roles of a generated local account ("role=grant,grant;role=..."); the bootstrap role is applied by the operator at startup. */
+  extern dec accountRoles(target: Model, field: valueof string, initial: valueof string, grants: valueof string, bootstrap?: valueof string);
+  /** GEN-1: an account role operation that assigns this declared role. */
+  extern dec assignRole(target: Operation, value: valueof string);
   // S25: after the operation, answer with the named GET of the same key
   // (for relate/unrelate: the related row as the signed-in subject sees it).
   extern dec respondWith(target: Operation, operation: valueof string);
