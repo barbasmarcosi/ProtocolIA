@@ -109,6 +109,25 @@ export interface IrOperation {
   managedContextualUpsert?: unknown;
   managedCatalog?: unknown;
   managedRecord?: unknown;
+  /** GEN-3: declared transport form of an ordinary operation. The behaviour,
+   *  its guards, authorization and error responses are unchanged; only the
+   *  successful request/response wire differs from the canonical form.
+   *  - page: page/size parameters and a renamed page envelope over the
+   *    canonical limit/offset page (offset=(index-base)*size, stable order and
+   *    one statement snapshot).
+   *  - acknowledgment: a delete answering 200 with a constant literal body.
+   *  A transition may also be declared PUT or PATCH (still without a body). */
+  wire?: {
+    page?: {index:string;size:string;base:0|1;indexMax:number;sizeMin:number;sizeMax:number;sizeDefault:number;
+      items:string;total:string;number?:string;sizeField?:string;pages?:string;first?:string;last?:string};
+    acknowledgment?: Record<string,string|number|boolean>;
+    /** A PUT edit whose body requires every edited field (replacement of the
+     *  declared field set, never of unnamed columns). */
+    replacement?: true;
+    /** The one path parameter of a plain read, edit, transition or delete,
+     *  named otherwise than the public identity it is bound to (same type). */
+    pathIdentity?: string;
+  };
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;
   /** GEN-1: declared password length bounds (code points); default 8..256. */

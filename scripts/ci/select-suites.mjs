@@ -268,6 +268,26 @@ const typedStoragePaths=new Set([
  'examples/vnext/inspection-log/contracts/main.tsp','examples/vnext/inspection-log/tspconfig.yaml',
  'scripts/vnext/probe-inspection-log-http.mjs'
 ]);
+// GEN-3: declared transport forms (page/size envelopes, 200 literal delete
+// acknowledgment, PUT/PATCH-declared transitions and whole-body PUT edits),
+// body envelopes on plain creates, reads, edits and transitions, per-operation
+// @readResponse projections and the canonical Spring error body. It edits the
+// plain list statement of both runtimes, the queryPage binding, the Spring
+// error path, the read-response guard and the shared list screen, so besides
+// its own second-domain witness (HTTP, database, browser and OpenAPI
+// request/response conformance) it replays the account, error-body,
+// related-query, aggregate-read, typed-storage, RealWorld account, CoffeeMaker
+// (API and browser) and composed WolfScheduler witnesses. No financial,
+// tenant, JWT or provider change.
+const transportWirePaths=new Set([...typedStoragePaths,
+ 'packages/adapters/transport-wire.mjs','packages/adapters/transport-wire.d.mts',
+ 'packages/adapters/query-plan.mjs','packages/adapters/compound-patch.mjs',
+ 'packages/adapters/modular/templates/ContractApplication.java',
+ 'packages/adapters/read-response.mjs','scripts/vnext/probe-error-format-http.mjs',
+ 'tests/vnext/gen3-transport.test.mjs','tests/vnext/gen3-bodies.test.mjs','scripts/vnext/openapi-conformance.mjs',
+ 'examples/vnext/notice-board/contracts/main.tsp','examples/vnext/notice-board/tspconfig.yaml',
+ 'scripts/vnext/probe-notice-board-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -473,6 +493,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/transport-wire.mjs','scripts/vnext/probe-notice-board-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>transportWirePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire']};
  }
  if(!full&&['packages/adapters/typed-storage.mjs','scripts/vnext/probe-inspection-log-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>typedStoragePaths.has(p)||routing.has(p))){

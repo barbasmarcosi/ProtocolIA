@@ -66,15 +66,16 @@ try{
   assert.deepEqual(created.json(),{article:{slug:'hello',title:'Hola',body:'primer texto'}});
   assert.deepEqual((await call('GET','/api/articles/hello',200)).json(),
     {slug:'hello',title:'Hola',body:'primer texto'});
-  // These non-validation failures use the pre-S27c native exception path.
-  // Nest publishes statusCode; Spring's ResponseStatusException goes through
-  // Boot's default error response (status). InvalidInputField's separate
-  // statusCode handler is not involved in pagination, missing rows or grants.
-  // Keep the legacy target-specific body rather than changing the runtime to
-  // satisfy an assertion that originally assumed Nest's format.
+  // These non-validation failures keep the native exception path, not the
+  // declared 422 envelope. Since GEN-3 both targets answer it with the same
+  // {statusCode,message} body (Spring no longer leaks Boot's default
+  // {timestamp,status,error,path}). InvalidInputField's separate handler is
+  // not involved in pagination, missing rows or grants.
   const assertNativeError=(body,status)=>{
-    assert.equal(body[target==='nestjs'?'statusCode':'status'],status);
+    assert.equal(body.statusCode,status);
+    assert.equal(typeof body.message,'string');
     assert.equal(body.errors,undefined);
+    assert.equal(body.timestamp,undefined);
   };
   assertNativeError(await call('GET','/api/articles?limit=999',400).then(r=>r.json()),400);
   // Missing rows and authority refusals are unchanged (documented limit).

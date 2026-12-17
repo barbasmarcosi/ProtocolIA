@@ -6,6 +6,10 @@ namespace ProtocolIA.Domain {
   extern dec publicIdentity(target: ModelProperty);
   /** GEN-2: the @publicIdentity int32 is assigned by the database; clients never send it. */
   extern dec serverIdentity(target: ModelProperty);
+  /** GEN-3: role of a property in a declared page/size transport: on query
+   * parameters "index" (with its first page number, 0 or 1) and "size"; on the
+   * success body "items", "index", "size", "total", "pages", "first", "last". */
+  extern dec pageRole(target: ModelProperty, role: valueof string, base?: valueof int32);
   extern dec resourceAlias(target: Model, field: valueof string, source: valueof string, mode?: valueof string, ownerDenial?: valueof string);
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);

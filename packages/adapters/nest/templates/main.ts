@@ -85,7 +85,8 @@ type GroupedPlacement={functionName:string;batch:string;store:string;required:st
 type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
-type Operation={integerPath?:string[];rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type WirePage={index:string;size:string;base:0|1;indexMax:number;sizeMin:number;sizeMax:number;sizeDefault:number;items:string;number?:string;sizeField?:string;total?:string;pages?:string;first?:string;last?:string};
+type Operation={integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -175,6 +176,38 @@ function databaseUnavailable(error:unknown):boolean{
 }
 function isRecord(value:unknown):value is Record<string,unknown>{
   return !!value&&typeof value==="object"&&!Array.isArray(value);
+}
+// GEN-3: declared page/size transport over the canonical limit/offset page.
+// Only the successful wire changes; bounds failures answer like the canonical form.
+function wirePageQuery(p:WirePage,query:Record<string,unknown>):Record<string,unknown>{
+  const out:Record<string,unknown>={};
+  for(const [k,v] of Object.entries(query))if(k!==p.index&&k!==p.size){
+    if(k==="limit"||k==="offset")throw new Problem(400,"Invalid page bounds");
+    out[k]=v;
+  }
+  const integer=(value:unknown,def:number,min:number,max:number)=>{
+    if(value===undefined)return def;
+    if(typeof value!=="string"||!/^-?[0-9]+$/.test(value))throw new Problem(400,"Invalid page bounds");
+    const n=Number(value);
+    if(!Number.isSafeInteger(n)||n<min||n>max)throw new Problem(400,"Invalid page bounds");
+    return n;
+  };
+  const index=integer(query[p.index],p.base,p.base,p.indexMax),size=integer(query[p.size],p.sizeDefault,p.sizeMin,p.sizeMax);
+  out.limit=String(size);out.offset=String((index-p.base)*size);
+  return out;
+}
+function wirePageBody(p:WirePage,page:unknown):Record<string,unknown>{
+  if(!isRecord(page)||!Array.isArray(page.items)||!Number.isSafeInteger(page.total)||!Number.isSafeInteger(page.limit)||!Number.isSafeInteger(page.offset))
+    throw new Error("Invalid canonical page");
+  const total=page.total as number,size=page.limit as number,offset=page.offset as number,index=offset/size+p.base;
+  const body:Record<string,unknown>={[p.items]:page.items};
+  if(p.number)body[p.number]=index;
+  if(p.sizeField)body[p.sizeField]=size;
+  if(p.total)body[p.total]=total;
+  if(p.pages)body[p.pages]=Math.ceil(total/size);
+  if(p.first)body[p.first]=offset===0;
+  if(p.last)body[p.last]=offset+size>=total;
+  return body;
 }
 function safeIdentifier(value:string):string{
   if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(value))throw Error("Unsafe SQL identifier: "+value);
@@ -1291,12 +1324,15 @@ class RuntimeService{
       return {items:result.rows.filter((r:any)=>r[e.publicIdentity]!=null).map(({_pia_total,...r}:any)=>r),total:result.rows[0]._pia_total,limit,offset};
     }
     const clause=predicates.length?" WHERE "+predicates.join(" AND "):"";
-    const [items,count]=await Promise.all([
-      this.sqlPool().query(this.select(e)+clause+" ORDER BY "+e.identityColumn+
-        " LIMIT $"+(args.length+1)+" OFFSET $"+(args.length+2),[...args,limit,offset]),
-      this.sqlPool().query("SELECT COUNT(*)::integer AS total FROM "+e.table+clause,args)
-    ]);
-    return {items:items.rows,total:count.rows[0].total,limit,offset};
+    // GEN-3: one statement snapshot, so the total always describes the rows
+    // read; the order is the unique identity, so pages never overlap.
+    const selected=this.select(e),from=" FROM "+e.table;
+    if(!selected.endsWith(from))throw new Error("Unexpected generated projection");
+    const result=await this.sqlPool().query("WITH page AS ("+selected.slice(0,-from.length)+",row_number() OVER (ORDER BY "+e.identityColumn+") AS _pia_pos"+from+clause+
+      " ORDER BY "+e.identityColumn+" LIMIT $"+(args.length+1)+" OFFSET $"+(args.length+2)+
+      ") SELECT page.*,totals._pia_total FROM (SELECT count(*)::integer AS _pia_total FROM "+e.table+clause+") totals LEFT JOIN page ON TRUE ORDER BY page._pia_pos",[...args,limit,offset]);
+    const items=result.rows.filter((r:any)=>r._pia_pos!=null).map(({_pia_total,_pia_pos,...r}:any)=>r);
+    return {items,total:result.rows[0]._pia_total,limit,offset};
   }
   private async queryPage(entity:Entity,op:Operation,query:Record<string,unknown>):Promise<unknown>{
     const plan=op.query;
@@ -2804,7 +2840,8 @@ class RuntimeService{
       if(!isRecord(value)||m.fields.some(k=>!Object.hasOwn(value,k)))throw Error("Missing projected read field");
       return Object.fromEntries(m.fields.map(k=>[k,value[k]]));
     };
-    if(op.kind==="get")return {[m.envelope]:project(data)};
+    // GEN-3: a create, edit or transition may project the written row too.
+    if(["get","create","patchFields","patchTogether","transition"].includes(op.kind))return {[m.envelope]:project(data)};
     if(op.kind!=="listPage"||!m.count||!isRecord(data)||!Array.isArray(data.items)||!Number.isInteger(data.total))throw Error("Invalid projected page");
     return {[m.envelope]:data.items.map(project),[m.count]:data.total};
   }
@@ -2831,6 +2868,8 @@ class RuntimeService{
         if(typeof raw!=="string"||!/^(0|-?[1-9][0-9]{0,9})$/.test(raw)||Number(raw)<-2147483648||Number(raw)>2147483647)
           throw new Problem(400,"Validation failed",[{field:name,code:"invalid_type"}]);
       }
+      // GEN-3: the declared path parameter addresses the row by its public identity.
+      if(op.pathIdentity&&req.params)req.params[op.pathIdentity.key]=req.params[op.pathIdentity.parameter];
       // One-property request envelope ({"user":{...}}): the operation sees its content.
       if(op.requestEnvelope){
         const b=req.body;
@@ -3452,11 +3491,11 @@ class RuntimeService{
         case "adjustExact":data=await this.adjustExact(entity,identity,req.body,session.username);break;
         case "lookupExactAdjustment":data=await this.lookupExactAdjustment(
           entity,identity,req.params?.adjustmentId,session.username);break;
-        case "listPage":data=await this.page(entity,op,req.query??{},session.username,session.tenant,reviewer);break;
+        case "listPage":data=await this.page(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},session.username,session.tenant,reviewer);break;
         case "queryPage":
           if(!op.query?.requiredRead.every(c=>session.capabilities.includes(c)))
             throw new Problem(403,"Missing related read authority");
-          data=await this.queryPage(entity,op,req.query??{});break;
+          data=await this.queryPage(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{});break;
         case "inboxPage":case "ackNotification":data=await this.inbox(entity,op,req,session.username);break;
         case "auditPage":data=await this.auditPage(entity,identity,op,req.query??{});break;
         case "patchFields":data=await this.patch(entity,op,identity,req.body,session.username,req.headers["if-match"]);break;
@@ -3472,7 +3511,8 @@ class RuntimeService{
           req.headers["if-match"],session.tenant);break;
         case "reassignReference":data=await this.reassignReference(entity,op,identity,req.body,session.username);break;
         case "delete":await this.remove(entity,op,identity,session.username,session.capabilities,
-          req.headers["if-match"],req.body);res.status(204).send();return;
+          req.headers["if-match"],req.body);
+          if(op.wireAcknowledgment)res.status(200).json({...op.wireAcknowledgment});else res.status(204).send();return;
         default:throw new Error("Unsupported generated operation");
       }
       const redacted=(record:unknown):unknown=>{
@@ -3490,6 +3530,7 @@ class RuntimeService{
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
       let payload=this.readResponse(op,data);
+      if(op.wirePage)payload=wirePageBody(op.wirePage,payload);
       if(op.kind==="currentAccount"&&(op.issueToken||op.accountReply?.fields)&&isRecord(payload)){
         const row=payload as Record<string,unknown>;
         payload={...(op.accountReply?.fields?Object.fromEntries(op.accountReply.fields.map(k=>[k,row[k]??null])):row),

@@ -5,6 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
+import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -244,6 +245,7 @@ export function generate(ir, openapi, outDir) {
   for(const op of ops)assertInboxOpenApi(openapi,op);
   // GEN-1: account roles and administration (closed, validated plans).
   assertTypedStorage(ir);
+  assertTransportWire(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
   for(const op of ops){
@@ -251,8 +253,8 @@ export function generate(ir, openapi, outDir) {
     const bound=entityMap.get(op.entity);
     if(!bound || !/^[A-Z]+$/.test(op.method) ||
       !/^\/[A-Za-z0-9_\/{}-]+$/.test(op.path)) throw Error("Unsupported routing/entity binding");
-    if(op.method !== (op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
-       !Array.isArray(op.statuses) || !op.statuses.includes(op.behavior.kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:accountAdmin.has(op.name)?accountAdmin.get(op.name).status:success[op.behavior.kind]))
+    if(op.method !== transportMethod(op,op.behavior.kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":op.behavior.kind==="selectOne"&&(op.behavior.alternatives??[op.behavior.select]).every(x=>x?.source==="body")?"POST":methods[op.behavior.kind]) ||
+       !Array.isArray(op.statuses) || !op.statuses.includes(op.behavior.kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:accountAdmin.has(op.name)?accountAdmin.get(op.name).status:transportStatus(op,success[op.behavior.kind])))
       throw Error("Contract HTTP verb/status mismatch in " + op.name);
     if(op.behavior.kind==="patchTogether")assertPatchTogether(bound,op);
     if(op.behavior.kind==="patchFields"&&bound.uniqueTogether?.includes(op.behavior.field)){
@@ -271,7 +273,7 @@ export function generate(ir, openapi, outDir) {
       if(placeholders.length!==1||placeholders[0]!==relatedKey)throw Error("Related row key must be {"+relatedKey+"} in "+op.name);
     }else if(accountAdmin.has(op.name)){
       if(placeholders.length!==1||placeholders[0]!==accountAdmin.get(op.name).keyParameter)throw Error("Account administration key must be {"+accountAdmin.get(op.name).keyParameter+"} in "+op.name);
-    }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==key))
+    }else if(requiresKey && (placeholders.length!==1 || placeholders[0]!==(pathIdentity(ir,op)?.parameter??key)))
       throw Error("Public identity path must contain {" + key + "} in " + op.name);
     if(op.behavior.kind==="resourceChildDelete"?(placeholders.length!==2||placeholders[0]!==bound.resourceAlias?.field||placeholders[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):op.behavior.kind==="lookupExactAdjustment"?
         (placeholders.length!==2||placeholders[0]!==key||placeholders[1]!=="adjustmentId"):
@@ -501,6 +503,10 @@ export function generate(ir, openapi, outDir) {
     "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique) {}",
     "  public static final java.util.Set<String> SERVER_IDENTITIES=java.util.Set.of("+entities.filter(e=>e.fields.some(f=>f.serverIdentity&&f.name===e.publicIdentity)).map(e=>j(e.name)).join(",")+");",
     "  public static final java.util.Map<String,Object> FIELD_DEFAULTS=java.util.Map.ofEntries("+entities.flatMap(e=>e.fields.filter(f=>f.default!==undefined).map(f=>"java.util.Map.entry("+j(e.name+"."+f.name)+","+(typeof f.default==="boolean"?(f.default?"Boolean.TRUE":"Boolean.FALSE"):typeof f.default==="number"?"Integer.valueOf("+f.default+")":j(f.default))+")")).join(",")+");",
+    "  // GEN-3: declared page/size transports and delete acknowledgments.",
+    "  public record WirePage(String index,String size,int base,int indexMax,int sizeMin,int sizeMax,int sizeDefault,String items,String number,String sizeField,String total,String pages,String first,String last) {}",
+    "  public static final java.util.Map<String,WirePage> WIRE_PAGES=java.util.Map.ofEntries("+ops.filter(o=>o.wire?.page).map(o=>{const w=o.wire.page,q=v=>v===undefined?"null":j(v);return "java.util.Map.entry("+j(o.name)+",new WirePage("+[j(w.index),j(w.size),w.base,w.indexMax,w.sizeMin,w.sizeMax,w.sizeDefault,j(w.items),q(w.number),q(w.sizeField),q(w.total),q(w.pages),q(w.first),q(w.last)].join(",")+"))";}).join(",")+");",
+    "  public static final java.util.Map<String,java.util.Map<String,Object>> WIRE_ACKNOWLEDGMENTS=java.util.Map.ofEntries("+ops.filter(o=>o.wire?.acknowledgment).map(o=>"java.util.Map.entry("+j(o.name)+",java.util.Map.<String,Object>ofEntries("+Object.entries(o.wire.acknowledgment).map(([k,v])=>"java.util.Map.entry("+j(k)+","+(v=>typeof v==="boolean"?(v?"Boolean.TRUE":"Boolean.FALSE"):typeof v==="number"?(Number.isInteger(v)?"Integer.valueOf("+v+")":"Double.valueOf("+v+")"):j(v))(v)+")").join(",")+"))").join(",")+");",
     "  public static final java.util.Map<String,String> INTEGER_PATHS=java.util.Map.ofEntries("+ops.flatMap(o=>integerPathParameters(ir,o).slice(0,1).map(p=>"java.util.Map.entry("+j(o.name)+","+j(p)+")")).join(",")+");",
     "  public record CreateIntegerBound(String field,int min,int max) {}",
     "  public static final java.util.Map<String,List<CreateIntegerBound>> CREATE_INTEGER_BOUNDS=java.util.Map.ofEntries("+ops.filter(o=>o.behavior.kind==="create").flatMap(o=>{
@@ -713,9 +719,13 @@ export function generate(ir, openapi, outDir) {
       const range=inputBounds(openapi,op);mn=range.minimum;mx=range.maximum;
     }
     if(["completedOrderDurationPage","groupedStockPage","listPage","resourceFeed","queryPage","auditPage","inboxPage"].includes(b.kind)){
+      const declared=pageBounds(op);
+      if(declared)({limitDefault:ld,limitMin:lmin,limitMax:lmax,offsetDefault:od,offsetMax:om}=declared);
+      else{
       const l=queryParameter(openapi,op,"limit");
       const o=queryParameter(openapi,op,"offset");
       ld=l.default;lmin=l.minimum;lmax=l.maximum;od=o.default;om=o.maximum;
+      }
     }
     let reserve="null";
     if(b.reserve){
@@ -832,14 +842,14 @@ export function generate(ir, openapi, outDir) {
     entity:{...entity,fields:entity.fields.map(field=>({
       ...field,...(internal.has(field.name)?{serverDerived:true}:{})
     }))},view:entity.view??entity.name,
-    transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})})),
+    transitions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="transition").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
     patchFieldsOptions:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="patchFields")
-      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})})),
+      .map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op)})),
     ...(atomic?.histories?.length?{atomicHistories:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicHistory").map(op=>({name:op.name,path:op.path,capability:op.capability,behavior:op.behavior,columns:atomic.histories.find(p=>p.name===op.name).columns,requiredRead:atomic.requiredRead}))}:{}),
     ...(atomic?{atomicCommands:ops.filter(op=>op.entity===entity.name&&op.behavior.kind==="atomicCommand").map(op=>({name:op.name,method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{})}))}:{}),
     operations:Object.fromEntries(ops.filter(op=>op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(op.password&&op.behavior.kind==="create")&&!(financialChild&&op.behavior.kind==="create")).map(op=>[
-      op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
+      op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...bodyEnvelopes(op),...(op.wire?.page?{wirePage:op.wire.page}:{}),
           ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(rankedCommands.has(op.name)?{requiredCapabilities:rankedCommands.get(op.name).requiredCapabilities}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),

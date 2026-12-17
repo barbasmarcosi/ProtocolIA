@@ -68,6 +68,7 @@ function leafWire(api,s,f,omitted=false){
   fail("timestamp wire shape");
  }
  if(f.type==="decimal"){if(optional)nullableScalar(api,s,"string");else decimalScalar(api,s);return;}
+ if(f.type==="boolean"){if(optional)nullableScalar(api,s,"boolean");else scalar(api,s,"boolean");return;}
  if(optional)nullableScalar(api,s,f.type==="int32"?"integer":"string");else scalar(api,s,f.type==="int32"?"integer":"string");
 }
 // Leaf field of an aggregate or collection path ("field" or "ref.field").
@@ -550,6 +551,45 @@ function assertResourceTagWire(api,s,t){
  if(v?.type!=="array"||v.maxItems!==t.maximum||Object.keys(v).some(k=>!["type","items","maxItems","minItems","description","title"].includes(k))||(v.minItems??0)!==0)fail("resource tags wire shape");
  scalar(api,v.items,"string");
 }
+// GEN-3: a declared scalar projection is the closed {<envelope>:{<fields>}}
+// (or {<envelope>:[...],<count>:n} for a page) of the row an ordinary get,
+// listPage, create, edit or transition already reads or writes. It publishes
+// no more than the canonical body of that operation, so it needs none of the
+// whole-contract profile of the public related reads.
+const PROJECTED_KINDS=new Set(["get","listPage","create","patchFields","patchTogether","transition"]);
+const WRITE_KINDS=new Set(["create","patchFields","patchTogether","transition"]);
+const ordinaryProjectionDomain=(ir,graph,op,e)=>
+ !(Object.keys(e).some(k=>!["name","publicIdentity","fields","resourceAlias","resourceTags","resourceMembership","resourceChildren",...(graph.boundedChildren.has(e.name)?["maxCardinality"]:[])].includes(k))||
+   ir.operations.some(x=>!ordinaryReadOperation(ir,x)||/\.(tenant|checked)$/.test(x.capability??""))||
+   e.fields.some(f=>!ordinaryField(f)||((f.nullable||f.type==="utcDateTime")&&op.capability!=="public")||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)))||
+   ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name))));
+export function declaredProjection(ir,graph,op){
+ const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),kind=op.behavior?.kind;
+ if(!m||typeof m!=="object"||Array.isArray(m)||Object.keys(m).some(k=>!["envelope","fields","count"].includes(k))||!e||!PROJECTED_KINDS.has(kind)||
+    e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren)return false;
+ return WRITE_KINDS.has(kind)||!ordinaryProjectionDomain(ir,graph,op,e);
+}
+function assertDeclaredProjection(api,ir,op){
+ const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),kind=op.behavior.kind,page=kind==="listPage",status=kind==="create"?201:200;
+ if(Object.keys(op.behavior).some(k=>!["kind","field","fields","input","from","to","filters","order"].includes(k))||
+    op.requestEnvelope!==undefined||op.responseEnvelope!==undefined||op.respondWith!==undefined||op.wire?.page||op.precondition||op.audit?.length||
+    !op.statuses?.includes(status)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||new Set(m.fields).size!==m.fields.length||
+    (page?!safe(m.count)||m.count===m.envelope:m.count!==undefined)||
+    m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference&&!f.readCapability&&!f.ownerManaged&&!f.serverDerived)))fail("declared projection profile");
+ const ep=api?.paths?.[op.path]?.[String(op.method).toLowerCase()];
+ const result=ep?.responses?.[String(status)]?.content?.["application/json"]?.schema;
+ if(!result)fail("declared projection response");
+ const top=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);
+ let record=top[m.envelope];
+ if(page){
+  scalar(api,top[m.count],"integer");
+  const arr=resolve(api,record);
+  if(arr?.type!=="array"||Object.keys(arr).some(k=>!["type","items","description","title"].includes(k)))fail("declared projection array");
+  record=arr.items;
+ }
+ const leaves=shape(api,record,m.fields);
+ for(const n of m.fields)leafWire(api,leaves[n],e.fields.find(f=>f.name===n));
+}
 export function assertReadResponseMappings(ir,api){
  const graph=relatedReadPlans(ir);
  for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.feed)){
@@ -631,6 +671,7 @@ export function assertReadResponseMappings(ir,api){
  for(const op of ir.operations){
   if(op.responseMapping===undefined)continue;
   const m=op.responseMapping,e=ir.entities.find(x=>x.name===op.entity),page=op.behavior?.kind==="listPage";
+  if(declaredProjection(ir,graph,op)){assertDeclaredProjection(api,ir,op);continue;}
   // A protected keyed collection was validated by its own visibility profile
   // (protected-collection.mjs) when the graph was built; only the public
   // projection profile requires an entirely ordinary contract.

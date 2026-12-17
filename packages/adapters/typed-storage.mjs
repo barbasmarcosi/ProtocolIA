@@ -5,7 +5,11 @@
 // the same int32 type. The identity is unique and increasing in commit order of
 // its sequence draws, but never promised gapless (a rolled-back insert keeps its
 // number consumed).
-const PLAIN_KINDS=new Set(["create","get","listPage","patchFields","delete","health"]);
+// GEN-3: transitions and the declared transport forms (page/size, delete
+// acknowledgment, body envelopes, per-operation projections and path binding)
+// compose with an integer identity; audit, preconditions and respondWith do not.
+const PLAIN_KINDS=new Set(["create","get","listPage","patchFields","delete","transition","health"]);
+const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 
 export function serverIdentity(e){
@@ -43,8 +47,8 @@ export function assertTypedStorage(ir){
       throw Error("Integer identity storage supports plain entities only "+e.name);
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const k=op.behavior?.kind;
-      if(!PLAIN_KINDS.has(k)||op.audit?.length||op.responseMapping||op.requestEnvelope||op.responseEnvelope||op.precondition||op.respondWith)
-        throw Error("Integer identity storage supports create/get/listPage/patchFields/delete only "+op.name);
+      if(!PLAIN_KINDS.has(k)||op.audit?.length||!projectionOnly(op.responseMapping)||op.precondition||op.respondWith)
+        throw Error("Integer identity storage supports create/get/listPage/patchFields/transition/delete only "+op.name);
     }
   }
   // No other behaviour may address a typed entity: they all read a string key.
@@ -79,6 +83,7 @@ export function defaultSql(f){
 export function integerPathParameters(ir,op){
   const e=ir.entities.find(x=>x.name===op.entity);
   const names=[...String(op.path).matchAll(/\{([^}]+)\}/g)].map(m=>m[1]);
-  return serverIdentity(e)&&names.includes(e.publicIdentity)?[e.publicIdentity]:[];
+  const bound=op.wire?.pathIdentity??e?.publicIdentity;
+  return serverIdentity(e)&&names.includes(bound)?[bound]:[];
 }
 export {snake as typedStorageSnake};
