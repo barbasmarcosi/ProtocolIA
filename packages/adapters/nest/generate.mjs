@@ -5,6 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
+import {assertTransportWire,transportMethod,transportStatus,pageBounds} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
 import {managedContextualPolicySql} from "../managed-contextual-policy.mjs";
@@ -236,6 +237,7 @@ export function generate(ir,spec,out){
   const keyAvailability=keyAvailabilityPlans(ir);
   // GEN-1: account roles and administration (validated plans, numbered SQL).
   assertTypedStorage(ir);
+  assertTransportWire(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const numbered=sql=>{const order=[];const text=sql.replace(/:([a-z]+)\b/g,(_,n)=>{if(!order.includes(n))order.push(n);return "$"+(order.indexOf(n)+1);});return {text,params:order};};
   const adminManifest=name=>{const plan=accountAdmin.get(name);const sql=accountAdminSql(ir,plan,{actor:":actor",key:":key",target:":target",value:":value"});
@@ -306,8 +308,8 @@ export function generate(ir,spec,out){
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const b=op.behavior,kind=b?.kind;
       // A selection may read its criteria from the body of a read-only POST.
-      const method=kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind];
-      if(!methods[kind]||op.method!==method||!op.statuses?.includes(kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:accountAdmin.has(op.name)?accountAdmin.get(op.name).status:ok[kind]))
+      const method=transportMethod(op,kind==="patchFields"&&relatedReads.get(op.name)?.mutation&&op.editFields&&op.method==="PUT"?"PUT":kind==="selectOne"&&(b.alternatives??[b.select]).every(x=>x?.source==="body")?"POST":methods[kind]);
+      if(!methods[kind]||op.method!==method||!op.statuses?.includes(kind==="resourceChildCreate"?relatedReads.get(op.name)?.authoredChildren?.createStatus:accountAdmin.has(op.name)?accountAdmin.get(op.name).status:transportStatus(op,ok[kind])))
         throw Error("Verb/status mismatch "+op.name);
       if(kind==="patchTogether")assertPatchTogether(e,op);
       if(kind==="patchFields"&&e.uniqueTogether?.includes(b.field)){
@@ -438,7 +440,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,
-        kind,capability:op.capability,...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
         ...(op.password?{password:op.password}:{}),...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
@@ -543,9 +545,13 @@ export function generate(ir,spec,out){
         };
       }
       if(["completedOrderDurationPage","groupedStockPage","listPage","resourceFeed","queryPage","auditPage","inboxPage"].includes(kind)){
+        const declared=pageBounds(op);
+        if(declared)Object.assign(item,declared,{wirePage:op.wire.page});
+        else{
         const l=numberSchema(spec,op,"limit"),o=numberSchema(spec,op,"offset");
         Object.assign(item,{limitMin:l.minimum,limitMax:l.maximum,limitDefault:l.default,
           offsetDefault:o.default,offsetMax:o.maximum});
+        }
       }
       if(kind==="queryPage")item.query=buildQueryPlan(ir,op);
       if(kind==="reset"){
@@ -803,7 +809,7 @@ export function generate(ir,spec,out){
       op.entity===entity.name&&op.behavior.kind!=="health"&&op.behavior.kind!=="transition"&&
       !(op.behavior.kind==="create"&&op.password)&&
       !(financialChild&&op.behavior.kind==="create")).map(op=>[
-        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
+        op.behavior.kind,{method:op.method,path:op.path,capability:op.capability,behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),...(op.wire?.page?{wirePage:op.wire.page}:{}),
           ...(op.behavior.kind==="queryPage"?{requiredCapabilities:buildQueryPlan(ir,op).requiredRead}:{}),
           ...(rankedCommands.has(op.name)?{requiredCapabilities:rankedCommands.get(op.name).requiredCapabilities}:{}),
           ...(op.behavior.kind==="ownedCollectionReplace"?{requiredCapabilities:ownedCollections.get(op.name).authorities}:{}),

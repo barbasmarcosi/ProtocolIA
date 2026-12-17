@@ -34,7 +34,7 @@ export function buildQueryPlan(ir,operation){
  const same=new Set(),viaMap=new Map(),filters=[],indexes=new Map();
  for(const filter of b.filters){
   if(!filter||!safe(filter.parameter)||same.has(filter.parameter)||
-     ["limit","offset"].includes(filter.parameter)||!["eq","gte","lte","contains"].includes(filter.operator)||
+     ["limit","offset",operation.wire?.page?.index,operation.wire?.page?.size].includes(filter.parameter)||!["eq","gte","lte","contains"].includes(filter.operator)||
      !["string","int32","utcDateTime"].includes(filter.type))
    throw Error("Unsafe/duplicate query filter parameter");
   same.add(filter.parameter);
@@ -87,7 +87,8 @@ export function assertQueryOpenApi(spec,operation){
  const ref=value=>value?.$ref?value.$ref.split("/").slice(1).reduce((x,k)=>x?.[k],spec):value;
  const entries=(endpoint.parameters??[]).map(ref);
  const fields=operation.behavior.filters;
- const allowed=new Set(["limit","offset",...fields.map(x=>x.parameter)]);
+ const paging=operation.wire?.page?[operation.wire.page.index,operation.wire.page.size]:["limit","offset"];
+ const allowed=new Set([...paging,...fields.map(x=>x.parameter)]);
  const actual=entries.filter(p=>p?.in==="query");
  if(actual.length!==allowed.size||actual.some(p=>!allowed.has(p.name))||
     new Set(actual.map(p=>p.name)).size!==actual.length)

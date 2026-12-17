@@ -13,6 +13,23 @@ import java.sql.PreparedStatement;
 @SpringBootApplication
 @EnableScheduling
 public class ContractApplication {
+  // GEN-3: errors that leave through the container (sendError, security entry
+  // points) use the contract's canonical error body as the NestJS target
+  // does, with the standard reason phrase only, never request data.
+  @org.springframework.context.annotation.Bean
+  org.springframework.boot.webmvc.error.ErrorAttributes protocoliaErrorAttributes(){
+    return new org.springframework.boot.webmvc.error.DefaultErrorAttributes(){
+      @Override public java.util.Map<String,Object> getErrorAttributes(org.springframework.web.context.request.WebRequest request,
+          org.springframework.boot.web.error.ErrorAttributeOptions options){
+        Object status=super.getErrorAttributes(request,options).get("status");
+        int code=status instanceof Integer value?value:500;
+        var phrase=org.springframework.http.HttpStatus.resolve(code);
+        var body=new java.util.LinkedHashMap<String,Object>();
+        body.put("statusCode",code);body.put("message",phrase!=null?phrase.getReasonPhrase():"Request refused");
+        return body;
+      }
+    };
+  }
   private static String handoff() {
     String value=System.getenv().getOrDefault("PROTOCOLIA_MIGRATION_HANDOFF_ID","");
     if(!value.matches("[a-f0-9]{64}"))

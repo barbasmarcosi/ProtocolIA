@@ -16,6 +16,30 @@ import PagedReferencePicker from "./PagedReferencePicker.jsx";
 import {beginPkce,finishPkce,hasPkceResponse} from "./OAuthPkce.js";
 import {authenticatedFetch,AUTH_REJECTED_EVENT,jwtExpiresAt,setBffCsrf,getBffCsrf} from "./AuthSession.js";
 
+// GEN-3: a list declared with a page/size transport is read through the
+// canonical page. The screens keep asking for {limit,offset} and reading
+// {items,total,limit,offset}; only the wire of that operation differs.
+function pageLimit(operation,limit){
+  const p=operation?.wirePage;
+  return p?Math.min(Math.max(limit,p.sizeMin),p.sizeMax):limit;
+}
+function pageQuery(operation,query){
+  const p=operation?.wirePage;
+  if(!p||!query)return query;
+  const {limit,offset,...rest}=query;
+  const size=pageLimit(operation,Number(limit??p.sizeDefault)),from=Number(offset??0);
+  if(!Number.isSafeInteger(from)||from<0||from%size!==0)throw Error("La página pedida no coincide con el tamaño de página del contrato.");
+  return {...rest,[p.index]:String(from/size+p.base),[p.size]:String(size)};
+}
+function pageUrl(operation,query){
+  return operation.path+"?"+new URLSearchParams(pageQuery(operation,query));
+}
+function canonicalPage(operation,data,query){
+  const p=operation?.wirePage;
+  if(!p||!data||typeof data!=="object")return data;
+  const size=pageLimit(operation,Number(query?.limit??p.sizeDefault));
+  return {items:data[p.items],total:data[p.total],limit:size,offset:Number(query?.offset??0)};
+}
 function route(operation, code) {
   return operation.path.replace(/\{[A-Za-z][A-Za-z0-9_]*\}/g,encodeURIComponent(code));
 }
@@ -456,13 +480,12 @@ function DetailLinesPanel({child,operation,filter,identity,auth,editOps=[],paren
     try{
       const before=await getDocument();
       if(before!==state.version)throw Error("La orden cambió. Actualizá antes de editar en lote.");
-      const q=new URLSearchParams({limit:String(maxRows),offset:"0",
-        [filter.parameter]:String(identity)});
-      const response=await authenticatedFetch(operation.path+"?"+q,{
+      const q={limit:maxRows,offset:0,[filter.parameter]:String(identity)};
+      const response=await authenticatedFetch(pageUrl(operation,q),{
         headers:{Authorization:auth}
       });
       if(!response.ok)throw Error("No se pudo cargar la colección completa.");
-      const page=await response.json();
+      const page=canonicalPage(operation,await response.json(),q);
       if(!page||!Number.isSafeInteger(page.total)||page.total<1||
         page.total>maxRows||!Array.isArray(page.items)||
         page.items.length!==page.total||
@@ -535,15 +558,14 @@ function DetailLinesPanel({child,operation,filter,identity,auth,editOps=[],paren
   useEffect(()=>{
     const controller=new AbortController();
     setState(old=>({...old,busy:true,error:""}));
-    const query=new URLSearchParams({limit:String(limit),offset:String(offset),
-      [filter.parameter]:String(identity)});
+    const query={limit,offset,[filter.parameter]:String(identity)};
     Promise.all([
-      authenticatedFetch(operation.path+"?"+query.toString(),{
+      authenticatedFetch(pageUrl(operation,query),{
         headers:{Authorization:auth},signal:controller.signal
       }).then(async response=>{
         if(!response.ok)throw Error(response.status===403?
           "No tenés permiso para ver los renglones.":"No se pudieron consultar los renglones.");
-        const result=await response.json();
+        const result=canonicalPage(operation,await response.json(),query);
         if(!result||!Array.isArray(result.items)||
           !Number.isSafeInteger(result.total)||result.total<0||
           result.items.length>limit||
@@ -1473,6 +1495,7 @@ export default function App(){
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability)&&
     (operations[kind].requiredCapabilities??[]).every(c=>capabilities.includes(c)));
   const searchFilters=operations.queryPage?.behavior?.filters??[];
+  const shownLimit=pageLimit(operations[can("queryPage")?"queryPage":"listPage"],limit);
   const allResources=config?.resources?.length?config.resources:(config?.entity?[config]:[]);
   // A task uses the generated screen for its kind when its resource publishes
   // exactly that operation; otherwise path-only operations use the runner.
@@ -1510,8 +1533,8 @@ export default function App(){
     const abort=new AbortController();
     async function check(){
       try{
-        const response=await authenticatedFetch(startupList.path+"?limit=1&offset=0",{headers:{Authorization:auth},cache:"no-store",signal:abort.signal});
-        const data=await response.json();
+        const response=await authenticatedFetch(pageUrl(startupList,{limit:1,offset:0}),{headers:{Authorization:auth},cache:"no-store",signal:abort.signal});
+        const data=canonicalPage(startupList,await response.json(),{limit:1,offset:0});
         if(!response.ok||!Array.isArray(data.items)||!Number.isSafeInteger(data.total))throw Error("No se pudo consultar el catálogo.");
         if(active&&data.total===0)setTaskRunner({...startupTask,startupRequired:true});
       }catch(error){
@@ -1565,11 +1588,11 @@ export default function App(){
     operations.ownedCollectionReplace.requiredCapabilities?.every(c=>capabilities.includes(c));
   const formFields=replacement?active.entity.fields.filter(f=>f.name!==active.entity.publicIdentity):active?.entity.fields;
   async function loadCollection(code){
-    const query=new URLSearchParams({limit:detailPlan.maxRows,offset:0,[detailFilter.parameter]:code});
+    const query={limit:detailPlan.maxRows,offset:0,[detailFilter.parameter]:code};
     const [parent,response]=await Promise.all([request("get",{code}),
-      authenticatedFetch(detailQuery.path+"?"+query,{headers:{Authorization:auth}})]);
+      authenticatedFetch(pageUrl(detailQuery,query),{headers:{Authorization:auth}})]);
     if(!response.ok)throw Error("No se pudieron leer los renglones.");
-    const page=await response.json(),rows=page?.items,key=detailResource.entity.publicIdentity;
+    const page=canonicalPage(detailQuery,await response.json(),query),rows=page?.items,key=detailResource.entity.publicIdentity;
     if(parent?.[active.entity.publicIdentity]!==code||!Array.isArray(rows)||page.offset!==0||
        rows.length!==page.total||!rows.length||rows.length>detailPlan.maxRows||
        new Set(rows.map(row=>row?.[key])).size!==rows.length||
@@ -1822,7 +1845,7 @@ export default function App(){
   }
   function listing(){
     const kind=can("queryPage")?"queryPage":"listPage";
-    const query={limit,offset};
+    const query={limit:pageLimit(operations[kind],limit),offset};
     if(kind==="queryPage")for(const filter of searchFilters){
       const value=appliedFilters[filter.parameter];
       if(value===undefined||value==="")continue;
@@ -1862,7 +1885,7 @@ export default function App(){
     const operation=operations[kind]??transitions.find(x=>x.name===kind);
     if(!operation)throw Error("Operation is not in the contract: "+kind);
     const versioned=operation.precondition==="ifMatch"?await documentRevision(active.entity,body,code):null;
-    const suffix=query?"?"+new URLSearchParams(query):"";
+    const suffix=query?"?"+new URLSearchParams(pageQuery(operation,query)):"";
     const plan=operations.create?.behavior?.createDetails;
     const terminal=plan?.versioned&&plan.closeField&&plan.closeState&&
       operation.behavior?.kind==="transition"&&
@@ -1880,6 +1903,7 @@ export default function App(){
     });
     const text=await response.text();
     let data;try{data=JSON.parse(text);}catch{data={};}
+    if(response.ok)data=canonicalPage(operation,data,query);
     if(versioned){
       const reached=Number(response.headers.get("X-ProtocolIA-Document-Version"));
       if(response.ok&&Number.isSafeInteger(reached)&&reached>0)documentRevisions.current.set(versioned.cacheKey,reached);
@@ -1988,11 +2012,12 @@ export default function App(){
           continue;
         }
         try{
-          const response=await authenticatedFetch(target.operations.listPage.path+"?limit=50&offset=0",{
+          const choices={limit:pageLimit(target.operations.listPage,50),offset:0};
+          const response=await authenticatedFetch(pageUrl(target.operations.listPage,choices),{
             headers:{Authorization:auth}
           });
           if(!response.ok)throw Error("No se pudo consultar "+field.reference.target+" (HTTP "+response.status+").");
-          const result=await response.json();
+          const result=canonicalPage(target.operations.listPage,await response.json(),choices);
           if(!Array.isArray(result.items)||!Number.isInteger(result.total)||
              result.total<result.items.length){
             throw Error("La selección de "+field.reference.target+
@@ -2375,9 +2400,9 @@ export default function App(){
           <strong>{Object.values(appliedFilters).some(Boolean)?"Sin resultados para estos filtros":"Todavía no hay registros"}</strong>
           <span>{Object.values(appliedFilters).some(Boolean)?"Probá con otros criterios o limpiá los filtros.":"Los registros que crees van a aparecer acá."}</span>
         </div>}
-        <div className="paging"><button className="ghost" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-limit))}>Anterior</button>
-          <span>{total===0?0:offset+1}–{Math.min(offset+limit,total)} de {total}</span>
-          <button className="ghost" disabled={offset+limit>=total} onClick={()=>setOffset(offset+limit)}>Siguiente</button></div>
+        <div className="paging"><button className="ghost" disabled={offset===0} onClick={()=>setOffset(Math.max(0,offset-shownLimit))}>Anterior</button>
+          <span>{total===0?0:offset+1}–{Math.min(offset+shownLimit,total)} de {total}</span>
+          <button className="ghost" disabled={offset+shownLimit>=total} onClick={()=>setOffset(offset+shownLimit)}>Siguiente</button></div>
       </section>
       <Dialog.Root open={creating} onOpenChange={open=>{if(!createSaving.current){setCreating(open);if(!open)setActivePicker("");}}}>
         <Dialog.Portal>

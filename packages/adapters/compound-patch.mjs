@@ -11,7 +11,7 @@ export function assertPatchTogether(entity,op){
      names.length!==expected.length||names.join(",")!==expected.join(",")||
      b.field!==undefined||b.audit!==undefined||b.reserve!==undefined||
      b.release!==undefined||b.from!==undefined||b.to!==undefined||
-     entity.uniqueWhen||op.method!=="PATCH"||
+     entity.uniqueWhen||op.method!==(op.wire?.replacement===true?"PUT":"PATCH")||
      ![200,400,404,409].every(code=>op.statuses?.includes(code)))
     throw Error("Unsafe atomic business-key patch: "+op.name);
   for(const name of names){

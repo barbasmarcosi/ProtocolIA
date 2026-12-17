@@ -230,7 +230,14 @@ public class DomainRuntime {
   @ExceptionHandler(ResponseStatusException.class)
   public ResponseEntity<Map<String,Object>> handleDeclaredStatus(ResponseStatusException error,HttpServletRequest request){
     var declared=declaredErrorBody(request,error.getStatusCode().value());
-    if(declared==null)throw error;
+    if(declared==null){
+      // GEN-3: the canonical error body of the contract ({message}, as in
+      // NestJS); reasons are generation-time constants, never request data.
+      int code=error.getStatusCode().value();
+      var phrase=HttpStatus.resolve(code);
+      return ResponseEntity.status(code).headers(error.getHeaders()).body(Map.of("statusCode",code,
+        "message",error.getReason()!=null?error.getReason():phrase!=null?phrase.getReasonPhrase():"Request refused"));
+    }
     return ResponseEntity.status(declared.status()).body(errorPayload(declared,request,error.getStatusCode().value(),error.getReason()==null?"Request refused":error.getReason()));
   }
   @ExceptionHandler(InvalidInputField.class)
@@ -812,12 +819,12 @@ public class DomainRuntime {
       case "reconcileExact" -> result = reconcileExact(matched,publicKey);
       case "adjustExact" -> result = adjustExact(entity,publicKey,body,user);
       case "lookupExactAdjustment" -> result = lookupExactAdjustment(entity,publicKey,adjustmentKey,user.getName());
-      case "listPage" -> result = page(entity, query, matched, user.getName(),reviewer);
+      case "listPage" -> result = page(entity, wireQuery(matched,query), matched, user.getName(),reviewer);
       case "queryPage" -> {
         var plan=Manifest.QUERIES.get(matched.name());
         if(plan==null||plan.requiredRead().stream().anyMatch(c->user.getAuthorities().stream()
             .noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        result=queryPage(entity,query,matched);
+        result=queryPage(entity,wireQuery(matched,query),matched);
       }
       case "inboxPage", "ackNotification" -> result = inbox(entity, matched, publicKey, query, body, user, request);
       case "auditPage" -> result = auditPage(entity, publicKey, query, matched);
@@ -878,7 +885,9 @@ public class DomainRuntime {
         result=record;
       }
     }
-    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : Set.of("delete","ownedCollectionDelete").contains(matched.kind()) ? 204 : 200;
+    var acknowledgment=matched.kind().equals("delete")?Manifest.WIRE_ACKNOWLEDGMENTS.get(matched.name()):null;
+    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : acknowledgment!=null ? 200 : Set.of("delete","ownedCollectionDelete").contains(matched.kind()) ? 204 : 200;
+    if(acknowledgment!=null)return ResponseEntity.status(200).body(new LinkedHashMap<>(acknowledgment));
     var response=ResponseEntity.status(status);
     if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
     if(result instanceof Map<?,?> v && v.get("documentVersion") instanceof Number number)
@@ -889,6 +898,8 @@ public class DomainRuntime {
       if(reached instanceof String r&&r.matches("[1-9][0-9]{0,9}"))response.header("X-ProtocolIA-Document-Version",r);
     }
     Object payload=readResponse(matched,result);
+    var wirePage=Manifest.WIRE_PAGES.get(matched.name());
+    if(wirePage!=null)payload=wirePageBody(wirePage,payload);
     if(matched.kind().equals("currentAccount")&&accountOp!=null&&(accountOp.issueToken()!=null||accountOp.replyFields()!=null)&&payload instanceof Map<?,?> m){
       var all=new LinkedHashMap<String,Object>();
       m.forEach((k,v)->all.put(String.valueOf(k),v));
@@ -899,6 +910,47 @@ public class DomainRuntime {
       payload=copy;
     }
     return response.body(wrapEnvelope(accountOp,payload));
+  }
+
+  // GEN-3: declared page/size transport over the canonical limit/offset page.
+  // Only the successful wire changes; bounds failures answer like the canonical form.
+  private static Map<String,String> wireQuery(Manifest.Op op,Map<String,String> query){
+    var p=Manifest.WIRE_PAGES.get(op.name());
+    if(p==null)return query;
+    var out=new LinkedHashMap<String,String>();
+    for(var e:query.entrySet()){
+      String k=e.getKey();
+      if(k.equals(p.index())||k.equals(p.size()))continue;
+      if(k.equals("limit")||k.equals("offset"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid page bounds");
+      out.put(k,e.getValue());
+    }
+    int index=wireInteger(query.get(p.index()),p.base(),p.base(),p.indexMax());
+    int size=wireInteger(query.get(p.size()),p.sizeDefault(),p.sizeMin(),p.sizeMax());
+    out.put("limit",String.valueOf(size));
+    out.put("offset",String.valueOf((index-p.base())*size));
+    return out;
+  }
+  private static int wireInteger(String raw,int fallback,int min,int max){
+    if(raw==null)return fallback;
+    if(!raw.matches("-?[0-9]{1,10}"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid page bounds");
+    long n=Long.parseLong(raw);
+    if(n<min||n>max)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid page bounds");
+    return (int)n;
+  }
+  private static Map<String,Object> wirePageBody(Manifest.WirePage p,Object canonical){
+    if(!(canonical instanceof Map<?,?> page)||!(page.get("items") instanceof List<?> items)||
+       !(page.get("total") instanceof Number total)||!(page.get("limit") instanceof Number limit)||!(page.get("offset") instanceof Number offset))
+      throw new IllegalStateException("Invalid canonical page");
+    int t=total.intValue(),size=limit.intValue(),from=offset.intValue();
+    var body=new LinkedHashMap<String,Object>();
+    body.put(p.items(),items);
+    if(p.number()!=null)body.put(p.number(),from/size+p.base());
+    if(p.sizeField()!=null)body.put(p.sizeField(),size);
+    if(p.total()!=null)body.put(p.total(),t);
+    if(p.pages()!=null)body.put(p.pages(),(t+size-1)/size);
+    if(p.first()!=null)body.put(p.first(),from==0);
+    if(p.last()!=null)body.put(p.last(),from+size>=t);
+    return body;
   }
 
   @SuppressWarnings("unchecked")
@@ -2620,11 +2672,16 @@ public class DomainRuntime {
       for(var r:rows)if(r.get(e.identity())!=null){r.remove("_pia_total");visibleItems.add(serialized(r,e));}
       return Map.of("items",visibleItems,"total",total.intValue(),"limit",limit,"offset",offset);
     }
-    var result=jdbc.queryForList(selectSql(e)+predicate+" ORDER BY "+e.identityColumn()+
-      " LIMIT :limit OFFSET :offset",args);
-    List<Map<String,Object>> items = result.stream().map(r -> serialized(r, e)).toList();
-    Number count=jdbc.queryForObject("SELECT COUNT(*) FROM "+e.table()+predicate,args,Number.class);
-    return Map.of("items", items, "total", count.intValue(), "limit", limit, "offset", offset);
+    // GEN-3: one statement snapshot, so the total always describes the rows
+    // read; the order is the unique identity, so pages never overlap.
+    String selected=selectSql(e),from=" FROM "+e.table();
+    if(!selected.endsWith(from))throw new IllegalStateException("Unexpected generated projection");
+    var rows=jdbc.queryForList("WITH page AS ("+selected.substring(0,selected.length()-from.length())+",row_number() OVER (ORDER BY "+e.identityColumn()+") AS _pia_pos"+from+predicate+
+      " ORDER BY "+e.identityColumn()+" LIMIT :limit OFFSET :offset) SELECT page.*,totals._pia_total FROM (SELECT count(*)::integer AS _pia_total"+from+predicate+") totals LEFT JOIN page ON TRUE ORDER BY page._pia_pos",args);
+    Number total=(Number)rows.get(0).get("_pia_total");
+    List<Map<String,Object>> items=new java.util.ArrayList<>();
+    for(var r:rows)if(r.get("_pia_pos")!=null){r.remove("_pia_total");r.remove("_pia_pos");items.add(serialized(r,e));}
+    return Map.of("items", items, "total", total.intValue(), "limit", limit, "offset", offset);
   }
 
   private Map<String,Object> queryPage(Manifest.Entity entity,Map<String,String> query,Manifest.Op operation) {

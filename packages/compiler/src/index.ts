@@ -630,6 +630,24 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if (cap.name === "public" && !["get","listPage","auditPage","health","login","managedPasswordResetRequest","managedPasswordResetComplete","accountProfile","resourceChildList","resourceTagList","keyAvailable"].includes(kind) && !signUp) {
       reject("public-write",op.name+" cannot expose mutation as public",op);continue;
     }
+    // GEN-3: both runtimes serve contract operations only under /api/ (the
+    // /api/_protocolia/ prefix is reserved for the platform) and health at
+    // GET /health. Any other route would be silently unserved on one target.
+    {
+      const [routeOp]=getHttpOperation(p,op);
+      const route=routeOp?.path??"";
+      const served=kind==="health"?route==="/health"&&routeOp?.verb==="get":
+        /^\/api\/[A-Za-z0-9_{}\-][A-Za-z0-9_{}\-\/]*$/.test(route)&&!/^\/api\/_protocolia(\/|$)/.test(route)&&!route.includes("//");
+      if(!served){reject("unserved-route",op.name+" route "+JSON.stringify(route)+" is not served: operations use /api/... (not /api/_protocolia/) and health uses GET /health",op);continue;}
+    }
+    // GEN-3: page roles belong to the declared page/size transport of a listPage or queryPage only.
+    if(!["listPage","queryPage"].includes(kind)){
+      const [routeOp]=getHttpOperation(p,op);
+      const okBody=modelOfType(routeOp?.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type);
+      if([...op.parameters.properties.values(),...(okBody?okBody.properties.values():[])].some(x=>metadata(p,"pageRole",x))){
+        reject("invalid-page-wire",op.name+" declares page roles but is not a listPage or queryPage",op);continue;
+      }
+    }
     const readMeta=metadata(p,"readResponse",op),relatedMeta=metadata(p,"readRelated",op),collectionMeta=metadata(p,"readCollection",op),throughMeta=metadata(p,"readThrough",op),countMeta=metadata(p,"readCount",op),principalMeta=metadata(p,"readPrincipalMembership",op);
     const aggregateMeta=metadata(p,"readAggregate",op) as unknown as {name:string;function:string;child:string;reference:string;field?:string}[]|undefined;
     const nestedMeta=metadata(p,"readNested",op) as unknown as Record<string,string>[]|undefined;
@@ -2581,18 +2599,83 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("orphan-query-decorator",op.name+" applies query decorators to a non-query operation",op);
       continue;
     }
+    // GEN-3: declared transport forms. They change only the successful wire;
+    // the behaviour, its guards, authorization and error responses stay as
+    // in the canonical form, so no compatibility shape can widen access.
+    let wire:IrOperation["wire"];
+    const [http0]=getHttpOperation(p,op);
+    const statuses0=http0.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number");
+    {
+      const roleOf=(prop:ModelProperty)=>metadata(p,"pageRole",prop) as {role?:unknown;base?:unknown}|undefined;
+      const okBody=modelOfType(http0.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type);
+      const params=[...op.parameters.properties.values()];
+      const paramRoles=params.filter(x=>roleOf(x));
+      const bodyRoles=okBody?[...okBody.properties.values()].filter(x=>roleOf(x)):[];
+      if(paramRoles.length||bodyRoles.length){
+        const pageKind=kind==="listPage"||kind==="queryPage";
+        const one=(list:ModelProperty[],role:string)=>{const found=list.filter(x=>roleOf(x)?.role===role);return found.length===1?found[0]:undefined;};
+        const query=(prop:ModelProperty|undefined)=>!!prop&&http0.parameters.parameters.some(x=>x.type==="query"&&x.param===prop);
+        const int=(prop:ModelProperty|undefined)=>!!prop&&typeOfField(prop)?.type==="int32"&&!typeOfField(prop)?.nullable;
+        const index=one(params,"index"),size=one(params,"size");
+        const base=index?roleOf(index)?.base??0:undefined;
+        const indexMin=index?getMinValue(p,index):undefined,indexMax=index?getMaxValue(p,index):undefined;
+        const sizeMin=size?getMinValue(p,size):undefined,sizeMax=size?getMaxValue(p,size):undefined;
+        const indexDefault=index?declaredDefault(index):undefined,sizeDefault=size?declaredDefault(size):undefined;
+        const responseRoles=["items","index","size","total","pages","first","last"];
+        const items=okBody?one([...okBody.properties.values()],"items"):undefined;
+        const row=items?.type.kind==="Model"?items.type.indexer?.value:undefined;
+        const named=(role:string)=>okBody?one([...okBody.properties.values()],role)?.name:undefined;
+        const bad=!pageKind||responseMapping!==undefined||paramRoles.length!==2||!index||!size||
+          params.some(x=>x.name==="limit"||x.name==="offset")||(kind==="listPage"&&params.length!==2)||
+          !query(index)||!query(size)||!index.optional||!size.optional||!int(index)||!int(size)||
+          (base!==0&&base!==1)||roleOf(size)?.base!==undefined||
+          indexMin!==base||!Number.isInteger(indexMax)||indexMax!<base!||indexDefault!==base||
+          !Number.isInteger(sizeMin)||!Number.isInteger(sizeMax)||sizeMin!<1||sizeMax!>100||sizeMin!>sizeMax!||
+          typeof sizeDefault!=="number"||!Number.isInteger(sizeDefault)||sizeDefault<sizeMin!||sizeDefault>sizeMax!||
+          (indexMax!-base!)*sizeMax!>1000000||
+          !okBody||okBody.properties.size!==bodyRoles.length||!items||items.optional||!named("total")||row?.kind!=="Model"||row.name!==entity.name||
+          bodyRoles.some(x=>{const r=roleOf(x);return typeof r?.role!=="string"||!responseRoles.includes(r.role)||r.base!==undefined||x.optional||
+            bodyRoles.filter(y=>roleOf(y)?.role===r.role).length!==1||
+            (r.role==="items"?false:["first","last"].includes(r.role)?typeOfField(x)?.type!=="boolean"||!!typeOfField(x)?.nullable:!int(x));});
+        if(bad){
+          reject("invalid-page-wire",op.name+" page/size transport requires a listPage or queryPage with optional int32 query parameters \"index\" (min = its base 0 or 1, default = base, bounded max) and \"size\" (1..100 bounds, default inside), no limit/offset, at most 1000000 rows reachable, and a 200 body whose every property has one distinct role: required items of the entity, a required int32 total, and optional roles int32 index/size/pages or boolean first/last",op);
+          continue;
+        }
+        wire={page:{index:index!.name,size:size!.name,base:base as 0|1,indexMax:indexMax!,sizeMin:sizeMin!,sizeMax:sizeMax!,sizeDefault:sizeDefault as number,items:items!.name,
+          ...Object.fromEntries((["index","size","total","pages","first","last"] as const).map(r=>[r==="index"?"number":r==="size"?"sizeField":r,named(r)]).filter(([,v])=>v!==undefined))}};
+      }
+    }
+    if(kind==="delete"&&statuses0.includes(200)){
+      const reply=modelOfType(http0.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type);
+      const literals=reply?[...reply.properties.values()]:[];
+      const literal=(t:Type)=>t.kind==="String"||t.kind==="Boolean"||t.kind==="Number";
+      if(statuses0.includes(204)||literals.length<1||literals.length>8||literals.some(x=>x.optional||!literal(x.type)||!/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(x.name))){
+        reject("invalid-delete-acknowledgment",op.name+" answers either 204 without a body or 200 with one to eight required constant literal properties",op);
+        continue;
+      }
+      wire={...wire,acknowledgment:Object.fromEntries(literals.map(x=>[x.name,(x.type as unknown as {value:string|number|boolean}).value]))};
+    }
+    if((kind==="patchFields"||kind==="patchTogether")&&http0.verb==="put"&&!(kind==="patchFields"&&metadata(p,"editFields",op))){
+      const body=modelOfType(http0.parameters.body?.type);
+      if(!body||!body.properties.size||[...body.properties.values()].some(x=>x.optional)){
+        reject("invalid-replacement",op.name+" may use PUT only when its body requires every edited field",op);
+        continue;
+      }
+      wire={...wire,replacement:true};
+    }
     let queryFilters: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"]}[]|undefined;
     let querySort: {field:string;direction:"asc"|"desc"}|undefined;
     if(kind==="queryPage"){
       const sort=metadata(p,"queryOrder",op);
       const sortField=entity.fields.find(x=>x.name===sort?.field);
       const filterProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"queryFilter",x));
-      const allowed=new Set(["limit","offset",...filterProperties.map(x=>x.name)]);
+      const paging=wire?.page?[wire.page.index,wire.page.size]:["limit","offset"];
+      const allowed=new Set([...paging,...filterProperties.map(x=>x.name)]);
       if(f!==undefined||input!==undefined||auditMeta||reservation||release||
          metadata(p,"transition",op)||op.parameters.properties.has("input")||
          !sortField||!["asc","desc"].includes(String(sort?.direction))||
          !filterProperties.length||filterProperties.length>8||
-         !op.parameters.properties.has("limit")||!op.parameters.properties.has("offset")||
+         paging.some(x=>!op.parameters.properties.has(x))||
          [...op.parameters.properties.keys()].some(key=>!allowed.has(key))||
          filterProperties.some(prop=>!prop.optional)){
         reject("query-shape",op.name+" must be read-only, sorted and bind 1–8 optional typed query filters",op);
@@ -2849,10 +2932,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("audited-patch-http",op.name+" must declare 200/400/401/403/404/409",op);
       continue;
     }
-    if (kind === "delete" && (!statuses.includes(204) || http.verb !== "delete" ||
+    if (kind === "delete" && ((!statuses.includes(204)&&!wire?.acknowledgment) || http.verb !== "delete" ||
       (auditFields && (![400,401,403,404,409].every(s=>statuses.includes(s))||
         http.parameters.body!==undefined)))) {
-      reject("delete-http",op.name+" must DELETE and return 204",op);continue;
+      reject("delete-http",op.name+" must DELETE and return 204 (or a declared 200 acknowledgment)",op);continue;
     }
     if(reverseMovement){
       const keys=[...http.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
@@ -2863,9 +2946,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
     }
-    if (kind === "transition" && (!statuses.includes(200) || !statuses.includes(409) || http.verb !== "post" ||
+    if (kind === "transition" && (!statuses.includes(200) || !statuses.includes(409) || !["post","put","patch"].includes(http.verb) ||
          http.parameters.body !== undefined)) {
-      reject("transition-http",op.name+" must POST without request body and return 200",op);continue;
+      reject("transition-http",op.name+" must POST (or a declared PUT/PATCH) without request body and return 200",op);continue;
     }
     if (exactDebit && (!statuses.includes(400)||!statuses.includes(409)||
         http.parameters.body?.bodyKind!=="single")){
@@ -3128,7 +3211,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       let valid=!!expected&&expected.length>=2&&expected.length<=4&&names.length===expected.length&&
         names.join(",")===expected.join(",")&&
         f===undefined&&input===undefined&&
-        http.verb==="patch"&&http.parameters.body?.bodyKind==="single"&&
+        (http.verb==="patch"||http.verb==="put")&&http.parameters.body?.bodyKind==="single"&&
         keys.length===1&&keys[0]===entity.publicIdentity&&
         [200,400,401,403,404,409].every(code=>statuses.includes(code))&&
         !!props&&props.size===names.length&&names.every(n=>props.has(n))&&
@@ -3183,6 +3266,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     operations.push({
       name:op.name,entity:entity.name,method:http.verb.toUpperCase(),path:http.path,
       ...(ifMatch?{precondition:"ifMatch" as const}:{}),
+      ...(wire?{wire}:{}),
       ...(responseMapping?{responseMapping}:{}),
       ...(metadata(p,"editFields",op)?{editFields:String(metadata(p,"editFields",op)!.fields).split(",").map(x=>x.trim())}:{}),
       ...(createIntegerBounds.length?{createIntegerBounds:createIntegerBounds.sort((a,b)=>a.field.localeCompare(b.field,"en"))}:{}),

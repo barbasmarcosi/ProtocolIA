@@ -1,0 +1,5 @@
+import type {IrDocument,IrOperation} from "@protocolia/domain/ir";
+export function assertTransportWire(ir:IrDocument):void;
+export function transportMethod(op:IrOperation,canonical:string):string;
+export function transportStatus(op:IrOperation,canonical:number):number;
+export function pageBounds(op:IrOperation):{limitMin:number;limitMax:number;limitDefault:number;offsetDefault:number;offsetMax:number}|undefined;
