@@ -1,0 +1,402 @@
+
+> app:build
+> node packages/cli/protocolia.mjs build experiments/s33-vikunja/diagnostic --target modular-spring --out /home/claude/s33/gen/diag/modular-spring --passport
+
+PROTOCOLIA_EXEC npm run build:vnext
+
+> build:vnext
+> tsc -p packages/contracts/tsconfig.json && tsc -p packages/adapters/jhipster/tsconfig.json && tsc -p packages/compiler/tsconfig.json
+
+PROTOCOLIA_EXEC /home/claude/pia-b/node_modules/.bin/tsp compile /home/claude/pia-b/experiments/s33-vikunja/diagnostic
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+✔ @protocolia/compiler 42ms experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 38ms experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/
+
+Compilation completed successfully.
+
+PROTOCOLIA_EXEC /opt/node24/bin/node /home/claude/pia-b/packages/adapters/modular/generate.mjs /home/claude/pia-b/experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/ir.json /home/claude/pia-b/experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/openapi.json /home/claude/s33/gen/diag/modular-spring
+MODULAR_A0_PROJECT_GENERATED {"files":41,"sourceSha256":"5fa63072235a81fcf8f4ef17eb5fc95ef2baae513c68e307ae81377f73a62048"}
+PROTOCOLIA_EXEC npm install --ignore-scripts --no-audit --no-fund
+
+added 91 packages in 2s
+PROTOCOLIA_EXEC npm run build
+
+> protocolia-generated-web@0.0.1 build
+> vite build
+
+vite v8.3.0 building client environment for production...
+transforming...
+✓ 130 modules transformed.
+rendering chunks...
+computing gzip size...
+../src/main/resources/static/index.html                   0.37 kB │ gzip:   0.28 kB
+../src/main/resources/static/assets/index-FiZlFS5P.css   34.13 kB │ gzip:   7.95 kB
+../src/main/resources/static/assets/index-ed2sfeQF.js   536.89 kB │ gzip: 161.05 kB
+
+[plugin builtin:vite-reporter] 
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rolldownOptions.output.codeSplitting to improve chunking: https://rolldown.rs/reference/OutputOptions.codeSplitting
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-dialog/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-dialog/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-portal/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-portal/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-focus-scope/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-focus-scope/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-focus-guards/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-focus-guards/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-direction/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-direction/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-presence/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-presence/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-primitive/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-primitive/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-dismissable-layer/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-collection/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-collection/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-guards/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-guards/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-visually-hidden/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-visually-hidden/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-presence/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-presence/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-scope/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-focus-scope/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-visually-hidden/node_modules/@radix-ui/react-primitive/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-visually-hidden/node_modules/@radix-ui/react-primitive/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-portal/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-select/node_modules/@radix-ui/react-portal/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-popper/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-popper/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-arrow/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-arrow/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-popper/node_modules/@radix-ui/react-primitive/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-popper/node_modules/@radix-ui/react-primitive/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+[33m[MODULE_LEVEL_DIRECTIVE] [0mThe semantics of the module level directive "use client" in "node_modules/@radix-ui/react-arrow/node_modules/@radix-ui/react-primitive/dist/index.mjs" may not be preserved when bundling.
+   [38;5;246m╭[0m[38;5;246m─[0m[38;5;246m[[0m node_modules/@radix-ui/react-arrow/node_modules/@radix-ui/react-primitive/dist/index.mjs:1:1 [38;5;246m][0m
+   [38;5;246m│[0m
+ [38;5;246m1 │[0m "use client";
+ [38;5;240m  │[0m ──────┬──────  
+ [38;5;240m  │[0m       ╰──────── module level directive may not be preserved
+ [38;5;240m  │[0m 
+ [38;5;240m  │[0m [38;5;115mHelp[0m: For more information, see https://rolldown.rs/in-depth/directives#other-directives
+[38;5;246m───╯[0m
+
+✓ built in 222ms
+PROTOCOLIA_EXEC mvn -B -ntp org.apache.maven.plugins:maven-dependency-plugin:3.9.0:copy -Dartifact=org.openapitools:openapi-generator-cli:7.26.0:jar -DoutputDirectory=/home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=40413 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ------------------< org.apache.maven:standalone-pom >-------------------
+[INFO] Building Maven Stub Project (No POM) 1
+[INFO] --------------------------------[ pom ]---------------------------------
+[INFO] 
+[INFO] --- dependency:3.9.0:copy (default-cli) @ standalone-pom ---
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  0.763 s
+[INFO] Finished at: 2026-12-18T16:49:41Z
+[INFO] ------------------------------------------------------------------------
+PROTOCOLIA_EXEC java -jar /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/openapi-generator-cli-7.26.0.jar generate -g spring -i /home/claude/pia-b/experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/openapi.json -o /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated --additional-properties=library=spring-boot,interfaceOnly=true,skipDefaultInterface=true,useSpringBoot4=true,useJackson3=true,useResponseEntity=false,useSpringBuiltInValidation=true,useTags=true,openApiNullable=false,useSwaggerUI=false,annotationLibrary=none,documentationProvider=none,hideGenerationTimestamp=true,apiPackage=dev.protocolia.generated.api,modelPackage=dev.protocolia.generated.model,basePackage=dev.protocolia.generated --global-property=apis,models,apiTests=false,modelTests=false,apiDocs=false,modelDocs=false,supportingFiles=ApiUtil.java
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=40413 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+[main] WARN  o.o.codegen.DefaultCodegen - OpenAPI 3.1 support is still in beta. To report an issue related to 3.1 spec, please kindly open an issue in the Github repo: https://github.com/openAPITools/openapi-generator.
+[main] INFO  o.o.codegen.DefaultGenerator - Generating with dryRun=false
+[main] INFO  o.o.c.ignore.CodegenIgnoreProcessor - Output directory (/home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated) does not exist, or is inaccessible. No file (.openapi-generator-ignore) will be evaluated.
+[main] INFO  o.o.codegen.DefaultGenerator - OpenAPI Generator: spring (server)
+[main] INFO  o.o.codegen.DefaultGenerator - Generator 'spring' is considered stable.
+[main] INFO  o.o.codegen.languages.SpringCodegen - ----------------------------------
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Environment variable JAVA_POST_PROCESS_FILE not defined so the Java code may not be properly formatted. To define it, try 'export JAVA_POST_PROCESS_FILE="/usr/local/bin/clang-format -i"' (Linux/Mac)
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - NOTE: To enable file post-processing, 'enablePostProcessFile' must be set to `true` (--enable-post-process-file for CLI).
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Invoker Package Name, originally not set, is now derived from api package name: dev.protocolia.generated
+[main] INFO  o.o.codegen.languages.SpringCodegen - Defaulting includeHttpRequestContext to 'false' for blocking
+[main] WARN  o.o.codegen.languages.SpringCodegen - 'generateJsonIncludeAnnotations' is not set. Defaulting to false: no @JsonInclude annotations are generated and property inclusion is governed entirely by the global ObjectMapper (7.23.0-equivalent output). Set 'generateJsonIncludeAnnotations=false' to keep this behavior and silence this warning, or 'generateJsonIncludeAnnotations=true' to emit spec-honest @JsonInclude annotations (see 'optionalNonNullPropertyJsonInclude'). Note: before 7.24.0 released output had no field-level @JsonInclude, so leaving this unset preserves that behavior.
+[main] WARN  o.o.codegen.languages.SpringCodegen - 'generateJsonSetterNullsAnnotations' is not set. Defaulting to false: no @JsonSetter(nulls = ...) annotations are generated and deserialization null-handling is governed entirely by the global ObjectMapper (7.23.0-equivalent output). Set 'generateJsonSetterNullsAnnotations=false' to keep this behavior and silence this warning, or 'generateJsonSetterNullsAnnotations=true' to emit @JsonSetter(nulls = ...) on optional non-nullable fields.
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation listLabels
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation createLabel
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation getLabel
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation retitleLabel
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation deleteLabel
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation login
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation listProjects
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation createProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation getProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation renameProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation deleteProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation archiveProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation unarchiveProject
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation register
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation listTasks
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation createTask
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation getTask
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation retitleTask
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation deleteTask
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation markDone
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation listTeams
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation createTeam
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation getTeam
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation renameTeam
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation deleteTeam
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation me
+[main] INFO  o.o.c.languages.AbstractJavaCodegen - Processing operation health
+[main] INFO  o.o.codegen.utils.URLPathUtils - 'host' (OAS 2.0) or 'servers' (OAS 3.0) not defined in the spec. Default to [http://localhost] for server URL [http://localhost/]
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Account.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Conflict.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Forbidden.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Health.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Invalid.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Label.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/LabelIn.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/LabelPage.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/LabelTitle.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Login.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Me.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Missing.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Project.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/ProjectIn.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/ProjectPage.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/ProjectTitle.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Register.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Registered.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Task.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TaskIn.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TaskPage.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TaskTitle.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Team.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TeamIn.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TeamName.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/TeamPage.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Token.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/model/Unauthorized.java
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/api/DefaultApi.java
+[main] INFO  o.o.codegen.DefaultGenerator - Skipping generation of Webhooks.
+[main] INFO  o.o.codegen.TemplateManager - Skipped /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/pom.xml (Skipped by supportingFiles options supplied by user.)
+[main] INFO  o.o.codegen.TemplateManager - Skipped /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/README.md (Skipped by supportingFiles options supplied by user.)
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/src/main/java/dev/protocolia/generated/api/ApiUtil.java
+[main] INFO  o.o.codegen.TemplateManager - Skipped /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/.openapi-generator-ignore (Skipped by supportingFiles options supplied by user.)
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/.openapi-generator/VERSION
+[main] INFO  o.o.codegen.TemplateManager - writing file /home/claude/s33/gen/diag/modular-spring/.protocolia-toolchain/generated/.openapi-generator/FILES
+############################################################################################
+# Thanks for using OpenAPI Generator.                                                      #
+# We appreciate your support! Please consider donating to help us maintain this project.   #
+# https://opencollective.com/openapi_generator/donate                                      #
+############################################################################################
+PROTOCOLIA_EXEC mvn -B -ntp -DskipTests package
+Picked up JAVA_TOOL_OPTIONS: -Djavax.net.ssl.trustStore=/etc/ssl/certs/java/cacerts -Djavax.net.ssl.trustStoreType=JKS -XX:+IgnoreUnrecognizedVMOptions -XX:-UseBASE64Intrinsics -Dhttps.proxyHost=127.0.0.1 -Dhttps.proxyPort=40413 -Dhttp.nonProxyHosts=localhost|127.0.0.1|::1|127.*|0.*|::|169.254.*|api.anthropic.com|api-staging.anthropic.com|api-pr-preview.anthropic.com|mcp-proxy.anthropic.com|mcp-proxy-staging.anthropic.com|registry.npmjs.org|jsr.io|npm.jsr.io|pypi.org|files.pythonhosted.org|index.crates.io|proxy.golang.org|host.docker.internal|10.*|172.16.*|172.17.*|172.18.*|172.19.*|172.20.*|172.21.*|172.22.*|172.23.*|172.24.*|172.25.*|172.26.*|172.27.*|172.28.*|172.29.*|172.30.*|172.31.*|192.168.*|100.64.0.0/10|*.svc.cluster.local|*.svc.cluster.local -Djdk.http.auth.tunneling.disabledSchemes= -Djdk.http.auth.proxying.disabledSchemes=
+[INFO] Scanning for projects...
+[INFO] 
+[INFO] ------------------< dev.protocolia:modular-generated >------------------
+[INFO] Building modular-generated 0.0.1
+[INFO]   from pom.xml
+[INFO] --------------------------------[ jar ]---------------------------------
+[INFO] 
+[INFO] --- resources:3.5.0:resources (default-resources) @ modular-generated ---
+[INFO] Copying 1 resource from src/main/resources to target/classes
+[INFO] Copying 6 resources from src/main/resources to target/classes
+[INFO] 
+[INFO] --- compiler:3.15.0:compile (default-compile) @ modular-generated ---
+[INFO] Recompiling the module because of changed source code.
+[INFO] Compiling 41 source files with javac [debug parameters release 21] to target/classes
+[INFO] /home/claude/s33/gen/diag/modular-spring/src/main/java/dev/protocolia/generated/model/Project.java: Some input files use or override a deprecated API.
+[INFO] /home/claude/s33/gen/diag/modular-spring/src/main/java/dev/protocolia/generated/model/Project.java: Recompile with -Xlint:deprecation for details.
+[INFO] /home/claude/s33/gen/diag/modular-spring/src/main/java/dev/protocolia/modular/DomainRuntime.java: /home/claude/s33/gen/diag/modular-spring/src/main/java/dev/protocolia/modular/DomainRuntime.java uses unchecked or unsafe operations.
+[INFO] /home/claude/s33/gen/diag/modular-spring/src/main/java/dev/protocolia/modular/DomainRuntime.java: Recompile with -Xlint:unchecked for details.
+[INFO] 
+[INFO] --- resources:3.5.0:testResources (default-testResources) @ modular-generated ---
+[INFO] skip non existing resourceDirectory /home/claude/s33/gen/diag/modular-spring/src/test/resources
+[INFO] 
+[INFO] --- compiler:3.15.0:testCompile (default-testCompile) @ modular-generated ---
+[INFO] No sources to compile
+[INFO] 
+[INFO] --- surefire:3.5.6:test (default-test) @ modular-generated ---
+[INFO] Tests are skipped.
+[INFO] 
+[INFO] --- jar:3.5.1:jar (default-jar) @ modular-generated ---
+[INFO] Building jar: /home/claude/s33/gen/diag/modular-spring/target/modular-generated-0.0.1.jar
+[INFO] 
+[INFO] --- spring-boot:4.1.1:repackage (repackage) @ modular-generated ---
+[INFO] Replacing main artifact /home/claude/s33/gen/diag/modular-spring/target/modular-generated-0.0.1.jar with repackaged archive, adding nested dependencies in BOOT-INF/.
+[INFO] The original artifact has been renamed to /home/claude/s33/gen/diag/modular-spring/target/modular-generated-0.0.1.jar.original
+[INFO] ------------------------------------------------------------------------
+[INFO] BUILD SUCCESS
+[INFO] ------------------------------------------------------------------------
+[INFO] Total time:  3.786 s
+[INFO] Finished at: 2026-12-18T16:49:47Z
+[INFO] ------------------------------------------------------------------------
+PROTOCOLIA_OWNERSHIP_SEALED 147
+PROTOCOLIA_APP_BUILD_SUCCESS {"output":"/home/claude/s33/gen/diag/modular-spring","builder":"protocolia-cli-vnext-a3","target":"modular-spring","contractSha256":"316ee11ad47e5b23f02b998a38900a7f3d8cdef802cca14cd75271d30175c14c","irSha256":"1e9a4b2ec8210d709db931de846d292902cd038821c5d247af3bbcc40fbc6b70","openapiSha256":"d06d21d01eacf5b833dfbee97b99ff5fd130cc735bb9153b91519e4566d782ca","typespec":"1.17.0","openapiGenerator":"7.26.0","note":"Compiled artifact; HTTP/DB/browser conformance must be tested independently","passport":{"status":"GENERATED_PORTABLE_INTEGRITY_ONLY","irSha256":"1e9a4b2ec8210d709db931de846d292902cd038821c5d247af3bbcc40fbc6b70","requirementsProvided":false,"decisionsProvided":false,"files":9,"contractSource":{"status":"SOURCE_BYTES_REHYDRATABLE_NOT_ATTESTED","contractSha256":"316ee11ad47e5b23f02b998a38900a7f3d8cdef802cca14cd75271d30175c14c","files":2,"unverified":true}}}
+
+real	0m14.731s
+user	0m30.871s
+sys	0m2.753s

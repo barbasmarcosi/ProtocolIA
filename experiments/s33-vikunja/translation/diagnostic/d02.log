@@ -1,0 +1,11 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+✔ @protocolia/compiler 42ms experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 41ms experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/
+
+Compilation completed successfully.
+

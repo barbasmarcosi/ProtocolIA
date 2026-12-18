@@ -1,0 +1,54 @@
+{
+ "transcript": "results/run-oracle-mail.json",
+ "checked": 32,
+ "valid": 29,
+ "failures": [
+  [
+   "M-003",
+   9,
+   "GET",
+   "/user",
+   200,
+   "None is not of type 'object'"
+  ],
+  [
+   "M-003",
+   13,
+   "GET",
+   "/user",
+   200,
+   "None is not of type 'object'"
+  ],
+  [
+   "M-004",
+   8,
+   "GET",
+   "/user",
+   200,
+   "None is not of type 'object'"
+  ]
+ ],
+ "undeclared": [
+  [
+   "M-003",
+   4,
+   "POST",
+   "/user/deletion/request",
+   403
+  ],
+  [
+   "M-004",
+   4,
+   "POST",
+   "/user/settings/email",
+   403
+  ],
+  [
+   "M-005",
+   7,
+   "POST",
+   "/user/export/download",
+   403
+  ]
+ ]
+}

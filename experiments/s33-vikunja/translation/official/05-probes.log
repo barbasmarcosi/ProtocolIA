@@ -1,0 +1,151 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 30ms experiments/s33-vikunja/contract-probes/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 33ms experiments/s33-vikunja/contract-probes/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:27:51 - error protocolia-invalid-owner-identity: TaskAssignee requires one dedicated required string owner field with maxLength >= 128
+> 27 |  @entity @uniqueTogether("user_id,task_id") model TaskAssignee {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) user_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) task_id:string;}
+     |                                                    ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:35:50 - error protocolia-invalid-owner-identity: LabelTask requires one dedicated required string owner field with maxLength >= 128
+> 35 |  @entity @uniqueTogether("owner,label_id") model LabelTask {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) owner:string; @reference("Label","restrict") @minLength(1) @maxLength(64) label_id:string;}
+     |                                                   ^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:43:55 - error protocolia-invalid-owner-identity: ProjectUser requires one dedicated required string owner field with maxLength >= 128
+> 43 |  @entity @uniqueTogether("username,project_id") model ProjectUser {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Project","restrict") @minLength(1) @maxLength(64) project_id:string; @minValue(0) @maxValue(2) permission?:int32;}
+     |                                                        ^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:56:52 - error protocolia-invalid-owner-identity: TeamMember requires one dedicated required string owner field with maxLength >= 128
+> 56 |  @entity @uniqueTogether("username,team_id") model TeamMember {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Team","restrict") @minLength(1) @maxLength(64) team_id:string; admin?:boolean;}
+     |                                                     ^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:66:71 - error protocolia-invalid-owner-identity: TaskRelation requires one dedicated required string owner field with maxLength >= 128
+> 66 |  @entity @uniqueTogether("task_id,other_task_id,relation_kind") model TaskRelation {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) task_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) other_task_id:string; @minLength(1) @maxLength(20) relation_kind:string;}
+     |                                                                        ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:27:51 - error protocolia-owner-cross-entity: TaskAssignee supports only one required owner-scoped FK to a root owner-scoped parent
+> 27 |  @entity @uniqueTogether("user_id,task_id") model TaskAssignee {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) user_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) task_id:string;}
+     |                                                    ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:35:50 - error protocolia-owner-cross-entity: LabelTask supports only one required owner-scoped FK to a root owner-scoped parent
+> 35 |  @entity @uniqueTogether("owner,label_id") model LabelTask {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) owner:string; @reference("Label","restrict") @minLength(1) @maxLength(64) label_id:string;}
+     |                                                   ^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:43:55 - error protocolia-owner-cross-entity: ProjectUser supports only one required owner-scoped FK to a root owner-scoped parent
+> 43 |  @entity @uniqueTogether("username,project_id") model ProjectUser {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Project","restrict") @minLength(1) @maxLength(64) project_id:string; @minValue(0) @maxValue(2) permission?:int32;}
+     |                                                        ^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:56:52 - error protocolia-owner-cross-entity: TeamMember supports only one required owner-scoped FK to a root owner-scoped parent
+> 56 |  @entity @uniqueTogether("username,team_id") model TeamMember {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Team","restrict") @minLength(1) @maxLength(64) team_id:string; admin?:boolean;}
+     |                                                     ^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:66:71 - error protocolia-owner-cross-entity: TaskRelation supports only one required owner-scoped FK to a root owner-scoped parent
+> 66 |  @entity @uniqueTogether("task_id,other_task_id,relation_kind") model TaskRelation {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) task_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) other_task_id:string; @minLength(1) @maxLength(20) relation_kind:string;}
+     |                                                                        ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:94:54 - error protocolia-owner-cross-entity: TeamProject supports only one required owner-scoped FK to a root owner-scoped parent
+> 94 |  @entity @uniqueTogether("team_id,project_id") model TeamProject {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(128) team_id:string; @reference("Project","restrict") @minLength(1) @maxLength(64) project_id:string; @minValue(0) @maxValue(2) permission?:int32;}
+     |                                                       ^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:30:5 - error protocolia-invalid-relation: OP088_addAssignee requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 30 |  op OP088_addAssignee(@path taskID:string, @body input:AssigneeIn):{@statusCode _:201; user_id:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:32:5 - error protocolia-invalid-relation: OP090_removeAssignee requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 32 |  op OP090_removeAssignee(@path taskID:string, @path userID:string):{message:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:38:5 - error protocolia-invalid-relation: OP100_addLabel requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 38 |  op OP100_addLabel(@path task:string, @body input:LabelIn):{@statusCode _:201; label_id:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:40:5 - error protocolia-invalid-relation: OP101_removeLabel requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 40 |  op OP101_removeLabel(@path task:string, @path label:string):{message:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:46:5 - error protocolia-invalid-relation: OP046_shareUser requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 46 |  op OP046_shareUser(@path id:string, @body input:ShareUserIn):{@statusCode _:201; username:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:51:5 - error protocolia-invalid-relation: OP058_unshareUser requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 51 |  op OP058_unshareUser(@path projectID:string, @path userID:string):{message:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:53:5 - error protocolia-invalid-resource-children: OP045_listUserShares requires a closed authored dependent collection, alias and independent integer child identity
+> 53 |  op OP045_listUserShares(@path id:string):ProjectUser[]|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:59:5 - error protocolia-invalid-relation: OP107_addMember requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 59 |  op OP107_addMember(@path id:string, @body input:MemberIn):{@statusCode _:201; username:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:61:5 - error protocolia-invalid-transition: OP108_toggleAdmin must declare @transition(from,to) on an @initial string field, without a request body
+> 61 |  op OP108_toggleAdmin(@path id:string, @path userID:string):{message:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:63:5 - error protocolia-invalid-relation: OP109_removeMember requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 63 |  op OP109_removeMember(@path id:string, @path username:string):{message:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:69:5 - error protocolia-invalid-relation: OP097_relate requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 69 |  op OP097_relate(@path taskID:string, @body input:RelationIn):{@statusCode _:201; other_task_id:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:71:5 - error protocolia-invalid-relation: OP098_unrelate requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 71 |  op OP098_unrelate(@path taskID:string, @path relationKind:string, @path otherTaskID:string):{message:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:75:5 - error protocolia-recipient-inbox-shape: OP029_notifications requires explicit recipient identity and bounded inbox/ack HTTP binding
+> 75 |  op OP029_notifications(@query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50):{name:string;}[]|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:77:5 - error protocolia-recipient-inbox-shape: OP031_markNotification requires explicit recipient identity and bounded inbox/ack HTTP binding
+> 77 |  op OP031_markNotification(@path id:string):{name:string;}|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:81:5 - error protocolia-unserved-route: OP009_info route "/api/v1/info" is not served: operations use /api/... (not /api/_protocolia/) and health uses GET /health
+> 81 |  op OP009_info():{version:string;}; 
+     |      ^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:87:5 - error protocolia-create-http: OP011_createLabel must POST and return 201
+> 87 |  op OP011_createLabel(@body input:{@minLength(1) @maxLength(250) title:string;}):{@statusCode _:201; ...Label;}|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:89:5 - error protocolia-invalid-replacement: OP013_updateLabel may use PUT only when its body requires every edited field
+> 89 |  op OP013_updateLabel(@path id:string, @body input:{@minLength(1) @maxLength(250) title?:string;}):Label|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:97:5 - error protocolia-invalid-relation: OP044_shareTeam requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 97 |  op OP044_shareTeam(@path id:string, @body input:ShareTeamIn):{@statusCode _:201; team_id:string;}|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:101:5 - error protocolia-invalid-relation: OP056_unshareTeam requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 101 |  op OP056_unshareTeam(@path projectID:string, @path teamID:string):{message:string;}|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:103:5 - error protocolia-invalid-resource-children: OP043_listTeamShares requires a closed authored dependent collection, alias and independent integer child identity
+> 103 |  op OP043_listTeamShares(@path id:string):TeamProject[]|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:105:5 - error protocolia-invalid-resource-children: OP087_listAssignees requires a closed authored dependent collection, alias and independent integer child identity
+> 105 |  op OP087_listAssignees(@path taskID:string, @query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50, @query s?:string):Account[]|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:108:5 - error protocolia-invalid-relation: OP089_bulkAssign requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 108 |  op OP089_bulkAssign(@path taskID:string, @body input:BulkAssigneesIn):{@statusCode _:201; assignees:AssigneeIn[];}|Invalid|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:110:5 - error protocolia-invalid-resource-children: OP099_listTaskLabels requires a closed authored dependent collection, alias and independent integer child identity
+> 110 |  op OP099_listTaskLabels(@path task:string, @query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50, @query s?:string):Label[]|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:113:5 - error protocolia-invalid-relation: OP096_bulkLabels requires a junction with one owner, one required reference to the row named by the only path key, a unique (owner, reference) pair and a string identity of at least 40 characters; POST to relate, DELETE to unrelate, 200/401/403/404
+> 113 |  op OP096_bulkLabels(@path taskID:string, @body input:BulkLabelsIn):{@statusCode _:201; labels:LabelIn[];}|Invalid|Unauthorized|Forbidden|Missing;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:115:5 - error protocolia-recipient-inbox-shape: OP030_markAllRead requires explicit recipient identity and bounded inbox/ack HTTP binding
+> 115 |  op OP030_markAllRead():{message:string;}|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:117:5 - error protocolia-invalid-account-operation: OP139_renewToken requires a public POST with a login body and 200/401 plus 400 or declared 422
+> 117 |  op OP139_renewToken():{token:string;}|Invalid|Unauthorized;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:27:51 - error protocolia-owner-unsupported-behavior: TaskAssignee requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 27 |  @entity @uniqueTogether("user_id,task_id") model TaskAssignee {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) user_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) task_id:string;}
+     |                                                    ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:35:50 - error protocolia-owner-unsupported-behavior: LabelTask requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 35 |  @entity @uniqueTogether("owner,label_id") model LabelTask {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) owner:string; @reference("Label","restrict") @minLength(1) @maxLength(64) label_id:string;}
+     |                                                   ^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:43:55 - error protocolia-owner-unsupported-behavior: ProjectUser requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 43 |  @entity @uniqueTogether("username,project_id") model ProjectUser {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Project","restrict") @minLength(1) @maxLength(64) project_id:string; @minValue(0) @maxValue(2) permission?:int32;}
+     |                                                        ^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:49:5 - error protocolia-owner-field-dto: OP057_updateUserShare must patch exactly its authorized field with unchanged constraints
+> 49 |  op OP057_updateUserShare(@path projectID:string, @path userID:string, @body input:PermissionIn):ProjectUser|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:56:52 - error protocolia-owner-unsupported-behavior: TeamMember requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 56 |  @entity @uniqueTogether("username,team_id") model TeamMember {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) username:string; @reference("Team","restrict") @minLength(1) @maxLength(64) team_id:string; admin?:boolean;}
+     |                                                     ^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:66:71 - error protocolia-owner-unsupported-behavior: TaskRelation requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 66 |  @entity @uniqueTogether("task_id,other_task_id,relation_kind") model TaskRelation {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(64) task_id:string; @reference("Task","restrict") @minLength(1) @maxLength(64) other_task_id:string; @minLength(1) @maxLength(20) relation_kind:string;}
+     |                                                                        ^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:94:54 - error protocolia-owner-unsupported-behavior: TeamProject requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 94 |  @entity @uniqueTogether("team_id,project_id") model TeamProject {@publicIdentity @unique @minLength(40) @maxLength(64) id:string; @ownerIdentity @minLength(1) @maxLength(128) team_id:string; @reference("Project","restrict") @minLength(1) @maxLength(64) project_id:string; @minValue(0) @maxValue(2) permission?:int32;}
+     |                                                       ^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:99:5 - error protocolia-owner-field-dto: OP055_updateTeamShare must patch exactly its authorized field with unchanged constraints
+> 99 |  op OP055_updateTeamShare(@path projectID:string, @path teamID:string, @body input:PermissionIn):TeamProject|Invalid|Unauthorized|Forbidden|Missing;
+     |      ^^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract-probes/contracts/main.tsp:16:8 - error protocolia-recipient-inbox-permissions: Account needs one independently authorized inbox/ack pair and a recipient source
+> 16 |  model Account {
+     |         ^^^^^^^
+
+Found 46 errors.
+

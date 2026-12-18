@@ -1,0 +1,26 @@
+
+> app:build
+> node packages/cli/protocolia.mjs build experiments/s33-vikunja/contract --target nestjs --out /home/claude/s33/gen/nestjs --passport
+
+PROTOCOLIA_EXEC npm run build:vnext
+
+> build:vnext
+> tsc -p packages/contracts/tsconfig.json && tsc -p packages/adapters/jhipster/tsconfig.json && tsc -p packages/compiler/tsconfig.json
+
+PROTOCOLIA_EXEC /home/claude/pia-b/node_modules/.bin/tsp compile /home/claude/pia-b/experiments/s33-vikunja/contract
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+✔ @protocolia/compiler 27ms experiments/s33-vikunja/contract/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 22ms experiments/s33-vikunja/contract/tsp-output/@typespec/openapi3/
+
+Compilation completed successfully.
+
+PROTOCOLIA_APP_BUILD_FAILED Generated account identity requires self-only profile
+
+real	0m2.808s
+user	0m4.308s
+sys	0m0.516s

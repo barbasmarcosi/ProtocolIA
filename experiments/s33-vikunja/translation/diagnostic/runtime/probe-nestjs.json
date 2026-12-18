@@ -1,0 +1,352 @@
+{
+ "base": "http://127.0.0.1:8091",
+ "checks": [
+  {
+   "id": "reg-alice",
+   "desc": "register returns 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "username": "alicee4405c40",
+     "email": "alicee4405c40@example.test"
+    }
+   ]
+  },
+  {
+   "id": "login-alice",
+   "desc": "login returns a token",
+   "pass": true,
+   "got": [
+    200,
+    "<token>"
+   ]
+  },
+  {
+   "id": "reg-bob",
+   "desc": "register returns 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "username": "bobe4405c40",
+     "email": "bobe4405c40@example.test"
+    }
+   ]
+  },
+  {
+   "id": "login-bob",
+   "desc": "login returns a token",
+   "pass": true,
+   "got": [
+    200,
+    "<token>"
+   ]
+  },
+  {
+   "id": "me",
+   "desc": "current user is alice",
+   "pass": true,
+   "got": [
+    200,
+    {
+     "username": "alicee4405c40",
+     "email": "alicee4405c40@example.test"
+    }
+   ]
+  },
+  {
+   "id": "p-create",
+   "desc": "create project 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "title": "Alpha",
+     "description": null,
+     "is_archived": false
+    }
+   ]
+  },
+  {
+   "id": "p-iso",
+   "desc": "bob cannot read alice project",
+   "pass": true,
+   "got": [
+    404,
+    {
+     "statusCode": 404,
+     "message": "Not found"
+    }
+   ]
+  },
+  {
+   "id": "p-list-iso",
+   "desc": "bob list excludes alice project",
+   "pass": true,
+   "got": [
+    200,
+    0
+   ]
+  },
+  {
+   "id": "p-rename",
+   "desc": "rename",
+   "pass": true,
+   "got": [
+    200,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "title": "Alpha 2",
+     "description": null,
+     "is_archived": false
+    }
+   ]
+  },
+  {
+   "id": "p-rename-iso",
+   "desc": "bob cannot rename",
+   "pass": true,
+   "got": [
+    404,
+    {
+     "statusCode": 404,
+     "message": "Not found"
+    }
+   ]
+  },
+  {
+   "id": "p-archive",
+   "desc": "archive",
+   "pass": true,
+   "got": [
+    200,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "title": "Alpha 2",
+     "description": null,
+     "is_archived": true
+    }
+   ]
+  },
+  {
+   "id": "p-archive-twice",
+   "desc": "second archive refused 409",
+   "pass": true,
+   "got": [
+    409,
+    {
+     "statusCode": 409,
+     "message": "State changed"
+    }
+   ]
+  },
+  {
+   "id": "p-unarchive",
+   "desc": "unarchive",
+   "pass": true,
+   "got": [
+    200,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "title": "Alpha 2",
+     "description": null,
+     "is_archived": false
+    }
+   ]
+  },
+  {
+   "id": "t-create",
+   "desc": "create task 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "project_id": 1,
+     "title": "T1",
+     "description": null,
+     "done": false,
+     "priority": 3
+    }
+   ]
+  },
+  {
+   "id": "t-cross-project",
+   "desc": "bob cannot add a task to alice project (Vikunja invariant B/D)",
+   "pass": false,
+   "got": [
+    201,
+    {
+     "id": 2,
+     "owner": "5e4f8c7b-39c0-48bd-9954-6a2ba05a0610",
+     "project_id": 1,
+     "title": "intrusion",
+     "description": null,
+     "done": false,
+     "priority": null
+    }
+   ]
+  },
+  {
+   "id": "t-dangling",
+   "desc": "task in a missing project refused",
+   "pass": false,
+   "got": [
+    201,
+    {
+     "id": 3,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "project_id": 999999,
+     "title": "dangling",
+     "description": null,
+     "done": false,
+     "priority": null
+    }
+   ]
+  },
+  {
+   "id": "t-prio-range",
+   "desc": "priority 9 refused",
+   "pass": true,
+   "got": [
+    400,
+    {
+     "statusCode": 400,
+     "message": "Validation failed",
+     "issues": [
+      {
+       "field": "priority",
+       "code": "out_of_range"
+      }
+     ]
+    }
+   ]
+  },
+  {
+   "id": "t-done",
+   "desc": "mark done",
+   "pass": true,
+   "got": [
+    200,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "project_id": 1,
+     "title": "T1",
+     "description": null,
+     "done": true,
+     "priority": 3
+    }
+   ]
+  },
+  {
+   "id": "t-iso",
+   "desc": "bob cannot read alice task",
+   "pass": true,
+   "got": [
+    404,
+    {
+     "statusCode": 404,
+     "message": "Not found"
+    }
+   ]
+  },
+  {
+   "id": "l-create",
+   "desc": "label 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "title": "urgent",
+     "hex_color": "ff0000"
+    }
+   ]
+  },
+  {
+   "id": "l-del-iso",
+   "desc": "bob cannot delete alice label",
+   "pass": true,
+   "got": [
+    404,
+    {
+     "statusCode": 404,
+     "message": "Not found"
+    }
+   ]
+  },
+  {
+   "id": "l-del",
+   "desc": "alice deletes label 204",
+   "pass": true,
+   "got": [
+    204,
+    null
+   ]
+  },
+  {
+   "id": "team-create",
+   "desc": "team 201",
+   "pass": true,
+   "got": [
+    201,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "name": "Core",
+     "description": null
+    }
+   ]
+  },
+  {
+   "id": "p-delete",
+   "desc": "delete project 204",
+   "pass": true,
+   "got": [
+    204,
+    null
+   ]
+  },
+  {
+   "id": "t-after-project-delete",
+   "desc": "task of a deleted project is gone (Vikunja deletes tasks with the project)",
+   "pass": false,
+   "got": [
+    200,
+    {
+     "id": 1,
+     "owner": "baa5621a-c5bf-4946-bee7-2b6170031a2e",
+     "project_id": 1,
+     "title": "T1",
+     "description": null,
+     "done": true,
+     "priority": 3
+    }
+   ]
+  },
+  {
+   "id": "auth-bad-token",
+   "desc": "bad token refused 401",
+   "pass": true,
+   "got": [
+    401,
+    {
+     "statusCode": 401,
+     "message": "Authentication required"
+    }
+   ]
+  }
+ ],
+ "passed": 23,
+ "total": 26,
+ "at": "2026-12-18T16:51:48Z"
+}

@@ -1,0 +1,34 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 25ms experiments/s33-vikunja/contract/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 28ms experiments/s33-vikunja/contract/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/contract/contracts/main.tsp:75:5 - error protocolia-query-shape: OP078_tasks must be read-only, sorted and bind 1–8 optional typed query filters
+> 75 |  op OP078_tasks(@query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50, @query @queryFilter("done","eq") done?:boolean, @query @queryFilter("priority","eq") priority?:int32):Task[]|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:43:16 - error protocolia-owner-unsupported-behavior: Project requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 43 |  @entity model Project {
+     |                 ^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:59:16 - error protocolia-owner-unsupported-behavior: Task requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 59 |  @entity model Task {
+     |                 ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:80:16 - error protocolia-owner-unsupported-behavior: Label requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 80 |  @entity model Label {
+     |                 ^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:94:16 - error protocolia-owner-unsupported-behavior: Team requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 94 |  @entity model Team {
+     |                 ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:108:16 - error protocolia-owner-unsupported-behavior: SavedFilter requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 108 |  @entity model SavedFilter {
+      |                 ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:120:16 - error protocolia-owner-unsupported-behavior: ApiToken requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 120 |  @entity model ApiToken {
+      |                 ^^^^^^^^
+
+Found 7 errors.
+

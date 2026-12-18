@@ -1,0 +1,3074 @@
+[
+ {
+  "id": "OP001",
+  "method": "POST",
+  "path": "/auth/openid/{provider}/callback",
+  "scope": "EXTERNAL",
+  "area": "A",
+  "requirements": [
+   "A30"
+  ],
+  "writable": [
+   "code",
+   "redirect_url",
+   "scope"
+  ],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP002",
+  "method": "GET",
+  "path": "/backgrounds/unsplash/image/{image}",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "B13"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP003",
+  "method": "GET",
+  "path": "/backgrounds/unsplash/image/{image}/thumb",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "B13"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP004",
+  "method": "GET",
+  "path": "/backgrounds/unsplash/search",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "B13"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP005",
+  "method": "PUT",
+  "path": "/filters",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http (PUT create). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP006",
+  "method": "GET",
+  "path": "/filters/{id}",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP007",
+  "method": "POST",
+  "path": "/filters/{id}",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "02",
+  "diagnostic": "invalid-edit-fields (POST edit). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP008",
+  "method": "DELETE",
+  "path": "/filters/{id}",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP009",
+  "method": "GET",
+  "path": "/info",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O01"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "health",
+  "attempt": "05-probes",
+  "diagnostic": "unserved-route: the only static read is GET /health; /info is not served",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP010",
+  "method": "GET",
+  "path": "/labels",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C08",
+   "E12"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP011",
+  "method": "PUT",
+  "path": "/labels",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C08"
+  ],
+  "writable": [
+   "description",
+   "hex_color",
+   "title"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http (PUT create); probe attempt 5 gives the same without an owner. owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP012",
+  "method": "GET",
+  "path": "/labels/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C08"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP013",
+  "method": "PUT",
+  "path": "/labels/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C08"
+  ],
+  "writable": [
+   "description",
+   "hex_color",
+   "title"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-replacement: PUT is allowed only when the body requires every edited field; the source's PUT takes a partial label. owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP014",
+  "method": "DELETE",
+  "path": "/labels/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C08"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http). In probes the delete with the source's literal acknowledgement compiled only on a label without owner, which drops the documented owner-only write",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP015",
+  "method": "POST",
+  "path": "/login",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A03"
+  ],
+  "writable": [
+   "long_token",
+   "password",
+   "totp_passcode",
+   "username"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "login",
+  "attempt": "06",
+  "diagnostic": "invalid-account-operation: the login body cannot carry totp_passcode and long_token; the nearest form without them compiles (attempts 4, 7, 8)",
+  "declaration": "OP015_login",
+  "m1_near": true,
+  "nestjs": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)",
+  "spring": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)"
+ },
+ {
+  "id": "OP016",
+  "method": "GET",
+  "path": "/migration/microsoft-todo/auth",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP017",
+  "method": "POST",
+  "path": "/migration/microsoft-todo/migrate",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [
+   "code"
+  ],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP018",
+  "method": "GET",
+  "path": "/migration/microsoft-todo/status",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "status of a per-account migration job; no job-status read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP019",
+  "method": "POST",
+  "path": "/migration/ticktick/migrate",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O02"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "import of an uploaded export file (TickTick CSV, Vikunja zip); no file upload (see binary) and importRecords takes records, not a foreign archive",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP020",
+  "method": "GET",
+  "path": "/migration/ticktick/status",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O02"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "status of a per-account migration job; no job-status read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP021",
+  "method": "GET",
+  "path": "/migration/todoist/auth",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP022",
+  "method": "POST",
+  "path": "/migration/todoist/migrate",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [
+   "code"
+  ],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP023",
+  "method": "GET",
+  "path": "/migration/todoist/status",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "status of a per-account migration job; no job-status read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP024",
+  "method": "GET",
+  "path": "/migration/trello/auth",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP025",
+  "method": "POST",
+  "path": "/migration/trello/migrate",
+  "scope": "EXTERNAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [
+   "code"
+  ],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP026",
+  "method": "GET",
+  "path": "/migration/trello/status",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O03"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "status of a per-account migration job; no job-status read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP027",
+  "method": "POST",
+  "path": "/migration/vikunja-file/migrate",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O02"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "import of an uploaded export file (TickTick CSV, Vikunja zip); no file upload (see binary) and importRecords takes records, not a foreign archive",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP028",
+  "method": "GET",
+  "path": "/migration/vikunja-file/status",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O02"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "status of a per-account migration job; no job-status read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP029",
+  "method": "GET",
+  "path": "/notifications",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C20"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "inboxPage/ackNotification",
+  "attempt": "05-probes",
+  "diagnostic": "recipient-inbox-shape: inbox and acknowledgement are bound to /api/notifications/<entity>[/{id}/ack] with limit/offset; the source uses /notifications, page/per_page and POST /notifications to mark all read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP030",
+  "method": "POST",
+  "path": "/notifications",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C20"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "inboxPage/ackNotification",
+  "attempt": "05-probes",
+  "diagnostic": "recipient-inbox-shape: inbox and acknowledgement are bound to /api/notifications/<entity>[/{id}/ack] with limit/offset; the source uses /notifications, page/per_page and POST /notifications to mark all read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP031",
+  "method": "POST",
+  "path": "/notifications/{id}",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C20"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "inboxPage/ackNotification",
+  "attempt": "05-probes",
+  "diagnostic": "recipient-inbox-shape: inbox and acknowledgement are bound to /api/notifications/<entity>[/{id}/ack] with limit/offset; the source uses /notifications, page/per_page and POST /notifications to mark all read",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP032",
+  "method": "GET",
+  "path": "/projects",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B06",
+   "B08",
+   "E12"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP033",
+  "method": "PUT",
+  "path": "/projects",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B01",
+   "B02",
+   "B05"
+  ],
+  "writable": [
+   "background_blur_hash",
+   "background_information",
+   "description",
+   "hex_color",
+   "identifier",
+   "is_archived",
+   "is_favorite",
+   "max_permission",
+   "parent_project_id",
+   "position",
+   "title",
+   "views"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http: create must POST and return 201; the source creates with PUT. owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP034",
+  "method": "GET",
+  "path": "/projects/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B01"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP035",
+  "method": "POST",
+  "path": "/projects/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B02",
+   "B03",
+   "B05",
+   "B06",
+   "B11"
+  ],
+  "writable": [
+   "background_blur_hash",
+   "background_information",
+   "description",
+   "hex_color",
+   "identifier",
+   "is_archived",
+   "is_favorite",
+   "max_permission",
+   "parent_project_id",
+   "position",
+   "title",
+   "views"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "02",
+  "diagnostic": "invalid-edit-fields: an edit must be PATCH (all optional) or PUT (all required); the source edits with POST. owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP036",
+  "method": "DELETE",
+  "path": "/projects/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B04"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP037",
+  "method": "GET",
+  "path": "/projects/{id}/background",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP038",
+  "method": "DELETE",
+  "path": "/projects/{id}/background",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP039",
+  "method": "POST",
+  "path": "/projects/{id}/backgrounds/unsplash",
+  "scope": "EXTERNAL",
+  "area": "B",
+  "requirements": [
+   "B13"
+  ],
+  "writable": [
+   "blur_hash",
+   "info",
+   "thumb",
+   "url"
+  ],
+  "translation": "OUT_OF_SCOPE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "EXTERNAL: needs a third-party service or its credentials (S33.md section 6)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "OUT_OF_SCOPE",
+  "spring": "OUT_OF_SCOPE"
+ },
+ {
+  "id": "OP040",
+  "method": "PUT",
+  "path": "/projects/{id}/backgrounds/upload",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP041",
+  "method": "GET",
+  "path": "/projects/{id}/projectusers",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A25"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "list of every user who can reach a project through direct shares, teams or the parent chain; no derived access list",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP042",
+  "method": "PUT",
+  "path": "/projects/{id}/tasks",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C01",
+   "C21"
+  ],
+  "writable": [
+   "assignees",
+   "cover_image_attachment_id",
+   "description",
+   "done",
+   "due_date",
+   "end_date",
+   "hex_color",
+   "identifier",
+   "is_favorite",
+   "is_unread",
+   "percent_done",
+   "position",
+   "priority",
+   "project_id",
+   "reactions",
+   "related_tasks",
+   "reminders",
+   "repeat_after",
+   "repeat_mode",
+   "start_date",
+   "title"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path: a child create under /projects/{id} is refused when the parent is owner-scoped; also create-http (PUT). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP043",
+  "method": "GET",
+  "path": "/projects/{id}/teams",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "resourceChildList",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-resource-children: a child list needs an authored dependent collection keyed by a string alias; these list shares, assignees or labels of a project or task",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP044",
+  "method": "PUT",
+  "path": "/projects/{id}/teams",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A19",
+   "A20"
+  ],
+  "writable": [
+   "permission",
+   "team_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP045",
+  "method": "GET",
+  "path": "/projects/{id}/users",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "resourceChildList",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-resource-children: a child list needs an authored dependent collection keyed by a string alias; these list shares, assignees or labels of a project or task",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP046",
+  "method": "PUT",
+  "path": "/projects/{id}/users",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A19",
+   "A20"
+  ],
+  "writable": [
+   "permission",
+   "username"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP047",
+  "method": "GET",
+  "path": "/projects/{id}/views/{view}/buckets",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "C14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP048",
+  "method": "PUT",
+  "path": "/projects/{id}/views/{view}/buckets",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "C14"
+  ],
+  "writable": [
+   "count",
+   "limit",
+   "position",
+   "project_view_id",
+   "tasks",
+   "title"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP049",
+  "method": "GET",
+  "path": "/projects/{id}/views/{view}/tasks",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E01",
+   "E02",
+   "E03",
+   "E04",
+   "E13"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP050",
+  "method": "GET",
+  "path": "/projects/{id}/webhooks",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "webhooks: outbound HTTP calls on domain events; no event or outbound behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP051",
+  "method": "PUT",
+  "path": "/projects/{id}/webhooks",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B14"
+  ],
+  "writable": [
+   "events",
+   "project_id",
+   "secret",
+   "target_url"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "webhooks: outbound HTTP calls on domain events; no event or outbound behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP052",
+  "method": "POST",
+  "path": "/projects/{id}/webhooks/{webhookID}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "webhooks: outbound HTTP calls on domain events; no event or outbound behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP053",
+  "method": "DELETE",
+  "path": "/projects/{id}/webhooks/{webhookID}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "webhooks: outbound HTTP calls on domain events; no event or outbound behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP054",
+  "method": "PUT",
+  "path": "/projects/{projectID}/duplicate",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B09"
+  ],
+  "writable": [
+   "duplicated_project",
+   "parent_project_id"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "deep copy of a project with tasks, views and shares; no copy behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP055",
+  "method": "POST",
+  "path": "/projects/{projectID}/teams/{teamID}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20"
+  ],
+  "writable": [
+   "permission",
+   "team_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "05-probes",
+  "diagnostic": "owner-field-dto: changing the permission of a share is a POST edit of a junction the owner rules refuse",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP056",
+  "method": "DELETE",
+  "path": "/projects/{projectID}/teams/{teamID}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20",
+   "A21"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP057",
+  "method": "POST",
+  "path": "/projects/{projectID}/users/{userID}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20",
+   "A21"
+  ],
+  "writable": [
+   "permission",
+   "username"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "05-probes",
+  "diagnostic": "owner-field-dto: changing the permission of a share is a POST edit of a junction the owner rules refuse",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP058",
+  "method": "DELETE",
+  "path": "/projects/{projectID}/users/{userID}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A20",
+   "A21"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP059",
+  "method": "POST",
+  "path": "/projects/{projectID}/views/{view}/buckets/{bucketID}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "C14"
+  ],
+  "writable": [
+   "count",
+   "limit",
+   "position",
+   "project_view_id",
+   "tasks",
+   "title"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP060",
+  "method": "DELETE",
+  "path": "/projects/{projectID}/views/{view}/buckets/{bucketID}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "C14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP061",
+  "method": "GET",
+  "path": "/projects/{project}/shares",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A24"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "link shares: a token-bearing principal scoped to one project; principals are accounts or demo users only",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP062",
+  "method": "PUT",
+  "path": "/projects/{project}/shares",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A24"
+  ],
+  "writable": [
+   "hash",
+   "name",
+   "password",
+   "permission",
+   "sharing_type"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "link shares: a token-bearing principal scoped to one project; principals are accounts or demo users only",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP063",
+  "method": "GET",
+  "path": "/projects/{project}/shares/{share}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A24"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "link shares: a token-bearing principal scoped to one project; principals are accounts or demo users only",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP064",
+  "method": "DELETE",
+  "path": "/projects/{project}/shares/{share}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A24"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "link shares: a token-bearing principal scoped to one project; principals are accounts or demo users only",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP065",
+  "method": "GET",
+  "path": "/projects/{project}/views",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B10"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "project views: a configurable child collection under a shared project; same parentPath limit as OP042, and view filters use the filter language of OP076",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP066",
+  "method": "PUT",
+  "path": "/projects/{project}/views",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B10"
+  ],
+  "writable": [
+   "bucket_configuration",
+   "bucket_configuration_mode",
+   "default_bucket_id",
+   "done_bucket_id",
+   "filter",
+   "position",
+   "project_id",
+   "title",
+   "view_kind"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "project views: a configurable child collection under a shared project; same parentPath limit as OP042, and view filters use the filter language of OP076",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP067",
+  "method": "GET",
+  "path": "/projects/{project}/views/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B10"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "project views: a configurable child collection under a shared project; same parentPath limit as OP042, and view filters use the filter language of OP076",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP068",
+  "method": "POST",
+  "path": "/projects/{project}/views/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B10"
+  ],
+  "writable": [
+   "bucket_configuration",
+   "bucket_configuration_mode",
+   "default_bucket_id",
+   "done_bucket_id",
+   "filter",
+   "position",
+   "project_id",
+   "title",
+   "view_kind"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "project views: a configurable child collection under a shared project; same parentPath limit as OP042, and view filters use the filter language of OP076",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP069",
+  "method": "DELETE",
+  "path": "/projects/{project}/views/{id}",
+  "scope": "LOCAL",
+  "area": "B",
+  "requirements": [
+   "B10"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "project views: a configurable child collection under a shared project; same parentPath limit as OP042, and view filters use the filter language of OP076",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP070",
+  "method": "POST",
+  "path": "/projects/{project}/views/{view}/buckets/{bucket}/tasks",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C14"
+  ],
+  "writable": [
+   "bucket",
+   "bucket_id",
+   "project_view_id",
+   "task",
+   "task_id"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "Kanban buckets and view task lists: a child collection under a shared project (parentPath with an owned parent is refused, as for OP042) with per-view ordering and bucket moves; no ordering or move behaviour exists",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP071",
+  "method": "POST",
+  "path": "/register",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A01",
+   "A02"
+  ],
+  "writable": [
+   "email",
+   "language",
+   "password",
+   "username"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http: register must POST and return 201; the source answers 200 (attempt 1 also: public-write)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP072",
+  "method": "GET",
+  "path": "/routes",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "A13"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "static server reads (route list, time zones); the only static read is GET /health (as OP009)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP073",
+  "method": "POST",
+  "path": "/shares/{share}/auth",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A24"
+  ],
+  "writable": [
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "link shares: a token-bearing principal scoped to one project; principals are accounts or demo users only",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP074",
+  "method": "PUT",
+  "path": "/subscriptions/{entity}/{entityID}",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C19"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "subscriptions on a polymorphic path /subscriptions/{entity}/{entityID}; routes bind one entity each",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP075",
+  "method": "DELETE",
+  "path": "/subscriptions/{entity}/{entityID}",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C19"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "subscriptions on a polymorphic path /subscriptions/{entity}/{entityID}; routes bind one entity each",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP076",
+  "method": "GET",
+  "path": "/tasks",
+  "scope": "LOCAL",
+  "area": "E",
+  "requirements": [
+   "E01",
+   "E02",
+   "E03",
+   "E04",
+   "E05",
+   "E06",
+   "E07",
+   "E08",
+   "E09",
+   "E11"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "queryPage",
+  "attempt": "03",
+  "diagnostic": "query-shape: the task query must be sorted and bind 1-8 typed equality filters; the source takes a filter expression (filter, filter_include_nulls, s, sort_by, order_by). In probes a plain listPage compiled only on a task without owner, which drops the documented project permissions",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP077",
+  "method": "POST",
+  "path": "/tasks/bulk",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C11"
+  ],
+  "writable": [
+   "fields",
+   "task_ids",
+   "tasks",
+   "values"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "bulk update of several tasks with all-or-nothing semantics; batch behaviours only increment counters",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP078",
+  "method": "GET",
+  "path": "/tasks/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C02",
+   "D02"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP079",
+  "method": "POST",
+  "path": "/tasks/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "B11",
+   "C03",
+   "C04",
+   "C06",
+   "C21",
+   "F01",
+   "F02",
+   "F03",
+   "F05"
+  ],
+  "writable": [
+   "assignees",
+   "cover_image_attachment_id",
+   "description",
+   "done",
+   "due_date",
+   "end_date",
+   "hex_color",
+   "identifier",
+   "is_favorite",
+   "is_unread",
+   "percent_done",
+   "position",
+   "priority",
+   "project_id",
+   "reactions",
+   "related_tasks",
+   "reminders",
+   "repeat_after",
+   "repeat_mode",
+   "start_date",
+   "title"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "02",
+  "diagnostic": "invalid-edit-fields (POST edit). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP080",
+  "method": "DELETE",
+  "path": "/tasks/{id}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C05",
+   "D05"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP081",
+  "method": "GET",
+  "path": "/tasks/{id}/attachments",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP082",
+  "method": "PUT",
+  "path": "/tasks/{id}/attachments",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP083",
+  "method": "GET",
+  "path": "/tasks/{id}/attachments/{attachmentID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP084",
+  "method": "DELETE",
+  "path": "/tasks/{id}/attachments/{attachmentID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP085",
+  "method": "POST",
+  "path": "/tasks/{id}/position",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C13"
+  ],
+  "writable": [
+   "position",
+   "project_view_id",
+   "task_id"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "task position within a view; no ordering behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP086",
+  "method": "POST",
+  "path": "/tasks/{projecttask}/read",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C17"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "per-user read marker on a task; no per-viewer state",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP087",
+  "method": "GET",
+  "path": "/tasks/{taskID}/assignees",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C07"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "resourceChildList",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-resource-children: a child list needs an authored dependent collection keyed by a string alias; these list shares, assignees or labels of a project or task",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP088",
+  "method": "PUT",
+  "path": "/tasks/{taskID}/assignees",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C07"
+  ],
+  "writable": [
+   "created",
+   "user_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP089",
+  "method": "POST",
+  "path": "/tasks/{taskID}/assignees/bulk",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C07"
+  ],
+  "writable": [
+   "assignees"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP090",
+  "method": "DELETE",
+  "path": "/tasks/{taskID}/assignees/{userID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C07"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP091",
+  "method": "GET",
+  "path": "/tasks/{taskID}/comments",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path and owner-cross-entity: a comment is owned by its author and belongs to a task that other users may reach; an owned child can only reference a root owned parent",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP092",
+  "method": "PUT",
+  "path": "/tasks/{taskID}/comments",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C10"
+  ],
+  "writable": [
+   "comment",
+   "created",
+   "reactions",
+   "updated"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path, owner-cross-entity and create-http (PUT)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP093",
+  "method": "GET",
+  "path": "/tasks/{taskID}/comments/{commentID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path and owner-cross-entity: a comment is owned by its author and belongs to a task that other users may reach; an owned child can only reference a root owned parent",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP094",
+  "method": "POST",
+  "path": "/tasks/{taskID}/comments/{commentID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path, owner-cross-entity and invalid-edit-fields (POST)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP095",
+  "method": "DELETE",
+  "path": "/tasks/{taskID}/comments/{commentID}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C10"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "02",
+  "diagnostic": "invalid-parent-path and owner-cross-entity",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP096",
+  "method": "POST",
+  "path": "/tasks/{taskID}/labels/bulk",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C09"
+  ],
+  "writable": [
+   "labels"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP097",
+  "method": "PUT",
+  "path": "/tasks/{taskID}/relations",
+  "scope": "LOCAL",
+  "area": "D",
+  "requirements": [
+   "D01",
+   "D02",
+   "D04",
+   "D06"
+  ],
+  "writable": [
+   "other_task_id",
+   "relation_kind",
+   "task_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP098",
+  "method": "DELETE",
+  "path": "/tasks/{taskID}/relations/{relationKind}/{otherTaskID}",
+  "scope": "LOCAL",
+  "area": "D",
+  "requirements": [
+   "D03"
+  ],
+  "writable": [
+   "other_task_id",
+   "relation_kind",
+   "task_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP099",
+  "method": "GET",
+  "path": "/tasks/{task}/labels",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C09"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "resourceChildList",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-resource-children: a child list needs an authored dependent collection keyed by a string alias; these list shares, assignees or labels of a project or task",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP100",
+  "method": "PUT",
+  "path": "/tasks/{task}/labels",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C09"
+  ],
+  "writable": [
+   "label_id"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP101",
+  "method": "DELETE",
+  "path": "/tasks/{task}/labels/{label}",
+  "scope": "LOCAL",
+  "area": "C",
+  "requirements": [
+   "C09"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP102",
+  "method": "GET",
+  "path": "/teams",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A15",
+   "E12"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP103",
+  "method": "PUT",
+  "path": "/teams",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A15"
+  ],
+  "writable": [
+   "description",
+   "external_id",
+   "include_public",
+   "is_public",
+   "members",
+   "name"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http (PUT create). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP104",
+  "method": "GET",
+  "path": "/teams/{id}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A15"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage/get",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP105",
+  "method": "POST",
+  "path": "/teams/{id}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A16"
+  ],
+  "writable": [
+   "description",
+   "external_id",
+   "include_public",
+   "is_public",
+   "members",
+   "name"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "patchFields",
+  "attempt": "02",
+  "diagnostic": "invalid-edit-fields (POST edit). owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP106",
+  "method": "DELETE",
+  "path": "/teams/{id}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A16"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP107",
+  "method": "PUT",
+  "path": "/teams/{id}/members",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A16"
+  ],
+  "writable": [
+   "admin",
+   "username"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP108",
+  "method": "POST",
+  "path": "/teams/{id}/members/{userID}/admin",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A17"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "transition",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-transition: toggling a member's admin flag needs @transition(from,to) on an @initial string field",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP109",
+  "method": "DELETE",
+  "path": "/teams/{id}/members/{username}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A16",
+   "A18"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "relate/unrelate",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-relation: relate/unrelate only link the signed-in owner to the row named by the single path key (POST/DELETE, 200/401/403/404); here another account, team or task is linked by a body field or a second path key, with PUT and 201. Also owner-cross-entity and owner-unsupported-behavior on the junction",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP110",
+  "method": "PATCH",
+  "path": "/test/{table}",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "O04"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "test seeding endpoint that truncates and fills a named table; no such behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP111",
+  "method": "GET",
+  "path": "/tokens",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A13"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "listPage",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP112",
+  "method": "PUT",
+  "path": "/tokens",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A13"
+  ],
+  "writable": [
+   "expires_at",
+   "permissions",
+   "title",
+   "token"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "create",
+  "attempt": "02",
+  "diagnostic": "create-http: PUT answering 200. owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP113",
+  "method": "DELETE",
+  "path": "/tokens/{tokenID}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A13"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "delete",
+  "attempt": "03",
+  "diagnostic": "owner-unsupported-behavior: an entity owned by a user needs exactly one create, get and listPage, and every create is refused (create-http)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP114",
+  "method": "GET",
+  "path": "/user",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A05"
+  ],
+  "writable": [],
+  "translation": "TRANSLATED",
+  "behaviour": "currentAccount",
+  "attempt": "03",
+  "diagnostic": "compiles; the reply cannot include the account id (currentAccount publishes profile fields only)",
+  "declaration": "OP114_user",
+  "m1_near": true,
+  "nestjs": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)",
+  "spring": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)"
+ },
+ {
+  "id": "OP115",
+  "method": "POST",
+  "path": "/user/confirm",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A10"
+  ],
+  "writable": [
+   "token"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "mailed confirmation and password-reset tokens: the reset kinds exist only for a managed identity, which has no self-registration (OP071)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP116",
+  "method": "POST",
+  "path": "/user/deletion/cancel",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A11"
+  ],
+  "writable": [
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "self-service account deletion with mailed token and cancel; accountDelete is an administrator action by username",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP117",
+  "method": "POST",
+  "path": "/user/deletion/confirm",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A11"
+  ],
+  "writable": [
+   "token"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "self-service account deletion with mailed token and cancel; accountDelete is an administrator action by username",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP118",
+  "method": "POST",
+  "path": "/user/deletion/request",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A11"
+  ],
+  "writable": [
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "self-service account deletion with mailed token and cancel; accountDelete is an administrator action by username",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP119",
+  "method": "GET",
+  "path": "/user/export",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A29"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "data export prepared in the background and mailed; exportRecords is a synchronous export of one entity",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP120",
+  "method": "POST",
+  "path": "/user/export/download",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A29"
+  ],
+  "writable": [
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "data export prepared in the background and mailed; exportRecords is a synchronous export of one entity",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP121",
+  "method": "POST",
+  "path": "/user/export/request",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A29"
+  ],
+  "writable": [
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "data export prepared in the background and mailed; exportRecords is a synchronous export of one entity",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP122",
+  "method": "POST",
+  "path": "/user/password",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A06"
+  ],
+  "writable": [
+   "new_password",
+   "old_password"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "managedPasswordChange",
+  "attempt": "02",
+  "diagnostic": "invalid-account-operation: password change exists only for a managed identity, and the source uses POST",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP123",
+  "method": "POST",
+  "path": "/user/password/reset",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A09"
+  ],
+  "writable": [
+   "new_password",
+   "token"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "mailed confirmation and password-reset tokens: the reset kinds exist only for a managed identity, which has no self-registration (OP071)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP124",
+  "method": "POST",
+  "path": "/user/password/token",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A09"
+  ],
+  "writable": [
+   "email"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "mailed confirmation and password-reset tokens: the reset kinds exist only for a managed identity, which has no self-registration (OP071)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP125",
+  "method": "GET",
+  "path": "/user/settings/avatar",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A26"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP126",
+  "method": "POST",
+  "path": "/user/settings/avatar",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A26"
+  ],
+  "writable": [
+   "avatar_provider"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP127",
+  "method": "PUT",
+  "path": "/user/settings/avatar/upload",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A26"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP128",
+  "method": "POST",
+  "path": "/user/settings/email",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A27"
+  ],
+  "writable": [
+   "new_email",
+   "password"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "e-mail change confirmed by password: an account update must be a body-only PUT (as OP129) and cannot check the password",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP129",
+  "method": "POST",
+  "path": "/user/settings/general",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A07"
+  ],
+  "writable": [
+   "default_project_id",
+   "discoverable_by_email",
+   "discoverable_by_name",
+   "email_reminders_enabled",
+   "extra_settings_links",
+   "frontend_settings",
+   "language",
+   "name",
+   "overdue_tasks_reminders_enabled",
+   "overdue_tasks_reminders_time",
+   "timezone",
+   "week_start"
+  ],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "updateAccount",
+  "attempt": "02",
+  "diagnostic": "invalid-account-update: an account update must be a body-only PUT with 200/401/409/400; the source uses POST",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP130",
+  "method": "GET",
+  "path": "/user/settings/token/caldav",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A28"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "CalDAV tokens: per-account secondary credentials; no credential issuance behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP131",
+  "method": "PUT",
+  "path": "/user/settings/token/caldav",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A28"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "CalDAV tokens: per-account secondary credentials; no credential issuance behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP132",
+  "method": "DELETE",
+  "path": "/user/settings/token/caldav/{id}",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A28"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "CalDAV tokens: per-account secondary credentials; no credential issuance behaviour",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP133",
+  "method": "GET",
+  "path": "/user/settings/totp",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "TOTP enrolment, enabling, disabling and QR code; no second factor",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP134",
+  "method": "POST",
+  "path": "/user/settings/totp/disable",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A12"
+  ],
+  "writable": [
+   "long_token",
+   "password",
+   "totp_passcode",
+   "username"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "TOTP enrolment, enabling, disabling and QR code; no second factor",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP135",
+  "method": "POST",
+  "path": "/user/settings/totp/enable",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A12"
+  ],
+  "writable": [
+   "passcode"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "TOTP enrolment, enabling, disabling and QR code; no second factor",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP136",
+  "method": "POST",
+  "path": "/user/settings/totp/enroll",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "TOTP enrolment, enabling, disabling and QR code; no second factor",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP137",
+  "method": "GET",
+  "path": "/user/settings/totp/qrcode",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A12"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "TOTP enrolment, enabling, disabling and QR code; no second factor",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP138",
+  "method": "GET",
+  "path": "/user/timezones",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A31"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "static server reads (route list, time zones); the only static read is GET /health (as OP009)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP139",
+  "method": "POST",
+  "path": "/user/token",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A14"
+  ],
+  "writable": [],
+  "translation": "COMPILER_REJECTED",
+  "behaviour": "login",
+  "attempt": "05-probes",
+  "diagnostic": "invalid-account-operation: no behaviour renews the token of the signed-in account",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "COMPILER_REJECTED",
+  "spring": "COMPILER_REJECTED"
+ },
+ {
+  "id": "OP140",
+  "method": "GET",
+  "path": "/users",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A08"
+  ],
+  "writable": [],
+  "translation": "TRANSLATED",
+  "behaviour": "listPage",
+  "attempt": "07",
+  "diagnostic": "compiles; the generator refuses a listPage on an account with generated identity",
+  "declaration": "OP140_users",
+  "m1_near": true,
+  "nestjs": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)",
+  "spring": "GENERATOR_REJECTED: Invalid self-only account profile Account (a generated account needs a signup create, and OP071 is refused)"
+ },
+ {
+  "id": "OP141",
+  "method": "GET",
+  "path": "/webhooks/events",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "B14"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "static list of webhook events; the only static read is GET /health (as OP009)",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP142",
+  "method": "GET",
+  "path": "/{kind}/{id}/reactions",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C18"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "reactions on a polymorphic path /{kind}/{id}/reactions; routes bind one entity each",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP143",
+  "method": "PUT",
+  "path": "/{kind}/{id}/reactions",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C18"
+  ],
+  "writable": [
+   "value"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "reactions on a polymorphic path /{kind}/{id}/reactions; routes bind one entity each",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP144",
+  "method": "POST",
+  "path": "/{kind}/{id}/reactions/delete",
+  "scope": "LOCAL",
+  "area": "other",
+  "requirements": [
+   "C18"
+  ],
+  "writable": [
+   "value"
+  ],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "reactions on a polymorphic path /{kind}/{id}/reactions; routes bind one entity each",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ },
+ {
+  "id": "OP145",
+  "method": "GET",
+  "path": "/{username}/avatar",
+  "scope": "LOCAL",
+  "area": "A",
+  "requirements": [
+   "A26"
+  ],
+  "writable": [],
+  "translation": "NOT_EXPRESSIBLE",
+  "behaviour": null,
+  "attempt": null,
+  "diagnostic": "binary upload or download: the IR has no file or binary field type and no multipart body",
+  "declaration": null,
+  "m1_near": false,
+  "nestjs": "NOT_EXPRESSIBLE",
+  "spring": "NOT_EXPRESSIBLE"
+ }
+]

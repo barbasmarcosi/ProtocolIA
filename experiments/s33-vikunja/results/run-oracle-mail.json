@@ -1,0 +1,869 @@
+{
+ "system": "oracle-mail",
+ "base": "http://127.0.0.1:3458/api/v1",
+ "started": "2026-12-18T16:55:48Z",
+ "suite": "scenarios/suite.py",
+ "set": "mail",
+ "scenarios": {
+  "M-001": {
+   "steps": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 1,
+      "name": "",
+      "username": "m001u1",
+      "email": "m001u1@example.test",
+      "created": "2026-12-18T16:55:48Z",
+      "updated": "2026-12-18T16:55:48.776009959Z"
+     },
+     "ms": 161,
+     "path": "/register",
+     "template": "/register",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 3,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE0OCwiaWQiOjEsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwMXUxIn0.z_vBPAiJseAhb4kTXKeNeS2IBoQgdH7mfESmX37N_YM"
+     },
+     "ms": 113,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "Token was sent."
+     },
+     "ms": 6,
+     "path": "/user/password/token",
+     "template": "/user/password/token",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": "password",
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The password was updated successfully."
+     },
+     "ms": 117,
+     "path": "/user/password/reset",
+     "template": "/user/password/reset",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE0OSwiaWQiOjEsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwMXUxIn0.eEW0FgG4UQz8Bb-i6wsur3tRtBb4TzIidLfpDPI6IQI"
+     },
+     "ms": 113,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": [
+      {
+       "inv": [
+        "status_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The password was updated successfully."
+     },
+     "ms": 117,
+     "path": "/user/password/reset",
+     "template": "/user/password/reset",
+     "method": "POST",
+     "as": null,
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200
+        ]
+       ],
+       "ok": false
+      }
+     ]
+    },
+    {
+     "status": 404,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1005,
+      "message": "The user does not exist."
+     },
+     "ms": 1,
+     "path": "/user/password/token",
+     "template": "/user/password/token",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    }
+   ],
+   "runnerError": null,
+   "seconds": 0.65
+  },
+  "M-002": {
+   "steps": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 2,
+      "name": "",
+      "username": "m002u1",
+      "email": "m002u1@example.test",
+      "created": "2026-12-18T16:55:49Z",
+      "updated": "2026-12-18T16:55:49.400265473Z"
+     },
+     "ms": 137,
+     "path": "/register",
+     "template": "/register",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE0OSwiaWQiOjIsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwMnUxIn0._bpLFswTjAmAP5ra6KNa5v0yZtRca_ec2J92MkhHSpI"
+     },
+     "ms": 113,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 2,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE0OSwiaWQiOjIsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwMnUxIn0._bpLFswTjAmAP5ra6KNa5v0yZtRca_ec2J92MkhHSpI"
+     },
+     "ms": 112,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": [
+      {
+       "inv": [
+        "status_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 412,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1010,
+      "message": "Invalid email confirm token."
+     },
+     "ms": 1,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 412,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1010,
+      "message": "Invalid email confirm token."
+     },
+     "ms": 1,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    }
+   ],
+   "runnerError": null,
+   "seconds": 0.37
+  },
+  "M-003": {
+   "steps": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 3,
+      "name": "",
+      "username": "m003u1",
+      "email": "m003u1@example.test",
+      "created": "2026-12-18T16:55:49Z",
+      "updated": "2026-12-18T16:55:49.770459331Z"
+     },
+     "ms": 133,
+     "path": "/register",
+     "template": "/register",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 1,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE0OSwiaWQiOjMsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwM3UxIn0.6fY5TctsWt4SK080jSaYPmQzdWDnzdVwMiLaRgrzyQk"
+     },
+     "ms": 114,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 403,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1011,
+      "message": "Wrong username or password."
+     },
+     "ms": 112,
+     "path": "/user/deletion/request",
+     "template": "/user/deletion/request",
+     "method": "POST",
+     "as": "u1",
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200,
+         204
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "Successfully requested deletion."
+     },
+     "ms": 117,
+     "path": "/user/deletion/request",
+     "template": "/user/deletion/request",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": "delet",
+     "found": true
+    },
+    {
+     "status": 204,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": null,
+     "ms": 113,
+     "path": "/user/deletion/cancel",
+     "template": "/user/deletion/cancel",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "status": 204,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": null,
+     "ms": 2,
+     "path": "/user/deletion/confirm",
+     "template": "/user/deletion/confirm",
+     "method": "POST",
+     "as": "u1",
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200,
+         204
+        ]
+       ],
+       "ok": false
+      }
+     ]
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 3,
+      "name": "",
+      "username": "m003u1",
+      "created": "2026-12-18T16:55:49Z",
+      "updated": "2026-12-18T16:55:50Z",
+      "settings": {
+       "name": "",
+       "email_reminders_enabled": false,
+       "discoverable_by_name": false,
+       "discoverable_by_email": false,
+       "overdue_tasks_reminders_enabled": true,
+       "overdue_tasks_reminders_time": "9:00",
+       "default_project_id": 3,
+       "week_start": 0,
+       "language": "",
+       "timezone": "UTC",
+       "frontend_settings": null,
+       "extra_settings_links": null
+      },
+      "deletion_scheduled_at": "2026-12-21T16:55:50Z",
+      "is_local_user": true,
+      "auth_provider": "local"
+     },
+     "ms": 1,
+     "path": "/user",
+     "template": "/user",
+     "method": "GET",
+     "as": "u1",
+     "invariants": [
+      {
+       "inv": [
+        "status_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "Successfully requested deletion."
+     },
+     "ms": 115,
+     "path": "/user/deletion/request",
+     "template": "/user/deletion/request",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": "delet",
+     "found": true
+    },
+    {
+     "status": 204,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": null,
+     "ms": 2,
+     "path": "/user/deletion/confirm",
+     "template": "/user/deletion/confirm",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 3,
+      "name": "",
+      "username": "m003u1",
+      "created": "2026-12-18T16:55:49Z",
+      "updated": "2026-12-18T16:55:52Z",
+      "settings": {
+       "name": "",
+       "email_reminders_enabled": false,
+       "discoverable_by_name": false,
+       "discoverable_by_email": false,
+       "overdue_tasks_reminders_enabled": true,
+       "overdue_tasks_reminders_time": "9:00",
+       "default_project_id": 3,
+       "week_start": 0,
+       "language": "",
+       "timezone": "UTC",
+       "frontend_settings": null,
+       "extra_settings_links": null
+      },
+      "deletion_scheduled_at": "2026-12-21T16:55:52Z",
+      "is_local_user": true,
+      "auth_provider": "local"
+     },
+     "ms": 1,
+     "path": "/user",
+     "template": "/user",
+     "method": "GET",
+     "as": "u1",
+     "invariants": []
+    }
+   ],
+   "runnerError": null,
+   "seconds": 2.73
+  },
+  "M-004": {
+   "steps": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 4,
+      "name": "",
+      "username": "m004u1",
+      "email": "m004u1@example.test",
+      "created": "2026-12-18T16:55:52Z",
+      "updated": "2026-12-18T16:55:52.502483429Z"
+     },
+     "ms": 134,
+     "path": "/register",
+     "template": "/register",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 1,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE1MiwiaWQiOjQsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwNHUxIn0.SNJE6Dk2tJqZ20ZmuWOzk879tYDCtWFWcwrwjK09q3Y"
+     },
+     "ms": 112,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 403,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1011,
+      "message": "Wrong username or password."
+     },
+     "ms": 117,
+     "path": "/user/settings/email",
+     "template": "/user/settings/email",
+     "method": "POST",
+     "as": "u1",
+     "invariants": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200
+        ]
+       ],
+       "ok": true
+      }
+     ]
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "We sent you email with a link to confirm your email address."
+     },
+     "ms": 121,
+     "path": "/user/settings/email",
+     "template": "/user/settings/email",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{S}new@example.test",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 2,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 4,
+      "name": "",
+      "username": "m004u1",
+      "created": "2026-12-18T16:55:52Z",
+      "updated": "2026-12-18T16:55:52Z",
+      "settings": {
+       "name": "",
+       "email_reminders_enabled": false,
+       "discoverable_by_name": false,
+       "discoverable_by_email": false,
+       "overdue_tasks_reminders_enabled": true,
+       "overdue_tasks_reminders_time": "9:00",
+       "default_project_id": 4,
+       "week_start": 0,
+       "language": "",
+       "timezone": "UTC",
+       "frontend_settings": null,
+       "extra_settings_links": null
+      },
+      "deletion_scheduled_at": "0001-01-01T00:00:00Z",
+      "is_local_user": true,
+      "auth_provider": "local"
+     },
+     "ms": 1,
+     "path": "/user",
+     "template": "/user",
+     "method": "GET",
+     "as": "u1",
+     "invariants": []
+    }
+   ],
+   "runnerError": null,
+   "seconds": 0.51
+  },
+  "M-005": {
+   "steps": [
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 5,
+      "name": "",
+      "username": "m005u1",
+      "email": "m005u1@example.test",
+      "created": "2026-12-18T16:55:52Z",
+      "updated": "2026-12-18T16:55:53.008421082Z"
+     },
+     "ms": 134,
+     "path": "/register",
+     "template": "/register",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": null,
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "The email was confirmed successfully."
+     },
+     "ms": 2,
+     "path": "/user/confirm",
+     "template": "/user/confirm",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "token": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJlbWFpbCI6IiIsImVtYWlsUmVtaW5kZXJzRW5hYmxlZCI6ZmFsc2UsImV4cCI6MTc5Nzg3MjE1MywiaWQiOjUsImlzTG9jYWxVc2VyIjp0cnVlLCJsb25nIjpmYWxzZSwibmFtZSI6IiIsInR5cGUiOjEsInVzZXJuYW1lIjoibTAwNXUxIn0.S_A1AgWtSMJmk6KhhdkhtogGhpoQMG--RcSgIZolBcg"
+     },
+     "ms": 113,
+     "path": "/login",
+     "template": "/login",
+     "method": "POST",
+     "as": null,
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "message": "Successfully requested data export. We will send you an email when it's ready."
+     },
+     "ms": 112,
+     "path": "/user/export/request",
+     "template": "/user/export/request",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "kind": "mail",
+     "to_template": "{u1.email}",
+     "subject_filter": "export",
+     "found": true
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "id": 1,
+      "size": 887,
+      "created": "2026-12-18T16:55:53Z",
+      "expires": "2026-12-25T16:55:53Z"
+     },
+     "ms": 2,
+     "path": "/user/export",
+     "template": "/user/export",
+     "method": "GET",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "status": 403,
+     "headers": {
+      "content-type": "application/json"
+     },
+     "body": {
+      "code": 1011,
+      "message": "Wrong username or password."
+     },
+     "ms": 112,
+     "path": "/user/export/download",
+     "template": "/user/export/download",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    },
+    {
+     "status": 200,
+     "headers": {
+      "content-type": "application/zip"
+     },
+     "body": {
+      "__bytes_sha256__": "49cbd3fc8669baf171ec5669bf7bc17c9f5d96ac049ead5ce34fb94011356b7c",
+      "__len__": 887
+     },
+     "ms": 112,
+     "path": "/user/export/download",
+     "template": "/user/export/download",
+     "method": "POST",
+     "as": "u1",
+     "invariants": []
+    }
+   ],
+   "runnerError": null,
+   "seconds": 1.6
+  }
+ },
+ "finished": "2026-12-18T16:55:54Z"
+}

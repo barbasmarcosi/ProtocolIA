@@ -1,0 +1,13 @@
+G01 PASS  
+G02 PASS  
+G03 PASS  
+G04 PASS  
+G05 PASS  
+G06 PASS  
+G07 PASS  
+G08 PASS  
+G09 PASS  
+
+real	0m37.946s
+user	0m6.324s
+sys	0m1.888s

@@ -1,0 +1,46 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 32ms experiments/s33-vikunja/contract/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 35ms experiments/s33-vikunja/contract/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/contract/contracts/main.tsp:20:8 - error protocolia-reserved-entity-name: User maps to the reserved SQL table name user; choose another entity name
+> 20 |  model User {
+     |         ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:21:43 - error protocolia-invalid-server-identity: User.id @serverIdentity requires the required, non-null, unbounded int32 @publicIdentity of a plain entity
+> 21 |   @publicIdentity @unique @serverIdentity id:int32;
+     |                                            ^^
+experiments/s33-vikunja/contract/contracts/main.tsp:32:5 - error protocolia-public-write: register cannot expose mutation as public
+> 32 |  op register(@body input:UserRegister):{@statusCode _:200; @body result:User;}|Invalid|Conflict;
+     |      ^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:52:5 - error protocolia-create-http: createProject must POST and return 201
+> 52 |  op createProject(@body input:ProjectInput):{@statusCode _:201; @body result:Project;}|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:60:5 - error protocolia-invalid-delete-acknowledgment: deleteProject answers either 204 without a body or 200 with one to eight required constant literal properties
+> 60 |  op deleteProject(@path id:int32):{@statusCode _:200; @body result:Message;}|Missing|Conflict|Unauthorized|NotOwner;
+     |      ^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:62:87 - error protocolia-unserved-route: health route "/api/v1/health" is not served: operations use /api/... (not /api/_protocolia/) and health uses GET /health
+> 62 |  @route("/api/v1/health") @get @behavior("health","Project") @capability("public") op health():{status:string;};
+     |                                                                                        ^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:20:8 - error protocolia-invalid-server-timestamp: User requires 1–2 required ordinary UTC clock fields, explicit public GET pair and protected CREATE DTO omitting generated fields
+> 20 |  model User {
+     |         ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:39:16 - error protocolia-invalid-server-timestamp: Project requires 1–2 required ordinary UTC clock fields, explicit public GET pair and protected CREATE DTO omitting generated fields
+> 39 |  @entity model Project {
+     |                 ^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:39:16 - error protocolia-owner-unsupported-behavior: Project requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 39 |  @entity model Project {
+     |                 ^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:34:5 - error protocolia-invalid-account-operation: login requires a valid credential body and declared token response; envelopes are optional and, when declared, must have one property
+> 34 |  op login(@body input:Login):Token|Unauthorized|Invalid;
+     |      ^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:58:5 - error protocolia-invalid-edit-fields: updateProject must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 58 |  op updateProject(@path id:int32, @body input:ProjectInput):Project|Missing|Invalid|Unauthorized|NotOwner;
+     |      ^^^^^^^^^^^^^
+
+Found 11 errors.
+

@@ -1,0 +1,106 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 52ms experiments/s33-vikunja/contract/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 64ms experiments/s33-vikunja/contract/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/contract/contracts/main.tsp:68:16 - error protocolia-invalid-reference: Task.project_id must reference another entity's public string or int32 identity, with its type, onDelete=restrict and sufficient length
+> 68 |  @entity model Task {
+     |                 ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:153:16 - error protocolia-owner-cross-entity: TaskComment supports only one required owner-scoped FK to a root owner-scoped parent
+> 153 |  @entity model TaskComment {
+      |                 ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:33:5 - error protocolia-create-http: OP070_register must POST and return 201
+> 33 |  op OP070_register(@body input:UserRegister):{@statusCode _:200; @body result:Account;}|Invalid|Conflict;
+     |      ^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:39:5 - error protocolia-invalid-account-update: OP129_settingsGeneral requires a generated immutable account identity, body-only PUT, account capability and 200/401/409/400 or 422
+> 39 |  op OP129_settingsGeneral(@body input:Settings):Message|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:41:5 - error protocolia-invalid-account-operation: OP120_password requires a declared protected managed operation
+> 41 |  op OP120_password(@body input:PasswordChange):Message|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:57:5 - error protocolia-create-http: OP031_createProject must POST and return 201
+> 57 |  op OP031_createProject(@body input:ProjectInput):{@statusCode _:201; @body result:Project;}|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:84:5 - error protocolia-invalid-parent-path: OP041_createTask id must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 84 |  op OP041_createTask(@path @parentPath("project_id") id:int32, @body input:TaskInput):{@statusCode _:201; @body result:Task;}|Invalid|Missing|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:86:5 - error protocolia-query-shape: OP078_tasks must be read-only, sorted and bind 1–8 optional typed query filters
+> 86 |  op OP078_tasks(@query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50, @query @queryFilter("done","eq") done?:boolean, @query @queryFilter("priority","eq") priority?:int32):Task[]|Invalid|Unauthorized;
+     |      ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:104:5 - error protocolia-create-http: OP010_createLabel must POST and return 201
+> 104 |  op OP010_createLabel(@body input:LabelInput):{@statusCode _:201; @body result:Label;}|Invalid|Unauthorized;
+      |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:124:5 - error protocolia-create-http: OP101_createTeam must POST and return 201
+> 124 |  op OP101_createTeam(@body input:TeamInput):{@statusCode _:201; @body result:Team;}|Invalid|Unauthorized;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:144:5 - error protocolia-create-http: OP005_createFilter must POST and return 201
+> 144 |  op OP005_createFilter(@body input:SavedFilterInput):{@statusCode _:201; @body result:SavedFilter;}|Invalid|Unauthorized;
+      |      ^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:161:5 - error protocolia-invalid-parent-path: OP093_createComment taskID must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 161 |  op OP093_createComment(@path @parentPath("task_id") taskID:int32, @body input:CommentInput):{@statusCode _:201; @body result:TaskComment;}|Invalid|Missing|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:163:5 - error protocolia-invalid-parent-path: OP092_listComments taskID must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 163 |  op OP092_listComments(@path @parentPath("task_id") taskID:int32, @query @minValue(1) page?:int32=1, @query @minValue(1) @maxValue(1000) per_page?:int32=50):TaskComment[]|Invalid|Missing|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:165:5 - error protocolia-invalid-parent-path: OP094_getComment taskID must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 165 |  op OP094_getComment(@path @parentPath("task_id") taskID:int32, @path commentID:int32):TaskComment|Missing|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:167:5 - error protocolia-invalid-parent-path: OP095_updateComment taskID must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 167 |  op OP095_updateComment(@path @parentPath("task_id") taskID:int32, @path commentID:int32, @body input:CommentInput):TaskComment|Missing|Invalid|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:169:5 - error protocolia-invalid-parent-path: OP096_deleteComment taskID must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 169 |  op OP096_deleteComment(@path @parentPath("task_id") taskID:int32, @path commentID:int32):{@statusCode _:200; @body result:Deleted;}|Missing|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:180:5 - error protocolia-create-http: OP109_createToken must POST and return 201
+> 180 |  op OP109_createToken(@body input:ApiTokenInput):{@statusCode _:200; @body result:ApiToken;}|Invalid|Unauthorized;
+      |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:46:16 - error protocolia-owner-unsupported-behavior: Project requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 46 |  @entity model Project {
+     |                 ^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:68:16 - error protocolia-owner-unsupported-behavior: Task requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 68 |  @entity model Task {
+     |                 ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:95:16 - error protocolia-owner-unsupported-behavior: Label requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 95 |  @entity model Label {
+     |                 ^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:115:16 - error protocolia-owner-unsupported-behavior: Team requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 115 |  @entity model Team {
+      |                 ^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:135:16 - error protocolia-owner-unsupported-behavior: SavedFilter requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 135 |  @entity model SavedFilter {
+      |                 ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:153:16 - error protocolia-owner-unsupported-behavior: TaskComment requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 153 |  @entity model TaskComment {
+      |                 ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:172:16 - error protocolia-owner-unsupported-behavior: ApiToken requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 172 |  @entity model ApiToken {
+      |                 ^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:35:5 - error protocolia-invalid-account-operation: Error: Account login wire: requires 2–4 distinct login fields including the primary login (OP011_login)
+> 35 |  op OP011_login(@body input:Login):Token|Unauthorized|Invalid;
+     |      ^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:37:5 - error protocolia-invalid-account-reply: OP112_user must answer with required profile fields of Account (no identity), an optional declared token, or a constant acknowledgment
+> 37 |  op OP112_user(): Account|Unauthorized;
+     |      ^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:63:5 - error protocolia-invalid-edit-fields: OP033_updateProject must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 63 |  op OP033_updateProject(@path id:int32, @body input:ProjectInput):Project|Missing|Invalid|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:90:5 - error protocolia-invalid-edit-fields: OP081_updateTask must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 90 |  op OP081_updateTask(@path id:int32, @body input:TaskInput):Task|Missing|Invalid|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:110:5 - error protocolia-invalid-edit-fields: OP013_updateLabel must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 110 |  op OP013_updateLabel(@path id:int32, @body input:LabelInput):Label|Missing|Invalid|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:130:5 - error protocolia-invalid-edit-fields: OP103_updateTeam must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 130 |  op OP103_updateTeam(@path id:int32, @body input:TeamInput):Team|Missing|Invalid|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/contract/contracts/main.tsp:148:5 - error protocolia-invalid-edit-fields: OP007_updateFilter must PATCH (all optional) or PUT (all required) exactly its listed plain editable fields with the stored types and constraints
+> 148 |  op OP007_updateFilter(@path id:int32, @body input:SavedFilterInput):SavedFilter|Missing|Invalid|Unauthorized|Forbidden;
+      |      ^^^^^^^^^^^^^^^^^^
+
+Found 31 errors.
+

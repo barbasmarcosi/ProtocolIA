@@ -1,0 +1,4593 @@
+{
+ "scenarios": {
+  "A-001": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-002": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-003": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-004": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 0,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 0,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-005": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-006": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-007": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-008": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 7,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-009": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-010": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-011": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-012": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-013": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-014": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-015": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-016": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "__bytes_sha256__": "5349c3249315890dd628443b0aa0ea6ad48b88ed132e110ba241765e5162eb8e",
+        "__len__": 35566
+       },
+       "headers": {
+        "content-type": "image/jpeg"
+       },
+       "status": 200
+      },
+      "step": 4,
+      "target": {
+       "body": {
+        "__bytes_sha256__": "096606cfc836703031988f96f18726d01e0456a792292aac5cdc5ca7faf8992e",
+        "__len__": 35531
+       },
+       "headers": {
+        "content-type": "image/jpeg"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "A-017": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-018": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 6,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-019": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-020": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-021": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-022": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A15"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-023": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A15"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-024": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 9,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 9,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-025": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16",
+    "A17"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id1>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "a025u1"
+        },
+        "description": "d",
+        "external_id": "",
+        "id": "<id4>",
+        "include_public": false,
+        "is_public": false,
+        "members": [
+         {
+          "admin": false,
+          "created": "<ts>",
+          "id": "<id3>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u3"
+         },
+         {
+          "admin": false,
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u2"
+         },
+         {
+          "admin": true,
+          "created": "<ts>",
+          "id": "<id1>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u1"
+         }
+        ],
+        "name": "Renamed a025",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      },
+      "step": 12,
+      "target": {
+       "body": {
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id1>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "a025u1"
+        },
+        "description": "d",
+        "external_id": "",
+        "id": "<id4>",
+        "include_public": false,
+        "is_public": false,
+        "members": [
+         {
+          "admin": true,
+          "created": "<ts>",
+          "id": "<id1>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u1"
+         },
+         {
+          "admin": false,
+          "created": "<ts>",
+          "id": "<id3>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u3"
+         },
+         {
+          "admin": false,
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "a025u2"
+         }
+        ],
+        "name": "Renamed a025",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "A-026": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-027": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A18"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-028": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 9,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A18",
+    "A21"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 9,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-029": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A22"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 10,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-030": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A20"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-031": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A20"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-032": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A21"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 8,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-033": {
+   "area": "A",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 26,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 13
+    },
+    {
+     "inv": [
+      "no_text",
+      "s33-secret-{S}"
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "A23"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200,
+         201,
+         204,
+         207
+        ]
+       ],
+       "ok": false,
+       "step": 13
+      },
+      {
+       "inv": [
+        "no_text",
+        "s33-secret-{S}"
+       ],
+       "ok": false,
+       "step": 13
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 24,
+     "status_only": true,
+     "verdict": "INVARIANT_FAIL"
+    }
+   }
+  },
+  "A-034": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-035": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20",
+    "A23"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 8,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-036": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-037": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 6,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-038": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 10,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-039": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24",
+    "A20"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-040": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A25"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-041": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A26"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-042": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A26"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-043": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A28"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-044": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A29"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "created": "<ts>",
+        "expires": "2026-12-25T16:54:12Z",
+        "id": "<id2>",
+        "size": 888
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      },
+      "step": 4,
+      "target": {
+       "body": {
+        "created": "<ts>",
+        "expires": "2026-12-25T16:58:09Z",
+        "id": "<id2>",
+        "size": 887
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "A-045": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A31"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-046": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "A-047": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20",
+    "A19"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-001": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-002": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-003": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B02",
+    "C01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-004": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-005": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-006": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-007": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-008": {
+   "area": "B",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 7,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-009": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-010": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-011": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-012": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B08",
+    "E12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-013": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B09"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-014": {
+   "area": "B",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 7
+    }
+   ],
+   "reqs": [
+    "B09"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": [
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id25>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id4>",
+         "position": 8323072,
+         "title": "Inbox",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id26>",
+           "position": 100,
+           "project_id": "<id25>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id27>",
+           "position": 200,
+           "project_id": "<id25>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id28>",
+           "position": 300,
+           "project_id": "<id25>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id30>",
+           "done_bucket_id": "<id31>",
+           "filter": null,
+           "id": "<id29>",
+           "position": 400,
+           "project_id": "<id25>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        },
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id11>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id4>",
+         "position": 8454144,
+         "title": "Target",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id12>",
+           "position": 100,
+           "project_id": "<id11>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id13>",
+           "position": 200,
+           "project_id": "<id11>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id14>",
+           "position": 300,
+           "project_id": "<id11>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id16>",
+           "done_bucket_id": "<id17>",
+           "filter": null,
+           "id": "<id15>",
+           "position": 400,
+           "project_id": "<id11>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        },
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id18>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id3>",
+         "position": 8454144,
+         "title": "Target - duplicate",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id19>",
+           "position": 100,
+           "project_id": "<id18>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id20>",
+           "position": 200,
+           "project_id": "<id18>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id21>",
+           "position": 300,
+           "project_id": "<id18>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id23>",
+           "done_bucket_id": "<id24>",
+           "filter": null,
+           "id": "<id22>",
+           "position": 400,
+           "project_id": "<id18>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        }
+       ],
+       "headers": {
+        "content-type": "application/json",
+        "x-pagination-result-count": "3",
+        "x-pagination-total-pages": "1"
+       },
+       "status": 200
+      },
+      "step": 8,
+      "target": {
+       "body": [
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id25>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id4>",
+         "position": 8323072,
+         "title": "Inbox",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id26>",
+           "position": 100,
+           "project_id": "<id25>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id27>",
+           "position": 200,
+           "project_id": "<id25>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id28>",
+           "position": 300,
+           "project_id": "<id25>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id30>",
+           "done_bucket_id": "<id31>",
+           "filter": null,
+           "id": "<id29>",
+           "position": 400,
+           "project_id": "<id25>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        },
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id18>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id3>",
+         "position": 8454144,
+         "title": "Target - duplicate",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id19>",
+           "position": 100,
+           "project_id": "<id18>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id20>",
+           "position": 200,
+           "project_id": "<id18>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id21>",
+           "position": 300,
+           "project_id": "<id18>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id23>",
+           "done_bucket_id": "<id24>",
+           "filter": null,
+           "id": "<id22>",
+           "position": 400,
+           "project_id": "<id18>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        },
+        {
+         "background_blur_hash": "",
+         "background_information": null,
+         "created": "<ts>",
+         "description": "",
+         "hex_color": "",
+         "id": "<id11>",
+         "identifier": "",
+         "is_archived": false,
+         "is_favorite": false,
+         "max_permission": null,
+         "owner": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "b014u2"
+         },
+         "parent_project_id": "<id4>",
+         "position": 8454144,
+         "title": "Target",
+         "updated": "<ts>",
+         "views": [
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": {
+            "filter": "done = false",
+            "filter_include_nulls": false,
+            "order_by": null,
+            "s": "",
+            "sort_by": null
+           },
+           "id": "<id12>",
+           "position": 100,
+           "project_id": "<id11>",
+           "title": "List",
+           "updated": "<ts>",
+           "view_kind": "list"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id13>",
+           "position": 200,
+           "project_id": "<id11>",
+           "title": "Gantt",
+           "updated": "<ts>",
+           "view_kind": "gantt"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "none",
+           "created": "<ts>",
+           "default_bucket_id": "<id4>",
+           "done_bucket_id": "<id4>",
+           "filter": null,
+           "id": "<id14>",
+           "position": 300,
+           "project_id": "<id11>",
+           "title": "Table",
+           "updated": "<ts>",
+           "view_kind": "table"
+          },
+          {
+           "bucket_configuration": null,
+           "bucket_configuration_mode": "manual",
+           "created": "<ts>",
+           "default_bucket_id": "<id16>",
+           "done_bucket_id": "<id17>",
+           "filter": null,
+           "id": "<id15>",
+           "position": 400,
+           "project_id": "<id11>",
+           "title": "Kanban",
+           "updated": "<ts>",
+           "view_kind": "kanban"
+          }
+         ]
+        }
+       ],
+       "headers": {
+        "content-type": "application/json",
+        "x-pagination-result-count": "3",
+        "x-pagination-total-pages": "1"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200,
+         201,
+         204,
+         207
+        ]
+       ],
+       "ok": false,
+       "step": 7
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "INVARIANT_FAIL"
+    }
+   }
+  },
+  "B-015": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B10"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-016": {
+   "area": "B",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B10"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 6,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-017": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-018": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-019": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-020": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-021": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04",
+    "B05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "B-022": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-001": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C01",
+    "C02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-002": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-003": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C03",
+    "C21",
+    "F05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-004": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-005": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-006": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-007": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 11,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06",
+    "A23"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 11,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-008": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-009": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "EXCLUDED_ORACLE_DEFECT"
+    }
+   }
+  },
+  "C-010": {
+   "area": "C",
+   "group": "security",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "len",
+      0
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [
+      {
+       "inv": [
+        "len",
+        0
+       ],
+       "ok": false,
+       "step": 13
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 6,
+     "status_only": true,
+     "verdict": "EXCLUDED_ORACLE_DEFECT"
+    }
+   }
+  },
+  "C-011": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "EXCLUDED_ORACLE_DEFECT"
+    }
+   }
+  },
+  "C-012": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-013": {
+   "area": "C",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 8
+    },
+    {
+     "inv": [
+      "no_text",
+      "s33-secret-{S}"
+     ],
+     "ok": false,
+     "step": 8
+    }
+   ],
+   "reqs": [
+    "C08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [
+      {
+       "inv": [
+        "status_not_in",
+        [
+         200,
+         201,
+         204,
+         207
+        ]
+       ],
+       "ok": false,
+       "step": 8
+      },
+      {
+       "inv": [
+        "no_text",
+        "s33-secret-{S}"
+       ],
+       "ok": false,
+       "step": 8
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 8,
+     "status_only": true,
+     "verdict": "INVARIANT_FAIL"
+    }
+   }
+  },
+  "C-014": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-015": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09",
+    "C08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 6,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-016": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C10"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-017": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C10"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 7,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-018": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-019": {
+   "area": "C",
+   "group": "atomicity",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "eq",
+      "priority",
+      0
+     ],
+     "ok": false,
+     "step": 12
+    }
+   ],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [
+      {
+       "inv": [
+        "eq",
+        "priority",
+        0
+       ],
+       "ok": false,
+       "step": 12
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "INVARIANT_FAIL"
+    }
+   }
+  },
+  "C-020": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-021": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C13"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-022": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-023": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-024": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-025": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C15"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-026": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C16"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-027": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C17"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-028": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C18"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-029": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C18"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-030": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C19"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-031": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C20"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "created": "<ts>",
+        "id": "<id14>",
+        "name": "task.assigned",
+        "notification": {
+         "assignee": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "c031u2"
+         },
+         "doer": {
+          "created": "0001-01-01T00:00:00Z",
+          "id": "<id1>",
+          "name": "",
+          "updated": "0001-01-01T00:00:00Z",
+          "username": "c031u1"
+         },
+         "task": {
+          "assignees": null,
+          "attachments": null,
+          "bucket_id": "<id4>",
+          "cover_image_attachment_id": "<id4>",
+          "created": "<ts>",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id12>",
+          "identifier": "",
+          "index": 1,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 0,
+          "project_id": "<id3>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "assign me",
+          "updated": "<ts>"
+         }
+        },
+        "read": true,
+        "read_at": "2026-12-18T16:54:42Z"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      },
+      "step": 10,
+      "target": {
+       "body": {
+        "created": "<ts>",
+        "id": "<id14>",
+        "name": "task.assigned",
+        "notification": {
+         "assignee": {
+          "created": "<ts>",
+          "id": "<id2>",
+          "name": "",
+          "updated": "<ts>",
+          "username": "c031u2"
+         },
+         "doer": {
+          "created": "0001-01-01T00:00:00Z",
+          "id": "<id1>",
+          "name": "",
+          "updated": "0001-01-01T00:00:00Z",
+          "username": "c031u1"
+         },
+         "task": {
+          "assignees": null,
+          "attachments": null,
+          "bucket_id": "<id4>",
+          "cover_image_attachment_id": "<id4>",
+          "created": "<ts>",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id12>",
+          "identifier": "",
+          "index": 1,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 0,
+          "project_id": "<id3>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "assign me",
+          "updated": "<ts>"
+         }
+        },
+        "read": true,
+        "read_at": "2026-12-18T16:58:39Z"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "C-032": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C21"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-033": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A23",
+    "C02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 10,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-034": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-040": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "index",
+      10
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "C01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "assignees": [],
+        "attachments": null,
+        "bucket_id": "<id3>",
+        "cover_image_attachment_id": "<id3>",
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id1>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "c040u1"
+        },
+        "description": "",
+        "done": false,
+        "done_at": "0001-01-01T00:00:00Z",
+        "due_date": "0001-01-01T00:00:00Z",
+        "end_date": "0001-01-01T00:00:00Z",
+        "hex_color": "",
+        "id": "<id10>",
+        "identifier": "#1",
+        "index": 1,
+        "is_favorite": false,
+        "labels": null,
+        "percent_done": 0,
+        "position": 32768,
+        "priority": 0,
+        "project_id": "<id2>",
+        "reactions": null,
+        "related_tasks": null,
+        "reminders": null,
+        "repeat_after": 0,
+        "repeat_mode": 0,
+        "start_date": "0001-01-01T00:00:00Z",
+        "title": "race 0",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 201
+      },
+      "step": 3,
+      "target": {
+       "body": {
+        "assignees": [],
+        "attachments": null,
+        "bucket_id": "<id3>",
+        "cover_image_attachment_id": "<id3>",
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id1>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "c040u1"
+        },
+        "description": "",
+        "done": false,
+        "done_at": "0001-01-01T00:00:00Z",
+        "due_date": "0001-01-01T00:00:00Z",
+        "end_date": "0001-01-01T00:00:00Z",
+        "hex_color": "",
+        "id": "<id10>",
+        "identifier": "#1",
+        "index": 1,
+        "is_favorite": false,
+        "labels": null,
+        "percent_done": 0,
+        "position": 0,
+        "priority": 0,
+        "project_id": "<id2>",
+        "reactions": null,
+        "related_tasks": null,
+        "reminders": null,
+        "repeat_after": 0,
+        "repeat_mode": 0,
+        "start_date": "0001-01-01T00:00:00Z",
+        "title": "race 0",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 201
+      }
+     },
+     "invariants_failed": [
+      {
+       "inv": [
+        "distinct",
+        "index",
+        10
+       ],
+       "ok": false,
+       "step": 13
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "INVARIANT_FAIL"
+    }
+   }
+  },
+  "C-041": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "id",
+      5
+     ],
+     "ok": false,
+     "step": 21
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [
+      {
+       "inv": [
+        "distinct",
+        "id",
+        5
+       ],
+       "ok": false,
+       "step": 21
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 5,
+     "status_only": true,
+     "verdict": "EXCLUDED_ORACLE_DEFECT"
+    }
+   }
+  },
+  "C-042": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "C-043": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "id",
+      1
+     ],
+     "ok": false,
+     "step": 9
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "code": 4021
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 400
+      },
+      "step": 4,
+      "target": {
+       "body": {
+        "Created": "0001-01-01T00:00:00Z",
+        "user_id": "<id1>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 201
+      }
+     },
+     "invariants_failed": [
+      {
+       "inv": [
+        "distinct",
+        "id",
+        1
+       ],
+       "ok": false,
+       "step": 9
+      }
+     ],
+     "invariants_ok": false,
+     "invariants_passed": 1,
+     "status_only": false,
+     "verdict": "EXCLUDED_ORACLE_DEFECT"
+    }
+   }
+  },
+  "C-044": {
+   "area": "A",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A21"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "code": null
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 403
+      },
+      "step": 8,
+      "target": {
+       "body": {
+        "assignees": [],
+        "attachments": null,
+        "bucket_id": "<id4>",
+        "cover_image_attachment_id": "<id4>",
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id2>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "c044u2"
+        },
+        "description": "",
+        "done": false,
+        "done_at": "0001-01-01T00:00:00Z",
+        "due_date": "0001-01-01T00:00:00Z",
+        "end_date": "0001-01-01T00:00:00Z",
+        "hex_color": "",
+        "id": "<id12>",
+        "identifier": "#1",
+        "index": 1,
+        "is_favorite": false,
+        "labels": null,
+        "percent_done": 0,
+        "position": 0,
+        "priority": 0,
+        "project_id": "<id3>",
+        "reactions": null,
+        "related_tasks": null,
+        "reminders": null,
+        "repeat_after": 0,
+        "repeat_mode": 0,
+        "start_date": "0001-01-01T00:00:00Z",
+        "title": "during revoke 1",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 201
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": false,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "C-045": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "fields": [
+         "priority"
+        ],
+        "task_ids": [
+         71,
+         72,
+         73
+        ],
+        "tasks": [
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id10>",
+          "identifier": "",
+          "index": 1,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "a",
+          "updated": "<ts>"
+         },
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id11>",
+          "identifier": "",
+          "index": 2,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "b",
+          "updated": "<ts>"
+         },
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id12>",
+          "identifier": "",
+          "index": 3,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "c",
+          "updated": "<ts>"
+         }
+        ],
+        "values": {
+         "assignees": null,
+         "attachments": null,
+         "bucket_id": "<id3>",
+         "cover_image_attachment_id": "<id3>",
+         "created": "0001-01-01T00:00:00Z",
+         "created_by": null,
+         "description": "",
+         "done": false,
+         "done_at": "0001-01-01T00:00:00Z",
+         "due_date": "0001-01-01T00:00:00Z",
+         "end_date": "0001-01-01T00:00:00Z",
+         "hex_color": "",
+         "id": "<id3>",
+         "identifier": "",
+         "index": 0,
+         "is_favorite": false,
+         "labels": null,
+         "percent_done": 0,
+         "position": 0,
+         "priority": 2,
+         "project_id": "<id3>",
+         "reactions": null,
+         "related_tasks": null,
+         "reminders": null,
+         "repeat_after": 0,
+         "repeat_mode": 0,
+         "start_date": "0001-01-01T00:00:00Z",
+         "title": "",
+         "updated": "0001-01-01T00:00:00Z"
+        }
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      },
+      "step": 6,
+      "target": {
+       "body": {
+        "fields": [
+         "priority"
+        ],
+        "task_ids": [
+         72,
+         73,
+         74
+        ],
+        "tasks": [
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id10>",
+          "identifier": "",
+          "index": 1,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "a",
+          "updated": "<ts>"
+         },
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id11>",
+          "identifier": "",
+          "index": 2,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "b",
+          "updated": "<ts>"
+         },
+         {
+          "assignees": [],
+          "attachments": null,
+          "bucket_id": "<id3>",
+          "cover_image_attachment_id": "<id3>",
+          "created": "0001-01-01T00:00:00Z",
+          "created_by": null,
+          "description": "",
+          "done": false,
+          "done_at": "0001-01-01T00:00:00Z",
+          "due_date": "0001-01-01T00:00:00Z",
+          "end_date": "0001-01-01T00:00:00Z",
+          "hex_color": "",
+          "id": "<id12>",
+          "identifier": "",
+          "index": 3,
+          "is_favorite": false,
+          "labels": null,
+          "percent_done": 0,
+          "position": 0,
+          "priority": 2,
+          "project_id": "<id2>",
+          "reactions": null,
+          "related_tasks": null,
+          "reminders": null,
+          "repeat_after": 0,
+          "repeat_mode": 0,
+          "start_date": "0001-01-01T00:00:00Z",
+          "title": "c",
+          "updated": "<ts>"
+         }
+        ],
+        "values": {
+         "assignees": null,
+         "attachments": null,
+         "bucket_id": "<id3>",
+         "cover_image_attachment_id": "<id3>",
+         "created": "0001-01-01T00:00:00Z",
+         "created_by": null,
+         "description": "",
+         "done": false,
+         "done_at": "0001-01-01T00:00:00Z",
+         "due_date": "0001-01-01T00:00:00Z",
+         "end_date": "0001-01-01T00:00:00Z",
+         "hex_color": "",
+         "id": "<id3>",
+         "identifier": "",
+         "index": 0,
+         "is_favorite": false,
+         "labels": null,
+         "percent_done": 0,
+         "position": 0,
+         "priority": 2,
+         "project_id": "<id3>",
+         "reactions": null,
+         "related_tasks": null,
+         "reminders": null,
+         "repeat_after": 0,
+         "repeat_mode": 0,
+         "start_date": "0001-01-01T00:00:00Z",
+         "title": "",
+         "updated": "0001-01-01T00:00:00Z"
+        }
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "D-001": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-002": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-003": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-004": {
+   "area": "D",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-005": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-006": {
+   "area": "D",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 7,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-007": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-008": {
+   "area": "D",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 4,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "D-040": {
+   "area": "D",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "created": "<ts>",
+        "created_by": {
+         "created": "<ts>",
+         "id": "<id1>",
+         "name": "",
+         "updated": "<ts>",
+         "username": "d040u1"
+        },
+        "other_task_id": "<id11>",
+        "relation_kind": "blocking",
+        "task_id": "<id10>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 201
+      },
+      "step": 5,
+      "target": {
+       "body": {
+        "code": 4008
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 409
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": false,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "E-001": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-002": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-003": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-004": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-005": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-006": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-007": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-008": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E07"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-009": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E08"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-010": {
+   "area": "E",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E09"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-011": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E10"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-012": {
+   "area": "E",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E10",
+    "E11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 8,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-013": {
+   "area": "E",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E11"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 10,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-014": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E12"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-015": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E13"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "E-016": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04",
+    "E01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "F-001": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 3,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "F-002": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "F-003": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": {
+      "oracle": {
+       "body": {
+        "assignees": [],
+        "attachments": null,
+        "bucket_id": "<id3>",
+        "cover_image_attachment_id": "<id3>",
+        "created": "0001-01-01T00:00:00Z",
+        "created_by": null,
+        "description": "",
+        "done": false,
+        "done_at": "<ts>",
+        "due_date": "2026-12-19T16:55:05Z",
+        "end_date": "0001-01-01T00:00:00Z",
+        "hex_color": "",
+        "id": "<id10>",
+        "identifier": "",
+        "index": 1,
+        "is_favorite": false,
+        "labels": null,
+        "percent_done": 0,
+        "position": 0,
+        "priority": 0,
+        "project_id": "<id2>",
+        "reactions": null,
+        "related_tasks": null,
+        "reminders": null,
+        "repeat_after": 86400,
+        "repeat_mode": 2,
+        "start_date": "0001-01-01T00:00:00Z",
+        "title": "from done",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      },
+      "step": 4,
+      "target": {
+       "body": {
+        "assignees": [],
+        "attachments": null,
+        "bucket_id": "<id3>",
+        "cover_image_attachment_id": "<id3>",
+        "created": "0001-01-01T00:00:00Z",
+        "created_by": null,
+        "description": "",
+        "done": false,
+        "done_at": "<ts>",
+        "due_date": "2026-12-19T16:59:02Z",
+        "end_date": "0001-01-01T00:00:00Z",
+        "hex_color": "",
+        "id": "<id10>",
+        "identifier": "",
+        "index": 1,
+        "is_favorite": false,
+        "labels": null,
+        "percent_done": 0,
+        "position": 0,
+        "priority": 0,
+        "project_id": "<id2>",
+        "reactions": null,
+        "related_tasks": null,
+        "reminders": null,
+        "repeat_after": 86400,
+        "repeat_mode": 2,
+        "start_date": "0001-01-01T00:00:00Z",
+        "title": "from done",
+        "updated": "<ts>"
+       },
+       "headers": {
+        "content-type": "application/json"
+       },
+       "status": 200
+      }
+     },
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "DISAGREE"
+    }
+   }
+  },
+  "F-004": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "F-005": {
+   "area": "F",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-001": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 0,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O01"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 0,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-002": {
+   "area": "O",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O05"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-003": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O02"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-004": {
+   "area": "O",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O04"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-005": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O06"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 2,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  },
+  "O-006": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O03"
+   ],
+   "targets": {
+    "repeat": {
+     "first_difference": null,
+     "invariants_failed": [],
+     "invariants_ok": true,
+     "invariants_passed": 1,
+     "status_only": true,
+     "verdict": "AGREE"
+    }
+   }
+  }
+ },
+ "set": "main",
+ "summary": {
+  "M7": null,
+  "oracle": {
+   "OK": 135,
+   "ORACLE_DEFECT": 5,
+   "ORACLE_INTEGRITY_DEFECT": 2,
+   "ORACLE_SECURITY_DEFECT": 3
+  },
+  "targets": {
+   "repeat": {
+    "M3": [
+     127,
+     135
+    ],
+    "M3_by": {
+     "area": {
+      "A": [
+       43,
+       47
+      ],
+      "B": [
+       21,
+       21
+      ],
+      "C": [
+       29,
+       31
+      ],
+      "D": [
+       8,
+       9
+      ],
+      "E": [
+       16,
+       16
+      ],
+      "F": [
+       4,
+       5
+      ],
+      "O": [
+       6,
+       6
+      ]
+     },
+     "group": {
+      "concurrent": [
+       1,
+       4
+      ],
+      "negative": [
+       25,
+       25
+      ],
+      "positive": [
+       73,
+       78
+      ],
+      "security": [
+       28,
+       28
+      ]
+     }
+    },
+    "M3_status_only": [
+     133,
+     135
+    ],
+    "M6": [
+     438,
+     445
+    ],
+    "M6_scenarios_failed": [
+     "A-033",
+     "B-014",
+     "C-013",
+     "C-019",
+     "C-040"
+    ],
+    "not_available": 0
+   }
+  }
+ }
+}

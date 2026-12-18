@@ -1,0 +1,22 @@
+
+> app:build
+> node packages/cli/protocolia.mjs build experiments/s33-vikunja/contract-a7 --target modular-spring --out /home/claude/s33/c7.FW4W/spring --passport
+
+PROTOCOLIA_EXEC npm run build:vnext
+
+> build:vnext
+> tsc -p packages/contracts/tsconfig.json && tsc -p packages/adapters/jhipster/tsconfig.json && tsc -p packages/compiler/tsconfig.json
+
+PROTOCOLIA_EXEC /home/claude/pia-b/node_modules/.bin/tsp compile /home/claude/pia-b/experiments/s33-vikunja/contract-a7
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+✔ @protocolia/compiler 27ms experiments/s33-vikunja/contract-a7/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 19ms experiments/s33-vikunja/contract-a7/tsp-output/@typespec/openapi3/
+
+Compilation completed successfully.
+
+PROTOCOLIA_APP_BUILD_FAILED Generated account identity requires self-only profile

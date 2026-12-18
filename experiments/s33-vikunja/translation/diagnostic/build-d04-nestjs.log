@@ -1,0 +1,40 @@
+
+> app:build
+> node packages/cli/protocolia.mjs build experiments/s33-vikunja/diagnostic --target nestjs --out /home/claude/s33/gen/diag/nestjs --passport
+
+PROTOCOLIA_EXEC npm run build:vnext
+
+> build:vnext
+> tsc -p packages/contracts/tsconfig.json && tsc -p packages/adapters/jhipster/tsconfig.json && tsc -p packages/compiler/tsconfig.json
+
+PROTOCOLIA_EXEC /home/claude/pia-b/node_modules/.bin/tsp compile /home/claude/pia-b/experiments/s33-vikunja/diagnostic
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+✔ @protocolia/compiler 42ms experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 44ms experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/
+
+Compilation completed successfully.
+
+PROTOCOLIA_EXEC /opt/node24/bin/node /home/claude/pia-b/packages/adapters/nest/generate.mjs /home/claude/pia-b/experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/ir.json /home/claude/pia-b/experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/openapi.json /home/claude/s33/gen/diag/nestjs
+file:///home/claude/pia-b/packages/adapters/owner-scope.mjs:286
+    if(!resourceAlias&&operations.some(o=>o.editFields!==undefined||o.respondWith!==undefined&&!["relate","unrelate"].includes(o.behavior.kind)))throw Error("Projected resource mutation requires stable local owner "+entity.name);
+                                                                                                                                                       ^
+
+Error: Projected resource mutation requires stable local owner Task
+    at compileOwnerScopes (file:///home/claude/pia-b/packages/adapters/owner-scope.mjs:286:152)
+    at generate (file:///home/claude/pia-b/packages/adapters/nest/generate.mjs:239:21)
+    at file:///home/claude/pia-b/packages/adapters/nest/generate.mjs:969:11
+    at ModuleJob.run (node:internal/modules/esm/module_job:561:25)
+    at async node:internal/modules/esm/loader:647:26
+    at async asyncRunEntryPointWithESMLoader (node:internal/modules/run_main:101:5)
+
+Node.js v24.22.3
+PROTOCOLIA_APP_BUILD_FAILED /opt/node24/bin/node failed with exit status 1
+
+real	0m2.988s
+user	0m4.476s
+sys	0m0.615s

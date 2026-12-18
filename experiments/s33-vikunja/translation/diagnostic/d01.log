@@ -1,0 +1,28 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 39ms experiments/s33-vikunja/diagnostic/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 40ms experiments/s33-vikunja/diagnostic/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/diagnostic/contracts/main.tsp:55:5 - error protocolia-transition-http: archiveProject must POST (or a declared PUT/PATCH) without request body and return 200
+> 55 |  op archiveProject(@path id:int32):Project|Invalid|Missing|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^
+experiments/s33-vikunja/diagnostic/contracts/main.tsp:57:5 - error protocolia-transition-http: unarchiveProject must POST (or a declared PUT/PATCH) without request body and return 200
+> 57 |  op unarchiveProject(@path id:int32):Project|Invalid|Missing|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^^^^^^^
+experiments/s33-vikunja/diagnostic/contracts/main.tsp:75:5 - error protocolia-invalid-parent-path: createTask project_id must be the first path parameter of a create, get, edit, transition, delete or queryPage and name the parent through a required restrict reference, by its identity (or, on a queryPage, a unique required field) of the same type
+> 75 |  op createTask(@path @parentPath("project_id") project_id:int32, @body input:TaskIn):{@statusCode _:201;@body result:Task;}|Invalid|Missing|Unauthorized|Forbidden;
+     |      ^^^^^^^^^^
+experiments/s33-vikunja/diagnostic/contracts/main.tsp:83:5 - error protocolia-transition-http: markDone must POST (or a declared PUT/PATCH) without request body and return 200
+> 83 |  op markDone(@path id:int32):Task|Invalid|Missing|Unauthorized|Forbidden;
+     |      ^^^^^^^^
+experiments/s33-vikunja/diagnostic/contracts/main.tsp:61:16 - error protocolia-owner-unsupported-behavior: Task requires create/get/listPage and at most one independently authorized owner-guarded string PATCH
+> 61 |  @entity model Task {
+     |                 ^^^^
+
+Found 5 errors.
+

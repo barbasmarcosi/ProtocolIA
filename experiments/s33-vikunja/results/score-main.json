@@ -1,0 +1,4325 @@
+{
+ "scenarios": {
+  "A-001": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-002": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-003": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-004": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 0,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-005": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-006": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-007": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-008": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-009": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-010": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-011": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-012": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-013": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-014": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-015": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-016": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-017": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-018": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-019": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-020": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A13"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-021": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-022": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A15"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-023": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A15"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-024": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 9,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-025": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16",
+    "A17"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-026": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A16"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-027": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A18"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-028": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 9,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A18",
+    "A21"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-029": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A22"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-030": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A20"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-031": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19",
+    "A20"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-032": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A21"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-033": {
+   "area": "A",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 26,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 13
+    },
+    {
+     "inv": [
+      "no_text",
+      "s33-secret-{S}"
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "A23"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-034": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-035": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20",
+    "A23"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-036": {
+   "area": "A",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-037": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-038": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-039": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A24",
+    "A20"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-040": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A25"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-041": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A26"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-042": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A26"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-043": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A28"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-044": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A29"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-045": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A31"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-046": {
+   "area": "A",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A19"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "A-047": {
+   "area": "A",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A20",
+    "A19"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-001": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-002": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-003": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B02",
+    "C01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-004": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-005": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-006": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-007": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-008": {
+   "area": "B",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-009": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-010": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-011": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-012": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B08",
+    "E12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-013": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B09"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-014": {
+   "area": "B",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 7
+    }
+   ],
+   "reqs": [
+    "B09"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-015": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B10"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-016": {
+   "area": "B",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B10"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-017": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-018": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-019": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-020": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-021": {
+   "area": "B",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04",
+    "B05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "B-022": {
+   "area": "B",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "B04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-001": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C01",
+    "C02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-002": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-003": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C03",
+    "C21",
+    "F05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-004": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-005": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-006": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-007": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 11,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06",
+    "A23"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-008": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-009": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-010": {
+   "area": "C",
+   "group": "security",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "len",
+      0
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-011": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-012": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-013": {
+   "area": "C",
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "status_not_in",
+      [
+       200,
+       201,
+       204,
+       207
+      ]
+     ],
+     "ok": false,
+     "step": 8
+    },
+    {
+     "inv": [
+      "no_text",
+      "s33-secret-{S}"
+     ],
+     "ok": false,
+     "step": 8
+    }
+   ],
+   "reqs": [
+    "C08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-014": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-015": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09",
+    "C08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-016": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C10"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-017": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C10"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-018": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-019": {
+   "area": "C",
+   "group": "atomicity",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "eq",
+      "priority",
+      0
+     ],
+     "ok": false,
+     "step": 12
+    }
+   ],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-020": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-021": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C13"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-022": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-023": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-024": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-025": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C15"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-026": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C16"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-027": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C17"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-028": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C18"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-029": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C18"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-030": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C19"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-031": {
+   "area": "C",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C20"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-032": {
+   "area": "C",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C21"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-033": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A23",
+    "C02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-034": {
+   "area": "C",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 5,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C14"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-040": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "index",
+      10
+     ],
+     "ok": false,
+     "step": 13
+    }
+   ],
+   "reqs": [
+    "C01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-041": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 6,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "id",
+      5
+     ],
+     "ok": false,
+     "step": 21
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-042": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C09"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-043": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [
+    {
+     "inv": [
+      "distinct",
+      "id",
+      1
+     ],
+     "ok": false,
+     "step": 9
+    }
+   ],
+   "reqs": [
+    "C07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-044": {
+   "area": "A",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "A21"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "C-045": {
+   "area": "C",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "C11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-001": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-002": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-003": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-004": {
+   "area": "D",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-005": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-006": {
+   "area": "D",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 7,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-007": {
+   "area": "D",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-008": {
+   "area": "D",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 4,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D01",
+    "D06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "D-040": {
+   "area": "D",
+   "group": "concurrent",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "D04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-001": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-002": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-003": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-004": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-005": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-006": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-007": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-008": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E07"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-009": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E08"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-010": {
+   "area": "E",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E09"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-011": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E10"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-012": {
+   "area": "E",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 8,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E10",
+    "E11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-013": {
+   "area": "E",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 10,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E11"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-014": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E12"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-015": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E13"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "E-016": {
+   "area": "E",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "E04",
+    "E01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "F-001": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 3,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "F-002": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "F-003": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "F-004": {
+   "area": "F",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "F-005": {
+   "area": "F",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "F05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-001": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 0,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O01"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-002": {
+   "area": "O",
+   "group": "negative",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O05"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-003": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O02"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-004": {
+   "area": "O",
+   "group": "security",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O04"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-005": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 2,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O06"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  },
+  "O-006": {
+   "area": "O",
+   "group": "positive",
+   "oracle": "OK",
+   "oracle_invariant_count": 1,
+   "oracle_invariants_failed": [],
+   "reqs": [
+    "O03"
+   ],
+   "targets": {
+    "nestjs": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    },
+    "spring": {
+     "invariants_ok": null,
+     "invariants_passed": 0,
+     "reason": "ABSENT:GENERATOR_REJECTED (Invalid self-only account profile Account): no application was generated from the official contract",
+     "status_only": false,
+     "verdict": "NOT_AVAILABLE"
+    }
+   }
+  }
+ },
+ "set": "main",
+ "summary": {
+  "M7": null,
+  "oracle": {
+   "OK": 135,
+   "ORACLE_DEFECT": 5,
+   "ORACLE_INTEGRITY_DEFECT": 2,
+   "ORACLE_SECURITY_DEFECT": 3
+  },
+  "targets": {
+   "nestjs": {
+    "M3": [
+     0,
+     135
+    ],
+    "M3_by": {
+     "area": {
+      "A": [
+       0,
+       47
+      ],
+      "B": [
+       0,
+       21
+      ],
+      "C": [
+       0,
+       31
+      ],
+      "D": [
+       0,
+       9
+      ],
+      "E": [
+       0,
+       16
+      ],
+      "F": [
+       0,
+       5
+      ],
+      "O": [
+       0,
+       6
+      ]
+     },
+     "group": {
+      "concurrent": [
+       0,
+       4
+      ],
+      "negative": [
+       0,
+       25
+      ],
+      "positive": [
+       0,
+       78
+      ],
+      "security": [
+       0,
+       28
+      ]
+     }
+    },
+    "M3_status_only": [
+     0,
+     135
+    ],
+    "M6": [
+     0,
+     445
+    ],
+    "M6_scenarios_failed": [
+     "A-001",
+     "A-002",
+     "A-003",
+     "A-005",
+     "A-006",
+     "A-007",
+     "A-008",
+     "A-009",
+     "A-010",
+     "A-011",
+     "A-012",
+     "A-013",
+     "A-014",
+     "A-015",
+     "A-016",
+     "A-017",
+     "A-018",
+     "A-019",
+     "A-020",
+     "A-021",
+     "A-022",
+     "A-023",
+     "A-024",
+     "A-025",
+     "A-026",
+     "A-027",
+     "A-028",
+     "A-029",
+     "A-030",
+     "A-031",
+     "A-032",
+     "A-033",
+     "A-034",
+     "A-035",
+     "A-036",
+     "A-037",
+     "A-038",
+     "A-039",
+     "A-040",
+     "A-041",
+     "A-042",
+     "A-043",
+     "A-044",
+     "A-045",
+     "A-046",
+     "A-047",
+     "B-001",
+     "B-002",
+     "B-003",
+     "B-004",
+     "B-005",
+     "B-006",
+     "B-007",
+     "B-008",
+     "B-009",
+     "B-010",
+     "B-011",
+     "B-012",
+     "B-013",
+     "B-014",
+     "B-015",
+     "B-016",
+     "B-017",
+     "B-018",
+     "B-019",
+     "B-020",
+     "B-021",
+     "B-022",
+     "C-001",
+     "C-002",
+     "C-003",
+     "C-004",
+     "C-005",
+     "C-006",
+     "C-007",
+     "C-008",
+     "C-012",
+     "C-013",
+     "C-014",
+     "C-015",
+     "C-016",
+     "C-017",
+     "C-018",
+     "C-019",
+     "C-020",
+     "C-021",
+     "C-022",
+     "C-023",
+     "C-024",
+     "C-025",
+     "C-026",
+     "C-027",
+     "C-028",
+     "C-029",
+     "C-030",
+     "C-031",
+     "C-032",
+     "C-033",
+     "C-034",
+     "C-040",
+     "C-042",
+     "C-044",
+     "C-045",
+     "D-001",
+     "D-002",
+     "D-003",
+     "D-004",
+     "D-005",
+     "D-006",
+     "D-007",
+     "D-008",
+     "D-040",
+     "E-001",
+     "E-002",
+     "E-003",
+     "E-004",
+     "E-005",
+     "E-006",
+     "E-007",
+     "E-008",
+     "E-009",
+     "E-010",
+     "E-011",
+     "E-012",
+     "E-013",
+     "E-014",
+     "E-015",
+     "E-016",
+     "F-001",
+     "F-002",
+     "F-003",
+     "F-004",
+     "F-005",
+     "O-002",
+     "O-003",
+     "O-004",
+     "O-005",
+     "O-006"
+    ],
+    "not_available": 145
+   },
+   "spring": {
+    "M3": [
+     0,
+     135
+    ],
+    "M3_by": {
+     "area": {
+      "A": [
+       0,
+       47
+      ],
+      "B": [
+       0,
+       21
+      ],
+      "C": [
+       0,
+       31
+      ],
+      "D": [
+       0,
+       9
+      ],
+      "E": [
+       0,
+       16
+      ],
+      "F": [
+       0,
+       5
+      ],
+      "O": [
+       0,
+       6
+      ]
+     },
+     "group": {
+      "concurrent": [
+       0,
+       4
+      ],
+      "negative": [
+       0,
+       25
+      ],
+      "positive": [
+       0,
+       78
+      ],
+      "security": [
+       0,
+       28
+      ]
+     }
+    },
+    "M3_status_only": [
+     0,
+     135
+    ],
+    "M6": [
+     0,
+     445
+    ],
+    "M6_scenarios_failed": [
+     "A-001",
+     "A-002",
+     "A-003",
+     "A-005",
+     "A-006",
+     "A-007",
+     "A-008",
+     "A-009",
+     "A-010",
+     "A-011",
+     "A-012",
+     "A-013",
+     "A-014",
+     "A-015",
+     "A-016",
+     "A-017",
+     "A-018",
+     "A-019",
+     "A-020",
+     "A-021",
+     "A-022",
+     "A-023",
+     "A-024",
+     "A-025",
+     "A-026",
+     "A-027",
+     "A-028",
+     "A-029",
+     "A-030",
+     "A-031",
+     "A-032",
+     "A-033",
+     "A-034",
+     "A-035",
+     "A-036",
+     "A-037",
+     "A-038",
+     "A-039",
+     "A-040",
+     "A-041",
+     "A-042",
+     "A-043",
+     "A-044",
+     "A-045",
+     "A-046",
+     "A-047",
+     "B-001",
+     "B-002",
+     "B-003",
+     "B-004",
+     "B-005",
+     "B-006",
+     "B-007",
+     "B-008",
+     "B-009",
+     "B-010",
+     "B-011",
+     "B-012",
+     "B-013",
+     "B-014",
+     "B-015",
+     "B-016",
+     "B-017",
+     "B-018",
+     "B-019",
+     "B-020",
+     "B-021",
+     "B-022",
+     "C-001",
+     "C-002",
+     "C-003",
+     "C-004",
+     "C-005",
+     "C-006",
+     "C-007",
+     "C-008",
+     "C-012",
+     "C-013",
+     "C-014",
+     "C-015",
+     "C-016",
+     "C-017",
+     "C-018",
+     "C-019",
+     "C-020",
+     "C-021",
+     "C-022",
+     "C-023",
+     "C-024",
+     "C-025",
+     "C-026",
+     "C-027",
+     "C-028",
+     "C-029",
+     "C-030",
+     "C-031",
+     "C-032",
+     "C-033",
+     "C-034",
+     "C-040",
+     "C-042",
+     "C-044",
+     "C-045",
+     "D-001",
+     "D-002",
+     "D-003",
+     "D-004",
+     "D-005",
+     "D-006",
+     "D-007",
+     "D-008",
+     "D-040",
+     "E-001",
+     "E-002",
+     "E-003",
+     "E-004",
+     "E-005",
+     "E-006",
+     "E-007",
+     "E-008",
+     "E-009",
+     "E-010",
+     "E-011",
+     "E-012",
+     "E-013",
+     "E-014",
+     "E-015",
+     "E-016",
+     "F-001",
+     "F-002",
+     "F-003",
+     "F-004",
+     "F-005",
+     "O-002",
+     "O-003",
+     "O-004",
+     "O-005",
+     "O-006"
+    ],
+    "not_available": 145
+   }
+  }
+ }
+}

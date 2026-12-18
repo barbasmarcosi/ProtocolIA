@@ -1,0 +1,16 @@
+TypeSpec compiler v1.17.0
+
+- Compiling...
+✔ Compiling
+- Running @protocolia/compiler...
+× @protocolia/compiler 20ms experiments/s33-vikunja/contract/tsp-output/@protocolia/compiler/
+- Running @typespec/openapi3...
+✔ @typespec/openapi3 17ms experiments/s33-vikunja/contract/tsp-output/@typespec/openapi3/
+Diagnostics were reported during compilation:
+
+experiments/s33-vikunja/contract/contracts/main.tsp:38:5 - error protocolia-invalid-account-operation: OP015_login requires a valid credential body and declared token response; envelopes are optional and, when declared, must have one property
+> 38 |  op OP015_login(@body input:Login):Token|Unauthorized|Invalid;
+     |      ^^^^^^^^^^^
+
+Found 1 error.
+
