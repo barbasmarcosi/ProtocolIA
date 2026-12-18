@@ -1,0 +1,12 @@
+{
+  "engineCommit": "0469cedb2e4cc59eb3ae337b65fea4892966c70b",
+  "trees": {
+    "packages": "8986b9fc6271649865737b10e5b9a4c5f41455bd",
+    "scripts/vnext": "5193ca55ed0071714aac28fcef8e160d49461cf3",
+    "examples/vnext": "084ee530da1079b21c7e600545ffa2a99f1f1c94",
+    "package.json": "3248ac385b3d50a355143aeeaabf13eb7ed8f472",
+    "package-lock.json": "b687bafe9317793e5185940ce2836bbf0a7abcdb"
+  },
+  "matchesGen8Manifest": "experiments/five-system-holdout/s31-common-sha.json",
+  "check": "tools/freeze-check.sh"
+}

@@ -1,0 +1,5694 @@
+{
+ "summary": {
+  "source": "pkg/swagger/swagger.json",
+  "sha256": "ef7ef2565e3751d5697532cfe18a47931abf0fade0de3d23a53aeaeb75c68114",
+  "paths": 105,
+  "operations": 145,
+  "local": 134,
+  "external": 11,
+  "byArea": {
+   "A": 56,
+   "B": 23,
+   "C": 30,
+   "D": 2,
+   "E": 6,
+   "other": 28
+  }
+ },
+ "operations": [
+  {
+   "method": "POST",
+   "path": "/auth/openid/{provider}/callback",
+   "tag": "auth",
+   "summary": "Authenticate a user with OpenID Connect",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "provider",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "openid.Callback",
+   "bodyRequired": true,
+   "writable": [
+    "code",
+    "redirect_url",
+    "scope"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "auth.Token",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "OpenID Connect identity provider",
+   "area": "A",
+   "id": "OP001"
+  },
+  {
+   "method": "GET",
+   "path": "/backgrounds/unsplash/image/{image}",
+   "tag": "project",
+   "summary": "Get an unsplash image",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/octet-stream"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "image",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Unsplash API",
+   "area": "other",
+   "id": "OP002"
+  },
+  {
+   "method": "GET",
+   "path": "/backgrounds/unsplash/image/{image}/thumb",
+   "tag": "project",
+   "summary": "Get an unsplash thumbnail image",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/octet-stream"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "image",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Unsplash API",
+   "area": "other",
+   "id": "OP003"
+  },
+  {
+   "method": "GET",
+   "path": "/backgrounds/unsplash/search",
+   "tag": "project",
+   "summary": "Search for a background from unsplash",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "p",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Unsplash API",
+   "area": "other",
+   "id": "OP004"
+  },
+  {
+   "method": "PUT",
+   "path": "/filters",
+   "tag": "filter",
+   "summary": "Creates a new saved filter",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.SavedFilter",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP005"
+  },
+  {
+   "method": "GET",
+   "path": "/filters/{id}",
+   "tag": "filter",
+   "summary": "Gets one saved filter",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.SavedFilter",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP006"
+  },
+  {
+   "method": "POST",
+   "path": "/filters/{id}",
+   "tag": "filter",
+   "summary": "Updates a saved filter",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.SavedFilter",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP007"
+  },
+  {
+   "method": "DELETE",
+   "path": "/filters/{id}",
+   "tag": "filter",
+   "summary": "Removes a saved filter",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.SavedFilter",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP008"
+  },
+  {
+   "method": "GET",
+   "path": "/info",
+   "tag": "service",
+   "summary": "Info",
+   "secured": false,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "v1.vikunjaInfos"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP009"
+  },
+  {
+   "method": "GET",
+   "path": "/labels",
+   "tag": "labels",
+   "summary": "Get all labels a user has access to",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP010"
+  },
+  {
+   "method": "PUT",
+   "path": "/labels",
+   "tag": "labels",
+   "summary": "Create a label",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "models.Label",
+   "bodyRequired": true,
+   "writable": [
+    "description",
+    "hex_color",
+    "title"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "201": "models.Label",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP011"
+  },
+  {
+   "method": "GET",
+   "path": "/labels/{id}",
+   "tag": "labels",
+   "summary": "Gets one label",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Label",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP012"
+  },
+  {
+   "method": "PUT",
+   "path": "/labels/{id}",
+   "tag": "labels",
+   "summary": "Update a label",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Label",
+   "bodyRequired": true,
+   "writable": [
+    "description",
+    "hex_color",
+    "title"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Label",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP013"
+  },
+  {
+   "method": "DELETE",
+   "path": "/labels/{id}",
+   "tag": "labels",
+   "summary": "Delete a label",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Label",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP014"
+  },
+  {
+   "method": "POST",
+   "path": "/login",
+   "tag": "auth",
+   "summary": "Login",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.Login",
+   "bodyRequired": true,
+   "writable": [
+    "long_token",
+    "password",
+    "totp_passcode",
+    "username"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "auth.Token",
+    "400": "models.Message",
+    "403": "models.Message",
+    "412": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP015"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/microsoft-todo/auth",
+   "tag": "migration",
+   "summary": "Get the auth url from Microsoft Todo",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "handler.AuthURL",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Microsoft To Do OAuth application",
+   "area": "other",
+   "id": "OP016"
+  },
+  {
+   "method": "POST",
+   "path": "/migration/microsoft-todo/migrate",
+   "tag": "migration",
+   "summary": "Migrate all projects, tasks etc. from Microsoft Todo",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "microsofttodo.Migration",
+   "bodyRequired": true,
+   "writable": [
+    "code"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Microsoft To Do API",
+   "area": "other",
+   "id": "OP017"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/microsoft-todo/status",
+   "tag": "migration",
+   "summary": "Get migration status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "migration.Status",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP018"
+  },
+  {
+   "method": "POST",
+   "path": "/migration/ticktick/migrate",
+   "tag": "migration",
+   "summary": "Import all projects, tasks etc. from a TickTick backup export",
+   "secured": true,
+   "consumes": [
+    "application/x-www-form-urlencoded"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "formData",
+     "name": "import",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP019"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/ticktick/status",
+   "tag": "migration",
+   "summary": "Get migration status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "migration.Status",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP020"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/todoist/auth",
+   "tag": "migration",
+   "summary": "Get the auth url from todoist",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "handler.AuthURL",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Todoist OAuth application",
+   "area": "other",
+   "id": "OP021"
+  },
+  {
+   "method": "POST",
+   "path": "/migration/todoist/migrate",
+   "tag": "migration",
+   "summary": "Migrate all lists, tasks etc. from todoist",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "todoist.Migration",
+   "bodyRequired": true,
+   "writable": [
+    "code"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Todoist API",
+   "area": "other",
+   "id": "OP022"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/todoist/status",
+   "tag": "migration",
+   "summary": "Get migration status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "migration.Status",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP023"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/trello/auth",
+   "tag": "migration",
+   "summary": "Get the auth url from trello",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "handler.AuthURL",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Trello OAuth application",
+   "area": "other",
+   "id": "OP024"
+  },
+  {
+   "method": "POST",
+   "path": "/migration/trello/migrate",
+   "tag": "migration",
+   "summary": "Migrate all projects, tasks etc. from trello",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "trello.Migration",
+   "bodyRequired": true,
+   "writable": [
+    "code"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Trello API",
+   "area": "other",
+   "id": "OP025"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/trello/status",
+   "tag": "migration",
+   "summary": "Get migration status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "migration.Status",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP026"
+  },
+  {
+   "method": "POST",
+   "path": "/migration/vikunja-file/migrate",
+   "tag": "migration",
+   "summary": "Import all projects, tasks etc. from a Vikunja data export",
+   "secured": true,
+   "consumes": [
+    "application/x-www-form-urlencoded"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "formData",
+     "name": "import",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP027"
+  },
+  {
+   "method": "GET",
+   "path": "/migration/vikunja-file/status",
+   "tag": "migration",
+   "summary": "Get migration status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "migration.Status",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP028"
+  },
+  {
+   "method": "GET",
+   "path": "/notifications",
+   "tag": "subscriptions",
+   "summary": "Get all notifications for the current user",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP029"
+  },
+  {
+   "method": "POST",
+   "path": "/notifications",
+   "tag": "sharing",
+   "summary": "Mark all notifications of a user as read",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP030"
+  },
+  {
+   "method": "POST",
+   "path": "/notifications/{id}",
+   "tag": "subscriptions",
+   "summary": "Mark a notification as (un-)read",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.DatabaseNotifications",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP031"
+  },
+  {
+   "method": "GET",
+   "path": "/projects",
+   "tag": "project",
+   "summary": "Get all projects a user has access to",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "is_archived",
+     "required": false,
+     "type": "boolean"
+    },
+    {
+     "in": "query",
+     "name": "expand",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP032"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects",
+   "tag": "project",
+   "summary": "Creates a new project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "models.Project",
+   "bodyRequired": true,
+   "writable": [
+    "background_blur_hash",
+    "background_information",
+    "description",
+    "hex_color",
+    "identifier",
+    "is_archived",
+    "is_favorite",
+    "max_permission",
+    "parent_project_id",
+    "position",
+    "title",
+    "views"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "subscription",
+    "updated"
+   ],
+   "principalFields": [
+    "owner"
+   ],
+   "responses": {
+    "201": "models.Project",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP033"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}",
+   "tag": "project",
+   "summary": "Gets one project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Project",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP034"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{id}",
+   "tag": "project",
+   "summary": "Updates a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Project",
+   "bodyRequired": true,
+   "writable": [
+    "background_blur_hash",
+    "background_information",
+    "description",
+    "hex_color",
+    "identifier",
+    "is_archived",
+    "is_favorite",
+    "max_permission",
+    "parent_project_id",
+    "position",
+    "title",
+    "views"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "subscription",
+    "updated"
+   ],
+   "principalFields": [
+    "owner"
+   ],
+   "responses": {
+    "200": "models.Project",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP035"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{id}",
+   "tag": "project",
+   "summary": "Deletes a project",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP036"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/background",
+   "tag": "project",
+   "summary": "Get the project background",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/octet-stream"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP037"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{id}/background",
+   "tag": "project",
+   "summary": "Remove a project background",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Project",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP038"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{id}/backgrounds/unsplash",
+   "tag": "project",
+   "summary": "Set an unsplash photo as project background",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "background.Image",
+   "bodyRequired": true,
+   "writable": [
+    "blur_hash",
+    "info",
+    "thumb",
+    "url"
+   ],
+   "serverFields": [
+    "id"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Project",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "EXTERNAL",
+   "externalService": "Unsplash API",
+   "area": "B",
+   "id": "OP039"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/backgrounds/upload",
+   "tag": "project",
+   "summary": "Upload a project background",
+   "secured": true,
+   "consumes": [
+    "multipart/form-data"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "formData",
+     "name": "background",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "models.Message",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP040"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/projectusers",
+   "tag": "project",
+   "summary": "Get users",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "400": "web.HTTPError",
+    "401": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP041"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/tasks",
+   "tag": "task",
+   "summary": "Create a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Task",
+   "bodyRequired": true,
+   "writable": [
+    "assignees",
+    "cover_image_attachment_id",
+    "description",
+    "done",
+    "due_date",
+    "end_date",
+    "hex_color",
+    "identifier",
+    "is_favorite",
+    "is_unread",
+    "percent_done",
+    "position",
+    "priority",
+    "project_id",
+    "reactions",
+    "related_tasks",
+    "reminders",
+    "repeat_after",
+    "repeat_mode",
+    "start_date",
+    "title"
+   ],
+   "serverFields": [
+    "attachments",
+    "bucket_id",
+    "buckets",
+    "comment_count",
+    "comments",
+    "created",
+    "done_at",
+    "id",
+    "index",
+    "labels",
+    "subscription",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "201": "models.Task",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP042"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/teams",
+   "tag": "sharing",
+   "summary": "Get teams on a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP043"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/teams",
+   "tag": "sharing",
+   "summary": "Add a team to a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TeamProject",
+   "bodyRequired": true,
+   "writable": [
+    "permission",
+    "team_id"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "201": "models.TeamProject",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP044"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/users",
+   "tag": "sharing",
+   "summary": "Get users on a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP045"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/users",
+   "tag": "sharing",
+   "summary": "Add a user to a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.ProjectUser",
+   "bodyRequired": true,
+   "writable": [
+    "permission",
+    "username"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "201": "models.ProjectUser",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP046"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/views/{view}/buckets",
+   "tag": "project",
+   "summary": "Get all kanban buckets of a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP047"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/views/{view}/buckets",
+   "tag": "project",
+   "summary": "Create a new bucket",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Bucket",
+   "bodyRequired": true,
+   "writable": [
+    "count",
+    "limit",
+    "position",
+    "project_view_id",
+    "tasks",
+    "title"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Bucket",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP048"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/views/{view}/tasks",
+   "tag": "task",
+   "summary": "Get tasks in a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "sort_by",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "order_by",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter_timezone",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter_include_nulls",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "expand",
+     "required": false,
+     "type": "array"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP049"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{id}/webhooks",
+   "tag": "webhooks",
+   "summary": "Get all api webhook targets for the specified project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP050"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{id}/webhooks",
+   "tag": "webhooks",
+   "summary": "Create a webhook target",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Webhook",
+   "bodyRequired": true,
+   "writable": [
+    "events",
+    "project_id",
+    "secret",
+    "target_url"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Webhook",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP051"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{id}/webhooks/{webhookID}",
+   "tag": "webhooks",
+   "summary": "Change a webhook target's events.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "webhookID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Webhook",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP052"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{id}/webhooks/{webhookID}",
+   "tag": "webhooks",
+   "summary": "Deletes an existing webhook target",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "webhookID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP053"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{projectID}/duplicate",
+   "tag": "project",
+   "summary": "Duplicate an existing project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.ProjectDuplicate",
+   "bodyRequired": true,
+   "writable": [
+    "duplicated_project",
+    "parent_project_id"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.ProjectDuplicate",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP054"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{projectID}/teams/{teamID}",
+   "tag": "sharing",
+   "summary": "Update a team <-> project relation",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "teamID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TeamProject",
+   "bodyRequired": true,
+   "writable": [
+    "permission",
+    "team_id"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TeamProject",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP055"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{projectID}/teams/{teamID}",
+   "tag": "sharing",
+   "summary": "Delete a team from a project",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "teamID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP056"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{projectID}/users/{userID}",
+   "tag": "sharing",
+   "summary": "Update a user <-> project relation",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "userID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.ProjectUser",
+   "bodyRequired": true,
+   "writable": [
+    "permission",
+    "username"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.ProjectUser",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP057"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{projectID}/users/{userID}",
+   "tag": "sharing",
+   "summary": "Delete a user from a project",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "userID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP058"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{projectID}/views/{view}/buckets/{bucketID}",
+   "tag": "project",
+   "summary": "Update an existing bucket",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "bucketID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Bucket",
+   "bodyRequired": true,
+   "writable": [
+    "count",
+    "limit",
+    "position",
+    "project_view_id",
+    "tasks",
+    "title"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Bucket",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP059"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{projectID}/views/{view}/buckets/{bucketID}",
+   "tag": "project",
+   "summary": "Deletes an existing bucket",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projectID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "bucketID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP060"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{project}/shares",
+   "tag": "sharing",
+   "summary": "Get all link shares for a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP061"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{project}/shares",
+   "tag": "sharing",
+   "summary": "Share a project via link",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.LinkSharing",
+   "bodyRequired": true,
+   "writable": [
+    "hash",
+    "name",
+    "password",
+    "permission",
+    "sharing_type"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "shared_by"
+   ],
+   "responses": {
+    "201": "models.LinkSharing",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP062"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{project}/shares/{share}",
+   "tag": "sharing",
+   "summary": "Get one link shares for a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "share",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.LinkSharing",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP063"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{project}/shares/{share}",
+   "tag": "sharing",
+   "summary": "Remove a link share",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "share",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP064"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{project}/views",
+   "tag": "project",
+   "summary": "Get all project views for a project",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP065"
+  },
+  {
+   "method": "PUT",
+   "path": "/projects/{project}/views",
+   "tag": "project",
+   "summary": "Create a project view",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.ProjectView",
+   "bodyRequired": true,
+   "writable": [
+    "bucket_configuration",
+    "bucket_configuration_mode",
+    "default_bucket_id",
+    "done_bucket_id",
+    "filter",
+    "position",
+    "project_id",
+    "title",
+    "view_kind"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.ProjectView",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP066"
+  },
+  {
+   "method": "GET",
+   "path": "/projects/{project}/views/{id}",
+   "tag": "project",
+   "summary": "Get one project view",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.ProjectView",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP067"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{project}/views/{id}",
+   "tag": "project",
+   "summary": "Updates a project view",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.ProjectView",
+   "bodyRequired": true,
+   "writable": [
+    "bucket_configuration",
+    "bucket_configuration_mode",
+    "default_bucket_id",
+    "done_bucket_id",
+    "filter",
+    "position",
+    "project_id",
+    "title",
+    "view_kind"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.ProjectView",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP068"
+  },
+  {
+   "method": "DELETE",
+   "path": "/projects/{project}/views/{id}",
+   "tag": "project",
+   "summary": "Delete a project view",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "B",
+   "id": "OP069"
+  },
+  {
+   "method": "POST",
+   "path": "/projects/{project}/views/{view}/buckets/{bucket}/tasks",
+   "tag": "task",
+   "summary": "Update a task bucket",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "project",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "view",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "bucket",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskBucket",
+   "bodyRequired": true,
+   "writable": [
+    "bucket",
+    "bucket_id",
+    "project_view_id",
+    "task",
+    "task_id"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TaskBucket",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP070"
+  },
+  {
+   "method": "POST",
+   "path": "/register",
+   "tag": "auth",
+   "summary": "Register",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserRegister",
+   "bodyRequired": true,
+   "writable": [
+    "email",
+    "language",
+    "password",
+    "username"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "user.User",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP071"
+  },
+  {
+   "method": "GET",
+   "path": "/routes",
+   "tag": "api",
+   "summary": "Get a list of all token api routes",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP072"
+  },
+  {
+   "method": "POST",
+   "path": "/shares/{share}/auth",
+   "tag": "sharing",
+   "summary": "Get an auth token for a share",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "share",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": "v1.LinkShareAuth",
+   "bodyRequired": true,
+   "writable": [
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "auth.Token",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP073"
+  },
+  {
+   "method": "PUT",
+   "path": "/subscriptions/{entity}/{entityID}",
+   "tag": "subscriptions",
+   "summary": "Subscribes the current user to an entity.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "entity",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "in": "path",
+     "name": "entityID",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.Subscription",
+    "403": "web.HTTPError",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP074"
+  },
+  {
+   "method": "DELETE",
+   "path": "/subscriptions/{entity}/{entityID}",
+   "tag": "subscriptions",
+   "summary": "Unsubscribe the current user from an entity.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "entity",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "in": "path",
+     "name": "entityID",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Subscription",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP075"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks",
+   "tag": "task",
+   "summary": "Get tasks",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "sort_by",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "order_by",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter_timezone",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "filter_include_nulls",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "expand",
+     "required": false,
+     "type": "array"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "E",
+   "id": "OP076"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/bulk",
+   "tag": "task",
+   "summary": "Update multiple tasks",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "models.BulkTask",
+   "bodyRequired": true,
+   "writable": [
+    "fields",
+    "task_ids",
+    "tasks",
+    "values"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP077"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{id}",
+   "tag": "task",
+   "summary": "Get one task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "expand",
+     "required": false,
+     "type": "array"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Task",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP078"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{id}",
+   "tag": "task",
+   "summary": "Update a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Task",
+   "bodyRequired": true,
+   "writable": [
+    "assignees",
+    "cover_image_attachment_id",
+    "description",
+    "done",
+    "due_date",
+    "end_date",
+    "hex_color",
+    "identifier",
+    "is_favorite",
+    "is_unread",
+    "percent_done",
+    "position",
+    "priority",
+    "project_id",
+    "reactions",
+    "related_tasks",
+    "reminders",
+    "repeat_after",
+    "repeat_mode",
+    "start_date",
+    "title"
+   ],
+   "serverFields": [
+    "attachments",
+    "bucket_id",
+    "buckets",
+    "comment_count",
+    "comments",
+    "created",
+    "done_at",
+    "id",
+    "index",
+    "labels",
+    "subscription",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Task",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP079"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{id}",
+   "tag": "task",
+   "summary": "Delete a task",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP080"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{id}/attachments",
+   "tag": "task",
+   "summary": "Get  all attachments for one task.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP081"
+  },
+  {
+   "method": "PUT",
+   "path": "/tasks/{id}/attachments",
+   "tag": "task",
+   "summary": "Upload a task attachment",
+   "secured": true,
+   "consumes": [
+    "multipart/form-data"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "formData",
+     "name": "files",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP082"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{id}/attachments/{attachmentID}",
+   "tag": "task",
+   "summary": "Get one attachment.",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/octet-stream"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "attachmentID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "preview_size",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP083"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{id}/attachments/{attachmentID}",
+   "tag": "task",
+   "summary": "Delete an attachment",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "attachmentID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "models.Message",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP084"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{id}/position",
+   "tag": "task",
+   "summary": "Updates a task position",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskPosition",
+   "bodyRequired": true,
+   "writable": [
+    "position",
+    "project_view_id",
+    "task_id"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TaskPosition",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP085"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{projecttask}/read",
+   "tag": "task",
+   "summary": "Mark a task as read",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "projecttask",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TaskUnreadStatus",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP086"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{taskID}/assignees",
+   "tag": "assignees",
+   "summary": "Get all assignees for a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    },
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP087"
+  },
+  {
+   "method": "PUT",
+   "path": "/tasks/{taskID}/assignees",
+   "tag": "assignees",
+   "summary": "Add a new assignee to a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskAssginee",
+   "bodyRequired": true,
+   "writable": [
+    "created",
+    "user_id"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.TaskAssginee",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP088"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{taskID}/assignees/bulk",
+   "tag": "assignees",
+   "summary": "Add multiple new assignees to a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.BulkAssignees",
+   "bodyRequired": true,
+   "writable": [
+    "assignees"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.TaskAssginee",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP089"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{taskID}/assignees/{userID}",
+   "tag": "assignees",
+   "summary": "Delete an assignee",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "userID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP090"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{taskID}/comments",
+   "tag": "task",
+   "summary": "Get all task comments",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP091"
+  },
+  {
+   "method": "PUT",
+   "path": "/tasks/{taskID}/comments",
+   "tag": "task",
+   "summary": "Create a new task comment",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskComment",
+   "bodyRequired": true,
+   "writable": [
+    "comment",
+    "created",
+    "reactions",
+    "updated"
+   ],
+   "serverFields": [
+    "id"
+   ],
+   "principalFields": [
+    "author"
+   ],
+   "responses": {
+    "201": "models.TaskComment",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP092"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{taskID}/comments/{commentID}",
+   "tag": "task",
+   "summary": "Remove a task comment",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "commentID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TaskComment",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP093"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{taskID}/comments/{commentID}",
+   "tag": "task",
+   "summary": "Update an existing task comment",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "commentID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.TaskComment",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP094"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{taskID}/comments/{commentID}",
+   "tag": "task",
+   "summary": "Remove a task comment",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "commentID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP095"
+  },
+  {
+   "method": "POST",
+   "path": "/tasks/{taskID}/labels/bulk",
+   "tag": "labels",
+   "summary": "Update all labels on a task.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.LabelTaskBulk",
+   "bodyRequired": true,
+   "writable": [
+    "labels"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "models.LabelTaskBulk",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP096"
+  },
+  {
+   "method": "PUT",
+   "path": "/tasks/{taskID}/relations",
+   "tag": "task",
+   "summary": "Create a new relation between two tasks",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskRelation",
+   "bodyRequired": true,
+   "writable": [
+    "other_task_id",
+    "relation_kind",
+    "task_id"
+   ],
+   "serverFields": [
+    "created"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "201": "models.TaskRelation",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "D",
+   "id": "OP097"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{taskID}/relations/{relationKind}/{otherTaskID}",
+   "tag": "task",
+   "summary": "Remove a task relation",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "taskID",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "relationKind",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "in": "path",
+     "name": "otherTaskID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TaskRelation",
+   "bodyRequired": true,
+   "writable": [
+    "other_task_id",
+    "relation_kind",
+    "task_id"
+   ],
+   "serverFields": [
+    "created"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "D",
+   "id": "OP098"
+  },
+  {
+   "method": "GET",
+   "path": "/tasks/{task}/labels",
+   "tag": "labels",
+   "summary": "Get all labels on a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "task",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP099"
+  },
+  {
+   "method": "PUT",
+   "path": "/tasks/{task}/labels",
+   "tag": "labels",
+   "summary": "Add a label to a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "task",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.LabelTask",
+   "bodyRequired": true,
+   "writable": [
+    "label_id"
+   ],
+   "serverFields": [
+    "created"
+   ],
+   "principalFields": [],
+   "responses": {
+    "201": "models.LabelTask",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP100"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tasks/{task}/labels/{label}",
+   "tag": "labels",
+   "summary": "Remove a label from a task",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "task",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "label",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "C",
+   "id": "OP101"
+  },
+  {
+   "method": "GET",
+   "path": "/teams",
+   "tag": "team",
+   "summary": "Get teams",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP102"
+  },
+  {
+   "method": "PUT",
+   "path": "/teams",
+   "tag": "team",
+   "summary": "Creates a new team",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "models.Team",
+   "bodyRequired": true,
+   "writable": [
+    "description",
+    "external_id",
+    "include_public",
+    "is_public",
+    "members",
+    "name"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "201": "models.Team",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP103"
+  },
+  {
+   "method": "GET",
+   "path": "/teams/{id}",
+   "tag": "team",
+   "summary": "Gets one team",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Team",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP104"
+  },
+  {
+   "method": "POST",
+   "path": "/teams/{id}",
+   "tag": "team",
+   "summary": "Updates a team",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Team",
+   "bodyRequired": true,
+   "writable": [
+    "description",
+    "external_id",
+    "include_public",
+    "is_public",
+    "members",
+    "name"
+   ],
+   "serverFields": [
+    "created",
+    "id",
+    "updated"
+   ],
+   "principalFields": [
+    "created_by"
+   ],
+   "responses": {
+    "200": "models.Team",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP105"
+  },
+  {
+   "method": "DELETE",
+   "path": "/teams/{id}",
+   "tag": "team",
+   "summary": "Deletes a team",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP106"
+  },
+  {
+   "method": "PUT",
+   "path": "/teams/{id}/members",
+   "tag": "team",
+   "summary": "Add a user to a team",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.TeamMember",
+   "bodyRequired": true,
+   "writable": [
+    "admin",
+    "username"
+   ],
+   "serverFields": [
+    "created",
+    "id"
+   ],
+   "principalFields": [],
+   "responses": {
+    "201": "models.TeamMember",
+    "400": "web.HTTPError",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP107"
+  },
+  {
+   "method": "POST",
+   "path": "/teams/{id}/members/{userID}/admin",
+   "tag": "team",
+   "summary": "Toggle a team member's admin status",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "userID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP108"
+  },
+  {
+   "method": "DELETE",
+   "path": "/teams/{id}/members/{username}",
+   "tag": "team",
+   "summary": "Remove a user from a team",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "username",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP109"
+  },
+  {
+   "method": "PATCH",
+   "path": "/test/{table}",
+   "tag": "testing",
+   "summary": "Reset the db to a defined state",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "table",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "201": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP110"
+  },
+  {
+   "method": "GET",
+   "path": "/tokens",
+   "tag": "api",
+   "summary": "Get all api tokens of the current user",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "per_page",
+     "required": false,
+     "type": "integer"
+    },
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP111"
+  },
+  {
+   "method": "PUT",
+   "path": "/tokens",
+   "tag": "api",
+   "summary": "Create a new api token",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "models.APIToken",
+   "bodyRequired": true,
+   "writable": [
+    "expires_at",
+    "permissions",
+    "title",
+    "token"
+   ],
+   "serverFields": [
+    "created",
+    "id"
+   ],
+   "principalFields": [],
+   "responses": {
+    "200": "models.APIToken",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP112"
+  },
+  {
+   "method": "DELETE",
+   "path": "/tokens/{tokenID}",
+   "tag": "api",
+   "summary": "Deletes an existing api token",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "tokenID",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP113"
+  },
+  {
+   "method": "GET",
+   "path": "/user",
+   "tag": "user",
+   "summary": "Get user information",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "v1.UserWithSettings",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP114"
+  },
+  {
+   "method": "POST",
+   "path": "/user/confirm",
+   "tag": "user",
+   "summary": "Confirm the email of a new user",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.EmailConfirm",
+   "bodyRequired": true,
+   "writable": [
+    "token"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP115"
+  },
+  {
+   "method": "POST",
+   "path": "/user/deletion/cancel",
+   "tag": "user",
+   "summary": "Abort a user deletion request",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserPasswordConfirmation",
+   "bodyRequired": true,
+   "writable": [
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP116"
+  },
+  {
+   "method": "POST",
+   "path": "/user/deletion/confirm",
+   "tag": "user",
+   "summary": "Confirm a user deletion request",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserDeletionRequestConfirm",
+   "bodyRequired": true,
+   "writable": [
+    "token"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP117"
+  },
+  {
+   "method": "POST",
+   "path": "/user/deletion/request",
+   "tag": "user",
+   "summary": "Request the deletion of the user",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserPasswordConfirmation",
+   "bodyRequired": true,
+   "writable": [
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP118"
+  },
+  {
+   "method": "GET",
+   "path": "/user/export",
+   "tag": "user",
+   "summary": "Get current user data export",
+   "secured": true,
+   "consumes": [],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "v1.UserExportStatus"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP119"
+  },
+  {
+   "method": "POST",
+   "path": "/user/export/download",
+   "tag": "user",
+   "summary": "Download a user data export.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserPasswordConfirmation",
+   "bodyRequired": true,
+   "writable": [
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP120"
+  },
+  {
+   "method": "POST",
+   "path": "/user/export/request",
+   "tag": "user",
+   "summary": "Request a user data export.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserPasswordConfirmation",
+   "bodyRequired": true,
+   "writable": [
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP121"
+  },
+  {
+   "method": "POST",
+   "path": "/user/password",
+   "tag": "user",
+   "summary": "Change password",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserPassword",
+   "bodyRequired": true,
+   "writable": [
+    "new_password",
+    "old_password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP122"
+  },
+  {
+   "method": "POST",
+   "path": "/user/password/reset",
+   "tag": "user",
+   "summary": "Resets a password",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.PasswordReset",
+   "bodyRequired": true,
+   "writable": [
+    "new_password",
+    "token"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP123"
+  },
+  {
+   "method": "POST",
+   "path": "/user/password/token",
+   "tag": "user",
+   "summary": "Request password reset token",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.PasswordTokenRequest",
+   "bodyRequired": true,
+   "writable": [
+    "email"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP124"
+  },
+  {
+   "method": "GET",
+   "path": "/user/settings/avatar",
+   "tag": "user",
+   "summary": "Return user avatar setting",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "v1.UserAvatarProvider",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP125"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/avatar",
+   "tag": "user",
+   "summary": "Set the user's avatar",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserAvatarProvider",
+   "bodyRequired": true,
+   "writable": [
+    "avatar_provider"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP126"
+  },
+  {
+   "method": "PUT",
+   "path": "/user/settings/avatar/upload",
+   "tag": "user",
+   "summary": "Upload a user avatar",
+   "secured": true,
+   "consumes": [
+    "multipart/form-data"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "formData",
+     "name": "avatar",
+     "required": true,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "models.Message",
+    "403": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP127"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/email",
+   "tag": "user",
+   "summary": "Update email address",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.EmailUpdate",
+   "bodyRequired": true,
+   "writable": [
+    "new_email",
+    "password"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP128"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/general",
+   "tag": "user",
+   "summary": "Change general user settings of the current user.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "v1.UserSettings",
+   "bodyRequired": true,
+   "writable": [
+    "default_project_id",
+    "discoverable_by_email",
+    "discoverable_by_name",
+    "email_reminders_enabled",
+    "extra_settings_links",
+    "frontend_settings",
+    "language",
+    "name",
+    "overdue_tasks_reminders_enabled",
+    "overdue_tasks_reminders_time",
+    "timezone",
+    "week_start"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP129"
+  },
+  {
+   "method": "GET",
+   "path": "/user/settings/token/caldav",
+   "tag": "user",
+   "summary": "Returns the caldav tokens for the current user",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP130"
+  },
+  {
+   "method": "PUT",
+   "path": "/user/settings/token/caldav",
+   "tag": "user",
+   "summary": "Generate a caldav token",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "user.Token",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP131"
+  },
+  {
+   "method": "DELETE",
+   "path": "/user/settings/token/caldav/{id}",
+   "tag": "user",
+   "summary": "Delete a caldav token by id",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP132"
+  },
+  {
+   "method": "GET",
+   "path": "/user/settings/totp",
+   "tag": "user",
+   "summary": "Totp setting for the current user",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "user.TOTP",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP133"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/totp/disable",
+   "tag": "user",
+   "summary": "Disable totp settings",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.Login",
+   "bodyRequired": true,
+   "writable": [
+    "long_token",
+    "password",
+    "totp_passcode",
+    "username"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP134"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/totp/enable",
+   "tag": "user",
+   "summary": "Enable a previously enrolled totp setting.",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": "user.TOTPPasscode",
+   "bodyRequired": true,
+   "writable": [
+    "passcode"
+   ],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "models.Message",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "412": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP135"
+  },
+  {
+   "method": "POST",
+   "path": "/user/settings/totp/enroll",
+   "tag": "user",
+   "summary": "Enroll a user into totp",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "user.TOTP",
+    "400": "web.HTTPError",
+    "404": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP136"
+  },
+  {
+   "method": "GET",
+   "path": "/user/settings/totp/qrcode",
+   "tag": "user",
+   "summary": "Totp QR Code",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP137"
+  },
+  {
+   "method": "GET",
+   "path": "/user/timezones",
+   "tag": "user",
+   "summary": "Get all available time zones on this vikunja instance",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP138"
+  },
+  {
+   "method": "POST",
+   "path": "/user/token",
+   "tag": "user",
+   "summary": "Renew user token",
+   "secured": false,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "auth.Token",
+    "400": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP139"
+  },
+  {
+   "method": "GET",
+   "path": "/users",
+   "tag": "user",
+   "summary": "Get users",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "query",
+     "name": "s",
+     "required": false,
+     "type": "string"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "400": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP140"
+  },
+  {
+   "method": "GET",
+   "path": "/webhooks/events",
+   "tag": "webhooks",
+   "summary": "Get all possible webhook events",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP141"
+  },
+  {
+   "method": "GET",
+   "path": "/{kind}/{id}/reactions",
+   "tag": "task",
+   "summary": "Get all reactions for an entity",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "kind",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "array",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP142"
+  },
+  {
+   "method": "PUT",
+   "path": "/{kind}/{id}/reactions",
+   "tag": "task",
+   "summary": "Add a reaction to an entity",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "kind",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Reaction",
+   "bodyRequired": true,
+   "writable": [
+    "value"
+   ],
+   "serverFields": [
+    "created"
+   ],
+   "principalFields": [
+    "user"
+   ],
+   "responses": {
+    "200": "models.Reaction",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP143"
+  },
+  {
+   "method": "POST",
+   "path": "/{kind}/{id}/reactions/delete",
+   "tag": "task",
+   "summary": "Removes the user's reaction",
+   "secured": true,
+   "consumes": [
+    "application/json"
+   ],
+   "produces": [
+    "application/json"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "id",
+     "required": true,
+     "type": "integer"
+    },
+    {
+     "in": "path",
+     "name": "kind",
+     "required": true,
+     "type": "integer"
+    }
+   ],
+   "body": "models.Reaction",
+   "bodyRequired": true,
+   "writable": [
+    "value"
+   ],
+   "serverFields": [
+    "created"
+   ],
+   "principalFields": [
+    "user"
+   ],
+   "responses": {
+    "200": "models.Message",
+    "403": "web.HTTPError",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "other",
+   "id": "OP144"
+  },
+  {
+   "method": "GET",
+   "path": "/{username}/avatar",
+   "tag": "user",
+   "summary": "User Avatar",
+   "secured": false,
+   "consumes": [],
+   "produces": [
+    "application/octet-stream"
+   ],
+   "params": [
+    {
+     "in": "path",
+     "name": "username",
+     "required": true,
+     "type": "string"
+    },
+    {
+     "in": "query",
+     "name": "size",
+     "required": false,
+     "type": "integer"
+    }
+   ],
+   "body": null,
+   "bodyRequired": false,
+   "writable": [],
+   "serverFields": [],
+   "principalFields": [],
+   "responses": {
+    "200": "file",
+    "404": "models.Message",
+    "500": "models.Message"
+   },
+   "scope": "LOCAL",
+   "externalService": null,
+   "area": "A",
+   "id": "OP145"
+  }
+ ]
+}

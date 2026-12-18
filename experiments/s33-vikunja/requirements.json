@@ -1,0 +1,1409 @@
+[
+ {
+  "id": "A01",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A visitor can register with username, email and password; registration returns the new user without the password.",
+  "sources": [
+   "SWG POST /register",
+   "E2E user/registration"
+  ],
+  "operations": [
+   "POST /register"
+  ]
+ },
+ {
+  "id": "A02",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Registration rejects a username or email that is already taken.",
+  "sources": [
+   "SWG POST /register",
+   "WT register_test"
+  ],
+  "operations": [
+   "POST /register"
+  ]
+ },
+ {
+  "id": "A03",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Login with username and password returns a JWT; a wrong password or unknown user is refused.",
+  "sources": [
+   "SWG POST /login",
+   "E2E user/login",
+   "WT login_test"
+  ],
+  "operations": [
+   "POST /login"
+  ]
+ },
+ {
+  "id": "A04",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Every secured operation refuses a request without a valid token (401).",
+  "sources": [
+   "SWG security",
+   "WT project_test"
+  ],
+  "operations": []
+ },
+ {
+  "id": "A05",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "The current user can read their own profile and settings.",
+  "sources": [
+   "SWG GET /user",
+   "WT user_show_test"
+  ],
+  "operations": [
+   "GET /user"
+  ]
+ },
+ {
+  "id": "A06",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "The current user can change their password only by giving the old one.",
+  "sources": [
+   "SWG POST /user/password",
+   "WT user_change_password_test"
+  ],
+  "operations": [
+   "POST /user/password"
+  ]
+ },
+ {
+  "id": "A07",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "The current user can change general settings (name, timezone, language, week start, discoverability, reminders).",
+  "sources": [
+   "SWG POST /user/settings/general"
+  ],
+  "operations": [
+   "POST /user/settings/general"
+  ]
+ },
+ {
+  "id": "A08",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "User search finds by username; by name or email only when that user allowed it.",
+  "sources": [
+   "SWG GET /users"
+  ],
+  "operations": [
+   "GET /users"
+  ]
+ },
+ {
+  "id": "A09",
+  "area": "A",
+  "kind": "MAIL",
+  "statement": "Password reset: a token is requested by email and a new password is set with it; the token works once.",
+  "sources": [
+   "SWG POST /user/password/token",
+   "SWG POST /user/password/reset",
+   "E2E user/password-reset",
+   "WT user_password_reset_test"
+  ],
+  "operations": [
+   "POST /user/password/token",
+   "POST /user/password/reset"
+  ]
+ },
+ {
+  "id": "A10",
+  "area": "A",
+  "kind": "MAIL",
+  "statement": "Email confirmation: with confirmation enabled a new user cannot log in until confirming; a token works once.",
+  "sources": [
+   "SWG POST /user/confirm",
+   "E2E user/email-confirmation",
+   "WT user_confirm_email_test"
+  ],
+  "operations": [
+   "POST /user/confirm"
+  ]
+ },
+ {
+  "id": "A11",
+  "area": "A",
+  "kind": "MAIL",
+  "statement": "Account deletion is requested with the password, confirmed with an emailed token and can be cancelled.",
+  "sources": [
+   "SWG /user/deletion/*"
+  ],
+  "operations": [
+   "POST /user/deletion/request",
+   "POST /user/deletion/confirm",
+   "POST /user/deletion/cancel"
+  ]
+ },
+ {
+  "id": "A12",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "TOTP two-factor: enroll, enable with a passcode, then login requires the passcode; disable with the password.",
+  "sources": [
+   "SWG /user/settings/totp/*",
+   "WT user_totp_test"
+  ],
+  "operations": [
+   "POST /user/settings/totp/enroll",
+   "POST /user/settings/totp/enable",
+   "POST /user/settings/totp/disable",
+   "GET /user/settings/totp",
+   "GET /user/settings/totp/qrcode"
+  ]
+ },
+ {
+  "id": "A13",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "API tokens: a user creates scoped, expiring tokens, lists and deletes them; a token reaches only the routes in its scopes.",
+  "sources": [
+   "SWG /tokens",
+   "SWG GET /routes",
+   "E2E user/api-tokens",
+   "WT api_tokens_test"
+  ],
+  "operations": [
+   "GET /tokens",
+   "PUT /tokens",
+   "DELETE /tokens/{tokenID}",
+   "GET /routes"
+  ]
+ },
+ {
+  "id": "A14",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A user token can be renewed before it expires.",
+  "sources": [
+   "SWG POST /user/token",
+   "WT token_test"
+  ],
+  "operations": [
+   "POST /user/token"
+  ]
+ },
+ {
+  "id": "A15",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Teams: any user creates a team and becomes its admin member; teams list shows only teams the user belongs to.",
+  "sources": [
+   "SWG /teams",
+   "E2E sharing/team"
+  ],
+  "operations": [
+   "PUT /teams",
+   "GET /teams",
+   "GET /teams/{id}"
+  ]
+ },
+ {
+  "id": "A16",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Only team admins edit or delete a team and add or remove members; non-admin members are refused.",
+  "sources": [
+   "DOC-RIGHTS team admins",
+   "E2E sharing/team"
+  ],
+  "operations": [
+   "POST /teams/{id}",
+   "DELETE /teams/{id}",
+   "PUT /teams/{id}/members",
+   "DELETE /teams/{id}/members/{username}"
+  ]
+ },
+ {
+  "id": "A17",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A team admin toggles a member between admin and member.",
+  "sources": [
+   "SWG POST /teams/{id}/members/{userID}/admin",
+   "DOC-RIGHTS"
+  ],
+  "operations": [
+   "POST /teams/{id}/members/{userID}/admin"
+  ]
+ },
+ {
+  "id": "A18",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A member can leave a team unless they are its last member; removal revokes the access they had through the team.",
+  "sources": [
+   "SWG DELETE /teams/{id}/members/{username}"
+  ],
+  "operations": [
+   "DELETE /teams/{id}/members/{username}"
+  ]
+ },
+ {
+  "id": "A19",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Sharing a project with a user or team grants permission 0 read, 1 read and write, 2 admin.",
+  "sources": [
+   "DOC-RIGHTS",
+   "SWG models.ProjectUser"
+  ],
+  "operations": [
+   "PUT /projects/{id}/users",
+   "PUT /projects/{id}/teams"
+  ]
+ },
+ {
+  "id": "A20",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Only a project admin (or owner) manages user and team shares; read and write sharees cannot.",
+  "sources": [
+   "DOC-RIGHTS",
+   "SWG /projects/{id}/users"
+  ],
+  "operations": [
+   "PUT /projects/{id}/users",
+   "POST /projects/{projectID}/users/{userID}",
+   "DELETE /projects/{projectID}/users/{userID}",
+   "PUT /projects/{id}/teams",
+   "POST /projects/{projectID}/teams/{teamID}",
+   "DELETE /projects/{projectID}/teams/{teamID}",
+   "GET /projects/{id}/users",
+   "GET /projects/{id}/teams"
+  ]
+ },
+ {
+  "id": "A21",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Changing or deleting a share takes effect on the next request of the sharee (revocation).",
+  "sources": [
+   "SWG DELETE /projects/{projectID}/users/{userID}",
+   "SWG DELETE /teams/{id}"
+  ],
+  "operations": [
+   "POST /projects/{projectID}/users/{userID}",
+   "DELETE /projects/{projectID}/users/{userID}",
+   "DELETE /projects/{projectID}/teams/{teamID}"
+  ]
+ },
+ {
+  "id": "A22",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A read-only sharee can read the project and its tasks but cannot write them.",
+  "sources": [
+   "DOC-RIGHTS",
+   "E2E project-view-list read only"
+  ],
+  "operations": []
+ },
+ {
+  "id": "A23",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A user without any share gets no data of another user's project, task, label, comment or filter (isolation).",
+  "sources": [
+   "DOC-RIGHTS",
+   "WT project_test"
+  ],
+  "operations": []
+ },
+ {
+  "id": "A24",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Link shares: a project writer creates a link share with a permission and optional password; the hash yields a token that acts with that permission on that project only.",
+  "sources": [
+   "SWG /projects/{project}/shares",
+   "SWG POST /shares/{share}/auth",
+   "E2E sharing/linkShare",
+   "WT link_sharing_test",
+   "WT link_sharing_auth_test"
+  ],
+  "operations": [
+   "GET /projects/{project}/shares",
+   "PUT /projects/{project}/shares",
+   "GET /projects/{project}/shares/{share}",
+   "DELETE /projects/{project}/shares/{share}",
+   "POST /shares/{share}/auth"
+  ]
+ },
+ {
+  "id": "A25",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Users of a project are listed for assignment without email addresses.",
+  "sources": [
+   "SWG GET /projects/{id}/projectusers"
+  ],
+  "operations": [
+   "GET /projects/{id}/projectusers"
+  ]
+ },
+ {
+  "id": "A26",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "Avatar provider is read and set; an uploaded avatar switches the provider to upload; any user avatar is served as an image.",
+  "sources": [
+   "SWG /user/settings/avatar",
+   "SWG GET /{username}/avatar"
+  ],
+  "operations": [
+   "GET /user/settings/avatar",
+   "POST /user/settings/avatar",
+   "PUT /user/settings/avatar/upload",
+   "GET /{username}/avatar"
+  ]
+ },
+ {
+  "id": "A27",
+  "area": "A",
+  "kind": "MAIL",
+  "statement": "A user changes their email address with their password.",
+  "sources": [
+   "SWG POST /user/settings/email"
+  ],
+  "operations": [
+   "POST /user/settings/email"
+  ]
+ },
+ {
+  "id": "A28",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "CalDAV tokens are generated (shown once), listed and deleted.",
+  "sources": [
+   "SWG /user/settings/token/caldav"
+  ],
+  "operations": [
+   "GET /user/settings/token/caldav",
+   "PUT /user/settings/token/caldav",
+   "DELETE /user/settings/token/caldav/{id}"
+  ]
+ },
+ {
+  "id": "A29",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "A user requests and downloads a data export with their password.",
+  "sources": [
+   "SWG /user/export*",
+   "WT user_export_*"
+  ],
+  "operations": [
+   "POST /user/export/request",
+   "GET /user/export",
+   "POST /user/export/download"
+  ]
+ },
+ {
+  "id": "A30",
+  "area": "A",
+  "kind": "EXTERNAL",
+  "statement": "Login with an OpenID Connect provider.",
+  "sources": [
+   "SWG POST /auth/openid/{provider}/callback",
+   "E2E user/openid-login"
+  ],
+  "operations": [
+   "POST /auth/openid/{provider}/callback"
+  ]
+ },
+ {
+  "id": "A31",
+  "area": "A",
+  "kind": "HTTP",
+  "statement": "The instance lists the time zones it accepts.",
+  "sources": [
+   "SWG GET /user/timezones"
+  ],
+  "operations": [
+   "GET /user/timezones"
+  ]
+ },
+ {
+  "id": "B01",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A user creates a project and becomes its owner; title is required; a reader gets it by id.",
+  "sources": [
+   "SWG PUT /projects",
+   "SWG GET /projects/{id}",
+   "E2E project/project"
+  ],
+  "operations": [
+   "PUT /projects",
+   "GET /projects/{id}"
+  ]
+ },
+ {
+  "id": "B02",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A project has an optional unique short identifier used to build task identifiers.",
+  "sources": [
+   "SWG models.Project identifier",
+   "E2E task identifier"
+  ],
+  "operations": [
+   "PUT /projects",
+   "POST /projects/{id}"
+  ]
+ },
+ {
+  "id": "B03",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A project can be renamed and its description, color and position changed by a writer.",
+  "sources": [
+   "SWG POST /projects/{id}",
+   "E2E project rename"
+  ],
+  "operations": [
+   "POST /projects/{id}"
+  ]
+ },
+ {
+  "id": "B04",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Deleting a project deletes it for everyone with access.",
+  "sources": [
+   "SWG DELETE /projects/{id}",
+   "E2E project delete"
+  ],
+  "operations": [
+   "DELETE /projects/{id}"
+  ]
+ },
+ {
+  "id": "B05",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Projects nest: a project may have a parent; creating a child needs write access to the parent; the parent can be cleared.",
+  "sources": [
+   "SWG PUT /projects",
+   "E2E project/parent-project-clear"
+  ],
+  "operations": [
+   "PUT /projects",
+   "POST /projects/{id}"
+  ]
+ },
+ {
+  "id": "B06",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A project can be archived and unarchived; archived projects are left out of the list unless asked for.",
+  "sources": [
+   "SWG models.Project is_archived",
+   "SWG GET /projects is_archived",
+   "E2E project archive",
+   "WT archived_test"
+  ],
+  "operations": [
+   "POST /projects/{id}",
+   "GET /projects"
+  ]
+ },
+ {
+  "id": "B07",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Content of an archived project cannot be changed.",
+  "sources": [
+   "WT archived_test"
+  ],
+  "operations": []
+ },
+ {
+  "id": "B08",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "The project list returns every project the user can reach (owned, shared to them or their teams), searchable and paginated, with each project's effective permission.",
+  "sources": [
+   "SWG GET /projects",
+   "SWG models.Project max_permission"
+  ],
+  "operations": [
+   "GET /projects"
+  ]
+ },
+ {
+  "id": "B09",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A project can be duplicated with its tasks, labels, assignees, comments, relations, kanban data and shares into a parent the user can write.",
+  "sources": [
+   "SWG PUT /projects/{projectID}/duplicate"
+  ],
+  "operations": [
+   "PUT /projects/{projectID}/duplicate"
+  ]
+ },
+ {
+  "id": "B10",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Each project has views (list, gantt, table, kanban); views can be created, read, updated and deleted by a project admin.",
+  "sources": [
+   "SWG /projects/{project}/views"
+  ],
+  "operations": [
+   "GET /projects/{project}/views",
+   "PUT /projects/{project}/views",
+   "GET /projects/{project}/views/{id}",
+   "POST /projects/{project}/views/{id}",
+   "DELETE /projects/{project}/views/{id}"
+  ]
+ },
+ {
+  "id": "B11",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Projects and tasks can be marked favorite per user.",
+  "sources": [
+   "SWG is_favorite",
+   "E2E task favorites"
+  ],
+  "operations": [
+   "POST /projects/{id}",
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "B12",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "A project background image can be uploaded, read and removed.",
+  "sources": [
+   "SWG /projects/{id}/background*"
+  ],
+  "operations": [
+   "PUT /projects/{id}/backgrounds/upload",
+   "GET /projects/{id}/background",
+   "DELETE /projects/{id}/background"
+  ]
+ },
+ {
+  "id": "B13",
+  "area": "B",
+  "kind": "EXTERNAL",
+  "statement": "A project background can be chosen from Unsplash.",
+  "sources": [
+   "SWG /backgrounds/unsplash/*"
+  ],
+  "operations": [
+   "GET /backgrounds/unsplash/search",
+   "GET /backgrounds/unsplash/image/{image}",
+   "GET /backgrounds/unsplash/image/{image}/thumb",
+   "POST /projects/{id}/backgrounds/unsplash"
+  ]
+ },
+ {
+  "id": "B14",
+  "area": "B",
+  "kind": "HTTP",
+  "statement": "Project webhooks: a project admin registers a target URL with events and secret, lists, changes events and deletes them.",
+  "sources": [
+   "SWG /projects/{id}/webhooks",
+   "DOC-WEBHOOKS"
+  ],
+  "operations": [
+   "GET /projects/{id}/webhooks",
+   "PUT /projects/{id}/webhooks",
+   "POST /projects/{id}/webhooks/{webhookID}",
+   "DELETE /projects/{id}/webhooks/{webhookID}",
+   "GET /webhooks/events"
+  ]
+ },
+ {
+  "id": "B15",
+  "area": "B",
+  "kind": "TIMED",
+  "statement": "A webhook target receives a signed POST when a subscribed event happens.",
+  "sources": [
+   "DOC-WEBHOOKS"
+  ],
+  "operations": []
+ },
+ {
+  "id": "C01",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A writer creates a task in a project; title is required; the task gets a per-project index and identifier.",
+  "sources": [
+   "SWG PUT /projects/{id}/tasks",
+   "SWG models.Task index"
+  ],
+  "operations": [
+   "PUT /projects/{id}/tasks"
+  ]
+ },
+ {
+  "id": "C02",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A task is read by id with its assignees, labels, related tasks and attachments; expand adds comments and buckets.",
+  "sources": [
+   "SWG GET /tasks/{id}"
+  ],
+  "operations": [
+   "GET /tasks/{id}"
+  ]
+ },
+ {
+  "id": "C03",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A writer updates a task's title, description, done, priority, percent done, color, dates and repeat settings.",
+  "sources": [
+   "SWG POST /tasks/{id}",
+   "E2E task"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "C04",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Marking a task done records done_at; undoing clears it; done_at cannot be set by the client.",
+  "sources": [
+   "SWG models.Task done_at"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "C05",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A writer deletes a task.",
+  "sources": [
+   "SWG DELETE /tasks/{id}",
+   "E2E task delete"
+  ],
+  "operations": [
+   "DELETE /tasks/{id}"
+  ]
+ },
+ {
+  "id": "C06",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A task can be moved to another project the user can write.",
+  "sources": [
+   "E2E task move",
+   "E2E drag-to-project"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "C07",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Several users can be assigned; an assignee must have access to the project; bulk assign replaces the set.",
+  "sources": [
+   "SWG /tasks/{taskID}/assignees*"
+  ],
+  "operations": [
+   "GET /tasks/{taskID}/assignees",
+   "PUT /tasks/{taskID}/assignees",
+   "POST /tasks/{taskID}/assignees/bulk",
+   "DELETE /tasks/{taskID}/assignees/{userID}"
+  ]
+ },
+ {
+  "id": "C08",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Labels are per user: created, listed (own and those on reachable tasks), read, updated and deleted only by their creator.",
+  "sources": [
+   "SWG /labels"
+  ],
+  "operations": [
+   "GET /labels",
+   "PUT /labels",
+   "GET /labels/{id}",
+   "PUT /labels/{id}",
+   "DELETE /labels/{id}"
+  ]
+ },
+ {
+  "id": "C09",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A writer adds and removes labels on a task; bulk replaces the task's label set.",
+  "sources": [
+   "SWG /tasks/{task}/labels",
+   "SWG POST /tasks/{taskID}/labels/bulk"
+  ],
+  "operations": [
+   "GET /tasks/{task}/labels",
+   "PUT /tasks/{task}/labels",
+   "DELETE /tasks/{task}/labels/{label}",
+   "POST /tasks/{taskID}/labels/bulk"
+  ]
+ },
+ {
+  "id": "C10",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Comments: readers list and read, writers create; editing and deleting a comment is limited to its author.",
+  "sources": [
+   "SWG /tasks/{taskID}/comments*",
+   "E2E task comment",
+   "WT task_comment_test"
+  ],
+  "operations": [
+   "GET /tasks/{taskID}/comments",
+   "PUT /tasks/{taskID}/comments",
+   "GET /tasks/{taskID}/comments/{commentID}",
+   "POST /tasks/{taskID}/comments/{commentID}",
+   "DELETE /tasks/{taskID}/comments/{commentID}"
+  ]
+ },
+ {
+  "id": "C11",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Bulk update changes the listed fields of several tasks atomically; every task must be writable.",
+  "sources": [
+   "SWG POST /tasks/bulk"
+  ],
+  "operations": [
+   "POST /tasks/bulk"
+  ]
+ },
+ {
+  "id": "C12",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Attachments: writers upload one or more files, readers list and download, writers delete.",
+  "sources": [
+   "SWG /tasks/{id}/attachments*",
+   "WT task_attachment_upload_test"
+  ],
+  "operations": [
+   "GET /tasks/{id}/attachments",
+   "PUT /tasks/{id}/attachments",
+   "GET /tasks/{id}/attachments/{attachmentID}",
+   "DELETE /tasks/{id}/attachments/{attachmentID}"
+  ]
+ },
+ {
+  "id": "C13",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A task position is stored per view.",
+  "sources": [
+   "SWG POST /tasks/{id}/position",
+   "SWG models.Task position"
+  ],
+  "operations": [
+   "POST /tasks/{id}/position"
+  ]
+ },
+ {
+  "id": "C14",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Kanban: views with buckets hold tasks; buckets are created, renamed, limited and deleted (not the last one); tasks move between buckets of the same view.",
+  "sources": [
+   "SWG /projects/{id}/views/{view}/buckets*",
+   "SWG POST .../buckets/{bucket}/tasks",
+   "E2E project-view-kanban"
+  ],
+  "operations": [
+   "GET /projects/{id}/views/{view}/buckets",
+   "PUT /projects/{id}/views/{view}/buckets",
+   "POST /projects/{projectID}/views/{view}/buckets/{bucketID}",
+   "DELETE /projects/{projectID}/views/{view}/buckets/{bucketID}",
+   "POST /projects/{project}/views/{view}/buckets/{bucket}/tasks"
+  ]
+ },
+ {
+  "id": "C15",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "A bucket limit refuses moving a task into a full bucket.",
+  "sources": [
+   "SWG models.Bucket limit",
+   "E2E kanban limit"
+  ],
+  "operations": []
+ },
+ {
+  "id": "C16",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Moving a task into the done bucket marks it done; marking it done moves it into the done bucket.",
+  "sources": [
+   "SWG models.ProjectView done_bucket_id"
+  ],
+  "operations": []
+ },
+ {
+  "id": "C17",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Unread status: a task is marked read for the current user.",
+  "sources": [
+   "SWG POST /tasks/{projecttask}/read"
+  ],
+  "operations": [
+   "POST /tasks/{projecttask}/read"
+  ]
+ },
+ {
+  "id": "C18",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Reactions on tasks and comments are added once per user and value, listed and removed.",
+  "sources": [
+   "SWG /{kind}/{id}/reactions*"
+  ],
+  "operations": [
+   "GET /{kind}/{id}/reactions",
+   "PUT /{kind}/{id}/reactions",
+   "POST /{kind}/{id}/reactions/delete"
+  ]
+ },
+ {
+  "id": "C19",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Subscriptions: a user subscribes to and unsubscribes from a project or task.",
+  "sources": [
+   "SWG /subscriptions/{entity}/{entityID}"
+  ],
+  "operations": [
+   "PUT /subscriptions/{entity}/{entityID}",
+   "DELETE /subscriptions/{entity}/{entityID}"
+  ]
+ },
+ {
+  "id": "C20",
+  "area": "C",
+  "kind": "TIMED",
+  "statement": "Notifications are listed, marked read or unread individually or all at once.",
+  "sources": [
+   "SWG /notifications*",
+   "E2E misc/notifications"
+  ],
+  "operations": [
+   "GET /notifications",
+   "POST /notifications",
+   "POST /notifications/{id}"
+  ]
+ },
+ {
+  "id": "C21",
+  "area": "C",
+  "kind": "HTTP",
+  "statement": "Priority, percent done and dates keep the values given; out-of-range values are refused or clamped as the source does.",
+  "sources": [
+   "DOC-FILTERS priority 1-5, percentDone 0-100"
+  ],
+  "operations": [
+   "POST /tasks/{id}",
+   "PUT /projects/{id}/tasks"
+  ]
+ },
+ {
+  "id": "D01",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "A writer of the base task relates it to another readable task with one of eleven kinds; tasks may be in different projects.",
+  "sources": [
+   "SWG PUT /tasks/{taskID}/relations",
+   "DOC-REL"
+  ],
+  "operations": [
+   "PUT /tasks/{taskID}/relations"
+  ]
+ },
+ {
+  "id": "D02",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "Creating a relation also creates its inverse on the other task (subtask/parenttask, blocking/blocked, precedes/follows, duplicateof/duplicates, copiedfrom/copiedto, related/related).",
+  "sources": [
+   "DOC-REL"
+  ],
+  "operations": [
+   "PUT /tasks/{taskID}/relations",
+   "GET /tasks/{id}"
+  ]
+ },
+ {
+  "id": "D03",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "Removing a relation removes the inverse too.",
+  "sources": [
+   "DOC-REL",
+   "SWG DELETE relation"
+  ],
+  "operations": [
+   "DELETE /tasks/{taskID}/relations/{relationKind}/{otherTaskID}"
+  ]
+ },
+ {
+  "id": "D04",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "An unknown relation kind, a missing other task, a relation to itself, or a duplicate relation is refused.",
+  "sources": [
+   "DOC-REL",
+   "DOC-ERRORS"
+  ],
+  "operations": [
+   "PUT /tasks/{taskID}/relations"
+  ]
+ },
+ {
+  "id": "D05",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "Deleting a task removes its relations from the other tasks (referential consistency).",
+  "sources": [
+   "SWG DELETE /tasks/{id}"
+  ],
+  "operations": [
+   "DELETE /tasks/{id}"
+  ]
+ },
+ {
+  "id": "D06",
+  "area": "D",
+  "kind": "HTTP",
+  "statement": "A relation to a task the user cannot read is refused and never reveals that task.",
+  "sources": [
+   "SWG PUT relations: read permission on the other task"
+  ],
+  "operations": [
+   "PUT /tasks/{taskID}/relations"
+  ]
+ },
+ {
+  "id": "E01",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Tasks of a project view and of all reachable projects are listed with page and per_page; totals are given in pagination headers.",
+  "sources": [
+   "SWG GET /tasks",
+   "SWG GET /projects/{id}/views/{view}/tasks",
+   "E2E paginate > 50"
+  ],
+  "operations": [
+   "GET /tasks",
+   "GET /projects/{id}/views/{view}/tasks"
+  ]
+ },
+ {
+  "id": "E02",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Text search s matches task titles.",
+  "sources": [
+   "SWG GET /tasks s"
+  ],
+  "operations": [
+   "GET /tasks",
+   "GET /projects/{id}/views/{view}/tasks"
+  ]
+ },
+ {
+  "id": "E03",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "sort_by and order_by order results by one or more fields, ascending or descending.",
+  "sources": [
+   "SWG GET /tasks sort_by order_by"
+  ],
+  "operations": [
+   "GET /tasks",
+   "GET /projects/{id}/views/{view}/tasks"
+  ]
+ },
+ {
+  "id": "E04",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "filter accepts the documented fields with =, !=, >, >=, <, <=, like, in, not in.",
+  "sources": [
+   "DOC-FILTERS"
+  ],
+  "operations": [
+   "GET /tasks",
+   "GET /projects/{id}/views/{view}/tasks"
+  ]
+ },
+ {
+  "id": "E05",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "filter combines conditions with &&, || and parentheses.",
+  "sources": [
+   "DOC-FILTERS"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E06",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "filter on relations: assignees in users, labels in labels, project for saved filters.",
+  "sources": [
+   "DOC-FILTERS"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E07",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Date math: now, anchors with ||, +/- units and rounding resolve relative dates, using filter_timezone.",
+  "sources": [
+   "DOC-FILTERS date math"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E08",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "filter_include_nulls includes tasks whose filtered field is unset.",
+  "sources": [
+   "SWG filter_include_nulls"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E09",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "A malformed filter is refused with a documented error.",
+  "sources": [
+   "DOC-ERRORS"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E10",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Saved filters are created, read, updated and deleted by their owner and behave like a pseudo project of matching tasks.",
+  "sources": [
+   "SWG /filters*",
+   "E2E saved-filter-favorite",
+   "E2E filter-autocomplete"
+  ],
+  "operations": [
+   "PUT /filters",
+   "GET /filters/{id}",
+   "POST /filters/{id}",
+   "DELETE /filters/{id}"
+  ]
+ },
+ {
+  "id": "E11",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Results and totals never include tasks of projects the user cannot read.",
+  "sources": [
+   "SWG GET /tasks: any project the user has access to"
+  ],
+  "operations": [
+   "GET /tasks"
+  ]
+ },
+ {
+  "id": "E12",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "Project, label and team lists accept s, page and per_page.",
+  "sources": [
+   "SWG GET /projects",
+   "SWG GET /labels",
+   "SWG GET /teams"
+  ],
+  "operations": [
+   "GET /projects",
+   "GET /labels",
+   "GET /teams"
+  ]
+ },
+ {
+  "id": "E13",
+  "area": "E",
+  "kind": "HTTP",
+  "statement": "A view's own filter restricts the tasks it returns.",
+  "sources": [
+   "SWG models.ProjectView filter"
+  ],
+  "operations": [
+   "GET /projects/{id}/views/{view}/tasks"
+  ]
+ },
+ {
+  "id": "F01",
+  "area": "F",
+  "kind": "HTTP",
+  "statement": "A task with repeat_after, when marked done, stays undone and moves due date and reminders forward by that amount.",
+  "sources": [
+   "SWG models.Task repeat_after"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "F02",
+  "area": "F",
+  "kind": "HTTP",
+  "statement": "repeat_mode 1 repeats monthly ignoring repeat_after; repeat_mode from current date repeats from the completion time.",
+  "sources": [
+   "SWG models.Task repeat_mode"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "F03",
+  "area": "F",
+  "kind": "HTTP",
+  "statement": "Reminders are absolute or relative to due, start or end date by a signed period; relative reminders follow when that date changes.",
+  "sources": [
+   "SWG models.TaskReminder",
+   "E2E task reminders"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "F04",
+  "area": "F",
+  "kind": "TIMED",
+  "statement": "Email reminders and overdue reminders are sent at their time when enabled.",
+  "sources": [
+   "SWG v1.UserSettings email_reminders_enabled"
+  ],
+  "operations": []
+ },
+ {
+  "id": "F05",
+  "area": "F",
+  "kind": "HTTP",
+  "statement": "Start, end and due dates are stored as given; date ranges with end before start are handled as the source does.",
+  "sources": [
+   "SWG models.Task"
+  ],
+  "operations": [
+   "POST /tasks/{id}"
+  ]
+ },
+ {
+  "id": "G01",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Register, log in and log out through the UI.",
+  "sources": [
+   "E2E user/login",
+   "E2E user/registration",
+   "E2E user/logout"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G02",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Create, rename, archive and delete a project through the UI.",
+  "sources": [
+   "E2E project/project"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G03",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Create a task, mark it done, set priority, due date, assignee and label through the UI.",
+  "sources": [
+   "E2E task/task"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G04",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "List view shows a project's tasks and paginates over 50.",
+  "sources": [
+   "E2E project-view-list"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G05",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Kanban view shows buckets and moves tasks between them.",
+  "sources": [
+   "E2E project-view-kanban"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G06",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Filter tasks through the UI and keep the filter after reload.",
+  "sources": [
+   "E2E filter-persistence",
+   "E2E filter-autocomplete"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G07",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Create a team, add a member and share a project with it through the UI.",
+  "sources": [
+   "E2E sharing/team"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G08",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "A read-only sharee sees no editing controls.",
+  "sources": [
+   "E2E project-view-list read only"
+  ],
+  "operations": []
+ },
+ {
+  "id": "G09",
+  "area": "G",
+  "kind": "BROWSER",
+  "statement": "Comment on a task through the UI.",
+  "sources": [
+   "E2E task comment"
+  ],
+  "operations": []
+ },
+ {
+  "id": "O01",
+  "area": "O",
+  "kind": "HTTP",
+  "statement": "Instance information (version, enabled features) is public.",
+  "sources": [
+   "SWG GET /info"
+  ],
+  "operations": [
+   "GET /info"
+  ]
+ },
+ {
+  "id": "O02",
+  "area": "O",
+  "kind": "HTTP",
+  "statement": "Data import from a Vikunja export file or a TickTick backup, and the import status per user.",
+  "sources": [
+   "SWG /migration/vikunja-file/*",
+   "SWG /migration/ticktick/*"
+  ],
+  "operations": [
+   "POST /migration/vikunja-file/migrate",
+   "GET /migration/vikunja-file/status",
+   "POST /migration/ticktick/migrate",
+   "GET /migration/ticktick/status"
+  ]
+ },
+ {
+  "id": "O03",
+  "area": "O",
+  "kind": "EXTERNAL",
+  "statement": "Migration from Todoist, Trello and Microsoft To Do; their status reads stay local.",
+  "sources": [
+   "SWG /migration/*"
+  ],
+  "operations": [
+   "GET /migration/todoist/auth",
+   "POST /migration/todoist/migrate",
+   "GET /migration/todoist/status",
+   "GET /migration/trello/auth",
+   "POST /migration/trello/migrate",
+   "GET /migration/trello/status",
+   "GET /migration/microsoft-todo/auth",
+   "POST /migration/microsoft-todo/migrate",
+   "GET /migration/microsoft-todo/status"
+  ]
+ },
+ {
+  "id": "O04",
+  "area": "O",
+  "kind": "HTTP",
+  "statement": "A testing endpoint, enabled by configuration and guarded by a secret, replaces a table's content.",
+  "sources": [
+   "SWG PATCH /test/{table}"
+  ],
+  "operations": [
+   "PATCH /test/{table}"
+  ]
+ },
+ {
+  "id": "O05",
+  "area": "O",
+  "kind": "HTTP",
+  "statement": "Errors carry a numeric code and message as documented.",
+  "sources": [
+   "DOC-ERRORS"
+  ],
+  "operations": []
+ },
+ {
+  "id": "O06",
+  "area": "O",
+  "kind": "HTTP",
+  "statement": "CalDAV access with a CalDAV token (outside the swagger).",
+  "sources": [
+   "DOC-CALDAV"
+  ],
+  "operations": []
+ }
+]

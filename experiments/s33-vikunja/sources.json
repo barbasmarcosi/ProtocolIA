@@ -1,0 +1,39 @@
+{
+  "system": "Vikunja",
+  "version": "v1.0.0",
+  "repository": "https://github.com/go-vikunja/vikunja",
+  "commit": "3ba5192b1bd0607998bdaf9259d795fb14530384",
+  "tagObject": "5f2eca6fcf9666abb17ab38d9386540998d887a8",
+  "files": {
+    "pkg/swagger/swagger.json": {
+      "sha256": "ef7ef2565e3751d5697532cfe18a47931abf0fade0de3d23a53aeaeb75c68114",
+      "paths": 105,
+      "operations": 145,
+      "definitions": 81
+    },
+    "LICENSE": {
+      "sha256": "0d96a4ff68ad6d4b6f1f30f713b18d5184912ba8dd389f86aa7710db079abcb0",
+      "license": "AGPL-3.0"
+    }
+  },
+  "trees": {
+    "frontend/tests/e2e": "7b357d8fe3dd99b18c96184ade230eedab3dacab",
+    "pkg/webtests": "8f152b855769ba4e14fe3114fa4169c4eb6df860",
+    "pkg/db/fixtures": "a127b2b8d065573195e1ebef2b237101647be919"
+  },
+  "docs": {
+    "repository": "https://github.com/go-vikunja/website",
+    "commit": "02e496a7732783487b149b7c2860b95d936bfe97",
+    "pages": {
+      "src/content/docs/usage/rights.mdoc": "47877465f623178bf2ccbd148484113a14ef2c9f5729b4605203dd370cee1301",
+      "src/content/docs/usage/relation_kinds.mdoc": "a6682e84317cc7c48ca6a1f3bb284ca1d64db9c183b8049c6179c697fc880202",
+      "src/content/docs/usage/filters.mdoc": "6a7e63d6276fc2634867e4e997cb83089708ec99685ee8465a52230c9fa73067",
+      "src/content/docs/usage/errors.mdoc": "a364ed19ce2510ab98ba4389d9330f84b260da67b6963ee87d8dbf5ea40f9b58",
+      "src/content/docs/usage/webhooks.mdoc": "13dbd710936661c4eaf9e8d298affbe31e8cf820ca06fbd2393ea4783022bd8b",
+      "src/content/docs/usage/api.mdoc": "3d2ba67e57c498c9d1b93aaa554374f092db067ba66dccc3d0006ea9c8f31bf5",
+      "src/content/docs/usage/caldav.mdoc": "2d529edaaccaceb6c42ad3bd9347f4a2f3e0daceb13b4e8f9b5cf8f8b860e050",
+      "src/content/docs/usage/quick-add-magic.mdoc": "a000f5b617b9231e99ae01fb86ded2767df067bcb0d568329b8a16414a53840f"
+    }
+  },
+  "oracleImage": "vikunja/vikunja@sha256:096e8d4067483b770f3899e20655d6235b0b4c6c9c6ec5ef39bae5b270e1a92a"
+}
