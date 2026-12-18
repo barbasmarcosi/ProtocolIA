@@ -1,3 +1,4 @@
+import {wireMethod} from "./transport-wire.mjs";
 import {composedEntity,privateComposed} from "./guarded-write.mjs";
 import {createHash} from "node:crypto";
 import {parentScope,linkPredicate,assertParentPaths} from "./parent-path.mjs";
@@ -115,7 +116,7 @@ export function buildQueryPlan(ir,operation){
 
 /** Verify the official TypeSpec/OpenAPI query surface against compiled allowlisted IR. */
 export function assertQueryOpenApi(spec,operation){
- const endpoint=spec?.paths?.[operation.path]?.[operation.method.toLowerCase()];
+ const endpoint=spec?.paths?.[operation.path]?.[wireMethod(operation).toLowerCase()];
  if(!endpoint||endpoint.requestBody)throw Error("Unresolved query OpenAPI operation");
  const ref=value=>value?.$ref?value.$ref.split("/").slice(1).reduce((x,k)=>x?.[k],spec):value;
  const entries=(endpoint.parameters??[]).map(ref);

@@ -150,6 +150,12 @@ export interface IrOperation {
      *  answer 404 for a row of another parent and a create takes the reference
      *  from the path; a missing parent answers 404. */
     parent?: {parameter:string;field:string;key:string};
+    /** F1: the verb an operation is served with when it differs from its
+     *  canonical method (op.method), which is the behaviour every check and
+     *  every target plans against (create: PUT; an edit: POST). */
+    method?: "POST"|"PUT";
+    /** F1: declared success status of a create (canonical 201). */
+    success?: 200;
   };
   /** S26: body property holding the account password (never stored in the entity). */
   password?: string;

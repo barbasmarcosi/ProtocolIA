@@ -4,9 +4,9 @@ Capabilities found while closing phase I and left for a later stage. None of the
 is supported now; each is refused or absent, as stated. Items are listed in the
 order they were found, not by priority.
 
-## Generalization (next-stage priority)
+## Generalization (historical; final roadmap takes priority)
 
-The executable sequence, gates and CI discipline are in [GEN-0…GEN-9](GENERALIZACION_EJECUCION.md). Start at GEN-0, not the historical S21–S32 continuation points.
+The only active delivery mandate is [F1–F4](ROADMAP_DEFINITIVO.md). GEN-0…GEN-9 is historical; GEN-9 failed on the frozen engine. Items below remain deferred unless required for the explicit F1–F4 gates. Do not restart GEN-0 or add a new holdout.
 
 - Generalization to systems the engine has not seen is not solved. S31 passed its
   automated witnesses on one engine tree but is not 5/5

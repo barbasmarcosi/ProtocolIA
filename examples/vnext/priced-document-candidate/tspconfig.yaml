@@ -4,6 +4,8 @@ emit:
   - "@protocolia/compiler"
   - "@typespec/openapi3"
 options:
+  "@protocolia/compiler":
+    "analysis-only": true
   "@typespec/openapi3":
     "file-type": json
     "openapi-versions":

@@ -1,5 +1,7 @@
 // Shared, contract-derived directional account relationship. Only the explicit
 // projection is published; the login field and the immutable key stay private.
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 const kinds=["accountProfile","accountRelate","accountUnrelate"];
 const safe=s=>typeof s==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(s);
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
@@ -33,7 +35,7 @@ export function accountRelationshipPlans(ir,api){
     [...op.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]).join()!==m.lookup)
     fail("invalid account operation "+op.name);
   if(api){
-   const endpoint=api.paths?.[op.path]?.[op.method.toLowerCase()];
+   const endpoint=api.paths?.[op.path]?.[wireMethod(op).toLowerCase()];
    const outer=resolve(endpoint?.responses?.["200"]?.content?.["application/json"]?.schema);
    const inner=resolve(outer?.properties?.[m.envelope]);
    const expected=[...m.fields,m.membership].sort().join();

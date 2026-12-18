@@ -5,6 +5,8 @@
 // protocolia.if_match) to equal the current one, and bumps it. Every INSERT,
 // UPDATE or DELETE of a @versionedBy child updates its document row, so the
 // same check applies and stale drafts are invalidated whatever the write path.
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 const id=v=>typeof v==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,47}$/.test(v);
 const fail=reason=>{throw Error("Unsupported versioned document: "+reason);};
 const snake=v=>{if(!id(v))fail("identifier");return v.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
@@ -98,7 +100,7 @@ export function assertVersionedWire(ir,api){
  const names=new Set([...roots.map(r=>r.name),...children.map(c=>c.child.name)]);
  for(const o of ir.operations){
   if(!names.has(o.entity))continue;
-  const ep=api?.paths?.[o.path]?.[o.method.toLowerCase()];
+  const ep=api?.paths?.[o.path]?.[wireMethod(o).toLowerCase()];
   if(!ep)fail("missing OpenAPI operation "+o.name);
   const header=(ep.parameters??[]).map(p=>p.$ref?resolve(api,p):p).find(p=>p?.in==="header"&&String(p.name).toLowerCase()==="if-match");
   if((o.precondition==="ifMatch")!==(header?.required===true))fail("If-Match wire of "+o.name);

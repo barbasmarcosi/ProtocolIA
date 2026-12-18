@@ -362,6 +362,27 @@ const resourceAliasPaths=new Set([...localOwnerPaths,
  "packages/contracts/src/ir.ts","packages/contracts/src/index.ts","packages/contracts/lib/main.tsp",
  "packages/adapters/public-read.mjs","tests/vnext/resource-alias.test.mjs","scripts/research/project-passport.mjs","packages/adapters/jhipster/src/index.ts","tests/vnext/semantic-surface.test.mjs"
 ]);
+// F1 transport binding: one capability check per target before emission
+// (compile/generate parity) and the declared HTTP binding of a create
+// (PUT and/or 200) or an edit (POST). It edits the compiler's emit, the route
+// registration and create statuses of both runtimes, the Spring public
+// sign-up matcher and the shared account and edit screens, so besides its own
+// two-profile witness (same behaviour, canonical and declared transport, HTTP,
+// PostgreSQL and OpenAPI conformance) it replays every GEN-7 witness and the
+// account-lifecycle and library-accounts sign-up witnesses. No financial,
+// tenant, JWT or provider change.
+const declaredBindingPaths=new Set([...refusalBodyPaths,
+ 'packages/adapters/capability-check.mjs','packages/adapters/capability-check.d.mts',
+ 'packages/adapters/account-ui.mjs','packages/adapters/publication-ui.mjs',
+ 'packages/adapters/create-integer-bounds.mjs','packages/adapters/exact-decimal.mjs',
+ 'packages/adapters/recipient-inbox.mjs','packages/adapters/versioning.mjs',
+ 'packages/adapters/account-profile.mjs','packages/adapters/account-relationships.mjs','tests/vnext/account-profile.test.mjs',
+ 'packages/cli/protocolia.mjs','packages/cli/capability-report.mjs','scripts/vnext/capability-parity.mjs',
+ 'examples/vnext/priced-document-candidate/tspconfig.yaml','tests/vnext/f1-binding.test.mjs',
+ 'examples/vnext/binding-canonical/contracts/main.tsp','examples/vnext/binding-canonical/tspconfig.yaml',
+ 'examples/vnext/binding-declared/contracts/main.tsp','examples/vnext/binding-declared/tspconfig.yaml',
+ 'scripts/vnext/probe-declared-binding-http.mjs'
+]);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
 export const s31Checks=Object.freeze(["wolf-composed","coffee-common","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);
@@ -549,6 +570,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/transport-wire.mjs','packages/adapters/capability-check.mjs','scripts/vnext/probe-declared-binding-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>declaredBindingPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding']};
  }
  if(!full&&['packages/adapters/public-read.mjs','scripts/vnext/probe-error-format-http.mjs','scripts/vnext/probe-recipe-share-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>refusalBodyPaths.has(p)||routing.has(p))){

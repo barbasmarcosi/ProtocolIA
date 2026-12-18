@@ -2,11 +2,12 @@
 // Resolve every operation from the reviewed IR; no API path or business
 // field is inferred from an example name or implemented in the browser.
 import {accountSignUpShape} from "./account-profile.mjs";
+import {uiMethod} from "./transport-wire.mjs";
 const roles=["login","register","settings","editor","edit","detail","profile","favorites","tag"];
 const validName=s=>typeof s==="string"&&/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(s);
 const pagePath=s=>typeof s==="string"&&/^\/[a-z][a-z0-9-]*(?:\/\{key\})?(?:\/[a-z][a-z0-9-]*)?$/.test(s)&&!/^\/(api|assets|health|oauth2|index|protocolia)(?:\/|$)/.test(s);
 const fail=message=>{throw Error("Invalid publication UI: "+message);};
-const wire=o=>({name:o.name,path:o.path,method:o.method,capability:o.capability,...(o.requestEnvelope?{requestEnvelope:o.requestEnvelope}:{}),...(o.responseEnvelope?{responseEnvelope:o.responseEnvelope}:{}),...(o.password?{password:o.password}:{}),...(o.issueToken?{token:o.issueToken}:{}),...(o.errorBodies?{errors:o.errorBodies}:{})});
+const wire=o=>({name:o.name,path:o.path,...uiMethod(o),capability:o.capability,...(o.requestEnvelope?{requestEnvelope:o.requestEnvelope}:{}),...(o.responseEnvelope?{responseEnvelope:o.responseEnvelope}:{}),...(o.password?{password:o.password}:{}),...(o.issueToken?{token:o.issueToken}:{}),...(o.errorBodies?{errors:o.errorBodies}:{})});
 export function publicationUiManifest(ir,api){
  const annotated=ir.operations.filter(o=>o.uiPublication!==undefined);
  if(!annotated.length)return null;

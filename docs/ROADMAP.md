@@ -1,6 +1,6 @@
 # ProtocolIA — Master Execution Roadmap (historic P0–P6)
 
-> **[Roadmap operativo vigente · GEN-0…GEN-9](vnext/GENERALIZACION_EJECUCION.md)** — siguiente etapa después de la [versión consolidada del 16/12](releases/consolidated-2026-12-16.md): generalización a dominios no vistos. [S21–S32](vnext/GENERALIZACION.md) y P0–P6 se conservan como registro histórico, no como instrucciones para reiniciar hitos.
+> **[Roadmap definitivo vigente · F1–F4](vnext/ROADMAP_DEFINITIVO.md)** — sustituye GEN-0…GEN-9 como mandato operativo; conserva [GEN](vnext/GENERALIZACION_EJECUCION.md), [S21–S32](vnext/GENERALIZACION.md) y P0–P6 como historia. No iniciar otra campaña de holdout.
 
 > **New authoritative product execution roadmap, 2026-10-13:** [vNext A0–A5](vnext/02_IMPLEMENTATION_PLAN.md) and [runbook](vnext/04_EXECUTION_RUNBOOK.md). The P0–P6 plan below is preserved for historical action/security/agent-research streams. **It no longer defines the next steps of contract-to-working-application product development.** The cost-per-mission/agent-token objective below is *historical*, not an acceptance criterion for vNext. The new contract-first architecture uses TypeSpec, technology-neutral IR, and replaceable generators (JHipster-first pending A0). No A0–A5 stage has been implemented yet.
 

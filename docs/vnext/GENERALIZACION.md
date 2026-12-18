@@ -1,6 +1,6 @@
 # ProtocolIA · Roadmap de generalización — registro S21–S32
 
-> **Continuación vigente (17/12/2026): [GEN-0…GEN-9](GENERALIZACION_EJECUCION.md).** Este documento conserva las propuestas, candidatos y resultados de la etapa anterior; sus puntos de continuación fechados son históricos. I–K cerraron en el alcance del taller; no se reinician TPC-C Payment/New-Order/Delivery ni S31/S32 congelados. El siguiente gate es verificar la recuperación S32 y generalizar sus mecanismos.
+> **Mandato operativo vigente (18/12/2026): [F1–F4](ROADMAP_DEFINITIVO.md).** Registro histórico: [GEN-0…GEN-9](GENERALIZACION_EJECUCION.md) y S21–S32. No reiniciar hitos anteriores.
 
 **Corte del 14 de diciembre de 2026 · [main 6b256bb](https://github.com/barbasmarcosi/ProtocolIA/commit/6b256bbfa57fc9ccf22f875a6194a3403996e7c6) · 3 de 5 sistemas con aceptación funcional individual (RealWorld con adaptación de origen SPA documentada) · S31 pendiente.** Actualización del 15 de diciembre: el SHA común de S31 quedó fijado en `3981f26` ([S31](../../experiments/five-system-holdout/S31.md)). Todos los testigos automatizados pasaron en NestJS y Spring sobre ese mismo árbol de motor ([Integration 49528036632](https://github.com/barbasmarcosi/ProtocolIA/actions/runs/49528036632)). S31 no es 5/5: quedan la revisión manual de Wolf, la UI y demás pendientes de iTrust2, la escala de TPC-C y los casos omitidos por RealWorld.
 

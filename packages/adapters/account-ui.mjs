@@ -4,6 +4,7 @@
 // token scheme, plus the login, sign-up and current-account operations with
 // their envelopes and password/token property names. The runtime stays the
 // only authority for credentials, tokens and grants.
+import {uiMethod} from "./transport-wire.mjs";
 const writable=(field)=>!field.ownerManaged&&!field.serverDerived&&
   !field.computedSum&&!field.computedProduct&&!field.computedRoundedProduct&&
   !field.computedDiscountedTotal&&field.serverTimestamp===undefined&&
@@ -11,7 +12,7 @@ const writable=(field)=>!field.ownerManaged&&!field.serverDerived&&
 
 function wire(op){
   return {
-    name:op.name,method:op.method,path:op.path,
+    name:op.name,...uiMethod(op),path:op.path,
     ...(op.requestEnvelope?{requestEnvelope:op.requestEnvelope}:{}),
     ...(op.responseEnvelope?{responseEnvelope:op.responseEnvelope}:{}),
     ...(op.password?{password:op.password}:{}),
@@ -91,7 +92,7 @@ export function uiTaskManifest(ir){
   return ir.operations.filter(op=>op.uiTask).map(op=>({
     name:op.name,label:op.uiTask.label,order:op.uiTask.order,entity:op.entity,
     ...(op.uiTask.mode?{mode:op.uiTask.mode}:{}),
-    kind:op.behavior.kind,capability:op.capability,method:op.method,path:op.path,
+    kind:op.behavior.kind,capability:op.capability,...uiMethod(op),path:op.path,
     behavior:op.behavior,...(op.precondition?{precondition:op.precondition}:{}),
     ...(op.textRecords?{textRecords:op.textRecords}:{}),
     ...(op.textExport?{textExport:{sections:op.textExport.length}}:{}),

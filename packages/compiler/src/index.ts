@@ -5,6 +5,8 @@ import {
   type Program,
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
+import { getOpenAPI3 } from "@typespec/openapi3";
+import {checkTarget} from "../../adapters/capability-check.mjs";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
@@ -299,6 +301,30 @@ function structuredField(p:Program,prop:ModelProperty,error:(m:string)=>void):Ir
     ...(ref?{referenceList:{target:String(ref.entity),key:String(ref.key),mode:String(ref.mode) as "existing"|"create"}}:{})};
 }
 
+// F1: declared HTTP binding. A behaviour keeps one canonical form (create:
+// POST + 201; a replacement edit: PUT; a partial edit: PATCH), and a contract
+// may serve it with another verb or success status from this closed table:
+// - create: PUT instead of POST, and/or 200 instead of 201;
+// - patchFields/patchTogether: POST, read as PUT when its body requires every
+//   property and as PATCH when every property is optional.
+// The compiler checks the canonical form, so guards, authorization, storage
+// and error responses are those of the canonical behaviour; only the verb and
+// the success status on the wire change.
+type Binding={declared:string;canonical:string;success?:200};
+function declaredBinding(kind:string,http:{verb:string;responses:{statusCodes:unknown}[];parameters:{body?:{type:Type}}}):Binding|undefined{
+  const codes=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number");
+  if(kind==="create"){
+    const success200=!codes.includes(201)&&codes.includes(200);
+    if(http.verb==="put"||(http.verb==="post"&&success200))
+      return {declared:http.verb,canonical:"post",...(success200?{success:200 as const}:{})};
+  }
+  if((kind==="patchFields"||kind==="patchTogether")&&http.verb==="post"){
+    const t=http.parameters.body?.type,props=t?.kind==="Model"?[...t.properties.values()]:[];
+    if(props.length&&(props.every(x=>!x.optional)||props.every(x=>x.optional)))
+      return {declared:"post",canonical:props.every(x=>!x.optional)?"put":"patch"};
+  }
+  return undefined;
+}
 function report(p: Program, code: string, message: string, target: Type) {
   p.reportDiagnostic({code:"protocolia-" + code, severity:"error", message, target});
 }
@@ -321,6 +347,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   const reject = (code: string, message: string, target: Type) => {
     invalid=true; report(p,code,message,target);
   };
+  const bindings=new Map<string,Binding>();
   if (!models.length) return reject("empty","No @entity models found",p.getGlobalNamespaceType()), undefined;
 
   const namespaces = new Set(models.map((m)=>m.namespace));
@@ -2811,7 +2838,12 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // the behaviour, its guards, authorization and error responses stay as
     // in the canonical form, so no compatibility shape can widen access.
     let wire:IrOperation["wire"];
-    const [http0]=getHttpOperation(p,op);
+    // F1: a declared HTTP binding is checked as its canonical form and served
+    // as declared (see declaredBinding); the IR records both.
+    const [http0raw]=getHttpOperation(p,op);
+    const binding=declaredBinding(kind,http0raw);
+    if(binding)bindings.set(op.name,binding);
+    const http0=binding?{...http0raw,verb:binding.canonical}:http0raw;
     const statuses0=http0.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number");
     {
       const roleOf=(prop:ModelProperty)=>metadata(p,"pageRole",prop) as {role?:unknown;base?:unknown}|undefined;
@@ -2997,12 +3029,13 @@ export function compileDomain(p: Program): IrDocument | undefined {
         continue;
       }
     }
-    const [http, diagnostics] = getHttpOperation(p,op);
+    const [httpDeclared, diagnostics] = getHttpOperation(p,op);
     if (diagnostics.length) {
       reject("http",op.name+" has invalid TypeSpec HTTP binding",op);continue;
     }
+    const http=binding?{...httpDeclared,verb:binding.canonical}:httpDeclared;
     const statuses = http.responses.map((x)=>x.statusCodes).filter(
-      (x):x is number => typeof x === "number").sort((a,b)=>a-b);
+      (x):x is number => typeof x === "number").map(x=>binding?.success===x?201:x).sort((a,b)=>a-b);
     if (!statuses.some((x)=>x>=200 && x<300)) {
       reject("http-status",op.name+" is missing a success status",op);continue;
     }
@@ -4513,6 +4546,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{publicationUiManifest({entities,operations});}catch(e){reject("invalid-ui-publication",String(e),models[0]);}
   if (invalid) return undefined;
+  // F1: every check above ran on the canonical form of a declared binding.
+  // Record the declared verb and success status that the targets serve:
+  for(const o of operations){
+    const b=bindings.get(o.name);if(!b)continue;
+    // op.method and op.statuses keep the canonical behaviour; wire.method
+    // and wire.success are the transport the targets serve it with.
+    o.wire={...(o.wire??{}),...(b.declared!==b.canonical?{method:b.declared.toUpperCase() as "POST"|"PUT"}:{}),...(b.success!==undefined?{success:b.success}:{})};
+  }
   return {
     irVersion:"vnext-a0.1",
     namespace:models[0].namespace?.name || "Unknown",
@@ -4521,9 +4562,37 @@ export function compileDomain(p: Program): IrDocument | undefined {
   };
 }
 
+// F1: one capability check per target before anything is emitted. The
+// compiled IR and the contract's OpenAPI go through each target's generator
+// into a disposable directory; any refusal becomes a compile error on the
+// refused operation (or the namespace), so a contract the compiler accepts is
+// a contract both targets generate. An explicit "analysis-only" emitter option
+// keeps the IR for research and writes the refusals to
+// target-capability-report.json; the CLI never builds such a project.
+const CHECKED_TARGETS=["nestjs","modular-spring"] as const;
+async function targetCapabilities(context: EmitContext, ir: IrDocument){
+  const [api]=await getOpenAPI3(context.program,{"openapi-versions":["3.1.0"]});
+  const document=JSON.parse(JSON.stringify((api as {document?:unknown})?.document??{}));
+  return CHECKED_TARGETS.map(target=>checkTarget(target,ir,document) as {target:string;ok:boolean;diagnostics:{operation?:string;entity?:string;message:string}[]});
+}
 export async function $onEmit(context: EmitContext): Promise<void> {
   const ir = compileDomain(context.program);
   if (!ir || context.program.compilerOptions.noEmit) return;
+  const analysisOnly=(context.options as Record<string,unknown>|undefined)?.["analysis-only"]===true;
+  const capabilities=await targetCapabilities(context,ir);
+  const refusals=capabilities.filter(c=>!c.ok);
+  if(refusals.length){
+    const ops=new Map<string,Operation>();const models=new Map<string,Model>();
+    navigateProgram(context.program,{operation(o){ops.set(o.name,o);},model(m){if(metadata(context.program,"entity",m))models.set(m.name,m);}});
+    for(const r of refusals)for(const d of r.diagnostics){
+      const target=(d.operation&&ops.get(d.operation))||(d.entity&&models.get(d.entity))||models.values().next().value||context.program.getGlobalNamespaceType();
+      context.program.reportDiagnostic({code:"protocolia-target-capability",severity:analysisOnly?"warning":"error",
+        message:"Target "+r.target+" refuses this contract"+(d.operation?" at operation "+d.operation:d.entity?" at entity "+d.entity:"")+": "+d.message,target});
+    }
+    if(!analysisOnly)return;
+  }
+  if(analysisOnly)await emitFile(context.program,{path:resolvePath(context.emitterOutputDir,"target-capability-report.json"),
+    content:JSON.stringify({analysisOnly:true,note:"Analysis only: this IR is not a buildable application contract",targets:capabilities},null,2)+"\n"});
   const plan = planJhipster(ir);
   const out = context.emitterOutputDir;
   // Fail-closed for IR semantic defects. JDL is an explicitly partial projection.

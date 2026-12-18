@@ -14,6 +14,10 @@
 // - pathIdentity: the one path parameter of a plain read, edit, transition or
 //   delete, named otherwise than the public identity it is bound to.
 // - parent (GEN-4): a path parameter naming the parent row; see parent-path.mjs.
+// - method/success (F1): a create served by PUT and/or answering 200, or an
+//   edit served by POST. op.method and op.statuses stay the canonical
+//   behaviour (create: POST, 201; edit: PUT/PATCH) that every planner reads;
+//   only the route and the success status on the wire change.
 import {assertParentPaths} from "./parent-path.mjs";
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const PAGE_KINDS=new Set(["listPage","queryPage"]);
@@ -43,7 +47,7 @@ export function assertTransportWire(ir){
        ((op.requestEnvelope!==undefined||op.responseEnvelope!==undefined)&&(w?.page||w?.acknowledgment!==undefined)))
       throw Error("Unsupported body envelope "+op.name);
     if(!w)continue;
-    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement","pathIdentity","parent"].includes(k)))throw Error("Unsupported transport form "+op.name);
+    if(typeof w!=="object"||Object.keys(w).some(k=>!["page","acknowledgment","replacement","pathIdentity","parent","method","success"].includes(k)))throw Error("Unsupported transport form "+op.name);
     if(w.page){
       const p=w.page,names=[p.index,p.size,p.items,p.number,p.sizeField,p.total,p.pages,p.first,p.last].filter(x=>x!==undefined);
       if(!PAGE_KINDS.has(kind)||op.method!=="GET"||op.responseMapping||typeof p.total!=="string"||names.some(n=>typeof n!=="string"||!NAME.test(n)||["constructor","prototype","__proto__"].includes(n))||
@@ -60,6 +64,11 @@ export function assertTransportWire(ir){
          keys.some(k=>!NAME.test(k)||!["string","number","boolean"].includes(typeof a[k])))
         throw Error("Invalid delete acknowledgment "+op.name);
     }
+    if(w.method!==undefined&&!(kind==="create"&&op.method==="POST"&&w.method==="PUT"||
+       ["patchFields","patchTogether"].includes(kind)&&["PUT","PATCH"].includes(op.method)&&w.method==="POST"&&!w.page))
+      throw Error("Invalid declared method "+op.name);
+    if(w.success!==undefined&&(w.success!==200||kind!=="create"||!op.statuses?.includes(201)||op.statuses.includes(200)))
+      throw Error("Invalid declared success status "+op.name);
     if(w.replacement!==undefined&&(w.replacement!==true||!["patchFields","patchTogether"].includes(kind)||op.method!=="PUT"))
       throw Error("Invalid replacement "+op.name);
     if(w.pathIdentity!==undefined){
@@ -81,6 +90,17 @@ export function transportMethod(op,canonical){
 /** The success status an operation must declare. */
 export function transportStatus(op,canonical){
   return op.wire?.acknowledgment?200:canonical;
+}
+/** The verb an operation is served with (F1: a declared binding, else its canonical method). */
+export function wireMethod(op){return op.wire?.method??op.method;}
+/** What the runtime manifests carry of a declared binding. */
+export function wireBinding(op){
+  return {...(op.wire?.method?{wireMethod:op.wire.method}:{}),...(op.wire?.success?{createdStatus:op.wire.success}:{})};
+}
+/** The method fields of a UI manifest entry: the served verb, and the
+ *  canonical one when they differ (the UI reads replace-vs-patch from it). */
+export function uiMethod(op){
+  return {method:wireMethod(op),...(op.wire?.method?{canonicalMethod:op.method}:{})};
 }
 /** Canonical page bounds of a page/size operation (limit=size, offset=(index-base)*size). */
 export function pageBounds(op){

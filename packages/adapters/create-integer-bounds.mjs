@@ -1,3 +1,5 @@
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 /** Canonical create integer refinements, cross-checked against the OpenAPI body.
  * Keep persistence constraints independent: stock can reach zero after creation.
  * Deliberately limited to direct integer properties of ordinary create requests;
@@ -31,7 +33,7 @@ export function createIntegerBounds(spec,op,entity){
   if(!value.$ref.startsWith("#/"))return undefined;
   return value.$ref.slice(2).split("/").reduce((o,k)=>o?.[k.replace(/~1/g,"/").replace(/~0/g,"~")],spec);
  };
- const endpoint=spec.paths?.[op.path]?.[op.method.toLowerCase()];
+ const endpoint=spec.paths?.[op.path]?.[wireMethod(op).toLowerCase()];
  const body=deref(endpoint?.requestBody);
  const schema=deref(body?.content?.["application/json"]?.schema);
  const bounds=[];
