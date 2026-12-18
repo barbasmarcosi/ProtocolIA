@@ -1,3 +1,5 @@
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 import {isGenericEdit} from "./guarded-write.mjs";
 import {protectedCollectionPlans} from "./protected-collection.mjs";
 import {selectedReadPlans} from "./selected-read.mjs";
@@ -577,7 +579,7 @@ function assertDeclaredProjection(api,ir,op){
     !op.statuses?.includes(status)||!safe(m.envelope)||!Array.isArray(m.fields)||m.fields.length<1||m.fields.length>32||new Set(m.fields).size!==m.fields.length||
     (page?!safe(m.count)||m.count===m.envelope:m.count!==undefined)||
     m.fields.some(n=>!safe(n)||!e.fields.some(f=>f.name===n&&!f.reference&&!f.readCapability&&!f.ownerManaged&&!f.serverDerived)))fail("declared projection profile");
- const ep=api?.paths?.[op.path]?.[String(op.method).toLowerCase()];
+ const ep=api?.paths?.[op.path]?.[String(wireMethod(op)).toLowerCase()];
  const result=ep?.responses?.[String(status)]?.content?.["application/json"]?.schema;
  if(!result)fail("declared projection response");
  const top=shape(api,result,page?[m.envelope,m.count]:[m.envelope]);
@@ -612,7 +614,7 @@ export function assertReadResponseMappings(ir,api){
  }
  for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.authoredChildren)){
   const c=graph.plans.get(op.name).authoredChildren,e=ir.entities.find(x=>x.name===op.entity),r=c.related,listing=op.behavior.kind==="resourceChildList",creating=op.behavior.kind==="resourceChildCreate";
-  const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()],params=endpoint?.parameters??[];
+  const endpoint=api?.paths?.[op.path]?.[wireMethod(op).toLowerCase()],params=endpoint?.parameters??[];
   const keys=creating||listing?[e.resourceAlias.field]:[e.resourceAlias.field,c.identity];
   if(params.length!==keys.length||params.some(p=>p.in!=="path"||p.required!==true||!keys.includes(p.name))||new Set(params.map(p=>p.name)).size!==keys.length)fail("resource children path");
   for(const p of params)scalar(api,p.schema,p.name===c.identity?"integer":"string");
@@ -826,7 +828,7 @@ export function assertReadResponseMappings(ir,api){
  }
  for(const op of ir.operations.filter(o=>graph.plans.get(o.name)?.mutation)){
   const e=ir.entities.find(x=>x.name===op.entity),target=ir.operations.find(o=>o.name===op.respondWith),m=target.responseMapping;
-  const endpoint=api?.paths?.[op.path]?.[op.method.toLowerCase()];
+  const endpoint=api?.paths?.[op.path]?.[wireMethod(op).toLowerCase()];
   const response=endpoint?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema;
   const root=shape(api,response,[m.envelope]);
   const props=shape(api,root[m.envelope],[...m.fields,m.related.name,...(e.resourceTags?[e.resourceTags.name]:[]),...(e.resourceMembership?[e.resourceMembership.member,e.resourceMembership.count]:[])]);

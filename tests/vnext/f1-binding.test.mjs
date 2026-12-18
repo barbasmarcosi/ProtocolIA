@@ -119,3 +119,16 @@ test("a tampered IR binding is refused by both generators",async()=>{
    assert.equal(checkTarget(target,structuredClone(ir),structuredClone(b.openapi)).ok,false,target+" case "+i);
  }
 });
+
+test("sign-up, sign-in and the own profile are separate operations",async()=>{
+ const cut=(source,start)=>{const i=source.indexOf(start),j=source.indexOf(";",source.indexOf("\n op ",i))+1;assert.ok(i>0&&j>i,start);return source.slice(0,i)+source.slice(j);};
+ // The own-profile read may be left out; sign-up may answer a declared 200.
+ const noProfile=await build(cut(declared,'@route("/api/me")'));
+ assert.deepEqual(noProfile.errors,{});
+ assert.equal(noProfile.ir.operations.some(o=>o.behavior.kind==="currentAccount"),false);
+ for(const target of ["nest","spring"])assert.equal(noProfile[target].ui.account?.current??noProfile[target].ui.account?.currentAccount,undefined,target);
+ // Without sign-up nobody could sign in: still refused by both targets.
+ const noSignUp=await build(cut(declared,'@route("/api/members")'));
+ assert.ok(noSignUp.codes.length||Object.keys(noSignUp.errors).length===2,JSON.stringify(noSignUp.codes));
+ assert.equal(noSignUp.nest??noSignUp.spring,undefined);
+});

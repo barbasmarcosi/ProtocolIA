@@ -1,3 +1,4 @@
+import {wireMethod} from "./transport-wire.mjs";
 /** Recipient-scoped operations: trusted authenticated issuer/subject, never client recipient input. */
 const kinds=new Set(['inboxPage','ackNotification']);
 const ident=v=>{if(typeof v!=='string'||!/^[A-Za-z][A-Za-z0-9_]*$/.test(v))throw Error('Unsafe recipient identifier');return v;};
@@ -37,7 +38,7 @@ export function compileRecipientInboxes(ir){
 export function assertInboxOpenApi(spec,op){
  if(!kinds.has(op.behavior.kind))return;
  const resolve=v=>v?.$ref?v.$ref.split('/').slice(1).reduce((a,k)=>a?.[k],spec):v;
- const http=spec.paths?.[op.path]?.[op.method.toLowerCase()];
+ const http=spec.paths?.[op.path]?.[wireMethod(op).toLowerCase()];
  const params=(http?.parameters??[]).map(resolve);
  if(!http||http.requestBody)throw Error('Invalid inbox HTTP binding');
  if(op.behavior.kind==='inboxPage'){

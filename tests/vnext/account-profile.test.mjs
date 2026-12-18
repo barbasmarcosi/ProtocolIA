@@ -9,7 +9,10 @@ test("self-only account profile does not require a private directory",()=>{
  assert.equal(selfOnlyAccount(ir,entity),true);
  assert.throws(()=>selfOnlyAccount({...ir,operations:[...ir.operations,op("delete","public",false)]},entity),/Invalid self-only account/);
  assert.equal(selfOnlyAccount({...ir,operations:[...ir.operations,op("get","users.read",false)]},entity),false);
- assert.throws(()=>selfOnlyAccount({...ir,operations:ir.operations.slice(0,2)},entity),/Invalid self-only account/);
+ // F1: sign-up and sign-in are required; the own-profile read is a separate operation a contract may leave out.
+ assert.equal(selfOnlyAccount({...ir,operations:ir.operations.slice(0,2)},entity),true);
+ assert.throws(()=>selfOnlyAccount({...ir,operations:[ir.operations[0],ir.operations[2]]},entity),/Invalid self-only account/);
+ assert.throws(()=>selfOnlyAccount({...ir,operations:ir.operations.slice(1)},entity),/Invalid self-only account/);
 });
 
 test('signup never accepts an optional column absent from the declared DTO',()=>{

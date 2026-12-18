@@ -1,3 +1,5 @@
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 import {accountLoginWire} from './account-login-wire.mjs';
 import {accountRolePlan,accountAdminPlans} from './account-roles.mjs';
 // A local account can expose just its three session endpoints. Do not invent
@@ -8,12 +10,14 @@ export function selfOnlyAccount(ir,entity){
  accountRolePlan(ir);accountAdminPlans(ir);
  const ops=ir.operations.filter(o=>o.entity===entity.name&&!["health","accountProfile","accountRelate","accountUnrelate","keyAvailable","accountRole","accountDelete"].includes(o.behavior.kind));
  if(ops.some(o=>["get","listPage"].includes(o.behavior.kind))){if(entity.account.identityMode)throw Error("Generated account identity requires self-only profile");return false;}
- const kinds=["create","login","currentAccount",...(ops.some(o=>o.behavior.kind==="updateAccount")?["updateAccount"]:[])];
+ // F1: sign-up and sign-in are required; the own-profile read and edit are
+ // separate operations a contract may leave out.
+ const kinds=["create","login",...["currentAccount","updateAccount"].filter(k=>ops.some(o=>o.behavior.kind===k))];
  if(ops.length!==kinds.length||kinds.some(k=>ops.filter(o=>o.behavior.kind===k).length!==1)||
     ops.some(o=>!kinds.includes(o.behavior.kind)||Object.keys(o.behavior).length!==1||o.responseMapping||!(o.issueToken||o.accountReply&&["create","currentAccount"].includes(o.behavior.kind)))||
     ops.filter(o=>["create","login"].includes(o.behavior.kind)).some(o=>o.capability!=="public"||!o.password)||
     ops.some(o=>o.behavior.kind==="updateAccount"&&(entity.account.identityMode!=="generated"||!entity.account.capabilities.includes(o.capability)||o.method!=="PUT"))||
-    !entity.account.capabilities.includes(ops.find(o=>o.behavior.kind==="currentAccount").capability))
+    ops.some(o=>o.behavior.kind==="currentAccount"&&!entity.account.capabilities.includes(o.capability)))
   throw Error("Invalid self-only account profile "+entity.name);
  return true;
 }
@@ -58,7 +62,7 @@ export function assertAccountResponse(ir,op,api){
  const entity=ir.entities.find(e=>e.name===op.entity);
  if(entity?.account?.identityMode!=="generated"||!["create","login","currentAccount","updateAccount"].includes(op.behavior.kind))return;
  const resolve=s=>s?.$ref?api.components?.schemas?.[s.$ref.split("/").at(-1)]:s;
- let shape=resolve(api.paths?.[op.path]?.[op.method.toLowerCase()]?.responses?.[op.behavior.kind==="create"?"201":"200"]?.content?.["application/json"]?.schema);
+ let shape=resolve(api.paths?.[op.path]?.[wireMethod(op).toLowerCase()]?.responses?.[op.behavior.kind==="create"?String(op.wire?.success??201):"200"]?.content?.["application/json"]?.schema);
  if(op.tokenResponse!==undefined){accountLoginWire(ir,op,api);return;}
  if(op.responseEnvelope)shape=resolve(shape?.properties?.[op.responseEnvelope]);
  if(op.accountReply!==undefined){

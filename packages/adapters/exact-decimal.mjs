@@ -1,5 +1,7 @@
 // Shared generator-side invariant for TypeSpec decimal encoded as a JSON string.
 // Both executable adapters MUST apply this same precision/scale/bounds contract.
+// Served HTTP verb (same as transport-wire.mjs wireMethod); inlined because this module is sealed into the Passport runtime without imports.
+const wireMethod=op=>op.wire?.method??op.method;
 const numeric=/^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$/;
 function units(value,scale){
   if(typeof value!=="string"||!numeric.test(value))return null;
@@ -116,7 +118,7 @@ export function decimalSql(field,column){
 }
 export function assertDecimalWireSchema(spec,op,entity,ir){
   const deref=x=>x?.$ref?x.$ref.split("/").slice(1).reduce((v,k)=>v?.[k],spec):x;
-  const http=spec.paths?.[op.path]?.[op.method.toLowerCase()];
+  const http=spec.paths?.[op.path]?.[wireMethod(op).toLowerCase()];
   const body=deref(http?.requestBody);
   const model=deref(body?.content?.["application/json"]?.schema);
   // A reconciliation may opt into server-only exact balances: these are
