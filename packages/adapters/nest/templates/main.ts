@@ -126,13 +126,46 @@ function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
   return pool;
 }
 type FieldIssue={field:string;code:string;wireCode?:string};
+type RefusalCause="unauthenticated"|"forbidden"|"owner"|"missing"|"validation"|"conflict";
 class Problem extends Error{
-  constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number){super(message);}
+  constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number,public readonly refusal?:RefusalCause){super(message);}
+}
+// GEN-7: a refusal because the actor does not own the row.
+function ownerRefusal(status:403|404=403):Problem{
+  return new Problem(status,status===404?"Not found":"Forbidden",undefined,undefined,status===403?"owner":undefined);
 }
 // S27c: an external contract may declare the exact error body
 // ({"errors":{"field":["message"]}}) and status of its refusals.
-type DeclaredErrorBody={status:number;envelope:string;messages?:{key:string;message:string;code?:string}[]};
+type DeclaredErrorBody={status:number;envelope:string;messages?:{key:string;message:string;code?:string}[];
+  cause?:RefusalCause;fields?:{name:string;role?:"status"|"reason"|"message"|"path"|"timestamp"|"issues";value?:string|number|boolean}[]};
+const DEFAULT_REFUSAL:Record<number,RefusalCause>={400:"validation",401:"unauthenticated",403:"forbidden",404:"missing",409:"conflict",422:"validation"};
+const REASON_PHRASE:Record<number,string>={400:"Bad Request",401:"Unauthorized",403:"Forbidden",404:"Not Found",409:"Conflict",422:"Unprocessable Entity"};
+// GEN-7: the shaped body that answers this refusal's cause, if declared.
+function shapedErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem):DeclaredErrorBody|undefined{
+  const cause=error.refusal??DEFAULT_REFUSAL[error.status];
+  return cause?declared?.find(b=>b.fields&&b.cause===cause):undefined;
+}
+function shapedIssue(body:DeclaredErrorBody,issue:FieldIssue):string{
+  const code=issue.wireCode??issue.code;
+  const rule=body.messages?.find(m=>m.key===issue.field&&(m.code===code||m.code===issue.code))??body.messages?.find(m=>m.key==="*"&&(m.code===code||m.code===issue.code));
+  return rule?.message??issue.field+" - "+code;
+}
+function sendShaped(res:any,body:DeclaredErrorBody,error:Problem):void{
+  if(!body.fields!.length){res.status(body.status).end();return;}
+  const out:Record<string,unknown>={};
+  for(const f of body.fields!){
+    if(f.role===undefined)out[f.name]=f.value;
+    else if(f.role==="status")out[f.name]=body.status;
+    else if(f.role==="reason")out[f.name]=REASON_PHRASE[body.status];
+    else if(f.role==="message")out[f.name]=body.messages?.find(m=>m.key===f.name&&m.code===body.cause)?.message??error.message;
+    else if(f.role==="path")out[f.name]=String(res.req?.originalUrl??res.req?.url??"").split("?")[0];
+    else if(f.role==="timestamp")out[f.name]=new Date().toISOString();
+    else out[f.name]=error.issues?.length?error.issues.map(i=>shapedIssue(body,i)):[error.message];
+  }
+  res.status(body.status).json(out);
+}
 function declaredErrorBody(declared:DeclaredErrorBody[]|undefined,error:Problem):DeclaredErrorBody|undefined{
+  declared=declared?.filter(b=>!b.fields);
   if(!declared?.length)return undefined;
   const exact=declared.find(b=>b.status===error.status);
   // A validation refusal is 400 internally; the contract may publish it as 422.
@@ -145,6 +178,8 @@ function invalidField(field:Field,code:string,wireCode?:string):Problem{
 }
 function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCode?:string):void{
   if(error instanceof Problem){
+    const shaped=shapedErrorBody(declared,error);
+    if(shaped){sendShaped(res,shaped,error);return;}
     const external=declaredErrorBody(declared,error);
     if(external){
       // Each field name maps to its messages, exactly as the contract declares.
@@ -177,7 +212,7 @@ function sendProblem(res:any,error:unknown,declared?:DeclaredErrorBody[],authCod
     ["23502","23514","22P02","22008"].includes(pgError?.code??"")?400:500;
   if(status===500)console.error("PROTOCOLIA_NEST_UNEXPECTED_ERROR",error);
   const problem=new Problem(status,status===500?"Internal server error":"Database constraint violation");
-  if(status!==500&&declaredErrorBody(declared,problem)){sendProblem(res,problem,declared,authCode);return;}
+  if(status!==500&&(declaredErrorBody(declared,problem)||shapedErrorBody(declared,problem))){sendProblem(res,problem,declared,authCode);return;}
   res.status(status).json({statusCode:status,message:problem.message});
 }
 function databaseUnavailable(error:unknown):boolean{
@@ -1690,7 +1725,7 @@ class RuntimeService{
         if(this.entities.get(op.entity)?.resourceAlias?.ownerDenial==="forbidden"){
           const child=await client.query("SELECT author_id FROM "+table+" WHERE parent_id=$1 AND child_id=$2 FOR UPDATE",[parent,id]);
           if(child.rowCount!==1)throw new Problem(404,"Not found",op.errorBodies?.some(b=>b.status===404&&b.messages?.some(m=>m.key===p.single&&m.code==="missing_child"))?[{field:p.single,code:"missing_child"}]:undefined);
-          if(child.rows[0].author_id!==subject)throw new Problem(403,"Forbidden");
+          if(child.rows[0].author_id!==subject)throw ownerRefusal();
         }
         const deleted=await client.query("DELETE FROM "+table+" WHERE parent_id=$1 AND child_id=$2 AND author_id=$3",[parent,id,subject]);
         if(deleted.rowCount!==1)throw new Problem(404,"Not found");
@@ -1759,7 +1794,7 @@ class RuntimeService{
         const disclose=a.ownerDenial==="forbidden";
         const locked=await client.query("SELECT "+e.identityColumn+" AS resource_id,"+owner.column+" AS resource_owner FROM "+e.table+" WHERE "+a.column+"=$1"+(disclose?"":" AND "+owner.column+"=$2")+" FOR UPDATE",disclose?[key]:[key,subject]);
         if(locked.rowCount!==1)throw new Problem(404,"Not found");
-        if(locked.rows[0].resource_owner!==subject)throw new Problem(disclose?403:404,disclose?"Forbidden":"Not found");
+        if(locked.rows[0].resource_owner!==subject)throw ownerRefusal(disclose?403:404);
         id=locked.rows[0].resource_id;
         let tagsChanged=false;
         if(hasTags&&tagPlan){
@@ -2312,7 +2347,7 @@ class RuntimeService{
         const row=locked.rows[0];
         const allowed=row.o===session.username||(!!g.owner.override&&session.capabilities.includes(g.owner.override))||
           (g.mode==="delete"&&!!g.owner.parent&&row.po===session.username);
-        if(!allowed)throw new Problem(g.owner.denial,g.owner.denial===404?"Not found":"Forbidden");
+        if(!allowed)throw ownerRefusal(g.owner.denial===404?404:403);
       }
       let out:Record<string,unknown>|undefined;
       if(g.mode==="edit"){
@@ -2859,7 +2894,7 @@ class RuntimeService{
             await client.query("BEGIN");
             const row=await client.query("SELECT "+e.identityColumn+" AS resource_id,"+owner.column+" AS resource_owner FROM "+e.table+" WHERE "+e.resourceAlias.column+"=$1 FOR UPDATE",[key]);
             if(row.rowCount!==1)throw new Problem(404,"Not found");
-            if(row.rows[0].resource_owner!==actor)throw new Problem(403,"Forbidden");
+            if(row.rows[0].resource_owner!==actor)throw ownerRefusal();
             const deleted=await client.query("DELETE FROM "+e.table+" WHERE "+e.identityColumn+"=$1 AND "+owner.column+"=$2",[row.rows[0].resource_id,actor]);
             if(deleted.rowCount!==1)throw new Problem(404,"Not found");
             await client.query("COMMIT");return;
@@ -3778,7 +3813,7 @@ class RuntimeService{
     }catch(error){
       const failed=error as {code?:string;constraint?:string},target=this.entities.get(op.entity);
       if(op.kind==="delete"&&failed?.code==="23503"){
-        sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"));
+        sendProblem(res,new Problem(409,"Referenced resource cannot be deleted"),op.errorBodies?.filter(b=>b.fields));
       }else if(op.kind==="create"&&op.parentScope&&failed?.code==="23503"&&target&&failed.constraint==="fk_"+target.table+"_"+op.parentScope.column){
         // GEN-4: the parent named on the path was removed before the insert.
         sendProblem(res,new Problem(404,"Not found"),op.errorBodies);

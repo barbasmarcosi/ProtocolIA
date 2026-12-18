@@ -142,6 +142,10 @@ public class DomainRuntime {
     System.out.println("PROTOCOLIA_SPRING_PROVIDER_INGRESS_PRINCIPAL_READY");
   }
 
+  // GEN-7: a refusal because the actor does not own the row.
+  static final class OwnerRefusal extends ResponseStatusException {
+    OwnerRefusal(){super(HttpStatus.FORBIDDEN);}
+  }
   private static final class InvalidInputField extends ResponseStatusException {
     final String field;
     final String code;
@@ -200,10 +204,55 @@ public class DomainRuntime {
     if(matched==null)return null;
     var bodies=Manifest.ERROR_BODIES.get(matched.name());
     if(bodies==null)return null;
-    for(var body:bodies)if(body.status()==status)return body;
+    for(var body:bodies)if(body.fields()==null&&body.status()==status)return body;
     // A validation refusal is 400 internally; the contract may publish it as 422.
-    if(status==400)for(var body:bodies)if(body.status()==422)return body;
+    if(status==400)for(var body:bodies)if(body.fields()==null&&body.status()==422)return body;
     return null;
+  }
+  // GEN-7: a refusal raised before the controller (security filters).
+  static boolean writeShaped(HttpServletRequest request,jakarta.servlet.http.HttpServletResponse response,int status,String message) throws java.io.IOException{
+    var shaped=shapedErrorBody(errorOperation(request),defaultRefusal(status));
+    if(shaped==null)return false;
+    var entity=DomainRuntime.<Object>shapedResponse(shaped,request.getRequestURI(),message,List.of());
+    response.setStatus(shaped.status());response.setHeader("Cache-Control","no-store");
+    if(entity.getBody()!=null){response.setContentType("application/json");new tools.jackson.databind.ObjectMapper().writeValue(response.getOutputStream(),entity.getBody());}
+    return true;
+  }
+  // GEN-7: a declared body may answer one refusal cause with its own shape.
+  static String defaultRefusal(int status){
+    return switch(status){case 400,422->"validation";case 401->"unauthenticated";case 403->"forbidden";case 404->"missing";case 409->"conflict";default->null;};
+  }
+  static Manifest.ErrorBody shapedErrorBody(Manifest.Op op,String cause){
+    if(op==null||cause==null)return null;
+    for(var body:Manifest.ERROR_BODIES.getOrDefault(op.name(),List.of()))if(body.fields()!=null&&cause.equals(body.cause()))return body;
+    return null;
+  }
+  static <T> ResponseEntity<T> shapedResponse(Manifest.ErrorBody body,String path,String message,List<String[]> issues){
+    if(body.fields().isEmpty())return ResponseEntity.status(body.status()).build();
+    var out=new java.util.LinkedHashMap<String,Object>();
+    var phrase=HttpStatus.resolve(body.status());
+    for(var f:body.fields()){
+      if(f.role()==null){out.put(f.name(),f.value());continue;}
+      switch(f.role()){
+        case "status"->out.put(f.name(),body.status());
+        case "reason"->out.put(f.name(),phrase==null?"Request refused":phrase.getReasonPhrase());
+        case "message"->out.put(f.name(),body.messages().stream().filter(m->m.key().equals(f.name())&&body.cause().equals(m.code())).map(Manifest.ErrorMessage::message).findFirst().orElse(message));
+        case "path"->out.put(f.name(),path);
+        case "timestamp"->out.put(f.name(),java.time.Instant.now().toString());
+        default->{
+          var list=new ArrayList<String>();
+          for(var issue:issues){
+            var rule=body.messages().stream().filter(m->m.key().equals(issue[0])&&(issue[2].equals(m.code())||issue[1].equals(m.code()))).findFirst()
+              .or(()->body.messages().stream().filter(m->m.key().equals("*")&&(issue[2].equals(m.code())||issue[1].equals(m.code()))).findFirst());
+            list.add(rule.map(Manifest.ErrorMessage::message).orElse(issue[0]+" - "+issue[2]));
+          }
+          if(list.isEmpty())list.add(message);
+          out.put(f.name(),list);
+        }
+      }
+    }
+    @SuppressWarnings("unchecked") T typed=(T)out;
+    return ResponseEntity.status(body.status()).body(typed);
   }
 
   private static boolean hasWireMessages(Manifest.Op op,int status){return Manifest.ERROR_BODIES.getOrDefault(op.name(),List.of()).stream().anyMatch(b->b.status()==status&&!b.messages().isEmpty());}
@@ -229,6 +278,8 @@ public class DomainRuntime {
   }
   @ExceptionHandler(ResponseStatusException.class)
   public ResponseEntity<Map<String,Object>> handleDeclaredStatus(ResponseStatusException error,HttpServletRequest request){
+    var shaped=shapedErrorBody(errorOperation(request),error instanceof OwnerRefusal?"owner":defaultRefusal(error.getStatusCode().value()));
+    if(shaped!=null)return shapedResponse(shaped,request.getRequestURI(),error.getReason()!=null?error.getReason():"Request refused",List.of());
     var declared=declaredErrorBody(request,error.getStatusCode().value());
     if(declared==null){
       // GEN-3: the canonical error body of the contract ({message}, as in
@@ -242,6 +293,8 @@ public class DomainRuntime {
   }
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
+    var shaped=shapedErrorBody(errorOperation(request),defaultRefusal(error.getStatusCode().value()));
+    if(shaped!=null)return shapedResponse(shaped,request.getRequestURI(),"Validation failed",List.<String[]>of(new String[]{error.field,error.code,error.wireCode}));
     var declared=declaredErrorBody(request,error.getStatusCode().value());
     if(declared!=null){
       var exact=declared.messages().stream().filter(m->error.wireCode.equals(m.code())&&error.field.equals(m.key())).findFirst();
@@ -2236,7 +2289,7 @@ public class DomainRuntime {
           if(hasWireMessages(op,404))throw new InvalidInputField(HttpStatus.NOT_FOUND,p.single(),"missing_child","missing_child");
           throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
-        if(!subject.equals(child.get(0)))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+        if(!subject.equals(child.get(0)))throw new OwnerRefusal();
       }
       if(jdbc.update("DELETE FROM "+p.table()+" WHERE parent_id=:parent AND child_id=:child AND author_id=:subject",Map.of("parent",parent,"child",childId,"subject",subject))!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       return ResponseEntity.noContent().header("Cache-Control","no-store").header("Vary","Authorization").build();
@@ -2307,7 +2360,7 @@ public class DomainRuntime {
         var params=new MapSqlParameterSource().addValue("key",key).addValue("owner",subject);
         var locked=jdbc.queryForList("SELECT "+e.identityColumn()+" AS resource_id,"+e.ownerColumn()+" AS resource_owner FROM "+e.table()+" WHERE "+a.column()+"=:key"+(a.forbiddenOwner()?"":" AND "+e.ownerColumn()+"=:owner")+" FOR UPDATE",params);
         if(locked.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-        if(!subject.equals(locked.get(0).get("resource_owner")))throw new ResponseStatusException(a.forbiddenOwner()?HttpStatus.FORBIDDEN:HttpStatus.NOT_FOUND);
+        if(!subject.equals(locked.get(0).get("resource_owner")))throw a.forbiddenOwner()?new OwnerRefusal():new ResponseStatusException(HttpStatus.NOT_FOUND);
         id=(String)locked.get(0).get("resource_id");params.addValue("id",id);
         boolean tagsChanged=false;
         if(hasTags){
@@ -3071,7 +3124,7 @@ public class DomainRuntime {
       var row=locked.get(0);
       boolean allowed=user.getName().equals(row.get("o"))||(g.override()!=null&&granted(user,g.override()))||
         (g.mode().equals("delete")&&g.parentOwner()&&user.getName().equals(row.get("po")));
-      if(!allowed)throw new ResponseStatusException(g.denial()==404?HttpStatus.NOT_FOUND:HttpStatus.FORBIDDEN);
+      if(!allowed)throw g.denial()==404?new ResponseStatusException(HttpStatus.NOT_FOUND):new OwnerRefusal();
     }
     try{
       switch(g.mode()){
@@ -3315,7 +3368,7 @@ public class DomainRuntime {
         if(e.ownerField()!=null&&aliasPlan!=null&&aliasPlan.forbiddenOwner()){
           var row=jdbc.queryForList("SELECT "+e.identityColumn()+" AS resource_id,"+e.ownerColumn()+" AS resource_owner FROM "+e.table()+" WHERE "+aliasPlan.column()+"=:key FOR UPDATE",Map.of("key",id));
           if(row.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-          if(!actor.getName().equals(row.get(0).get("resource_owner")))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+          if(!actor.getName().equals(row.get(0).get("resource_owner")))throw new OwnerRefusal();
           affected=jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",row.get(0).get("resource_id"),"owner",actor.getName()));
         }else affected=e.ownerField()==null?jdbc.update("DELETE FROM "+e.table()+" WHERE "+e.identityColumn()+"=:key",Map.of("key",keyValue(e,id))):
           jdbc.update("DELETE FROM "+e.table()+" WHERE "+(Manifest.RESOURCE_ALIASES.containsKey(e.name())?Manifest.RESOURCE_ALIASES.get(e.name()).column():e.identityColumn())+"=:key AND "+e.ownerColumn()+"=:owner",Map.of("key",id,"owner",actor.getName()));

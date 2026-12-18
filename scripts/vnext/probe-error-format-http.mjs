@@ -19,11 +19,15 @@ assert.equal(ir.namespace,'ExternalErrorFormat');
 // The declaration reaches the IR: one operation publishes a 422 body.
 assert.deepEqual(ir.operations.find(o=>o.name==='createArticle').errorBodies,[{status:422,envelope:'errors'}]);
 assert.equal(ir.operations.find(o=>o.name==='listArticles').errorBodies,undefined);
+// GEN-7: shaped refusal bodies reach the IR keyed by cause, two of them on 403.
+assert.deepEqual(ir.operations.find(o=>o.name==='renameBookmark').errorBodies.map(b=>[b.status,b.cause,b.fields.length]),
+  [[400,'validation',4],[401,'unauthenticated',5],[403,'forbidden',5],[403,'owner',5],[404,'missing',0]]);
 const project='pia_errfmt_'+randomBytes(8).toString('hex');
 const scratch=mkdtempSync(join(tmpdir(),'pia-errfmt-'));
 const env={PROTOCOLIA_DB_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_ACCOUNT_SECRET:randomBytes(24).toString('hex'),
   PROTOCOLIA_ALLOW_DEMO_AUTH:'true',PROTOCOLIA_MANAGER_USERNAME:'fmt_manager',PROTOCOLIA_MANAGER_PASSWORD:randomBytes(18).toString('hex'),
-  PROTOCOLIA_READER_USERNAME:'fmt_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex')};
+  PROTOCOLIA_READER_USERNAME:'fmt_reader',PROTOCOLIA_READER_PASSWORD:randomBytes(18).toString('hex'),
+  PROTOCOLIA_SCOPED_USERNAME:'fmt_writer',PROTOCOLIA_SCOPED_PASSWORD:randomBytes(18).toString('hex'),PROTOCOLIA_SCOPED_CAPABILITIES:'bookmarks.read,bookmarks.write'};
 const compose=(...args)=>['compose','--project-name',project,'--env-file',join(scratch,'env'),...args];
 const run=(...args)=>spawnSync('docker',compose(...args),{cwd:root,env:{...process.env,...env},encoding:'utf8',timeout:600000,maxBuffer:4*1024*1024});
 function docker(...args){const r=run(...args);if(r.error||r.status!==0)throw Error('Compose '+args.join(' ')+' failed: '+(r.stderr??'').slice(-1500));return r.stdout;}
@@ -83,6 +87,37 @@ try{
   assertNativeError(await call('DELETE','/api/articles/hello',403,undefined,'READER').then(r=>r.json()),403);
   await call('DELETE','/api/articles/hello',401,undefined,null);
   await call('DELETE','/api/articles/hello',204);
+  // GEN-7: RFC 7807 problem details chosen by refusal cause. A missing grant
+  // and a bookmark of someone else both answer 403, each with its own body.
+  const problem=(body,status,path,type='about:blank')=>{
+    assert.deepEqual(Object.keys(body),['type','title','status','detail','instance']);
+    assert.equal(body.type,type);assert.equal(body.status,status);
+    assert.equal(body.title,{401:'Unauthorized',403:'Forbidden'}[status]);
+    assert.ok(typeof body.detail==='string'&&body.detail.length>0);
+    assert.equal(body.instance,path);
+    return body;
+  };
+  const saved=(await call('POST','/api/bookmarks',201,{url:'https://example.org/a',label:'Primero'})).json();
+  assert.deepEqual(Object.keys(saved).sort(),['id','label','owner','url']);
+  const at='/api/bookmarks/'+saved.id;
+  problem((await call('POST','/api/bookmarks',401,{url:'https://example.org/b',label:'Otro'},null)).json(),401,'/api/bookmarks');
+  env.PROTOCOLIA_WRONG_USERNAME='fmt_writer';env.PROTOCOLIA_WRONG_PASSWORD='not-the-password';
+  problem((await call('PUT',at,401,{label:'Otro'},'WRONG')).json(),401,at);
+  problem((await call('PUT',at,403,{label:'Otro'},'READER')).json(),403,at);
+  const notOwner=problem((await call('PUT',at,403,{label:'Otro'},'SCOPED')).json(),403,at,'https://problems.example/not-owner');
+  assert.equal(notOwner.detail,'Only who saved this bookmark may rename it');
+  problem((await call('DELETE',at,403,undefined,'SCOPED')).json(),403,at,'https://problems.example/not-owner');
+  assert.equal((await call('GET','/api/bookmarks/9999',404,undefined,'READER')).text,'');
+  assert.equal((await call('DELETE','/api/bookmarks/9999',404)).text,'');
+  assert.deepEqual((await call('POST','/api/bookmarks',400,{url:'https://example.org/c',label:'x'.repeat(81)})).json(),
+    {type:'about:blank',title:'Bad Request',status:400,errors:['label must have 1 to 80 characters']});
+  const page=(await call('GET','/api/bookmarks?limit=999',400,undefined,'READER')).json();
+  assert.deepEqual(Object.keys(page),['type','title','status','errors']);assert.equal(page.errors.length,1);
+  // No refusal changed the row; its owner still renames and removes it.
+  assert.deepEqual((await call('GET',at,200,undefined,'SCOPED')).json(),saved);
+  assert.equal((await call('PUT',at,200,{label:'Renombrado'})).json().label,'Renombrado');
+  await call('DELETE',at,204);
+  assert.equal((await call('GET',at,404,undefined,'READER')).text,'');
   console.log('ERROR_FORMAT_PASS '+target);
 }finally{
   if(started)run('down','--volumes','--remove-orphans');

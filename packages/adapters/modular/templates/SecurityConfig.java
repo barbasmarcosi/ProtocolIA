@@ -441,11 +441,11 @@ public class SecurityConfig {
           }
           if(Manifest.MANAGED_IDENTITY){
             if(header!=null){
-              if(!header.matches("Bearer [A-Za-z0-9_-]{43}")){response.sendError(401,"Invalid account token");return;}
+              if(!header.matches("Bearer [A-Za-z0-9_-]{43}")){if(!DomainRuntime.writeShaped(request,response,401,"Invalid account token"))response.sendError(401,"Invalid account token");return;}
               String json=jdbc.getObject().queryForObject("SELECT public.pia_managed_access(?,false)::text",String.class,AccountTokens.digest(header.substring(7)));
               var decision=new ObjectMapper().readValue(json,Map.class);
               if(!Boolean.TRUE.equals(decision.get("admitted"))||!(decision.get("account") instanceof String subject)||!(decision.get("capabilities") instanceof List<?> grants)||grants.stream().anyMatch(c->!(c instanceof String)||!Manifest.ACCOUNT.capabilities().contains(c))){
-                response.sendError(401,"Invalid account token");return;
+                if(!DomainRuntime.writeShaped(request,response,401,"Invalid account token"))response.sendError(401,"Invalid account token");return;
               }
               var authorities=grants.stream().map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority((String)c)).toList();
               var context=org.springframework.security.core.context.SecurityContextHolder.createEmptyContext();
@@ -466,7 +466,7 @@ public class SecurityConfig {
               List<String> granted=foundRows.size()!=1?null:roles==null?Manifest.ACCOUNT.capabilities():roles.grants().get(String.valueOf(foundRows.get(0).get("role")));
               Integer found=granted==null?null:1;
               if(found==null||found!=1){
-                if(declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Invalid account token"));}else response.sendError(401,"Invalid account token");return;
+                if(declared!=null&&DomainRuntime.errorDefault(declared,request,401)!=null){response.setStatus(401);response.setContentType("application/json");response.setHeader("Cache-Control","no-store");new ObjectMapper().writeValue(response.getOutputStream(),DomainRuntime.errorPayload(declared,request,401,"Invalid account token"));}else if(!DomainRuntime.writeShaped(request,response,401,"Invalid account token"))response.sendError(401,"Invalid account token");return;
               }
               var authorities=granted.stream()
                 .map(c->(org.springframework.security.core.GrantedAuthority)new SimpleGrantedAuthority(c)).toList();
@@ -508,6 +508,20 @@ public class SecurityConfig {
       http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
     }
     if(Manifest.MANAGED_IDENTITY)http.exceptionHandling(e->e.authenticationEntryPoint((req,res,error)->res.sendError(401)));
+    // GEN-7: an operation that declares the body of its unauthenticated refusal
+    // answers it here; every other request keeps the mode's own entry point.
+    if(Manifest.ERROR_BODIES.values().stream().flatMap(List::stream).anyMatch(b->"unauthenticated".equals(b.cause()))){
+      org.springframework.security.web.AuthenticationEntryPoint fallback;
+      if(selected.equals("jwt")&&!bff)fallback=new org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint();
+      else if(Manifest.MANAGED_IDENTITY||bff)fallback=(req,res,error)->res.sendError(401);
+      else{var basic=new org.springframework.security.web.authentication.www.BasicAuthenticationEntryPoint();basic.setRealmName("Realm");fallback=basic;}
+      org.springframework.security.web.AuthenticationEntryPoint entry=(req,res,error)->{
+        if(!DomainRuntime.writeShaped(req,res,401,"Authentication required"))fallback.commence(req,res,error);
+      };
+      http.exceptionHandling(e->e.authenticationEntryPoint(entry));
+      // Rejected Basic credentials leave through the Basic filter's own entry point.
+      if(!selected.equals("jwt")&&!Manifest.MANAGED_IDENTITY)http.httpBasic(b->b.authenticationEntryPoint(entry));
+    }
     return http.build();
   }
 }
