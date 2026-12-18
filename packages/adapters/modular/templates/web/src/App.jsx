@@ -2292,7 +2292,7 @@ export default function App(){
     setPassword("");setAccountValues({});setAccountErrors({});setAccountMode("login");
   }
   async function accountCall(op,body){
-    const response=await fetch(op.path,{method:"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
+    const response=await fetch(op.path,{method:op.method??"POST",headers:{"Content-Type":"application/json"},cache:"no-store",
       body:JSON.stringify(op.requestEnvelope?{[op.requestEnvelope]:body}:body)});
     const raw=await response.text();
     let json=null;try{json=raw?JSON.parse(raw):null;}catch{json=null;}
@@ -2840,7 +2840,7 @@ export default function App(){
           {mayChange(selected)&&genericEdits.map(op=>{
             const fields=op.editFields.map(name=>active.entity.fields.find(f=>f.name===name)).filter(Boolean);
             const value=field=>genericEdit[op.name]?.[field.name]??(field.type==="boolean"?String(selected[field.name]??""):selected[field.name]??"");
-            const replace=op.method==="PUT";
+            const replace=(op.canonicalMethod??op.method)==="PUT";
             return <form key={op.name} data-testid={"generic-edit-"+op.name} onSubmit={e=>{e.preventDefault();
               const next=normalizePayload(fields,Object.fromEntries(fields.map(f=>[f.name,value(f)])));
               const body=replace?next:Object.fromEntries(Object.entries(next).filter(([k,v])=>!sameValue(v,selected[k])));

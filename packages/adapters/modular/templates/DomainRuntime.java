@@ -841,7 +841,7 @@ public class DomainRuntime {
     if(Manifest.PROJECTED_MUTATIONS.containsKey(authorized.name())){
       if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
       Object payload=projectedResourceMutation(entity,authorized,publicKey,body,user.getName());
-      return ResponseEntity.status(authorized.kind().equals("create")?201:200).header("Cache-Control","no-store").header("Vary","Authorization").body(payload);
+      return ResponseEntity.status(authorized.kind().equals("create")?createdStatus(authorized.name()):200).header("Cache-Control","no-store").header("Vary","Authorization").body(payload);
     }
     // GEN-4: a parent named on the path needs its read grant and must exist; a
     // keyed row must belong to it (404 otherwise); a create takes the reference
@@ -997,7 +997,7 @@ public class DomainRuntime {
       }
     }
     var acknowledgment=matched.kind().equals("delete")?Manifest.WIRE_ACKNOWLEDGMENTS.get(matched.name()):null;
-    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? 201 : acknowledgment!=null ? 200 : Set.of("delete","ownedCollectionDelete").contains(matched.kind()) ? 204 : 200;
+    int status = Set.of("create","adjustExact","commitPricedDocument","receiveFrozenOrder","placeGroupedDocument").contains(matched.kind()) ? (matched.kind().equals("create")?createdStatus(matched.name()):201) : acknowledgment!=null ? 200 : Set.of("delete","ownedCollectionDelete").contains(matched.kind()) ? 204 : 200;
     if(acknowledgment!=null)return ResponseEntity.status(200).body(new LinkedHashMap<>(acknowledgment));
     var response=ResponseEntity.status(status);
     if(Manifest.ATOMIC_COMMAND!=null||Set.of("lookupExactAdjustment","exactTablePreview").contains(matched.kind()))response.header("Cache-Control","no-store");
@@ -1503,6 +1503,8 @@ public class DomainRuntime {
     }
     return ResponseEntity.status(204).header("Cache-Control","no-store").build();
   }
+  /** F1: the success status a create answers with (declared 200, else 201). */
+  private static int createdStatus(String operation){return Manifest.CREATED_STATUS.getOrDefault(operation,201);}
   /** S26: public sign-up creates the account and its credential in one transaction. */
   private ResponseEntity<Object> accountSignUp(Manifest.Op op, Manifest.AccountOp accountOp, Map<String,Object> body, Map<String,String> query){
     var a=Manifest.ACCOUNT;
@@ -1526,8 +1528,8 @@ public class DomainRuntime {
     jdbc.update("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES (:id,:hash)",
       new MapSqlParameterSource("id",id).addValue("hash",AccountTokens.hash(password)));
     if(accountOp.acknowledgment()!=null)
-      return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,new LinkedHashMap<String,Object>(accountOp.acknowledgment())));
-    return ResponseEntity.status(201).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,published(accountOp,row(entity,id)),id)));
+      return ResponseEntity.status(createdStatus(op.name())).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,new LinkedHashMap<String,Object>(accountOp.acknowledgment())));
+    return ResponseEntity.status(createdStatus(op.name())).header("Cache-Control","no-store").body(wrapEnvelope(accountOp,withToken(accountOp,published(accountOp,row(entity,id)),id)));
   }
 
   // Dispatch is @Transactional: row lock, profile update and password change commit together.

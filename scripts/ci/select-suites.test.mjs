@@ -745,3 +745,21 @@ test('an unreviewed all-full fallback blocks execution before jobs, never a gree
  assert.equal(assertExecutablePrScope(selectExecution(['packages/adapters/auth-runtime.mjs'])),undefined);
  assert.equal(assertExecutablePrScope(selectExecution(['examples/vnext/credit-append-boundary/contracts/main.tsp'])),undefined);
 });
+
+test('F1 declared binding replays every GEN-7 witness and the sign-up witnesses, nothing unrelated',()=>{
+ const paths=['packages/adapters/transport-wire.mjs','packages/adapters/capability-check.mjs','packages/adapters/capability-check.d.mts',
+  'packages/adapters/account-ui.mjs','packages/adapters/publication-ui.mjs',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/SecurityConfig.java','packages/adapters/modular/templates/web/src/App.jsx',
+  'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts',
+  'packages/compiler/src/index.ts','packages/contracts/src/ir.ts','packages/cli/protocolia.mjs','packages/cli/capability-report.mjs',
+  'scripts/vnext/capability-parity.mjs','examples/vnext/priced-document-candidate/tspconfig.yaml','tests/vnext/f1-binding.test.mjs',
+  'examples/vnext/binding-canonical/contracts/main.tsp','examples/vnext/binding-canonical/tspconfig.yaml',
+  'examples/vnext/binding-declared/contracts/main.tsp','examples/vnext/binding-declared/tspconfig.yaml','scripts/vnext/probe-declared-binding-http.mjs',
+  '.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md','docs/vnext/ROADMAP_DEFINITIVO.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-declared-binding-http.mjs')).checks,p.checks);
+});

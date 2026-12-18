@@ -271,6 +271,12 @@ export interface IrOperation {
             field: string;
             key: string;
         };
+        /** F1: the verb an operation is served with when it differs from its
+         *  canonical method (op.method), which is the behaviour every check and
+         *  every target plans against (create: PUT; an edit: POST). */
+        method?: "POST" | "PUT";
+        /** F1: declared success status of a create (canonical 201). */
+        success?: 200;
     };
     /** S26: body property holding the account password (never stored in the entity). */
     password?: string;
