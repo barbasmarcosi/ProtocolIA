@@ -67,7 +67,7 @@ type ValueSpec={kind:"object";shape:ValueProp[]}|{kind:"list";items:ValueScalar;
 type LinkPlan={field:string;read:string;mode:"existing"|"create";keyType:string;table:string;ownerColumn:string;targetColumn:string;positionColumn:string;
   ownerTable:string;ownerIdentity:string;targetTable:string;targetIdentity:string;targetType:string;targetKey:string;readCapability?:string;createCapability?:string};
 type Field={name:string;column:string;value?:ValueSpec;link?:LinkPlan;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[];tree?:SharedTree};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[];tree?:SharedTree;callerLevel?:string};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -2401,6 +2401,8 @@ class RuntimeService{
         const level=found.rowCount===1?Number(found.rows[0].l):0;
         if(level<1)throw new Problem(400,"Validation failed",[{field:r.field,code:"reference"}]);
         if(level<r.need)throw new Problem(403,"Missing access level on the referenced record");
+        // F2: nothing is added or moved under a locked record.
+        if(found.rows[0].k===true)throw new Problem(403,"The referenced record is locked");
         continue;
       }
       const found=await db.query(namedSql(r.lock,["value"]),[value]);
@@ -2421,6 +2423,20 @@ class RuntimeService{
     plan:SharedLevel,key:unknown,session:{username:string;capabilities:string[]}):Promise<number>{
     const found=await db.query("SELECT "+safeIdentifier(plan.function)+"($1,$2,$3) AS l",[session.username,!!plan.override&&session.capabilities.includes(plan.override),key]);
     return Number(found.rows[0]?.l??0);
+  }
+  /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
+  private async withCallerLevel(e:Entity,data:unknown,session:{username:string;capabilities:string[]}):Promise<unknown>{
+    const plan=e.sharedAccess,name=plan?.callerLevel;
+    if(!plan||!name)return data;
+    const rows=(isRecord(data)&&Array.isArray(data.items)?data.items:[data]).filter(isRecord);
+    if(!rows.length)return data;
+    const id=e.fields.find(f=>f.name===e.publicIdentity)!;
+    const found=await this.sqlPool().query("SELECT k::text AS k, "+safeIdentifier(plan.function)+"($1,$2,k) AS l FROM unnest($3::"+(id.type==="int32"?"integer":"text")+"[]) k",
+      [session.username,!!plan.override&&session.capabilities.includes(plan.override),rows.map(r=>r[e.publicIdentity])]);
+    const levels=new Map(found.rows.map(r=>[String(r.k),Number(r.l)]));
+    const named=(l:number)=>l>=3?"admin":l>=2?"write":"read";
+    const mark=(r:Record<string,unknown>)=>({...r,[name]:named(levels.get(String(r[e.publicIdentity]))??0)});
+    return isRecord(data)&&Array.isArray(data.items)?{...data,items:data.items.map(r=>isRecord(r)?mark(r):r)}:isRecord(data)?mark(data):data;
   }
   /** F2: the SQL predicate that keeps only rows the caller may read. */
   private sharedReadPredicate(e:Entity,args:unknown[],access?:{username:string;capabilities:string[]}):string{
@@ -2509,7 +2525,11 @@ class RuntimeService{
       if(g.access){
         const level=await this.accessLevel(client,g.access,key,session);
         if(level<1)throw new Problem(404,"Not found");
-        if(level<g.access.need&&!g.owner)throw new Problem(403,"Missing access level");
+        // F2: a principal may leave its own grant ("p", plan with "leave").
+        const leaving=locked.rows[0].p!=null&&locked.rows[0].p===session.username;
+        if(level<g.access.need&&!g.owner&&!leaving)throw new Problem(403,"Missing access level");
+        // F2: a row under a locked record is read-only ("k").
+        if(locked.rows[0].k===true)throw new Problem(403,"The record is locked");
       }
       if(g.owner){
         const row=locked.rows[0];
@@ -3903,13 +3923,13 @@ class RuntimeService{
       if(op.batch){
         const items=await this.batchWrite(entity,op,req.body,session);
         if(op.batch.mode==="delete"){res.status(204).send();return;}
-        respond(200,{items});return;
+        respond(200,await this.withCallerLevel(entity,{items},session));return;
       }
       if(op.guardedWrite){
         const parent=op.parentScope?pathKey(req.params?.[op.parentScope.parameter],op.parentScope,op.parentScope.parameter):undefined;
         const out=await this.guardedWrite(entity,op,identity,parent,req.body,session);
         if(op.kind==="delete"){if(op.wireAcknowledgment)res.status(200).json({...op.wireAcknowledgment});else res.status(204).send();return;}
-        respond(200,this.readResponse(op,out));return;
+        respond(200,this.readResponse(op,await this.withCallerLevel(entity,out,session)));return;
       }
       let data:unknown;
       switch(op.kind){
@@ -3989,6 +4009,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
+      if(entity.sharedAccess?.callerLevel&&["create","get","listPage","queryPage"].includes(op.kind))data=await this.withCallerLevel(entity,data,session);
       let payload=this.readResponse(op,data);
       if(op.wirePage)payload=wirePageBody(op.wirePage,payload);
       if(op.kind==="currentAccount"&&(op.issueToken||op.accountReply?.fields)&&isRecord(payload)){

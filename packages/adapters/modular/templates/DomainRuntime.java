@@ -893,7 +893,7 @@ public class DomainRuntime {
       if(batch.mode().equals("delete"))return ResponseEntity.noContent().build();
       var out=new LinkedHashMap<String,Object>();
       out.put("items",items);
-      return ResponseEntity.status(200).body(out);
+      return ResponseEntity.status(200).body(withCallerLevel(entity,shared,out,user));
     }
     if(guarded!=null){
       Object parent=parentScope==null?null:pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
@@ -971,6 +971,8 @@ public class DomainRuntime {
         request.getHeader("If-Match"),body);
       default -> throw new IllegalStateException("Unsupported generated behavior");
     }
+    if(shared!=null&&shared.callerLevel()!=null&&Set.of("create","get","listPage","queryPage","patchFields","transition").contains(matched.kind()))
+      result=withCallerLevel(entity,shared,result,user);
     if(!matched.audit().isEmpty()&&!matched.kind().equals("delete")){
       if(user==null || !user.isAuthenticated())
         throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -3236,6 +3238,8 @@ public class DomainRuntime {
       int level=found.size()==1?((Number)found.get(0).get("l")).intValue():0;
       if(level<1)throw new InvalidInputField(r.field(),"reference");
       if(level<r.need())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level on the referenced record");
+      // F2: nothing is added or moved under a locked record.
+      if(Boolean.TRUE.equals(found.get(0).get("k")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"The referenced record is locked");
     }
   }
   // F2: a record never moves inside itself or below its own descendants, nor past the depth bound.
@@ -3244,6 +3248,33 @@ public class DomainRuntime {
     int c=found.size()==1?((Number)found.get(0).get("c")).intValue():1;
     if(c==1)throw new InvalidInputField(tree.field(),"cycle");
     if(c!=0)throw new InvalidInputField(tree.field(),"depth");
+  }
+  /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
+  private Object withCallerLevel(Manifest.Entity e,Manifest.SharedAccess plan,Object data,Authentication user){
+    if(plan==null||plan.callerLevel()==null||data==null||user==null)return data;
+    if(!plan.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
+    boolean page=data instanceof Map<?,?> m&&m.get("items") instanceof List<?>;
+    List<?> rows=page?(List<?>)((Map<?,?>)data).get("items"):List.of(data);
+    var keys=new java.util.ArrayList<Object>();
+    for(Object r:rows)if(r instanceof Map<?,?> m&&m.get(e.identity())!=null)keys.add(m.get(e.identity()));
+    if(keys.isEmpty())return data;
+    var levels=new java.util.HashMap<String,Integer>();
+    for(var found:jdbc.queryForList("SELECT t."+e.identityColumn()+" AS k, "+plan.function()+"(:subject,:bypass,t."+e.identityColumn()+") AS l FROM "+e.table()+" t WHERE t."+e.identityColumn()+" IN (:keys)",
+        new MapSqlParameterSource().addValue("subject",user.getName()).addValue("bypass",plan.override()!=null&&granted(user,plan.override())).addValue("keys",keys)))
+      levels.put(String.valueOf(found.get("k")),((Number)found.get("l")).intValue());
+    java.util.function.Function<Object,Object> mark=r->{
+      if(!(r instanceof Map<?,?> m))return r;
+      var record=new LinkedHashMap<String,Object>();
+      m.forEach((k,v)->record.put(String.valueOf(k),v));
+      int l=levels.getOrDefault(String.valueOf(m.get(e.identity())),0);
+      record.put(plan.callerLevel(),l>=3?"admin":l>=2?"write":"read");
+      return record;
+    };
+    if(!page)return mark.apply(data);
+    var out=new LinkedHashMap<String,Object>();
+    ((Map<?,?>)data).forEach((k,v)->out.put(String.valueOf(k),v));
+    out.put("items",rows.stream().map(mark).toList());
+    return out;
   }
   private int accessLevel(Manifest.AccessCheck a,Object key,Authentication user){
     if(!a.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
@@ -3328,7 +3359,12 @@ public class DomainRuntime {
     if(access!=null){
       int level=accessLevel(access,key,user);
       if(level<1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
-      if(level<access.need())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level");
+      // F2: a principal may leave its own grant ("p", plan with "leave").
+      Object principal=locked.get(0).get("p");
+      boolean leaving=principal!=null&&principal.equals(user.getName());
+      if(level<access.need()&&!leaving)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level");
+      // F2: a row under a locked record is read-only ("k").
+      if(Boolean.TRUE.equals(locked.get(0).get("k")))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"The record is locked");
     }
     if(g.ownerColumn()!=null){
       var row=locked.get(0);
@@ -3373,6 +3409,8 @@ public class DomainRuntime {
       }
       // A value another row already holds is a conflict, as on the NestJS target.
       if(constraintSqlState(ex,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value",ex);
+      // F2: a database rule refused the value (a check, or an account that cannot reach the row).
+      if(constraintSqlState(ex,"23514")||constraintSqlState(ex,"23502"))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Constraint violation",ex);
       throw ex;
     }
     return serialized(jdbc.queryForMap(selectSql(e)+" WHERE "+e.identityColumn()+" = :key",new MapSqlParameterSource().addValue("key",key)),e);

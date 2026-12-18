@@ -14,7 +14,12 @@ namespace ProtocolIA.Domain {
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);
   // F2: a grant row gives a principal (an account, or the holders of a group record) a level (read, write, admin) on a record.
-  extern dec accessGrant(target: Model, resource: valueof string, principal: valueof string, level: valueof string);
+  /** F2: options "leave" lets an account principal remove its own grant row. */
+  extern dec accessGrant(target: Model, resource: valueof string, principal: valueof string, level: valueof string, options?: valueof string);
+  /** F2: while this boolean of a shared record is true, the record and every row reached through it are read-only (except clearing it). */
+  extern dec writeLock(target: ModelProperty);
+  /** F2: a response-only property with the caller's effective level (read, write, admin) on the record; never stored. */
+  extern dec callerLevel(target: ModelProperty);
   // F2: a row reached, and protected, through the record its field references.
   extern dec accessVia(target: Model, field: valueof string);
   // F2: a directed link between two rows of one kind (source and target
@@ -29,6 +34,8 @@ namespace ProtocolIA.Domain {
   // model of that operation. Every row is checked as the single write checks
   // it; the first refusal or failure leaves every row unchanged.
   extern dec batchOf(target: Operation, operation: valueof string);
+  /** F2: every account a reference list names must hold at least this level (read, write, admin) on the row that owns the list. */
+  extern dec principalAccess(target: ModelProperty, level: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);
   // Server-derived authenticated owner of an isolated entity (S1a).
   // Owner of the row, set from the signed-in subject. By default the row is
@@ -159,6 +166,8 @@ namespace ProtocolIA.Domain {
   extern dec fixedInitial(target: ModelProperty, value: valueof string);
   // Server clock on successful ordinary create; no client input.
   extern dec serverTimestamp(target: ModelProperty, mode?: valueof string);
+  /** F2: the server records when the named boolean of the same row turns true and clears it when false. */
+  extern dec stampedWhen(target: ModelProperty, field: valueof string);
   extern dec computedSum(target: ModelProperty, fields: valueof string);
   // Read-only base-10 multiplication, materialized exactly in PostgreSQL.
   extern dec computedProduct(target: ModelProperty, left: valueof string, right: valueof string);

@@ -19,11 +19,12 @@
 // values are limited to the plain resource behaviours below; any other
 // behaviour still assumes scalar columns and is refused instead of guessed.
 import {composedEntity,isGenericEdit,isBooleanTransition} from "./guarded-write.mjs";
+import {sharedAccessModel,levelFunction,ACCESS_LEVELS} from "./shared-access.mjs";
 
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const CHOICE=/^[a-z][a-z0-9_-]{0,63}$/;
 const DEPTH=3,FIELDS=16,ITEMS=100;
-const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","health"]);
+const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","batch","health"]);
 const snake=s=>{if(typeof s!=="string"||!NAME.test(s))throw Error("Unsafe structured value identifier "+JSON.stringify(s));return s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const fail=(where,why)=>{throw Error("Invalid structured value "+where+": "+why);};
 const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));
@@ -105,15 +106,21 @@ export function referenceListPlan(ir,e,f){
   const it=f.items;
   if(it.choices||(key.type==="string"&&(it.maxLength!==(key.maxLength??255)||(it.minLength??0)!==(key.minLength??0)||it.pattern!==key.pattern))||
      (key.type==="int32"&&(it.min!==key.min||it.max!==key.max)))fail(where,"item bounds must equal the key's bounds");
-  if(t.account||t.managedIdentity||t.resourceAlias||t.resourceTags||t.resourceMembership||t.resourceChildren||t.deferred||t.versioned||t.versionedBy||
+  // F2: a list of accounts names them by their identity and states the level
+  // each must hold on the owning row (@principalAccess); it never creates one.
+  const accounts=!!t.account;
+  if(f.principalAccess!==undefined&&(!accounts||!["read","write","admin"].includes(f.principalAccess)))fail(where,"@principalAccess lists accounts");
+  if(accounts&&(f.principalAccess===undefined||r.mode!=="existing"||key!==tid))fail(where,"a list of accounts names them by identity, with the level each holds (@principalAccess)");
+  if((!accounts&&t.account)||t.managedIdentity||t.resourceAlias||t.resourceTags||t.resourceMembership||t.resourceChildren||t.deferred||t.versioned||t.versionedBy||
      t.fields.some(x=>x.ownerManaged||x.readCapability||isStructured(x)))fail(where,"target must be a plain entity");
   const reads=(ir.operations??[]).filter(o=>o.entity===t.name&&o.behavior?.kind==="get");
-  if(reads.length!==1||!reads[0].capability)fail(where,"target needs one get operation (its read grant)");
+  if(!accounts&&(reads.length!==1||!reads[0].capability))fail(where,"target needs one get operation (its read grant)");
   const plan={field:f.name,mode:r.mode,keyType:key.type,
     table:snake(e.name)+"__"+snake(f.name),ownerColumn:"owner_id",targetColumn:"target_id",positionColumn:"position",
     ownerTable:snake(e.name),ownerIdentity:snake(id.name),ownerType:id.type,
     targetTable:snake(t.name),targetIdentity:snake(tid.name),targetType:tid.type,targetKey:snake(key.name),
-    readCapability:reads[0].capability==="public"?undefined:reads[0].capability};
+    readCapability:accounts||reads[0].capability==="public"?undefined:reads[0].capability,
+    ...(accounts?{principalAccess:f.principalAccess}:{})};
   if(r.mode==="create"){
     const creates=(ir.operations??[]).filter(o=>o.entity===t.name&&o.behavior?.kind==="create");
     if(creates.length!==1||!creates[0].capability)fail(where,"create mode needs one create operation of the target (its write grant)");
@@ -132,6 +139,28 @@ export function referenceListPlan(ir,e,f){
 export function referenceListReadSql(p){
   return "(SELECT COALESCE(json_agg(t."+p.targetKey+" ORDER BY l."+p.positionColumn+"),'[]'::json) FROM "+p.table+" l JOIN "+p.targetTable+
     " t ON t."+p.targetIdentity+" = l."+p.targetColumn+" WHERE l."+p.ownerColumn+" = "+p.ownerTable+"."+p.ownerIdentity+")";
+}
+/**
+ * F2: the database checks every link of a list of accounts: the account must
+ * hold the declared level on the owning row when the link is written, so a
+ * write naming an account that cannot reach the row fails (check violation)
+ * and its transaction rolls back. The owning row must be under shared access.
+ */
+export function principalAccessSchema(ir){
+  const out=[];
+  let model;
+  for(const e of ir.entities??[])for(const f of e.fields){
+    if(!f.referenceList||f.principalAccess===undefined)continue;
+    model??=sharedAccessModel(ir);
+    const p=referenceListPlan(ir,e,f);
+    if(!(model.roots.has(e.name)||model.vias.has(e.name)))fail(e.name+"."+f.name,"a list of accounts belongs to a shared record or a row reached through one");
+    const name="protocolia_principal_"+p.table;
+    out.push("CREATE OR REPLACE FUNCTION "+name+"() RETURNS trigger LANGUAGE plpgsql AS $protocolia$\n"+
+      "BEGIN\n  IF "+levelFunction(e.name)+"(NEW."+p.targetColumn+", false, NEW."+p.ownerColumn+") < "+ACCESS_LEVELS[p.principalAccess]+" THEN\n"+
+      "    RAISE EXCEPTION 'The named account does not reach this record' USING ERRCODE = '23514', CONSTRAINT = '"+name+"';\n  END IF;\n  RETURN NEW;\nEND\n$protocolia$;\n"+
+      "CREATE TRIGGER "+name+" BEFORE INSERT OR UPDATE ON "+p.table+" FOR EACH ROW EXECUTE FUNCTION "+name+"();");
+  }
+  return out;
 }
 /** DDL of one link table. */
 export function referenceListTableSql(ir,p){
@@ -176,6 +205,7 @@ export function assertStructuredValues(ir){
       checkStructuredField(e,f);
       if(f.referenceList){const p=referenceListPlan(ir,e,f);links.set(e.name,[...(links.get(e.name)??[]),p]);}
     }
+    if(fields.some(f=>f.principalAccess!==undefined))principalAccessSchema({...ir,entities:ir.entities});
     const owner=e.fields.find(f=>f.ownerManaged);
     if(e.account||e.managedIdentity||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.versioned||e.versionedBy||
        e.uniqueTogether||e.uniqueWhen||e.maxCardinality||e.nonOverlapping||e.referenceTogether||e.deferred||e.overdueAlert||e.derivedReference||
@@ -186,11 +216,14 @@ export function assertStructuredValues(ir){
       const k=op.behavior?.kind;
       if(!PLAIN_KINDS.has(k)||op.audit?.length||!projectionOnly(op.responseMapping)||op.precondition||op.respondWith||
          op.reserve||op.moveUnits||op.moveBatch||op.createDetails||op.exactDebit||op.relatedEffect)
-        fail(op.name,"structured values support create/get/listPage/queryPage/patchFields/transition/delete only");
+        fail(op.name,"structured values support create/get/listPage/queryPage/patchFields/transition/delete/batch only");
       // A structured value is edited only by the guarded generic edit (@editFields), which validates the whole value.
       if(k==="patchFields"&&!isGenericEdit(ir,op)&&isStructured(e.fields.find(f=>f.name===op.behavior.field)))fail(op.name,"edit a structured value with @editFields");
       if(k==="transition"&&!isBooleanTransition(ir,op)&&isStructured(e.fields.find(f=>f.name===op.behavior.field)))fail(op.name,"transition of a structured value");
-      for(const flt of op.behavior?.filters??[])if(isStructured(e.fields.find(f=>f.name===flt.field)))fail(op.name,"a structured value is not a filter");
+      for(const flt of op.behavior?.filters??[]){
+        const f=e.fields.find(x=>x.name===flt.field);
+        if(isStructured(f)&&!(flt.operator==="has"&&isReferenceList(f)))fail(op.name,"a structured value is not a filter (a reference list takes \"has\")");
+      }
       if(op.behavior?.sort&&isStructured(e.fields.find(f=>f.name===op.behavior.sort.field)))fail(op.name,"a structured value is not an order");
     }
   }

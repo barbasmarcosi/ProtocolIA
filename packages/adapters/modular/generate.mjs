@@ -5,7 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
-import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql} from "../structured-values.mjs";
+import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql,principalAccessSchema} from "../structured-values.mjs";
 import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity,wireMethod,uiMethod} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
@@ -45,8 +45,9 @@ import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
+import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
+import {stampedFieldSchema} from "../stamped-field.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -144,7 +145,8 @@ export function generate(ir, openapi, outDir) {
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,openapi);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
-  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1))throw Error("Eleven resources require checked normalized composition");
+  const coveredShared=sharedCoverage(ir);
+  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1)&&!coveredShared)throw Error("Eleven resources require checked normalized composition");
   const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
   const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
   const durationReports=compileCompletedOrderDuration(procurement,openapi);
@@ -159,7 +161,7 @@ export function generate(ir, openapi, outDir) {
   // A managed identity contract whose every other resource is a checked contextual slice
   // (at most MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM of them) is covered resource by resource.
   const coveredContextual=!!managed&&ir.entities.length===1+contextualEntities.size;
-  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection&&!coveredContextual)throw Error("Nine resources require reviewed hierarchical receipt composition");
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection&&!coveredContextual&&!coveredShared)throw Error("Nine resources require reviewed hierarchical receipt composition");
   const entities=ir.entities;
   const entityMap=new Map();
   const tableNames=new Set();
@@ -570,9 +572,9 @@ export function generate(ir, openapi, outDir) {
     // F2: rows under shared access: the level function, the named records and the level each write needs.
     "  public record SharedNamed(String field,String lock,String override,int need) {}",
     "  public record SharedTree(String field,String lock,String move) {}",
-    "  public record SharedAccess(String function,String override,List<SharedNamed> named,SharedTree tree) {}",
+    "  public record SharedAccess(String function,String override,List<SharedNamed> named,SharedTree tree,String callerLevel) {}",
     "  public record AccessCheck(String function,String override,int need) {}",
-    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+"),"+(p.tree?"new SharedTree("+[p.tree.field,p.tree.lock,p.tree.move].map(j).join(",")+")":"null")+"))").join(",")+");",
+    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+"),"+(p.tree?"new SharedTree("+[p.tree.field,p.tree.lock,p.tree.move].map(j).join(",")+")":"null")+","+(p.callerLevel?j(p.callerLevel):"null")+"))").join(",")+");",
     "  public static final java.util.Map<String,AccessCheck> ACCESS_CHECKS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.access).map(([name,g])=>"java.util.Map.entry("+j(name)+",new AccessCheck("+j(g.access.function)+","+(g.access.override?j(g.access.override):"null")+","+g.access.need+"))").join(",")+");",
     "  public static final java.util.Map<String,List<SharedNamed>> SHARED_EDIT_NAMED=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need!==undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need!==undefined).map(sharedNamed).join(",")+"))").join(",")+");",
     // F2: a guarded write applied to many rows in one transaction.
@@ -1047,8 +1049,10 @@ export function generate(ir, openapi, outDir) {
   }
   // F2: one access-level function per record kind under shared access.
   sql.push(...sharedAccessSchema(ir));
+  sql.push(...principalAccessSchema(ir));
   // F2: a directed link kept together with its declared inverse.
   sql.push(...inverseLinkSchema(ir));
+  sql.push(...stampedFieldSchema(ir));
   if(placement||priced?.receipt||ops.some(op=>op.behavior.audit))sql.push(
     "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY, "+
     "actor VARCHAR(255) NOT NULL, entity_name VARCHAR(128) NOT NULL, "+

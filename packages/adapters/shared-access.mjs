@@ -25,6 +25,16 @@
 // Grant rows are read under the resource's read level and written under its
 // admin level; naming a group needs the authority to read it.
 //
+// - A grant with the option "leave" (account principals only) may also be
+//   removed by its principal: leaving never needs the admin level.
+// - A shared record may declare one boolean @writeLock: while it is true (on
+//   the record or, in a hierarchy, on an ancestor) the record and every row
+//   reached through it keep their read level but refuse writes (403), and no
+//   row may be added under it; the only writes left are the edit that names
+//   the lock field alone and the record's own removal. Grants are not locked.
+// - A record or reached row may answer the caller's effective level in a
+//   response-only property (@callerLevel), computed by the same function.
+//
 // All SQL identifiers come from the IR and are checked; values are bound.
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const CAP=/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/;
@@ -35,6 +45,7 @@ const safe=v=>{if(typeof v!=="string"||!NAME.test(v))throw Error("Unsafe shared 
 const snake=v=>safe(v).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const q=v=>'"'+snake(v)+'"';
 export const levelFunction=entity=>"protocolia_level_"+snake(entity);
+export const lockFunction=entity=>"protocolia_locked_"+snake(entity);
 const fail=(e,why)=>{throw Error("Invalid shared access "+(e?.name??"?")+": "+why);};
 const levelCase=c=>"CASE "+c+" WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END";
 
@@ -47,7 +58,7 @@ export function sharedAccessModel(ir){
   const account=entities.find(e=>e.account);
   for(const e of entities.filter(x=>x.accessGrant)){
     const g=e.accessGrant;
-    if(!g||Object.keys(g).sort().join()!=="level,principal,resource"||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
+    if(!g||!["level,principal,resource","leave,level,principal,resource"].includes(Object.keys(g).sort().join())||g.leave!==undefined&&g.leave!==true||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
     const res=e.fields.find(f=>f.name===g.resource),pri=e.fields.find(f=>f.name===g.principal),lvl=e.fields.find(f=>f.name===g.level);
     if(!res?.reference||res.reference.onDelete!=="cascade"||res.reference.authority!==undefined)fail(e,"the resource must be a cascading reference with no authority");
     if(!pri?.reference||pri.reference.onDelete!=="cascade")fail(e,"the principal must be a cascading reference");
@@ -63,7 +74,8 @@ export function sharedAccessModel(ir){
        !levels.length||levels.some(v=>!ACCESS_LEVELS[v])||new Set(levels).size!==levels.length)fail(e,"the level is a required choice of read, write and admin");
     if(e.fields.some(f=>f.ownerManaged)||e.fields.length!==4||!keyOf(e)||![res,pri,lvl,keyOf(e)].every(f=>e.fields.includes(f)))fail(e,"a grant holds its identity, resource, principal and level only");
     if((e.uniqueTogether??[]).slice().sort().join()!==[g.resource,g.principal].sort().join())fail(e,"one grant per resource and principal (@uniqueTogether)");
-    grants.set(e.name,{entity:e.name,resource:target.name,resourceField:res.name,principal:pri.name,principalKind:kind,principalTarget:principal.name,level:lvl.name});
+    if(g.leave&&kind!=="account")fail(e,"only an account leaves its own grant");
+    grants.set(e.name,{entity:e.name,resource:target.name,resourceField:res.name,principal:pri.name,principalKind:kind,principalTarget:principal.name,level:lvl.name,...(g.leave?{leave:true}:{})});
   }
   for(const g of grants.values()){
     const e=byName.get(g.resource);
@@ -81,7 +93,15 @@ export function sharedAccessModel(ir){
            !["restrict","cascade"].includes(f.reference.onDelete)||!ACCESS_LEVELS[f.reference.authority])fail(e,"a hierarchy is an optional reference to the record's own kind with the level it needs");
         tree={field:f.name,need:f.reference.authority};
       }
-      roots.set(e.name,{entity:e.name,owner:owner[0].name,...(ov?{override:ov}:{}),...(tree?{tree}:{}),grants:[]});
+      // A lock: one boolean that always has a value, written only by an edit that names it alone.
+      const locks=e.fields.filter(f=>f.writeLock);
+      if(locks.length>1)fail(e,"one write lock");
+      const lock=locks[0];
+      if(lock&&(lock.type!=="boolean"||lock.nullable||!(lock.required||lock.default!==undefined)||lock.reference||lock.unique||lock.ownerManaged||lock.initial!==undefined||lock.name===e.publicIdentity))
+        fail(e,"a write lock is a boolean that always has a value");
+      if(lock)for(const o of ops.filter(x=>x.entity===e.name&&(x.behavior?.field===lock.name||(x.editFields??[]).includes(lock.name))))
+        if(o.behavior?.kind!=="patchFields"||o.editFields.length!==1)fail(e,"the write lock is changed alone ("+o.name+")");
+      roots.set(e.name,{entity:e.name,owner:owner[0].name,...(ov?{override:ov}:{}),...(tree?{tree}:{}),...(lock?{lock:lock.name}:{}),grants:[]});
     }
     roots.get(e.name).grants.push(g);
   }
@@ -111,6 +131,9 @@ export function sharedAccessModel(ir){
   };
   for(const v of vias.values()){const r=resolve(v.entity);if(!r)fail(byName.get(v.entity),"the referenced record is not under shared access");rootOf.set(v.entity,r);}
   for(const r of roots.keys())rootOf.set(r,r);
+  for(const e of entities)if(e.fields.some(f=>f.writeLock)&&!roots.has(e.name))fail(e,"a write lock belongs to a shared record");
+  for(const e of entities.filter(x=>x.callerLevel!==undefined))
+    if(!(roots.has(e.name)||vias.has(e.name))||!NAME.test(e.callerLevel)||e.fields.some(f=>f.name===e.callerLevel))fail(e,"the caller's level is answered on a shared record or a row reached through one");
   for(const g of grants.values())rootOf.set(g.entity,g.resource);
   // Every reference that names a shared record states the level it needs.
   for(const e of entities)for(const f of e.fields){
@@ -140,7 +163,25 @@ export function sharedAccessModel(ir){
     if(o.behavior?.field===r.owner||(o.editFields??[]).includes(r.owner))fail(byName.get(r.entity),"the owner never changes");
   return {roots,vias,grants,rootOf};
 }
+/** Whether a record or reached row lies under a write lock. */
+function lockedChain(m,name){
+  const r=m.roots.get(m.rootOf.get(name));
+  return !!r?.lock&&!m.grants.has(name);
+}
 
+/** F2: a contract whose every resource is the account, a shared record, a
+ * grant or a row reached through a shared record is checked resource by
+ * resource by this model, so the older limits on the number of resources
+ * (which guard unreviewed combinations of other profiles) do not apply to it.
+ * The bound stays explicit. */
+export const SHARED_RESOURCE_MAXIMUM=24;
+export function sharedCoverage(ir){
+  const entities=ir.entities??[];
+  if(!entities.some(e=>e.accessGrant))return false;
+  const m=sharedAccessModel(ir);
+  return entities.length<=SHARED_RESOURCE_MAXIMUM&&entities.filter(e=>e.account).length===1&&
+    entities.every(e=>e.account||m.roots.has(e.name)||m.vias.has(e.name)||m.grants.has(e.name));
+}
 /** Level functions, in dependency order (groups, shared records, reached rows). */
 export function sharedAccessSchema(ir){
   const m=sharedAccessModel(ir),byName=new Map((ir.entities??[]).map(e=>[e.name,e]));
@@ -167,9 +208,25 @@ export function sharedAccessSchema(ir){
   const ordered=[];const seen=new Set();
   const visit=v=>{if(seen.has(v.entity))return;if(m.vias.has(v.parent))visit(m.vias.get(v.parent));seen.add(v.entity);ordered.push(v);};
   for(const v of m.vias.values())visit(v);
+  // Locks: true when the record, one of its ancestors, or the record a row is reached through is locked.
+  const lockFn=(name,body)=>{const e=byName.get(name),id=q(e.publicIdentity);
+    return "CREATE OR REPLACE FUNCTION "+lockFunction(name)+"(k "+keyType(e)+") RETURNS boolean LANGUAGE sql STABLE AS $protocolia$\n"+
+      "SELECT COALESCE((SELECT "+body+" FROM "+q(name)+" t WHERE t."+id+" = k), false)\n$protocolia$;";};
+  const locks=[];
+  for(const r of m.roots.values()){
+    if(!r.lock)continue;
+    const e=byName.get(r.entity),id=q(e.publicIdentity);
+    if(!r.tree){locks.push(lockFn(r.entity,"t."+q(r.lock)));continue;}
+    const p=q(r.tree.field);
+    locks.push("CREATE OR REPLACE FUNCTION "+lockFunction(r.entity)+"(k "+keyType(e)+") RETURNS boolean LANGUAGE sql STABLE AS $protocolia$\n"+
+      "WITH RECURSIVE up(id, d) AS (SELECT t."+id+", 1 FROM "+q(r.entity)+" t WHERE t."+id+" = k"+
+      " UNION ALL SELECT t."+p+", u.d + 1 FROM "+q(r.entity)+" t JOIN up u ON t."+id+" = u.id WHERE t."+p+" IS NOT NULL AND u.d < "+(TREE_DEPTH+8)+")\n"+
+      "SELECT COALESCE((SELECT bool_or(t."+q(r.lock)+") FROM up JOIN "+q(r.entity)+" t ON t."+id+" = up.id), false)\n$protocolia$;");
+  }
+  for(const v of ordered)if(lockedChain(m,v.entity))locks.push(lockFn(v.entity,lockFunction(v.parent)+"(t."+q(v.field)+")"));
   return [...groups.map(root),...others.map(root),
     ...ordered.map(v=>fn(v.entity,levelFunction(v.parent)+"(subject, bypass, t."+q(v.field)+")")),
-    ...[...m.grants.values()].map(g=>fn(g.entity,levelFunction(g.resource)+"(subject, bypass, t."+q(g.resourceField)+")"))];
+    ...[...m.grants.values()].map(g=>fn(g.entity,levelFunction(g.resource)+"(subject, bypass, t."+q(g.resourceField)+")")),...locks];
 }
 
 /** The runtime plan of one entity, or undefined when it is not under shared access. */
@@ -184,6 +241,11 @@ export function sharedAccessPlan(ir,name){
     // Level needed to change and to remove a row (after its lock).
     write:g?3:v?(v.author?1:need):2,remove:g?3:v?(v.author?1:need):3,
     ...(v?.author?{author:snake(v.author)}:{}),
+    // F2: rows under a write lock; the lock field of the record itself, written alone.
+    ...(lockedChain(m,name)?{locked:lockFunction(name)}:{}),
+    ...(root.entity===name&&root.lock?{lockField:root.lock}:{}),
+    ...(g?.leave?{leave:snake(g.principal)}:{}),
+    ...(e.callerLevel!==undefined?{callerLevel:e.callerLevel}:{}),
     // Records named by a create or an edit, checked in the same transaction.
     named:[]};
   if(root.entity===name&&root.tree){
@@ -211,7 +273,10 @@ export function sharedAccessPlan(ir,name){
     if(level===undefined)continue;
     const t=key(f.reference.target),tr=m.roots.get(m.rootOf.get(f.reference.target));
     plan.named.push({field:f.name,column:snake(f.name),need:level,
-      lock:"SELECT "+levelFunction(f.reference.target)+"(:subject, :bypass, t."+q(t.key)+') AS "l" FROM '+q(f.reference.target)+" t WHERE t."+q(t.key)+" = :value FOR SHARE",
+      lock:"SELECT "+levelFunction(f.reference.target)+"(:subject, :bypass, t."+q(t.key)+') AS "l"'+
+        // Adding or moving a row under a locked record is refused (403).
+        (level>=2&&lockedChain(m,f.reference.target)?", "+lockFunction(f.reference.target)+"(t."+q(t.key)+') AS "k"':"")+
+        " FROM "+q(f.reference.target)+" t WHERE t."+q(t.key)+" = :value FOR SHARE",
       ...(tr.override?{override:tr.override}:{})});
   }
   return plan;

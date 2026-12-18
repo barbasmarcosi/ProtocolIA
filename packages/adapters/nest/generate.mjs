@@ -5,7 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
-import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql} from "../structured-values.mjs";
+import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql,principalAccessSchema} from "../structured-values.mjs";
 import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity,wireBinding,uiMethod,wireMethod} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
@@ -43,8 +43,9 @@ import {createHash} from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
+import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
+import {stampedFieldSchema} from "../stamped-field.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -132,7 +133,8 @@ export function generate(ir,spec,out){
   if(exactTables.size&&(ir.entities.some(e=>e.fields.some(f=>f.ownerManaged||f.readCapability))||ir.operations.some(o=>o.capability.endsWith(".tenant")||o.capability.endsWith(".decide.checked")||o.behavior.pricedDocument||o.behavior.groupedPlacement||o.behavior.frozenReceipt)))throw Error("Exact table preview: unsupported composition");
   const priced=runtimePricedDocument(ir,spec);
   const normalized=priced?.config.profile==="local-int32-normalized-v2";
-  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1))throw Error("Eleven resources require checked normalized composition");
+  const coveredShared=sharedCoverage(ir);
+  if(ir.entities.length>9&&!normalized&&!(ir.entities.length===10&&pendingJobs.length===1)&&!coveredShared)throw Error("Eleven resources require checked normalized composition");
   const saleNames=normalized?new Set([priced.doc.name,priced.line.name]):new Set();
   const procurement={...ir,entities:ir.entities.filter(e=>!saleNames.has(e.name)),operations:ir.operations.filter(o=>!saleNames.has(o.entity))};
   const durationReports=compileCompletedOrderDuration(procurement,spec);
@@ -147,7 +149,7 @@ export function generate(ir,spec,out){
   // A managed identity contract whose every other resource is a checked contextual slice
   // (at most MANAGED_CONTEXTUAL_RESOURCE_MAXIMUM of them) is covered resource by resource.
   const coveredContextual=!!managed&&ir.entities.length===1+contextualEntities.size;
-  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection&&!coveredContextual)throw Error("Nine resources require reviewed hierarchical receipt composition");
+  if(ir.entities.length>8&&(!priced?.hierarchy||!priced?.receipt)&&!placement?.receipt&&!coveredRankedCollection&&!coveredContextual&&!coveredShared)throw Error("Nine resources require reviewed hierarchical receipt composition");
   if(existsSync(out)&&readdirSync(out).length)throw Error("Output not empty; refusing overwrite");
   const entities=new Map(),tables=new Set(),reads=[],writes=[],audits=[],assignments=[],compiled=[];
   for(const e of ir.entities){
@@ -717,8 +719,10 @@ export function generate(ir,spec,out){
   // F2: one access-level function per record kind under shared access.
   const sharedPlans=sharedAccessPlans(ir);
   schema.push(...sharedAccessSchema(ir));
+  schema.push(...principalAccessSchema(ir));
   // F2: a directed link kept together with its declared inverse.
   schema.push(...inverseLinkSchema(ir));
+  schema.push(...stampedFieldSchema(ir));
   const queryIndexDdl=new Set();
   for(const op of ir.operations.filter(op=>op.behavior.kind==="queryPage"))
     for(const ddl of buildQueryPlan(ir,op).ddl)queryIndexDdl.add(ddl);
@@ -762,7 +766,7 @@ export function generate(ir,spec,out){
     ...(ownerScopes.get(e.name)?.composed?{ownerComposition:ownerScopes.get(e.name).composed}:{}),
     ...(transitionStates(ir,e).length?{transitionStates:transitionStates(ir,e)}:{}),
     ...(e.versioned?{versioned:true}:{}),
-    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{})}))(sharedPlans.get(e.name))}:{}),
+    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree,callerLevel})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{}),...(callerLevel?{callerLevel}:{})}))(sharedPlans.get(e.name))}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name),
       ...(storedValue(f)||isReferenceList(f)?{value:structuredValueSpec(f)}:{}),
       ...(isReferenceList(f)?{link:{...valueLinks.get(e.name).find(x=>x.field===f.name),read:referenceListReadSql(valueLinks.get(e.name).find(x=>x.field===f.name))}}:{}),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),

@@ -12,6 +12,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {sharedAccessModel} from "../../adapters/shared-access.mjs";
 import {inverseLinkPlans} from "../../adapters/inverse-link.mjs";
+import {stampedFieldPlans} from "../../adapters/stamped-field.mjs";
 import {batchPlans} from "../../adapters/batch-write.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
@@ -167,6 +168,8 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     nullable: parsed.nullable, unique: !!metadata(p,"unique",prop),
     ...(metadata(p,"serverIdentity",prop)?{serverIdentity:true as const}:{}),
     ...(declaredDefault(prop)!==undefined?{default:declaredDefault(prop)}:{}),
+    ...(metadata(p,"writeLock",prop)?{writeLock:true as const}:{}),
+    ...(metadata(p,"stampedWhen",prop)?{stampedWhen:String(metadata(p,"stampedWhen",prop)!.field)}:{}),
     ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
     ...(spec?{decimal:{precision:Number(spec.precision),scale:Number(spec.scale),
@@ -220,7 +223,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
 
 // GEN-6: a stored value takes no field-level domain decorator except list
 // uniqueness, a reference list and display hints.
-const VALUE_DECORATORS=new Set(["distinctItems","referenceList","uiLabel","uiHelp","uiSection"]);
+const VALUE_DECORATORS=new Set(["distinctItems","referenceList","principalAccess","uiLabel","uiHelp","uiSection"]);
 function structuredFieldPlain(p:Program,prop:ModelProperty,f:IrField):boolean{
   const domain=[...prop.decorators].filter(d=>d.definition?.namespace?.name==="Domain").map(d=>d.definition!.name.replace(/^@/,""));
   return prop.defaultValue===undefined&&domain.every(n=>VALUE_DECORATORS.has(n))&&!f.unique&&!f.reference&&
@@ -309,10 +312,15 @@ function structuredField(p:Program,prop:ModelProperty,error:(m:string)=>void):Ir
     else items={type:sc.name as "string"|"int32",...bounds(p,sc.chain,sc.name,where)};
   }
   const ref=readDomainDecorator(p,"referenceList",prop);
+  // F2: the accounts a reference list names must reach the row that owns it.
+  const level=readDomainDecorator(p,"principalAccess",prop)?.level;
+  const principal=level===undefined?undefined:["read","write","admin"].includes(String(level))?String(level) as "read"|"write"|"admin":undefined;
+  if(level!==undefined&&(!principal||!ref))where("@principalAccess names read, write or admin on a @referenceList");
   return {...common,type:"list",items:items??{type:"string",maxLength:1},
     ...(minItems!==undefined?{minItems}:{}),...(maxItems!==undefined?{maxItems}:{}),
     ...(readDomainDecorator(p,"distinctItems",prop)?{distinctItems:true as const}:{}),
-    ...(ref?{referenceList:{target:String(ref.entity),key:String(ref.key),mode:String(ref.mode) as "existing"|"create"}}:{})};
+    ...(ref?{referenceList:{target:String(ref.entity),key:String(ref.key),mode:String(ref.mode) as "existing"|"create"}}:{}),
+    ...(principal?{principalAccess:principal}:{})};
 }
 
 // F1: declared HTTP binding. A behaviour keeps one canonical form (create:
@@ -374,8 +382,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
       reject("reserved-entity-name",m.name+" maps to the reserved SQL table name "+table+"; choose another entity name",m);
     const fields: IrField[] = [];
     const publicKeys: string[] = [];
+    let callerLevel:string|undefined;
     for (const prop of m.properties.values()) {
       const errors:string[]=[];
+      // F2: the caller's level is answered, never stored (shared-access.mjs checks the record).
+      if(metadata(p,"callerLevel",prop)){
+        const parsed=field(p,prop);
+        if(callerLevel!==undefined||!parsed||parsed.type!=="string"||!parsed.required||parsed.nullable||
+           (parsed.choices??[]).map(c=>c.value).sort().join()!=="admin,read,write"||Object.keys(parsed).some(k=>!["name","type","required","nullable","unique","choices"].includes(k))||parsed.unique)
+          reject("invalid-caller-level",m.name+"."+prop.name+" must be one required \"read\" | \"write\" | \"admin\" property with no other role",prop);
+        callerLevel=prop.name;continue;
+      }
       const value = field(p,prop)??structuredField(p,prop,x=>errors.push(x));
       if (!value) {
         reject("unsupported-field","Unsupported field type on " + m.name + "." + prop.name,prop);
@@ -738,7 +755,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(aliasMeta?{resourceAlias:{field:String(aliasMeta.field),source:String(aliasMeta.source),...(aliasMeta.mode==="digestSuffix"?{mode:"digestSuffix" as const}:{}),...(aliasMeta.ownerDenial==="forbidden"?{ownerDenial:"forbidden" as const}:{})}}:{}),
       ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
-      ...(metadata(p,"accessGrant",m)?{accessGrant:{resource:String(metadata(p,"accessGrant",m)!.resource),principal:String(metadata(p,"accessGrant",m)!.principal),level:String(metadata(p,"accessGrant",m)!.level)}}:{}),
+      ...(metadata(p,"accessGrant",m)?{accessGrant:{resource:String(metadata(p,"accessGrant",m)!.resource),principal:String(metadata(p,"accessGrant",m)!.principal),level:String(metadata(p,"accessGrant",m)!.level),
+        ...(metadata(p,"accessGrant",m)!.options!==undefined?(String(metadata(p,"accessGrant",m)!.options)==="leave"?{leave:true as const}:(reject("invalid-shared-access",m.name+" unknown grant option",m),{})):{})}}:{}),
+      ...(callerLevel!==undefined?{callerLevel}:{}),
       ...(metadata(p,"accessVia",m)?{accessVia:{field:String(metadata(p,"accessVia",m)!.field)}}:{}),
       ...(metadata(p,"inverseLink",m)?{inverseLink:inverseLinkOf(metadata(p,"inverseLink",m)!)}:{}),
       ...(metadata(p,"resourceChildren",m)?{resourceChildren:{relation:String(metadata(p,"resourceChildren",m)!.relation),single:String(metadata(p,"resourceChildren",m)!.single),many:String(metadata(p,"resourceChildren",m)!.many),identity:String(metadata(p,"resourceChildren",m)!.identity),body:String(metadata(p,"resourceChildren",m)!.body),maxLength:Number(metadata(p,"resourceChildren",m)!.maxLength),created:String(metadata(p,"resourceChildren",m)!.created),updated:String(metadata(p,"resourceChildren",m)!.updated),author:String(metadata(p,"resourceChildren",m)!.author)}}:{}),
@@ -3035,14 +3054,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(f!==undefined||input!==undefined||auditMeta||reservation||release||
          metadata(p,"transition",op)||op.parameters.properties.has("input")||
          !sortField||!["asc","desc"].includes(String(sort?.direction))||
-         !(filterProperties.length+linkProperties.length+(wire?.parent?1:0))||filterProperties.length+linkProperties.length>8||
+         !(filterProperties.length+linkProperties.length+(wire?.parent?1:0))||filterProperties.length+linkProperties.length>10||
          paging.some(x=>!op.parameters.properties.has(x))||
          [...op.parameters.properties.keys()].some(key=>!allowed.has(key))||
          filterProperties.some(prop=>!prop.optional||metadata(p,"parentPath",prop)||metadata(p,"querySort",prop))||
          sortProperties.length>1||sortProperties.some(prop=>!prop.optional||metadata(p,"linkFilter",prop)||metadata(p,"parentPath",prop))||
          linkProperties.some(prop=>metadata(p,"queryFilter",prop)||metadata(p,"parentPath",prop))||
          pathNames.length>1||pathNames.some(n=>n!==wire?.parent?.parameter&&!linkProperties.some(x=>x.name===n&&!x.optional))){
-        reject("query-shape",op.name+" must be read-only, sorted and bind 1–8 optional typed query filters",op);
+        reject("query-shape",op.name+" must be read-only, sorted and bind 1–10 optional typed query filters",op);
         continue;
       }
       queryFilters=[];
@@ -3058,8 +3077,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const listed=operator==="in"&&prop.type.kind==="Model"&&prop.type.name==="Array"&&prop.type.indexer?.value?
           typeOfField({...prop,type:prop.type.indexer.value} as ModelProperty):undefined;
         const propertyType=operator==="in"?listed:typeOfField(prop);
-        const wantType=operator==="isNull"?"boolean":actual?.type;
-        const allowedFor=(t:string)=>({eq:["string","int32","utcDateTime","boolean"],ne:["string","int32","boolean"],
+        // F2: "has" keeps rows whose reference list names the given item.
+        const has=operator==="has"&&actual?.type==="list"&&!!actual.referenceList&&segments.length===1;
+        const wantType=operator==="isNull"?"boolean":has?actual!.items!.type:actual?.type;
+        const allowedFor=(t:string)=>has||({eq:["string","int32","utcDateTime","boolean"],ne:["string","int32","boolean"],
           gte:["int32","utcDateTime"],lte:["int32","utcDateTime"],contains:["string"],in:["string","int32"],
           isNull:["string","int32","utcDateTime","boolean"]} as Record<string,string[]>)[operator]?.includes(t);
         if(segments.length>2||!actual||
@@ -3071,7 +3092,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           break;
         }
         queryFilters.push({parameter:prop.name,field:actual.name,
-          ...(via?{via:via.name}:{}),operator:operator as "eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull",type:actual.type,
+          ...(via?{via:via.name}:{}),operator:operator as "eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull"|"has",type:has?actual.items!.type:actual.type,
           ...(group!==undefined?{group}:{})});
       }
       if(queryFilters.length!==filterProperties.length)continue;
@@ -4234,6 +4255,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
     try{inverseLinkPlans({entities,operations});}
     catch(e){reject("invalid-inverse-link",String(e),models[0]);}
   }
+  // F2: a moment the server records when a boolean of the same row turns true.
+  if(entities.some(e=>e.fields.some(f=>f.stampedWhen!==undefined))){
+    try{stampedFieldPlans({entities,operations});}
+    catch(e){reject("invalid-stamped-field",String(e),models[0]);}
+    for(const o of operations){
+      const e=entities.find(x=>x.name===o.entity),stamped=new Set((e?.fields??[]).filter(f=>f.stampedWhen!==undefined).map(f=>f.name));
+      if(!stamped.size||!sourceOperations.get(o.name))continue;
+      const body=getHttpOperation(p,sourceOperations.get(o.name)!)[0].parameters.body;
+      const props=body?.type.kind==="Model"?[...body.type.properties.keys()]:[];
+      if(props.some(n=>stamped.has(n)))reject("invalid-stamped-field",o.name+" cannot carry a field the server records",sourceOperations.get(o.name)!);
+    }
+  }
   // F2: per-record access, groups and rows reached through relations.
   if(entities.some(e=>e.accessGrant||e.accessVia)){
     try{sharedAccessModel({entities,operations});}
@@ -4508,7 +4541,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
         return !f||!prop||!actual||n===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp!==undefined||f.readCapability||f.assignedReviewer||
           f.initial!==undefined||f.fixedInitial||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
           f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||parentFields.has(f.name)||
-          !["string","int32","boolean"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
+          !["string","int32","boolean","utcDateTime"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
           actual.min!==f.min||actual.max!==f.max||actual.minLength!==f.minLength||actual.maxLength!==f.maxLength||actual.pattern!==f.pattern||
           JSON.stringify(actual.choices)!==JSON.stringify(f.choices)||actual.ownerManaged||actual.reference;
       });

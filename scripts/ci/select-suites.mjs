@@ -412,7 +412,11 @@ const referenceAuthorityPaths=new Set([...declaredBindingPaths,
 // the page and the total; the planner's other queries are replayed by the
 // related-query and transport witnesses of this profile; linked-notes: links
 // kept together with their declared inverse, duplicates and races refused;
-// errand-board: atomic batches that reuse the plan of their single write).
+// errand-board: atomic batches that reuse the plan of their single write;
+// team-projects: the S33-R acceptance R01-R11 over a lock on a shared record,
+// leaving a grant, the caller's level, accounts named by a list who must
+// reach its row and a timestamp stamped by a transition, with shared-tickets
+// and errand-board as second witnesses).
 // it replays the reference authority profile. No financial, tenant, JWT or provider change.
 const sharedAccessPaths=new Set([...referenceAuthorityPaths,
  'packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts',
@@ -433,7 +437,11 @@ const sharedAccessPaths=new Set([...referenceAuthorityPaths,
  'packages/adapters/batch-write.mjs','packages/adapters/batch-write.d.mts',
  'tests/vnext/f2-batch.test.mjs',
  'examples/vnext/errand-board/contracts/main.tsp','examples/vnext/errand-board/tspconfig.yaml',
- 'scripts/vnext/probe-errand-board-http.mjs'
+ 'scripts/vnext/probe-errand-board-http.mjs',
+ 'packages/adapters/stamped-field.mjs','packages/adapters/stamped-field.d.mts',
+ 'tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs',
+ 'examples/vnext/team-projects/contracts/main.tsp','examples/vnext/team-projects/tspconfig.yaml',
+ 'scripts/vnext/probe-team-projects-http.mjs'
 ]);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
@@ -623,7 +631,7 @@ export function selectExecution(paths,{full=false}={}){
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
  }
- if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs'].some(p=>executable.includes(p))&&
+ if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs','packages/adapters/stamped-field.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs'].some(p=>executable.includes(p))&&
     executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']};
  }

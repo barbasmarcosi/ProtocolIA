@@ -8,7 +8,10 @@
 // priority; a due date before a moment or unset (OR); every group and filter
 // together (AND); the default and caller-chosen orders with the identity as
 // tie-break; stable pages; invalid input refused with 400 and nothing read;
-// revocation on the next request; supervisor override; restart.
+// revocation on the next request; supervisor override; restart. F2 second
+// witness (team-projects is the first) of a paused desk locking its tickets,
+// the caller's level on each desk, an agent leaving a share given to them,
+// watchers who must write on the desk when named, and the search by watcher.
 // Runs only against a generated app in a random disposable Compose project.
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
@@ -195,10 +198,74 @@ try{
   await call('POST','/api/tickets/batch/drop',204,{body:{ids:[b2,a2]},token:ana});
   assert.equal(sql('SELECT count(*) FROM ticket WHERE id IN ('+[a2,b2].join(',')+')'),'0');
   snapshot=state();
+  // F2: the caller's level on each desk, a paused desk, watchers and leaving.
+  const locks=()=>sql('SELECT id,paused FROM desk ORDER BY id')+'|'+sql('SELECT owner_id,target_id,position FROM ticket__watchers ORDER BY 1,3');
+  let locked=locks();
+  const kept=()=>{same();assert.equal(locks(),locked);};
+  assert.equal((await call('GET','/api/desks/{id}',200,{values:{id:deskA.id},token:ana})).level,'admin');
+  assert.equal((await call('GET','/api/desks/{id}',200,{values:{id:deskB.id},token:ana})).level,'write');
+  const cyRead=await call('POST','/api/desk-shares',201,{body:{desk:deskA.id,agent:who.cy,level:'read'},token:ana});
+  const deskAs=async t=>(await call('GET','/api/desks',200,{token:t})).items.map(d=>[d.id,d.level]);
+  assert.deepEqual(await deskAs(cy),[[deskA.id,'read']]);
+  assert.deepEqual(await deskAs(ana),[[deskA.id,'admin'],[deskB.id,'write']]);
+  const [w1,w2]=[rows[2].id,rows[4].id];
+  // Watchers must write on the desk when named; a refusal changes nothing.
+  for(const watchers of [[who.cy],[who.ana,who.bo],['00000000-0000-0000-0000-000000000000']]){
+    assert.equal((await raw('PUT','/api/tickets/'+w1+'/watchers',{watchers},ana)).status,400,JSON.stringify(watchers));kept();}
+  assert.equal((await raw('PUT','/api/tickets/'+w1+'/watchers',{watchers:[who.ana,who.ana]},ana)).status,400);kept();
+  await call('PUT','/api/tickets/{id}/watchers',404,{values:{id:w1},body:{watchers:[who.bo]},token:bo});kept();
+  await call('PUT','/api/tickets/{id}/watchers',403,{values:{id:w1},body:{watchers:[]},token:cy});kept();
+  assert.deepEqual((await call('PUT','/api/tickets/{id}/watchers',200,{values:{id:w1},body:{watchers:[who.ana]},token:ana})).watchers,[who.ana]);
+  await call('DELETE','/api/desk-shares/{id}',204,{values:{id:cyRead.id},token:ana});
+  const cyWrite=await call('POST','/api/desk-shares',201,{body:{desk:deskA.id,agent:who.cy,level:'write'},token:ana});
+  assert.deepEqual((await call('PUT','/api/tickets/{id}/watchers',200,{values:{id:w2},body:{watchers:[who.cy,who.ana]},token:cy})).watchers,[who.cy,who.ana]);
+  assert.deepEqual((await call('PUT','/api/tickets/{id}/watchers',200,{values:{id:b1},body:{watchers:[who.bo,who.ana]},token:bo})).watchers,[who.bo,who.ana]);
+  assert.deepEqual((await call('GET','/api/tickets/{id}',200,{values:{id:w2},token:ana})).watchers,[who.cy,who.ana]);
+  const watched=async(t,agent)=>(await call('GET','/api/tickets',200,{query:{watcher:agent,limit:'50'},token:t})).items.map(x=>x.id).sort((a,b)=>a-b);
+  assert.deepEqual(await watched(ana,who.ana),[w1,w2,b1].sort((a,b)=>a-b));
+  assert.deepEqual(await watched(cy,who.ana),[w1,w2].sort((a,b)=>a-b));
+  // Naming an agent who watches only another desk's tickets reveals nothing.
+  assert.deepEqual(await watched(cy,who.bo),[]);
+  const page=await call('GET','/api/tickets',200,{query:{watcher:who.cy,status:'open,waiting,closed',limit:'50'},token:sue});
+  assert.deepEqual([page.total,page.items.map(x=>x.id)],[1,[w2]]);
+  for(const q of [{watcher:'short'},{watcher:'x'.repeat(37)}])
+    assert.equal((await raw('GET','/api/tickets?'+new URLSearchParams(q),undefined,ana)).status,400,JSON.stringify(q));
+  locked=locks();snapshot=state();
+  // A paused desk keeps its tickets as they are and takes no new share; shares may still be dropped; a reader cannot pause.
+  const cyB=await call('POST','/api/desk-shares',201,{body:{desk:deskB.id,agent:who.cy,level:'read'},token:bo});
+  await call('PUT','/api/desks/{id}/paused',403,{values:{id:deskB.id},body:{paused:true},token:cy});kept();
+  const boA=await call('POST','/api/desk-shares',201,{body:{desk:deskA.id,agent:who.bo,level:'read'},token:ana});
+  const paused=await call('PUT','/api/desks/{id}/paused',200,{values:{id:deskA.id},body:{paused:true},token:cy});
+  assert.deepEqual([paused.paused,paused.level],[true,'write']);
+  locked=locks();
+  await call('PATCH','/api/tickets/{id}',403,{values:{id:w1},body:{priority:4},token:ana});kept();
+  await call('POST','/api/tickets/batch/change',403,{body:{ids:[b1,w1],changes:{urgent:false}},token:ana});kept();
+  await call('POST','/api/tickets/batch/drop',403,{body:{ids:[w2]},token:sue});kept();
+  await call('PUT','/api/tickets/{id}/watchers',403,{values:{id:w1},body:{watchers:[]},token:ana});kept();
+  await call('POST','/api/tickets',403,{body:{desk:deskA.id,title:'Late',status:'open',urgent:false,priority:1},token:ana});kept();
+  await call('DELETE','/api/tickets/{id}',403,{values:{id:w1},token:ana});kept();
+  assert.equal((await call('GET','/api/tickets/{id}',200,{values:{id:w1},token:cy})).id,w1);
+  await call('POST','/api/desk-shares',403,{body:{desk:deskA.id,agent:who.sue,level:'read'},token:ana});kept();
+  await call('DELETE','/api/desk-shares/{id}',204,{values:{id:boA.id},token:bo});
+  await call('GET','/api/desks/{id}',404,{values:{id:deskA.id},token:bo});
+  // The other desk is not locked.
+  await call('PATCH','/api/tickets/{id}',200,{values:{id:b1},body:{priority:2},token:ana});
+  assert.equal((await call('PUT','/api/desks/{id}/paused',200,{values:{id:deskA.id},body:{paused:false},token:ana})).paused,false);
+  await call('PATCH','/api/tickets/{id}',200,{values:{id:w1},body:{priority:4},token:ana});
+  // An agent leaves a share given to them; not one given to someone else.
+  const boA2=await call('POST','/api/desk-shares',201,{body:{desk:deskA.id,agent:who.bo,level:'read'},token:ana});
+  await call('DELETE','/api/desk-shares/{id}',403,{values:{id:boA2.id},token:cy});
+  await call('DELETE','/api/desk-shares/{id}',204,{values:{id:cyB.id},token:cy});
+  await call('GET','/api/desks/{id}',404,{values:{id:deskB.id},token:cy});
+  assert.deepEqual(await deskAs(cy),[[deskA.id,'write']]);
+  await call('DELETE','/api/desk-shares/{id}',204,{values:{id:cyWrite.id},token:cy});
+  assert.deepEqual(await deskAs(cy),[]);
+  await call('GET','/api/tickets/{id}',404,{values:{id:w1},token:cy});
+  snapshot=state();locked=locks();
   // Restart: the same pages.
   const before=await call('GET','/api/tickets',200,{query:{sort:'-dueAt,title',limit:'50'},token:sue});
   docker('restart','app');await healthy();
-  same();
+  kept();
   const sue2=(await call('POST','/api/agents/session',200,{body:{email:'sue@desk.test',password:'pass-sue-1234'}})).token;
   assert.deepEqual(await call('GET','/api/tickets',200,{query:{sort:'-dueAt,title',limit:'50'},token:sue2}),before);
   console.log('SHARED_TICKETS_OPENAPI_CHECKED '+conformant.n);

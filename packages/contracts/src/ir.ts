@@ -56,6 +56,12 @@ export interface IrField {
   fixedInitial?: boolean;
   /** Database clock on insert; excluded from client create payload. */
   serverTimestamp?: true | "update";
+  /** F2: set by PostgreSQL when this boolean of the same row turns true, kept while true, cleared when false; never written by a client. */
+  stampedWhen?: string;
+  /** F2: while true the shared record and rows reached through it are read-only, except clearing this field. */
+  writeLock?: true;
+  /** F2: every account this reference list names holds at least this level on the owning row (checked by the database on each link). */
+  principalAccess?: "read" | "write" | "admin";
   computedSum?: string[];
   /** Database-generated exact product of two required source decimals. */
   computedProduct?: [string,string];
@@ -102,7 +108,9 @@ export interface IrEntity {
   /** Directional local-account membership on a stable resource. */
   resourceMembership?: {relation:string;member:string;count:string};
   /** F2: each row grants `principal` (an account, or the holders of a group record) the `level` on the `resource` record. */
-  accessGrant?: {resource:string;principal:string;level:string};
+  accessGrant?: {resource:string;principal:string;level:string;leave?:true};
+  /** F2: response-only property carrying the caller's effective level (read, write, admin); never stored. */
+  callerLevel?: string;
   /** F2: the row is read and changed under the access of the record its `field` references. */
   accessVia?: {field:string};
   inverseLink?: {source:string;target:string;kind:string;pairs:Record<string,string>};
@@ -236,7 +244,7 @@ export interface IrOperation {
     reconcileExact?: {openingField:string;availableField:string;childEntity:string;referenceField:string;amountField:string;stateField:string;postedState:string;reversedState:string;chargeSource?:string;chargeSources?:string[];serverOnly?:boolean;lifecycle?:boolean;adjustmentPreview?:boolean;adjustmentJournal?:boolean};
     release?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
     audit?: string[];
-    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull";type:IrField["type"];
+    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull"|"has";type:IrField["type"];
       /** F2: filters of one group match when any of them does. */
       group?:string;
       /** GEN-4: rows related to the named target row through a link entity

@@ -47,6 +47,7 @@ namespace ErrandBoard {
     @unique @minLength(1) @maxLength(80) title: string;
     @minValue(1) @maxValue(3) priority: int32;
     done?: boolean = false;
+    @stampedWhen("done") finishedAt?: utcDateTime | null;
   }
   model ErrandInput { @minLength(1) @maxLength(80) title: string; @minValue(1) @maxValue(3) priority: int32; }
   model ErrandChange { @minLength(1) @maxLength(80) title?: string; @minValue(1) @maxValue(3) priority?: int32; }
