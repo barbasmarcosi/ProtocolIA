@@ -2,11 +2,11 @@
   "gate": "S31",
   "purpose": "Replay every five-system acceptance witness on one frozen engine tree. Changing only this manifest (plus CI routing) selects the S31 witness set on both targets.",
   "engine": {
-    "commit": "3981f267911d79e4012aded18b9dbe4ddad61481",
+    "commit": "1d97548aeeb2822e0d347045ab7a22d3454a2276",
     "trees": {
-      "packages": "ff25cbc5618fdf34e5a0308ded4209b79cad2bdf",
-      "scripts/vnext": "39dcba6f59d7137672cc969390b0e0b23eb8307c",
-      "examples/vnext": "e24b21b60fd19d61445497a0109b62797e0e2a8c"
+      "packages": "8986b9fc6271649865737b10e5b9a4c5f41455bd",
+      "scripts/vnext": "5193ca55ed0071714aac28fcef8e160d49461cf3",
+      "examples/vnext": "084ee530da1079b21c7e600545ffa2a99f1f1c94"
     }
   },
   "targets": ["nestjs", "modular-spring"],
