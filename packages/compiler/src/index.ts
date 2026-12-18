@@ -38,13 +38,14 @@ import { compoundReferenceSql } from "../../adapters/compound-reference.mjs";
 import { supportsDomainPattern } from "../../adapters/domain-pattern.mjs";
 import { readDomainDecorator } from "@protocolia/domain";
 import type { IrDocument, IrEntity, IrField, IrOperation } from "@protocolia/domain/ir";
+type IrComputeField=NonNullable<IrOperation["behavior"]["extension"]>["input"][number];
 import { emitJdl, emitJhipsterApplicationJdl, planJhipster } from "@protocolia/jhipster";
 
 const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","batch","health"];
+  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","batch","compute","health"];
 // GEN-7: the refusal a runtime raises by default for each declared status.
 const DEFAULT_REFUSAL_CAUSE:Record<number,string>={400:"validation",401:"unauthenticated",403:"forbidden",404:"missing",409:"conflict",422:"validation"};
 const REFUSAL_CAUSES=new Set(["unauthenticated","forbidden","owner","missing","validation","conflict"]);
@@ -1721,6 +1722,38 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-related-decrement",op.name+" requires a bounded parent identity, exact result count and explicit related effect",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicRelatedDecrement",relatedEffect:{targetRef:related.targetRef,amountField:related.amountField,targetField:related.targetField,input:key.name,...(diff?{difference:{compareField:diff.compareField,suppliedField:diff.suppliedField,resultField:diff.resultField}}:{})}},capability:cap.name,statuses,request:dto.name});continue;
+    }
+    // F3: a pure typed calculation by an owner-provided implementation.
+    if(metadata(p,"extension",op)&&kind!=="compute"){reject("invalid-extension",op.name+" @extension requires compute behavior",op);continue;}
+    if(kind==="compute"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const ext=metadata(p,"extension",op),dto=modelOfType(declaredInput(p,op));
+      const success=modelOfType(http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type);
+      const scalars=(m:Model|undefined,answer:boolean)=>{
+        if(!m||m.indexer||m.properties.size<1||m.properties.size>8)return null;
+        const out:IrComputeField[]=[];
+        for(const prop of m.properties.values()){
+          const t=typeOfField(prop),f=field(p,prop);
+          if(!t||!f||t.nullable||!["string","int32","boolean"].includes(t.type)||(answer&&prop.optional)||declaredDefault(prop)!==undefined||
+             (t.type==="string"&&!t.choices&&(f.maxLength===undefined||f.maxLength>4000))||(t.type==="int32"&&(f.min===undefined||f.max===undefined)))return null;
+          out.push({name:prop.name,type:t.type as IrComputeField["type"],required:!prop.optional,
+            ...(f.min!==undefined?{min:f.min}:{}),...(f.max!==undefined?{max:f.max}:{}),
+            ...(f.minLength!==undefined?{minLength:f.minLength}:{}),...(f.maxLength!==undefined?{maxLength:f.maxLength}:{}),
+            ...(f.pattern!==undefined?{pattern:f.pattern}:{}),...(t.choices?{choices:t.choices.map(c=>c.value)}:{})});
+        }
+        return out;
+      };
+      const input=scalars(dto,false),output=scalars(success,true);
+      const name=ext?.name,version=ext?.version;
+      const extras=["editFields","transition","audit","queryOrder","patchTogether","relatedEffect","atomicCommand","requestEnvelope","responseEnvelope","respondWith","batchOf"];
+      if(diagnostics.length||typeof name!=="string"||!/^[a-z][a-z0-9-]{1,47}$/.test(name)||typeof version!=="string"||!/^(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})$/.test(version)||
+         http.verb!=="post"||http.path.includes("{")||op.parameters.properties.size!==1||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||
+         !input||!output||cap.name==="public"||statuses.join(",")!=="200,400,401,403,422"||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-extension",op.name+" must POST 1–8 bounded scalars (string with a maximum length, int32 with both bounds, boolean or enum) and answer 1–8 required ones "+
+          "with 200/400/401/403/422 under a granted capability, naming an extension (lower-case name, major.minor version)",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"compute",extension:{name,version,input,output}},capability:cap.name,statuses,request:dto!.name});continue;
     }
     // F2: a guarded single-row write applied to many rows in one transaction.
     if(metadata(p,"batchOf",op)&&kind!=="batch"){reject("orphan-batch",op.name+" @batchOf requires batch behavior",op);continue;}
@@ -3898,7 +3931,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
       o.behavior.kind==="delete"&&!entity.resourceAlias||
       o.behavior.kind==="queryPage"&&owner.ownerScope==="writes"||
       // F2: a batch of one of these guarded writes (checked by batchPlans).
-      o.behavior.kind==="batch";
+      o.behavior.kind==="batch"||
+      // F3: a pure calculation reads and writes no row.
+      o.behavior.kind==="compute";
     if(entityOps.some(o=>!["create","get","listPage","patchFields","relate","unrelate",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
       !guarded(o)&&
       !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||

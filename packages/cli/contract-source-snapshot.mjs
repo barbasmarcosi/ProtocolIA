@@ -26,13 +26,17 @@ function scan(root){
   // The canonical CLI fingerprint intentionally covers only contracts/*.tsp
   // and tspconfig. The workshop sample also has explanatory README/project
   // metadata, which are not part of that fingerprint or build inputs.
-  const auxiliary=new Set(["tsp-output","README.md","protocolia.project.yaml"]);
+  // F3: extensions/ holds the owner's implementations, recorded apart from
+  // the contract source (they are code the owner provides, not contract).
+  const auxiliary=new Set(["tsp-output","README.md","protocolia.project.yaml","extensions"]);
   const top=readdirSync(root);
   if(!top.includes("contracts")||!top.includes("tspconfig.yaml")||
      top.some(name=>name!=="contracts"&&name!=="tspconfig.yaml"&&!auxiliary.has(name)))
     throw Error("Unreviewed TypeSpec project entry");
   for(const name of top){
-    if(name==="tsp-output"&&existsSync(join(root,name))){
+    if(name==="extensions"){
+      requireDirectory(join(root,name),"owner extensions");
+    }else if(name==="tsp-output"&&existsSync(join(root,name))){
       requireDirectory(join(root,name),"TypeSpec compiler output");
     }else if(name==="README.md"||name==="protocolia.project.yaml"){
       requireFile(join(root,name),"auxiliary TypeSpec metadata");

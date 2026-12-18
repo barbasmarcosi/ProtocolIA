@@ -4,6 +4,7 @@
 import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { sealApp } from "./ownership.mjs";
+import { resolveExtensions } from "../adapters/extension.mjs";
 import { bundlePassport } from "./passport-bundle.mjs";
 import { validatePassportInputs } from "../../scripts/research/project-passport.mjs";
 import { createHash } from "node:crypto";
@@ -55,6 +56,14 @@ function parse(argv){
     passportRequirements:options["--passport-requirements"],
     passportDecisions:options["--passport-decisions"]};
 }
+// F3: owner Java implementations are compiled apart from the generated
+// application (they depend only on the JDK) and loaded by the runtime from
+// target/protocolia-extensions, which the image copies to /app/extensions.
+function compileJavaExtensions(out,extensions){
+  const classes=join(out,"target","protocolia-extensions");
+  mkdirSync(classes,{recursive:true});
+  run("javac",["--release","21","-proc:none","-d",classes,...extensions.map(x=>join(out,"extensions",x.file))]);
+}
 function main(){
   const {project,out,target,passport,passportRequirements,passportDecisions}=parse(process.argv.slice(2));
   if(!existsSync(join(project,"tspconfig.yaml"))||!existsSync(join(project,"contracts")))
@@ -85,9 +94,21 @@ function main(){
     throw Error("TypeSpec emitters did not produce IR and official OpenAPI3");
   if(passport)
     validatePassportInputs(irPath,passportRequirements,passportDecisions);
+  // F3: every declared extension needs a registered, compatible owner
+  // implementation for this target before anything is generated.
+  const extensions=resolveExtensions(project,JSON.parse(readFileSync(irPath,"utf8")),target);
   const generator=target==="nestjs"?"packages/adapters/nest/generate.mjs":
     "packages/adapters/modular/generate.mjs";
   run(process.execPath,[join(repoRoot,generator),irPath,openapiPath,out]);
+  // Owner implementations live in the consumer-owned extensions/ folder,
+  // outside the managed tree, and are preserved by regeneration.
+  if(extensions.length){
+    const folder=join(out,"extensions");
+    if(existsSync(folder))throw Error("Generated output already owns extensions/");
+    mkdirSync(join(folder,target),{recursive:true});
+    cpSync(join(project,"extensions","protocolia-extensions.json"),join(folder,"protocolia-extensions.json"),{force:false,errorOnExist:true});
+    for(const x of extensions)cpSync(join(project,"extensions",x.file),join(folder,x.file),{force:false,errorOnExist:true});
+  }
   if(target==="nestjs"){
     run("npm",["install","--ignore-scripts","--no-audit","--no-fund"],out);
     run("npm",["run","build"],out);
@@ -123,6 +144,7 @@ function main(){
   if(!existsSync(from)||existsSync(to))throw Error("OpenAPI generated files missing or target path already owned");
   cpSync(from,to,{recursive:true,force:false,errorOnExist:true});
   run("mvn",["-B","-ntp","-DskipTests","package"],out);
+  if(extensions.length)compileJavaExtensions(out,extensions);
   }
   const metadata={
     builder:"protocolia-cli-vnext-a3",target,
@@ -131,6 +153,9 @@ function main(){
     typespec:"1.17.0",openapiGenerator:target==="modular-spring"?"7.26.0":null,
     note:"Compiled artifact; HTTP/DB/browser conformance must be tested independently",
   };
+  // F3: what is extended, by which owner files, apart from what is generated.
+  if(extensions.length)metadata.extensions=extensions.map(x=>({name:x.name,version:x.version,signature:x.signature,
+    implementation:"extensions/"+x.file,sha256:sha(readFileSync(join(out,"extensions",x.file))),origin:"owner-provided, not generated"}));
   cpSync(irPath,join(out,"protocolia-contract-ir.json"),{force:false,errorOnExist:true});
   cpSync(openapiPath,join(out,"protocolia-contract-openapi.json"),{force:false,errorOnExist:true});
   if(passport){

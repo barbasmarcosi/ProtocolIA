@@ -18,6 +18,7 @@ export const $lib = createTypeSpecLibrary({
     inverseLink: {description:"F2: a directed link between two rows of one kind, kept together with its declared inverse"},
     principalAccess: {description:"F2: every account named by a reference list holds a level on the row that owns the list"},
     batchOf: {description:"F2: one guarded single-row write applied to many rows atomically"},
+    extension: {description:"F3: a pure typed calculation computed by an owner-provided implementation"},
     resourceChildren: {description:"Authored dependent text collection with independent server identity"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
@@ -179,6 +180,9 @@ function principalAccess(context:DecoratorContext,target:ModelProperty,level:str
   context.program.stateMap($lib.stateKeys.principalAccess).set(target,{level});
 }
 
+function extension(context:DecoratorContext,target:Operation,name:string,version:string):void {
+  context.program.stateMap($lib.stateKeys.extension).set(target,{name,version});
+}
 function batchOf(context:DecoratorContext,target:Operation,operation:string):void {
   context.program.stateMap($lib.stateKeys.batchOf).set(target,{operation});
 }
@@ -677,6 +681,7 @@ export const $decorators = {
     inverseLink,
     stampedWhen,
     batchOf,
+    extension,
     principalAccess,
     resourceChildren,
     assignedReviewer,
