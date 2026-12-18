@@ -131,8 +131,8 @@ function editableField(ir,e,name,op){
   const f=e.fields.find(x=>x.name===name);
   if(!f)fail(op,"unknown field "+name);
   // A child's parent comes from the path on create and never moves (GEN-4).
-  if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.computed||f.readCapability||
-     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean","object","list"].includes(f.type))fail(op,"field "+name+" is not editable");
+  if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.stampedWhen!==undefined||f.computed||f.readCapability||
+     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean","utcDateTime","object","list"].includes(f.type))fail(op,"field "+name+" is not editable");
   return f;
 }
 /** Runtime plan of a guarded write, or undefined when the operation keeps its existing path. */
@@ -184,7 +184,12 @@ export function guardedWritePlan(ir,op){
   }
   const scope=op.wire?.parent;
   const parentCol=scope?snake(scope.field):undefined;
-  plan.lock="SELECT "+(plan.owner?"t."+col(owner.name):"1")+' AS "o"'+(plan.owner?.parent?", "+plan.owner.parent.sql+' AS "po"':"")+
+  // F2: a write under a locked record answers "k" (refused); clearing the
+  // lock alone and removing the locked record itself are not. A grant that
+  // its principal may leave answers that principal as "p".
+  const unlocking=!!shared?.lockField&&(plan.mode==="edit"&&plan.fields.length===1&&plan.fields[0].name===shared.lockField||plan.mode==="delete");
+  const extra=(shared?.locked&&!unlocking?", "+shared.locked+"(t."+col(id.name)+') AS "k"':"")+(shared?.leave&&plan.mode==="delete"?", t."+'"'+shared.leave+'" AS "p"':"");
+  plan.lock="SELECT "+(plan.owner?"t."+col(owner.name):"1")+' AS "o"'+(plan.owner?.parent?", "+plan.owner.parent.sql+' AS "po"':"")+extra+
     " FROM "+table(e.name)+" t WHERE t."+col(id.name)+" = :id"+(parentCol?' AND t."'+parentCol+'" = :parent':"")+" FOR UPDATE";
   if(plan.mode==="transition")plan.write="UPDATE "+table(e.name)+" SET "+col(op.behavior.field)+" = :to WHERE "+col(id.name)+" = :id AND "+col(op.behavior.field)+" = :from";
   else if(plan.mode==="delete")plan.write="DELETE FROM "+table(e.name)+" WHERE "+col(id.name)+" = :id";

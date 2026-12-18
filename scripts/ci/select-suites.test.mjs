@@ -821,4 +821,13 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/compiler/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
  assert.deepEqual(selectExecution(batches).checks,p.checks);
  assert.notDeepEqual(selectExecution(batches.filter(x=>x!=='tests/vnext/f2-batch.test.mjs')).checks,p.checks);
+ // The S33-R collaboration primitives and their acceptance witness select it too.
+ const collaboration=['packages/adapters/stamped-field.mjs','packages/adapters/stamped-field.d.mts','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs',
+  'examples/vnext/team-projects/contracts/main.tsp','examples/vnext/team-projects/tspconfig.yaml','scripts/vnext/probe-team-projects-http.mjs',
+  'examples/vnext/shared-tickets/contracts/main.tsp','scripts/vnext/probe-shared-tickets-http.mjs',
+  'packages/adapters/shared-access.mjs','packages/adapters/guarded-write.mjs','packages/adapters/structured-values.mjs','packages/adapters/query-plan.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
+ assert.deepEqual(selectExecution(collaboration).checks,p.checks);
+ assert.notDeepEqual(selectExecution(collaboration.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
 });

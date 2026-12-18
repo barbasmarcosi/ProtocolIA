@@ -13,7 +13,12 @@ using ProtocolIA.Domain;
 // all other criteria must hold together. The caller may choose the order
 // among title, priority, due date and status; ties fall back to the ticket
 // number. A supervisor holds admin on every desk. Several tickets may be
-// changed or removed in one request, all or none.
+// changed or removed in one request, all or none. A desk may be paused: its
+// tickets then stay as they are and it takes no new share until a writer
+// resumes it; shares may still be dropped. Each desk answers the caller's own level on it. An agent
+// may drop a share given to them. Tickets name the agents who watch them;
+// each watcher must be able to write on the desk when named, and the search
+// finds the tickets a given agent watches.
 @service(#{ title: "Shared Tickets" })
 namespace SharedTickets {
   model Health { status: string; }
@@ -51,7 +56,10 @@ namespace SharedTickets {
     @publicIdentity @unique @serverIdentity id: int32;
     @ownerIdentity("writes") @ownerOverride("desks.supervise") @minLength(1) @maxLength(128) keeper: string;
     @minLength(1) @maxLength(80) name: string;
+    @writeLock paused?: boolean = false;
+    @callerLevel level: DeskLevel;
   }
+  model DeskPause { paused: boolean; }
   model DeskInput { @minLength(1) @maxLength(80) name: string; }
   model DeskPage { items: Desk[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
   @route("/api/desks") @post @behavior("create", "Desk") @capability("desks.write")
@@ -60,10 +68,12 @@ namespace SharedTickets {
   op getDesk(@path id: int32): Desk | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/desks") @get @behavior("listPage", "Desk") @capability("desks.read")
   op listDesks(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): DeskPage | Invalid | Unauthorized | Forbidden;
+  @route("/api/desks/{id}/paused") @put @behavior("patchFields", "Desk") @editFields("paused") @capability("desks.write")
+  op pauseDesk(@path id: int32, @body input: DeskPause): Desk | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/desks/{id}") @delete @behavior("delete", "Desk") @capability("desks.write")
   op closeDesk(@path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
 
-  @entity @accessGrant("desk", "agent", "level") @uniqueTogether("desk,agent")
+  @entity @accessGrant("desk", "agent", "level", "leave") @uniqueTogether("desk,agent")
   model DeskShare {
     @publicIdentity @unique @serverIdentity id: int32;
     @reference("Desk", "cascade") desk: int32;
@@ -81,6 +91,7 @@ namespace SharedTickets {
   @route("/api/desk-shares/{id}") @delete @behavior("delete", "DeskShare") @capability("desks.write")
   op revokeDeskShare(@path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
 
+  @minLength(36) @maxLength(36) scalar AgentId extends string;
   enum TicketStatus { open: "open", waiting: "waiting", closed: "closed" }
   @entity @accessVia("desk") @view("Tickets")
   model Ticket {
@@ -92,7 +103,9 @@ namespace SharedTickets {
     urgent: boolean;
     @minValue(1) @maxValue(5) priority: int32;
     dueAt?: utcDateTime | null;
+    @maxItems(10) @distinctItems @referenceList("Agent", "id", "existing") @principalAccess("write") watchers?: AgentId[];
   }
+  model TicketWatchers { @maxItems(10) watchers: AgentId[]; }
   model TicketInput {
     desk: int32;
     @minLength(1) @maxLength(120) title: string;
@@ -117,6 +130,8 @@ namespace SharedTickets {
   op listTickets(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): TicketPage | Invalid | Unauthorized | Forbidden;
   @route("/api/tickets/{id}") @patch(#{implicitOptionality: false}) @behavior("patchFields", "Ticket") @editFields("title,status,urgent,priority") @capability("desks.write")
   op changeTicket(@path id: int32, @body input: TicketChange): Ticket | Missing | Invalid | Unauthorized | Forbidden;
+  @route("/api/tickets/{id}/watchers") @put @behavior("patchFields", "Ticket") @editFields("watchers") @capability("desks.write")
+  op watchTicket(@path id: int32, @body input: TicketWatchers): Ticket | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/tickets/{id}") @delete @behavior("delete", "Ticket") @capability("desks.write")
   op dropTicket(@path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
   // F2: several tickets changed or removed in one request; each ticket needs
@@ -138,6 +153,7 @@ namespace SharedTickets {
     @query @queryFilter("priority", "gte") @minValue(1) @maxValue(5) priorityFrom?: int32,
     @query @queryFilter("dueAt", "lte", "due") dueBefore?: utcDateTime,
     @query @queryFilter("dueAt", "isNull", "due") dueUnset?: boolean,
+    @query @queryFilter("watchers", "has") @minLength(36) @maxLength(36) watcher?: string,
     @query @querySort("title,priority,dueAt,status") sort?: string,
     @query @minValue(1) @maxValue(50) limit?: int32 = 20,
     @query @minValue(0) @maxValue(1000) offset?: int32 = 0

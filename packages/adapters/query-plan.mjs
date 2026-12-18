@@ -3,6 +3,7 @@ import {composedEntity,privateComposed} from "./guarded-write.mjs";
 import {createHash} from "node:crypto";
 import {parentScope,linkPredicate,assertParentPaths} from "./parent-path.mjs";
 import {sharedAccessModel,levelFunction} from "./shared-access.mjs";
+import {referenceListPlan} from "./structured-values.mjs";
 
 /**
  * Contract IR -> bounded, parameter-only SQL query plan.
@@ -22,7 +23,7 @@ const col=value=>q(snake(value));
 // F2: operators and the field types each accepts ("isNull" binds a boolean).
 const OPERATORS=Object.freeze({eq:["string","int32","utcDateTime","boolean"],ne:["string","int32","boolean"],
   gte:["int32","utcDateTime"],lte:["int32","utcDateTime"],contains:["string"],in:["string","int32"],
-  isNull:["string","int32","utcDateTime","boolean"]});
+  isNull:["string","int32","utcDateTime","boolean"],has:["string","int32"]});
 const COMPARATORS=Object.freeze({eq:"=",ne:"<>",gte:">=",lte:"<=",contains:"ILIKE",in:"IN",isNull:"ISNULL"});
 const SORTABLE=["string","int32","utcDateTime","boolean","decimal"];
 
@@ -32,7 +33,7 @@ export function buildQueryPlan(ir,operation){
  if(!entity||b?.kind!=="queryPage"||operation.method!=="GET"||
     !Array.isArray(operation.statuses)||![200,400].every(x=>operation.statuses.includes(x))||
     (/[{}]/.test(operation.path)&&!operation.wire?.parent&&!b.filters?.some(f=>f.path))||b.audit||b.reserve||b.release||b.field||b.input||
-    !Array.isArray(b.filters)||b.filters.length<(operation.wire?.parent?0:1)||b.filters.length>8||
+    !Array.isArray(b.filters)||b.filters.length<(operation.wire?.parent?0:1)||b.filters.length>10||
     (b.sortable!==undefined&&(!b.sortable||!Array.isArray(b.sortable.fields)||!b.sortable.fields.length||b.sortable.fields.length>8))||
     !b.sort||!["asc","desc"].includes(b.sort.direction)||
     !/^[A-Za-z][A-Za-z0-9_]*$/.test(b.sort.field)||
@@ -74,6 +75,21 @@ export function buildQueryPlan(ir,operation){
     filters.push({name:filter.parameter,type:f.type,predicate:link.predicate,
       minLength:f.minLength??null,maxLength:f.maxLength??null,min:f.min??null,max:f.max??null,pattern:f.pattern??null});
    }
+   continue;
+  }
+  // F2: "has" keeps the rows whose reference list names the bound item.
+  if(filter.operator==="has"){
+   const f=entity.fields.find(x=>x.name===filter.field);
+   if(!f?.referenceList||f.type!=="list"||filter.via!==undefined||filter.group!==undefined||filter.type!==f.items.type)
+    throw Error("Invalid reference list filter "+filter.parameter);
+   const p=referenceListPlan(ir,entity,f);
+   if(p.readCapability)requiredRead.add(p.readCapability);
+   const target=ir.entities.find(x=>x.name===f.referenceList.target),key=target.fields.find(x=>x.name===f.referenceList.key);
+   const compared=p.targetKey===p.targetIdentity?"l."+p.targetColumn:"g."+p.targetKey;
+   const join=p.targetKey===p.targetIdentity?"":" INNER JOIN "+p.targetTable+" g ON g."+p.targetIdentity+" = l."+p.targetColumn;
+   filters.push({name:filter.parameter,type:key.type,
+     predicate:"EXISTS (SELECT 1 FROM "+p.table+" l"+join+" WHERE l."+p.ownerColumn+" = t0."+col(entity.publicIdentity)+" AND "+compared+" = ?)",
+     minLength:key.minLength??null,maxLength:key.maxLength??null,min:key.min??null,max:key.max??null,pattern:key.pattern??null});
    continue;
   }
   let owner=entity,alias="t0";
@@ -119,7 +135,10 @@ export function buildQueryPlan(ir,operation){
  }
  const joins=[...viaMap.values()].map(v=>" INNER JOIN "+table(v.target)+" "+v.alias+
    " ON t0."+col(v.sourceColumn)+" = "+v.alias+"."+col(v.targetKey));
- const projection="SELECT "+entity.fields.map(f=>"t0."+col(f.name)+' AS "'+safe(f.name)+'"').join(",");
+ // GEN-6/F2: a reference list has no column; its keys are read from its link table, in list order.
+ const listed=f=>{const p=referenceListPlan(ir,entity,f);return "(SELECT COALESCE(json_agg(g."+p.targetKey+" ORDER BY l."+p.positionColumn+"),'[]'::json) FROM "+p.table+" l JOIN "+p.targetTable+
+   " g ON g."+p.targetIdentity+" = l."+p.targetColumn+" WHERE l."+p.ownerColumn+" = t0."+col(entity.publicIdentity)+")";};
+ const projection="SELECT "+entity.fields.map(f=>(f.referenceList?listed(f):"t0."+col(f.name))+' AS "'+safe(f.name)+'"').join(",");
  const source=" FROM "+table(entity.name)+" t0"+joins.join("");
  const order=" ORDER BY t0."+col(sort.name)+" "+b.sort.direction.toUpperCase()+" NULLS LAST"+
    (sort.name===entity.publicIdentity?"":",t0."+col(entity.publicIdentity)+" ASC");

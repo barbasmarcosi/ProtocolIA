@@ -46,7 +46,7 @@ test("operators, groups, caller order and shared access are planned the same way
  assert.deepEqual(op.behavior.sortable,{parameter:"sort",fields:["title","priority","dueAt","status"]});
  assert.deepEqual(op.behavior.filters.map(f=>[f.parameter,f.operator,f.group??null]),[
   ["q","contains","text"],["inNotes","contains","text"],["desk","eq",null],["status","in",null],["urgent","eq",null],
-  ["priorityFrom","gte",null],["dueBefore","lte","due"],["dueUnset","isNull","due"]]);
+  ["priorityFrom","gte",null],["dueBefore","lte","due"],["dueUnset","isNull","due"],["watcher","has",null]]);
  const plan=buildQueryPlan(r.ir,op);
  assert.equal(plan.access.function,"protocolia_level_ticket");
  assert.deepEqual(plan.sortable.fields,{title:'t0."title"',priority:'t0."priority"',dueAt:'t0."due_at"',status:'t0."status"'});

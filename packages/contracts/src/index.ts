@@ -11,8 +11,12 @@ export const $lib = createTypeSpecLibrary({
     resourceTags: {description:"Ordered unique text labels with normalized resource association"},
     resourceMembership: {description:"Local account membership and derived count on stable resource"},
     accessGrant: {description:"F2: rows granting a principal a level of access to a record"},
+    writeLock: {description:"F2: a boolean that makes a shared record and the rows reached through it read-only while true"},
+    callerLevel: {description:"F2: a response-only property with the caller's effective level on the record"},
     accessVia: {description:"F2: a row reached, and protected, through the record it references"},
+    stampedWhen: {description:"F2: a moment the server records when a boolean of the same row turns true"},
     inverseLink: {description:"F2: a directed link between two rows of one kind, kept together with its declared inverse"},
+    principalAccess: {description:"F2: every account named by a reference list holds a level on the row that owns the list"},
     batchOf: {description:"F2: one guarded single-row write applied to many rows atomically"},
     resourceChildren: {description:"Authored dependent text collection with independent server identity"},
     unique: {description:"ProtocolIA unique contract metadata"},
@@ -152,17 +156,29 @@ function resourceMembership(context:DecoratorContext,target:Model,relation:strin
 }
 // F2: a grant row gives `principal` (an account, or the holders of a group
 // record) the `level` (read, write, admin) on the `resource` record.
-function accessGrant(context:DecoratorContext,target:Model,resource:string,principal:string,level:string):void {
-  context.program.stateMap($lib.stateKeys.accessGrant).set(target,{resource,principal,level});
+function accessGrant(context:DecoratorContext,target:Model,resource:string,principal:string,level:string,options?:string):void {
+  context.program.stateMap($lib.stateKeys.accessGrant).set(target,{resource,principal,level,...(options!==undefined?{options}:{})});
 }
 // F2: a row with no access of its own: who may read or change it is decided
 // by the record its `field` references.
+function writeLock(context:DecoratorContext,target:ModelProperty):void {
+  context.program.stateMap($lib.stateKeys.writeLock).set(target,{});
+}
+
+function callerLevel(context:DecoratorContext,target:ModelProperty):void {
+  context.program.stateMap($lib.stateKeys.callerLevel).set(target,{});
+}
+
 function accessVia(context:DecoratorContext,target:Model,field:string):void {
   context.program.stateMap($lib.stateKeys.accessVia).set(target,{field});
 }
 function inverseLink(context:DecoratorContext,target:Model,source:string,targetField:string,kind:string,pairs:string):void {
   context.program.stateMap($lib.stateKeys.inverseLink).set(target,{source,target:targetField,kind,pairs});
 }
+function principalAccess(context:DecoratorContext,target:ModelProperty,level:string):void {
+  context.program.stateMap($lib.stateKeys.principalAccess).set(target,{level});
+}
+
 function batchOf(context:DecoratorContext,target:Operation,operation:string):void {
   context.program.stateMap($lib.stateKeys.batchOf).set(target,{operation});
 }
@@ -257,6 +273,10 @@ function initial(context: DecoratorContext, target: ModelProperty, value: string
 
 function fixedInitial(context: DecoratorContext, target: ModelProperty, value: string): void {
   context.program.stateMap($lib.stateKeys.fixedInitial).set(target,{value});
+}
+
+function stampedWhen(context: DecoratorContext, target: ModelProperty, field: string): void {
+  context.program.stateMap($lib.stateKeys.stampedWhen).set(target,{field});
 }
 
 function serverTimestamp(context: DecoratorContext, target: ModelProperty, mode?: string): void {
@@ -652,8 +672,12 @@ export const $decorators = {
     resourceMembership,
     accessGrant,
     accessVia,
+    writeLock,
+    callerLevel,
     inverseLink,
+    stampedWhen,
     batchOf,
+    principalAccess,
     resourceChildren,
     assignedReviewer,
     ownerIdentity,

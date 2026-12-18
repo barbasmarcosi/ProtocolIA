@@ -83,6 +83,22 @@ try{
   // Finishing two errands at once; the answer follows the order of the request.
   const done=await call('POST','/api/errands/batch/done',200,{body:{ids:[a2,a1]},token:ana});
   assert.deepEqual(done.items.map(x=>[x.id,x.done]),[[a2,true],[a1,true]]);
+  // The server records when an errand was finished, through the batch too;
+  // the client never sends it and a later edit or a direct write keeps it.
+  assert.ok(done.items.every(x=>typeof x.finishedAt==='string'&&!Number.isNaN(Date.parse(x.finishedAt))),JSON.stringify(done.items));
+  assert.equal(sql('SELECT count(*) FROM errand WHERE finished_at IS NULL AND id IN ('+a1+','+a2+')'),'0');
+  assert.equal(sql('SELECT count(*) FROM errand WHERE finished_at IS NOT NULL AND NOT done'),'0');
+  const stamped=sql('SELECT finished_at FROM errand WHERE id='+a1);
+  const edited=await call('PATCH','/api/errands/{id}',200,{values:{id:a1},body:{priority:3},token:ana});
+  assert.equal(Date.parse(edited.finishedAt),Date.parse(done.items[1].finishedAt));
+  sql("UPDATE errand SET finished_at=now()-interval '3 days' WHERE id="+a1);
+  assert.equal(sql('SELECT finished_at FROM errand WHERE id='+a1),stamped);
+  // A moment sent by a client is not taken: the row starts unfinished, unstamped.
+  const forged=await raw('POST','/api/errands',{title:'Stamped by hand',priority:1,finishedAt:new Date().toISOString()},ana);
+  if(forged.status===201){const id=JSON.parse(forged.text).id;
+    assert.equal(sql('SELECT finished_at IS NULL FROM errand WHERE id='+id),'t');
+    assert.equal((await raw('DELETE','/api/errands/'+id,undefined,ana)).status,204);}
+  else assert.equal(forged.status,400);
   snapshot=state();
   // An errand of another runner (403), a missing one (404), one already
   // finished (409): nothing of the request changes.
