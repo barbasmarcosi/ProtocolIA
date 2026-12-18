@@ -110,6 +110,7 @@ export const $lib = createTypeSpecLibrary({
     behavior: {description:"ProtocolIA behavior contract metadata"},
     capability: {description:"ProtocolIA capability contract metadata"},
     queryFilter: {description:"Explicit typed HTTP query filter on an entity or one FK hop"},
+    querySort: {description:"F2: caller-chosen order among declared fields, with a unique tie-break"},
     parentPath: {description:"GEN-4: path parameter scoping an operation to a parent row through a reference"},
     linkFilter: {description:"GEN-4: queryPage filter through an intermediate link entity"},
     readPrincipalMembership: {description:"Verified JWT principal membership of an explicitly counted relation"},
@@ -533,8 +534,11 @@ function capability(context: DecoratorContext, target: Operation, name: string):
   context.program.stateMap($lib.stateKeys.capability).set(target, { name });
 }
 
-function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string): void {
-  context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator});
+function queryFilter(context: DecoratorContext, target: ModelProperty, path: string, operator: string, group?: string): void {
+  context.program.stateMap($lib.stateKeys.queryFilter).set(target,{path,operator,...(group!==undefined?{group}:{})});
+}
+function querySort(context: DecoratorContext, target: ModelProperty, fields: string): void {
+  context.program.stateMap($lib.stateKeys.querySort).set(target,{fields});
 }
 function ownerOverride(context: DecoratorContext, target: ModelProperty, capability: string, parentOwner?: string): void {
   context.program.stateMap($lib.stateKeys.ownerOverride).set(target,{capability,...(parentOwner!==undefined?{parentOwner}:{})});
@@ -703,6 +707,7 @@ export const $decorators = {
     behavior,
     capability,
     queryFilter,
+    querySort,
     parentPath,
     ownerOverride,
     distinctItems,

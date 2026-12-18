@@ -79,12 +79,13 @@ type ReverseUnits={stockTable:string;stockKeyColumn:string;availableColumn:strin
 type ExactDebit={balanceTable:string;balanceKey:string;balanceColumn:string;referenceField:string;amountField:string;parentWriteCapability:string};
 type ExactReverse=ExactDebit&{referenceColumn:string;amountColumn:string;maxBalance:string};
 type Release={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceColumn:string;amountColumn:string;stockWriteCapability:string};
-type QueryFilter={name:string;expression?:string;comparator?:string;predicate?:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
+type QueryFilter={name:string;expression?:string;comparator?:string;predicate?:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null;choices?:string[];group?:string};
 // GEN-4: a parent or a link named on the path; resolve uses :parent, member :id and :parent.
 type PathKey={type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
 type QueryScope=PathKey&{name:string;resolve:string;predicate:string};
 type ParentScope=PathKey&{parameter:string;field:string;column:string;requiredRead:string[];resolve:string;member?:string};
-type QuerySpec={requiredRead:string[];projection:string;source:string;order:string;filters:QueryFilter[];scope?:QueryScope};
+type QuerySpec={requiredRead:string[];projection:string;source:string;order:string;filters:QueryFilter[];scope?:QueryScope;
+  sortable?:{name:string;fields:Record<string,string>;tie:string;max:number};access?:{function:string;column:string}};
 type RelatedSum={sqlNest:string;sqlSpring:string;childReadCapability:string};
 type ExactReconciliation=RelatedSum&{openingField:string;availableField:string;chargeSources:string[];serverOnly?:boolean;
   adjustmentJournal?:{table:string;parentTable:string;parentColumn:string;precision:number;scale:number;max:string}};
@@ -1473,7 +1474,8 @@ class RuntimeService{
     const items=result.rows.filter((r:any)=>r._pia_pos!=null).map(({_pia_total,_pia_pos,...r}:any)=>r);
     return {items,total:result.rows[0]._pia_total,limit,offset};
   }
-  private async queryPage(entity:Entity,op:Operation,query:Record<string,unknown>,params:Record<string,unknown>={}):Promise<unknown>{
+  private async queryPage(entity:Entity,op:Operation,query:Record<string,unknown>,params:Record<string,unknown>={},
+    session?:{username:string;capabilities:string[]}):Promise<unknown>{
     const plan=op.query;
     if(!plan)throw new Error("Missing generated query plan");
     // GEN-4: the parent or linked row named on the path must exist (404); its identity scopes the rows.
@@ -1484,7 +1486,7 @@ class RuntimeService{
       if(found.rowCount!==1)throw new Problem(404,"Not found");
       scoped=found.rows[0].k;
     }
-    const allowed=new Set(["limit","offset",...plan.filters.map(f=>f.name)]);
+    const allowed=new Set(["limit","offset",...plan.filters.map(f=>f.name),...(plan.sortable?[plan.sortable.name]:[])]);
     if(Object.keys(query).some(k=>!allowed.has(k)))throw new Problem(400,"Unknown query parameter");
     const intBound=(value:unknown,fallback:number)=>{
       if(value===undefined)return fallback;
@@ -1500,45 +1502,91 @@ class RuntimeService{
     const values:unknown[]=[];
     let clause=" WHERE TRUE";
     if(plan.scope){values.push(scoped);clause+=" AND "+plan.scope.predicate.replace("?","$"+values.length);}
+    // F2: under shared access, only rows the caller may read are paged and counted.
+    if(plan.access){
+      if(!session?.username||!entity.sharedAccess)throw new Problem(401,"Authentication required");
+      values.push(session.username,!!entity.sharedAccess.override&&session.capabilities.includes(entity.sharedAccess.override));
+      clause+=" AND "+safeIdentifier(plan.access.function)+"($"+(values.length-1)+",$"+values.length+","+plan.access.column+") >= 1";
+    }
     const lower=new Map<string,number>(),upper=new Map<string,number>();
-    for(const filter of plan.filters){
-      if(!Object.hasOwn(query,filter.name))continue;
-      const raw=query[filter.name];
-      if(typeof raw!=="string")throw new Problem(400,"Invalid filter input");
-      let value:unknown=raw;
+    // F2: filters of a group are alternatives (OR); groups and the rest all apply (AND).
+    const groups=new Map<string,string[]>();
+    const scalar=(filter:QueryFilter,raw:string):unknown=>{
       if(filter.type==="string"){
         if(!raw.trim()||(filter.minLength!=null&&raw.length<filter.minLength)||
            (filter.maxLength!=null&&raw.length>filter.maxLength)||
-           (filter.pattern!=null&&new RegExp(filter.pattern).exec(raw)?.[0]!==raw))
+           (filter.pattern!=null&&new RegExp(filter.pattern).exec(raw)?.[0]!==raw)||
+           (filter.choices&&filter.comparator!=="ILIKE"&&!filter.choices.includes(raw)))
           throw new Problem(400,"Invalid string filter");
+        return raw;
       }else if(filter.type==="int32"){
         if(!/^-?[0-9]+$/.test(raw))throw new Problem(400,"Invalid integer filter");
         const num=Number(raw);
         if(!Number.isInteger(num)||num<-2147483648||num>2147483647||
            (filter.min!=null&&num<filter.min)||(filter.max!=null&&num>filter.max))
           throw new Problem(400,"Invalid integer filter");
-        value=num;
+        return num;
       }else if(filter.type==="utcDateTime"){
-        value=parseTimestamp(raw);
-      }else throw new Error("Invalid generated query type");
-      if(filter.predicate){values.push(value);clause+=" AND "+filter.predicate.replace("?","$"+values.length);continue;}
-      if(filter.comparator===">=")lower.set(filter.expression!,
-        filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
-      if(filter.comparator==="<=")upper.set(filter.expression!,
-        filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
-      // A literal, case-insensitive substring; SQL wildcard characters are escaped.
-      if(filter.comparator==="ILIKE")value="%"+raw.replace(/!/g,"!!").replace(/%/g,"!%").replace(/_/g,"!_")+"%";
-      values.push(value);
-      clause+=" AND "+filter.expression+" "+filter.comparator+" $"+values.length+
-        (filter.comparator==="ILIKE"?" ESCAPE '!'":"");
+        return parseTimestamp(raw);
+      }else if(filter.type==="boolean"){
+        if(raw!=="true"&&raw!=="false")throw new Problem(400,"Invalid boolean filter");
+        return raw==="true";
+      }
+      throw new Error("Invalid generated query type");
+    };
+    for(const filter of plan.filters){
+      if(!Object.hasOwn(query,filter.name))continue;
+      const raw=query[filter.name];
+      if(typeof raw!=="string")throw new Problem(400,"Invalid filter input");
+      let condition:string;
+      if(filter.predicate){values.push(scalar(filter,raw));condition=filter.predicate.replace("?","$"+values.length);}
+      else if(filter.comparator==="ISNULL"){
+        condition=filter.expression+(scalar({...filter,type:"boolean"},raw)?" IS NULL":" IS NOT NULL");
+      }else if(filter.comparator==="IN"){
+        const items=raw.split(",");
+        if(!items.length||items.length>20||new Set(items).size!==items.length)throw new Problem(400,"Invalid list filter");
+        values.push(items.map(item=>scalar(filter,item)));
+        condition=filter.expression+" = ANY($"+values.length+")";
+      }else{
+        let value=scalar(filter,raw);
+        if(!filter.group){
+          if(filter.comparator===">=")lower.set(filter.expression!,
+            filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
+          if(filter.comparator==="<=")upper.set(filter.expression!,
+            filter.type==="utcDateTime"?Date.parse(String(value)):Number(value));
+        }
+        // A literal, case-insensitive substring; SQL wildcard characters are escaped.
+        if(filter.comparator==="ILIKE")value="%"+raw.replace(/!/g,"!!").replace(/%/g,"!%").replace(/_/g,"!_")+"%";
+        values.push(value);
+        condition=filter.expression+" "+filter.comparator+" $"+values.length+
+          (filter.comparator==="ILIKE"?" ESCAPE '!'":"");
+      }
+      if(filter.group)groups.set(filter.group,[...(groups.get(filter.group)??[]),condition]);
+      else clause+=" AND "+condition;
     }
+    for(const conditions of groups.values())clause+=" AND ("+conditions.join(" OR ")+")";
     for(const [column,start] of lower){
       if(upper.has(column)&&start>upper.get(column)!)throw new Problem(400,"Inverted query range");
     }
+    // F2: a caller-chosen order among declared fields, the identity last.
+    let order=plan.order;
+    if(plan.sortable&&Object.hasOwn(query,plan.sortable.name)){
+      const raw=query[plan.sortable.name];
+      const keys=typeof raw==="string"?raw.split(","):[];
+      const seen=new Set<string>();
+      const parts=keys.map(key=>{
+        const name=key.startsWith("-")?key.slice(1):key;
+        if(!Object.hasOwn(plan.sortable!.fields,name)||seen.has(name))throw new Problem(400,"Invalid sort");
+        seen.add(name);
+        return plan.sortable!.fields[name]+(key.startsWith("-")?" DESC":" ASC")+" NULLS LAST";
+      });
+      if(!parts.length||parts.length>plan.sortable.max)throw new Problem(400,"Invalid sort");
+      order=" ORDER BY "+parts.join(",")+","+plan.sortable.tie;
+    }
     // One statement snapshot. Preserve the total even beyond the last page.
     const source=plan.source+clause;
-    const sql="WITH page AS ("+plan.projection+",row_number() OVER ("+plan.order+") AS _pia_pos"+
-      source+plan.order+" LIMIT $"+(values.length+1)+" OFFSET $"+(values.length+2)+
+    const sql="WITH page AS ("+plan.projection+",row_number() OVER ("+order+") AS _pia_pos"+
+      source+order+" LIMIT $"+(values.length+1)+" OFFSET $"+(values.length+2)+
       ") SELECT page.*,counts._pia_total FROM (SELECT count(*)::integer AS _pia_total"+
       source+") counts LEFT JOIN page ON TRUE ORDER BY page._pia_pos";
     const {rows}=await this.sqlPool().query(sql,[...values,limit,offset]);
@@ -3858,7 +3906,7 @@ class RuntimeService{
         case "queryPage":
           if(!op.query?.requiredRead.every(c=>session.capabilities.includes(c)))
             throw new Problem(403,"Missing related read authority");
-          data=await this.queryPage(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},req.params??{});break;
+          data=await this.queryPage(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},req.params??{},session);break;
         case "inboxPage":case "ackNotification":data=await this.inbox(entity,op,req,session.username);break;
         case "auditPage":data=await this.auditPage(entity,identity,op,req.query??{});break;
         case "patchFields":data=await this.patch(entity,op,identity,req.body,session.username,req.headers["if-match"]);break;

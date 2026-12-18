@@ -2,6 +2,7 @@ import {wireMethod} from "./transport-wire.mjs";
 import {composedEntity,privateComposed} from "./guarded-write.mjs";
 import {createHash} from "node:crypto";
 import {parentScope,linkPredicate,assertParentPaths} from "./parent-path.mjs";
+import {sharedAccessModel,levelFunction} from "./shared-access.mjs";
 
 /**
  * Contract IR -> bounded, parameter-only SQL query plan.
@@ -18,6 +19,12 @@ const snake=value=>safe(value).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase
 const q=value=>'"'+safe(value)+'"';
 const table=value=>q(snake(value));
 const col=value=>q(snake(value));
+// F2: operators and the field types each accepts ("isNull" binds a boolean).
+const OPERATORS=Object.freeze({eq:["string","int32","utcDateTime","boolean"],ne:["string","int32","boolean"],
+  gte:["int32","utcDateTime"],lte:["int32","utcDateTime"],contains:["string"],in:["string","int32"],
+  isNull:["string","int32","utcDateTime","boolean"]});
+const COMPARATORS=Object.freeze({eq:"=",ne:"<>",gte:">=",lte:"<=",contains:"ILIKE",in:"IN",isNull:"ISNULL"});
+const SORTABLE=["string","int32","utcDateTime","boolean","decimal"];
 
 export function buildQueryPlan(ir,operation){
  const entity=ir.entities.find(e=>e.name===operation.entity);
@@ -26,6 +33,7 @@ export function buildQueryPlan(ir,operation){
     !Array.isArray(operation.statuses)||![200,400].every(x=>operation.statuses.includes(x))||
     (/[{}]/.test(operation.path)&&!operation.wire?.parent&&!b.filters?.some(f=>f.path))||b.audit||b.reserve||b.release||b.field||b.input||
     !Array.isArray(b.filters)||b.filters.length<(operation.wire?.parent?0:1)||b.filters.length>8||
+    (b.sortable!==undefined&&(!b.sortable||!Array.isArray(b.sortable.fields)||!b.sortable.fields.length||b.sortable.fields.length>8))||
     !b.sort||!["asc","desc"].includes(b.sort.direction)||
     !/^[A-Za-z][A-Za-z0-9_]*$/.test(b.sort.field)||
     operation.capability==="public")
@@ -41,13 +49,15 @@ export function buildQueryPlan(ir,operation){
   scope={name:parent.parameter,type:parent.type,minLength:parent.minLength,maxLength:parent.maxLength,
     min:parent.min,max:parent.max,pattern:parent.pattern,resolve:parent.resolve,predicate:parent.predicate};
  }
+ // F2: under shared access, the page and its total hold only rows the caller may read.
+ const shared=sharedAccessModel(ir).rootOf.has(entity.name);
  // GEN-5: a "writes" owner shares its reads, so a composed owned entity may be queried.
- if(entity.fields.some(f=>f.ownerManaged&&(!composedEntity(ir,entity)||privateComposed(ir,entity))||f.readCapability))throw Error("Unsafe scoped query root");
+ if(entity.fields.some(f=>f.readCapability||f.ownerManaged&&!shared&&(!composedEntity(ir,entity)||privateComposed(ir,entity))))throw Error("Unsafe scoped query root");
  const same=new Set(),viaMap=new Map(),filters=[],indexes=new Map();
  for(const filter of b.filters){
   if(!filter||!safe(filter.parameter)||same.has(filter.parameter)||
-     ["limit","offset",operation.wire?.page?.index,operation.wire?.page?.size].includes(filter.parameter)||!["eq","gte","lte","contains"].includes(filter.operator)||
-     !["string","int32","utcDateTime"].includes(filter.type))
+     ["limit","offset",operation.wire?.page?.index,operation.wire?.page?.size,b.sortable?.parameter].includes(filter.parameter)||!Object.hasOwn(OPERATORS,filter.operator)||
+     !OPERATORS[filter.operator].includes(filter.type)||(filter.group!==undefined&&(filter.link!==undefined||filter.path!==undefined||!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(filter.group))))
    throw Error("Unsafe/duplicate query filter parameter");
   same.add(filter.parameter);
   if(filter.link!==undefined||filter.path!==undefined){
@@ -83,17 +93,24 @@ export function buildQueryPlan(ir,operation){
    viaMap.set(filter.via,{alias,target:owner.name,sourceColumn:fk.name,targetKey:owner.publicIdentity});
   }
   const f=owner.fields.find(x=>x.name===filter.field);
-  if(!f||f.type!==filter.type||(filter.operator==="contains"?f.type!=="string":filter.operator!=="eq"&&!["int32","utcDateTime"].includes(f.type)))
+  if(!f||f.type!==filter.type||!OPERATORS[filter.operator].includes(f.type)||(filter.operator==="isNull"&&f.required&&!f.nullable))
    throw Error("Filter type/operator differs from referenced field "+filter.field);
   if(f.pattern!==undefined&&(f.pattern!==YEAR_MONTH_PATTERN||f.type!=="string"))
    throw Error("Unsupported query pattern for "+owner.name+"."+f.name);
   const expression=alias+"."+col(f.name);
+  const isNull=filter.operator==="isNull";
   filters.push({name:filter.parameter,expression,
-    comparator:{eq:"=",gte:">=",lte:"<=",contains:"ILIKE"}[filter.operator],type:f.type,
-    minLength:f.minLength??null,maxLength:f.maxLength??null,min:f.min??null,max:f.max??null,pattern:f.pattern??null});
+    comparator:COMPARATORS[filter.operator],type:isNull?"boolean":f.type,
+    minLength:isNull?null:f.minLength??null,maxLength:isNull?null:f.maxLength??null,min:isNull?null:f.min??null,max:isNull?null:f.max??null,
+    pattern:isNull?null:f.pattern??null,
+    ...(!isNull&&Array.isArray(f.choices)&&f.choices.length?{choices:f.choices.map(c=>c.value)}:{}),
+    ...(filter.group!==undefined?{group:filter.group}:{})});
   const indexKey=owner.name+"."+f.name;
-  if(f.name!==owner.publicIdentity&&filter.operator!=="contains")indexes.set(indexKey,{entity:owner.name,field:f.name});
+  if(f.name!==owner.publicIdentity&&!["contains","isNull","ne"].includes(filter.operator)&&f.type!=="boolean")indexes.set(indexKey,{entity:owner.name,field:f.name});
  }
+ // F2: a group joins two or more filters with OR; a lone member would be an AND.
+ const groups=new Map();for(const f of filters)if(f.group)groups.set(f.group,(groups.get(f.group)??0)+1);
+ if([...groups.values()].some(n=>n<2))throw Error("Query filter group with a single filter");
  // GEN-4: the scoping reference and the link entity's columns are indexed too.
  if(parent)indexes.set(entity.name+"."+parent.field,{entity:entity.name,field:parent.field});
  for(const filter of b.filters.filter(f=>f.link)){
@@ -106,12 +123,28 @@ export function buildQueryPlan(ir,operation){
  const source=" FROM "+table(entity.name)+" t0"+joins.join("");
  const order=" ORDER BY t0."+col(sort.name)+" "+b.sort.direction.toUpperCase()+" NULLS LAST"+
    (sort.name===entity.publicIdentity?"":",t0."+col(entity.publicIdentity)+" ASC");
+ // F2: the caller may choose the order among declared fields; the identity breaks ties.
+ let sortable;
+ if(b.sortable){
+  if(!safe(b.sortable.parameter)||["limit","offset",operation.wire?.page?.index,operation.wire?.page?.size].includes(b.sortable.parameter)||
+     !Array.isArray(b.sortable.fields)||b.sortable.fields.length<1||b.sortable.fields.length>8||
+     new Set(b.sortable.fields).size!==b.sortable.fields.length)throw Error("Unsafe query sort parameter");
+  const choices={};
+  for(const name of b.sortable.fields){
+   const f=entity.fields.find(x=>x.name===safe(name));
+   if(!f||!SORTABLE.includes(f.type)||f.readCapability||f.ownerManaged)throw Error("Unsortable query field "+name);
+   choices[name]="t0."+col(f.name);
+  }
+  sortable={name:b.sortable.parameter,fields:choices,tie:"t0."+col(entity.publicIdentity)+" ASC",max:3};
+ }
  const ddl=[...indexes.values()].map(entry=>{
    const digest=createHash("sha256").update(entry.entity+"."+entry.field).digest("hex").slice(0,12);
    return "CREATE INDEX IF NOT EXISTS idx_pia_"+digest+" ON "+
      table(entry.entity)+" ("+col(entry.field)+");";
  });
- return {projection,source,order,filters,ddl,requiredRead:[...requiredRead].sort(),...(scope?{scope}:{})};
+ const access=shared?{function:levelFunction(entity.name),column:"t0."+col(entity.publicIdentity)}:undefined;
+ return {projection,source,order,filters,ddl,requiredRead:[...requiredRead].sort(),...(scope?{scope}:{}),
+   ...(sortable?{sortable}:{}),...(access?{access}:{})};
 }
 
 /** Verify the official TypeSpec/OpenAPI query surface against compiled allowlisted IR. */
@@ -127,7 +160,7 @@ export function assertQueryOpenApi(spec,operation){
  if(inPath.length!==pathKeys.length||inPath.some(p=>!pathKeys.includes(p.name)||p.required!==true||!["string","integer"].includes(ref(p.schema)?.type)))
    throw Error("Path parameters differ from canonical IR");
  const paging=operation.wire?.page?[operation.wire.page.index,operation.wire.page.size]:["limit","offset"];
- const allowed=new Set([...paging,...fields.map(x=>x.parameter)]);
+ const allowed=new Set([...paging,...fields.map(x=>x.parameter),...(operation.behavior.sortable?[operation.behavior.sortable.parameter]:[])]);
  const actual=entries.filter(p=>p?.in==="query");
  if(actual.length!==allowed.size||actual.some(p=>!allowed.has(p.name))||
     new Set(actual.map(p=>p.name)).size!==actual.length)
@@ -135,10 +168,18 @@ export function assertQueryOpenApi(spec,operation){
  for(const filter of fields){
    const param=actual.find(p=>p.name===filter.parameter);
    const schema=ref(param?.schema);
-   if(!param||param.required===true||!schema||
-      (filter.type==="utcDateTime"&&!(schema.type==="string"&&schema.format==="date-time"))||
-      (filter.type==="int32"&&schema.type!=="integer")||
-      (filter.type==="string"&&schema.type!=="string"))
+   const list=filter.operator==="in";
+   const value=list?ref(schema?.items):schema;
+   const type=filter.operator==="isNull"?"boolean":filter.type;
+   if(!param||param.required===true||!schema||!value||(list?schema.type!=="array"||param.explode!==false:schema.type==="array")||
+      (type==="utcDateTime"&&!(value.type==="string"&&value.format==="date-time"))||
+      (type==="int32"&&value.type!=="integer")||
+      (type==="string"&&value.type!=="string")||
+      (type==="boolean"&&value.type!=="boolean"))
      throw Error("Unbound or incompatible OpenAPI query filter "+filter.parameter);
+ }
+ if(operation.behavior.sortable){
+   const param=actual.find(p=>p.name===operation.behavior.sortable.parameter);
+   if(!param||param.required===true||ref(param.schema)?.type!=="string")throw Error("Unbound OpenAPI query sort "+operation.behavior.sortable.parameter);
  }
 }

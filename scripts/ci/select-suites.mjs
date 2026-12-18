@@ -407,7 +407,10 @@ const referenceAuthorityPaths=new Set([...declaredBindingPaths,
 // write. Beside its own witness (shared-gardens: invisible rows and totals,
 // read/write/admin grants, groups, revocation on the next request, moderator
 // override, cascade, two write races, restart; shared-folders: levels
-// inherited down a hierarchy, no cycle even under racing moves, depth bound)
+// inherited down a hierarchy, no cycle even under racing moves, depth bound;
+// shared-tickets: composable queries over shared rows, the caller's level in
+// the page and the total; the planner's other queries are replayed by the
+// related-query and transport witnesses of this profile).
 // it replays the reference authority profile. No financial, tenant, JWT or provider change.
 const sharedAccessPaths=new Set([...referenceAuthorityPaths,
  'packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts',
@@ -417,7 +420,10 @@ const sharedAccessPaths=new Set([...referenceAuthorityPaths,
  'examples/vnext/shared-gardens/contracts/main.tsp','examples/vnext/shared-gardens/tspconfig.yaml',
  'scripts/vnext/probe-shared-gardens-http.mjs',
  'examples/vnext/shared-folders/contracts/main.tsp','examples/vnext/shared-folders/tspconfig.yaml',
- 'scripts/vnext/probe-shared-folders-http.mjs'
+ 'scripts/vnext/probe-shared-folders-http.mjs',
+ 'tests/vnext/f2-queries.test.mjs',
+ 'examples/vnext/shared-tickets/contracts/main.tsp','examples/vnext/shared-tickets/tspconfig.yaml',
+ 'scripts/vnext/probe-shared-tickets-http.mjs'
 ]);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
@@ -607,7 +613,7 @@ export function selectExecution(paths,{full=false}={}){
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
  }
- if(!full&&['packages/adapters/shared-access.mjs','tests/vnext/f2-shared-access.test.mjs'].every(p=>executable.includes(p))&&
+ if(!full&&executable.includes('packages/adapters/shared-access.mjs')&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs'].some(p=>executable.includes(p))&&
     executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']};
  }
