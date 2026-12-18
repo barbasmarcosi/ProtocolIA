@@ -12,6 +12,7 @@ import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMA
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {sharedAccessModel} from "../../adapters/shared-access.mjs";
 import {inverseLinkPlans} from "../../adapters/inverse-link.mjs";
+import {batchPlans} from "../../adapters/batch-write.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import {accountLoginWire} from "../../adapters/account-login-wire.mjs";
@@ -42,7 +43,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","batch","health"];
 // GEN-7: the refusal a runtime raises by default for each declared status.
 const DEFAULT_REFUSAL_CAUSE:Record<number,string>={400:"validation",401:"unauthenticated",403:"forbidden",404:"missing",409:"conflict",422:"validation"};
 const REFUSAL_CAUSES=new Set(["unauthenticated","forbidden","owner","missing","validation","conflict"]);
@@ -835,6 +836,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
   const relevant = ops.filter((x)=> namespaces.has(x.namespace));
   const declared = new Map(entities.map((x)=>[x.name,x]));
   const sourceOperations=new Map<string,Operation>();
+  const batchChanges=new Map<string,Type|undefined>();
   for (const op of relevant) {
     sourceOperations.set(op.name,op);
     const behavior = metadata(p,"behavior",op);
@@ -1700,6 +1702,39 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("invalid-related-decrement",op.name+" requires a bounded parent identity, exact result count and explicit related effect",op);continue;
       }
       operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"atomicRelatedDecrement",relatedEffect:{targetRef:related.targetRef,amountField:related.amountField,targetField:related.targetField,input:key.name,...(diff?{difference:{compareField:diff.compareField,suppliedField:diff.suppliedField,resultField:diff.resultField}}:{})}},capability:cap.name,statuses,request:dto.name});continue;
+    }
+    // F2: a guarded single-row write applied to many rows in one transaction.
+    if(metadata(p,"batchOf",op)&&kind!=="batch"){reject("orphan-batch",op.name+" @batchOf requires batch behavior",op);continue;}
+    if(kind==="batch"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const dto=declaredInput(p,op),of=metadata(p,"batchOf",op)?.operation;
+      const props=dto?.kind==="Model"?[...dto.properties.values()]:[];
+      const ids=props.find(f=>f.type.kind==="Model"&&!!f.type.indexer),changes=props.find(f=>f!==ids);
+      const item=ids?.type.kind==="Model"?ids.type.indexer?.value:undefined;
+      const identity=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const itemType=item?.kind==="Scalar"?item.name:undefined;
+      const max=ids?getMaxItems(p,ids):undefined;
+      const entityModel=models.find(m=>m.name===entity.name);
+      const variants=op.returnType.kind==="Union"?[...op.returnType.variants.values()].map(v=>v.type):[op.returnType];
+      const listed=variants.some(v=>{const m=modelOfType(v);if(!m||m.properties.size!==1)return false;const f=m.properties.get("items");
+        return !!f&&!f.optional&&f.type.kind==="Model"&&f.type.indexer?.value===entityModel;});
+      const removing=statuses.includes(204);
+      const extras=["editFields","transition","audit","queryOrder","patchTogether","relatedEffect","atomicCommand","requestEnvelope","responseEnvelope","respondWith"];
+      if(typeof of!=="string"||!/^[A-Za-z_][A-Za-z0-9_]{0,127}$/.test(of)||diagnostics.length||http.verb!=="post"||http.path.includes("{")||
+         dto?.kind!=="Model"||http.parameters.body?.bodyKind!=="single"||http.parameters.body.type!==dto||op.parameters.properties.size!==1||
+         !ids||ids.optional||props.length>2||(changes&&(changes.optional||changes.type.kind!=="Model"||changes.type.indexer))||
+         getMinItems(p,ids)!==1||max===undefined||!Number.isInteger(max)||max<1||max>100||
+         !identity||itemType!==({int32:"int32",string:"string"} as Record<string,string>)[identity.type]||
+         (itemType==="string"&&(getMinLength(p,item as never)!==undefined||getMaxLength(p,item as never)!==undefined))||
+         (removing?statuses.includes(200)||!!changes:!listed||!statuses.includes(200))||
+         ![400,401,403,404,409].every(c=>statuses.includes(c))||extras.some(k=>!!metadata(p,k,op))){
+        reject("invalid-batch",op.name+" must POST a bounded list of 1..100 identities (and, for an edit, the change model of the single write) "+
+          "and answer the written rows as items (or 204 for a removal) with 400/401/403/404/409",op);continue;
+      }
+      batchChanges.set(op.name,changes?.type);
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,
+        behavior:{kind:"batch",batch:{of,ids:ids.name,...(changes?{changes:changes.name}:{}),max}},capability:cap.name,statuses,request:dto.name});continue;
     }
     if(kind==="atomicBatchIncrement"){
       const [http,diagnostics]=getHttpOperation(p,op);
@@ -3840,7 +3875,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const guarded=(o:IrOperation)=>o.behavior.kind==="patchFields"&&o.editFields!==undefined&&o.behavior.field===undefined&&!entity.resourceAlias||
       o.behavior.kind==="transition"&&!entity.fields.some(f=>f.assignedReviewer)&&!o.behavior.audit&&!o.precondition||
       o.behavior.kind==="delete"&&!entity.resourceAlias||
-      o.behavior.kind==="queryPage"&&owner.ownerScope==="writes";
+      o.behavior.kind==="queryPage"&&owner.ownerScope==="writes"||
+      // F2: a batch of one of these guarded writes (checked by batchPlans).
+      o.behavior.kind==="batch";
     if(entityOps.some(o=>!["create","get","listPage","patchFields","relate","unrelate",...(owner.ownerScope==="writes"?["delete"]:[])].includes(o.behavior.kind)&&
       !guarded(o)&&
       !(o.behavior.kind==="transition"&&entity.fields.some(f=>f.assignedReviewer)))||
@@ -4180,6 +4217,18 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{validateAtomicCommandBindings({entities,operations});}
   catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
+  // F2: a batch reuses one guarded write of the same record kind; an edit
+  // batch carries that operation's own change model.
+  if(operations.some(o=>o.behavior.kind==="batch")){
+    try{batchPlans({entities,operations});}
+    catch(e){reject("invalid-batch",String(e),models[0]);}
+    for(const o of operations.filter(o=>o.behavior.kind==="batch")){
+      const inner=sourceOperations.get(o.behavior.batch!.of);
+      const body=inner?getHttpOperation(p,inner)[0].parameters.body:undefined;
+      if(!inner||(batchChanges.get(o.name)??undefined)!==(body?.bodyKind==="single"&&body.type.kind==="Model"?body.type:undefined))
+        reject("invalid-batch",o.name+" must carry exactly the change model of "+o.behavior.batch!.of,sourceOperations.get(o.name)!);
+    }
+  }
   // F2: a directed link kept together with its declared inverse.
   if(entities.some(e=>e.inverseLink)){
     try{inverseLinkPlans({entities,operations});}

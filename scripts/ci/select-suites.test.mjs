@@ -812,4 +812,13 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
  assert.deepEqual(selectExecution(links).checks,p.checks);
  assert.notDeepEqual(selectExecution(links.filter(x=>x!=='tests/vnext/f2-inverse-link.test.mjs')).checks,p.checks);
+ // Atomic batches select it too, with both runtimes' guarded write.
+ const batches=['packages/adapters/batch-write.mjs','packages/adapters/batch-write.d.mts','tests/vnext/f2-batch.test.mjs',
+  'examples/vnext/errand-board/contracts/main.tsp','examples/vnext/errand-board/tspconfig.yaml','scripts/vnext/probe-errand-board-http.mjs',
+  'examples/vnext/shared-tickets/contracts/main.tsp','scripts/vnext/probe-shared-tickets-http.mjs',
+  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java',
+  'packages/adapters/owner-scope.mjs','packages/adapters/typed-storage.mjs','packages/adapters/shared-access.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/src/ir.ts','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
+ assert.deepEqual(selectExecution(batches).checks,p.checks);
+ assert.notDeepEqual(selectExecution(batches.filter(x=>x!=='tests/vnext/f2-batch.test.mjs')).checks,p.checks);
 });

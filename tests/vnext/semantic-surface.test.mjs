@@ -8,7 +8,7 @@ import ts from "typescript";
 const families = {
   resource: ["create", "get", "listPage", "delete", "patchFields", "patchTogether", "resourceChildCreate", "resourceChildList", "resourceChildDelete", "resourceTagList", "resourceFeed"],
   projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails", "windowedDistinctAggregate"],
-  lifecycle: ["reset", "transition", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
+  lifecycle: ["reset", "transition", "batch", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
   identity: ["login", "managedProvision", "managedLogout", "managedPasswordChange", "managedPasswordResetRequest", "managedPasswordResetComplete", "managedContextRead", "managedContextTransition", "managedContextCreate", "managedContextList", "managedContextEdit", "managedContextReassign", "managedContextProfile", "managedContextUpsert", "managedCatalogCreate", "managedCatalogView", "managedCatalogList", "managedCatalogEdit", "managedCatalogDelete", "managedRecordCreate", "managedRecordView", "managedRecordList", "managedRecordEdit", "managedRecordDelete", "managedTransactionLog", "managedAdminView", "managedAdminList", "managedAdminUpdate", "managedAdminDelete", "currentAccount", "updateAccount", "keyAvailable", "accountRole", "accountDelete", "accountProfile", "accountRelate", "accountUnrelate", "relate", "unrelate", "resourceRelate", "resourceUnrelate"],
   transport: ["importRecords", "exportRecords"],

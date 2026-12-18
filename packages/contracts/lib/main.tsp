@@ -23,6 +23,12 @@ namespace ProtocolIA.Domain {
   // symmetric). Adding or removing one row adds or removes the other in the
   // same statement; a row never links to itself and each link is unique.
   extern dec inverseLink(target: Model, source: valueof string, targetField: valueof string, kind: valueof string, pairs: valueof string);
+  // F2: the same guarded single-row write (an edit, a transition or a delete
+  // of this record kind) applied to many rows in one transaction. The body
+  // holds the bounded list of identities and, for an edit, the very change
+  // model of that operation. Every row is checked as the single write checks
+  // it; the first refusal or failure leaves every row unchanged.
+  extern dec batchOf(target: Operation, operation: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);
   // Server-derived authenticated owner of an isolated entity (S1a).
   // Owner of the row, set from the signed-in subject. By default the row is

@@ -887,6 +887,14 @@ public class DomainRuntime {
     if(review!=null&&matched.kind().equals("transition")&&(!reviewer||
         user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(review.read()))))
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    var batch=Manifest.BATCHES.get(matched.name());
+    if(batch!=null){
+      var items=batchWrite(entity,matched,batch,body,user);
+      if(batch.mode().equals("delete"))return ResponseEntity.noContent().build();
+      var out=new LinkedHashMap<String,Object>();
+      out.put("items",items);
+      return ResponseEntity.status(200).body(out);
+    }
     if(guarded!=null){
       Object parent=parentScope==null?null:pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
       result=guardedWrite(entity,guarded,Manifest.EDIT_NAMED_ROWS.getOrDefault(matched.name(),List.of()),
@@ -3243,6 +3251,46 @@ public class DomainRuntime {
       .addValue("bypass",a.override()!=null&&granted(user,a.override())).addValue("id",key),Integer.class);
     return level==null?0:level;
   }
+  /** F2: one guarded write over many rows inside the @Transactional dispatch.
+   * Rows are written in identity order, each checked as the single write
+   * checks it; the first refusal or failure rolls every row back. */
+  private List<Object> batchWrite(Manifest.Entity e,Manifest.Op op,Manifest.Batch b,Map<String,Object> body,Authentication user){
+    var inner=Manifest.OPS.stream().filter(o->o.name().equals(b.of())).findFirst().orElseThrow(()->new IllegalStateException("Batch plan mismatch"));
+    var g=Manifest.GUARDED_WRITES.get(inner.name());
+    if(g==null||!inner.entity().equals(e.name())||!g.mode().equals(b.mode())||!inner.capability().equals(op.capability()))throw new IllegalStateException("Batch plan mismatch");
+    if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected JSON object");
+    for(String name:body.keySet())if(!name.equals(b.ids())&&!name.equals(b.changes()))throw new InvalidInputField(name,"unknown_field");
+    if(!(body.get(b.ids()) instanceof List<?> ids)||ids.isEmpty()||ids.size()>b.max())throw new InvalidInputField(b.ids(),"size");
+    var keys=new java.util.ArrayList<String>();
+    for(Object id:ids){
+      boolean ok=b.identityType().equals("int32")?(id instanceof Integer||id instanceof Long l&&l>=Integer.MIN_VALUE&&l<=Integer.MAX_VALUE||id instanceof Short):id instanceof String str&&!str.isEmpty();
+      if(!ok)throw new InvalidInputField(b.ids(),"type");
+      keys.add(String.valueOf(id));
+    }
+    if(new java.util.HashSet<>(keys).size()!=keys.size())throw new InvalidInputField(b.ids(),"duplicate");
+    Map<String,Object> changes=null;
+    if(b.changes()!=null){
+      if(!body.containsKey(b.changes()))throw new InvalidInputField(b.changes(),"required");
+      if(!(body.get(b.changes()) instanceof Map<?,?> m))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected JSON object");
+      changes=new LinkedHashMap<>();
+      for(var en:m.entrySet())changes.put(String.valueOf(en.getKey()),en.getValue());
+    }
+    var order=new java.util.ArrayList<>(keys);
+    if(b.identityType().equals("int32"))order.sort(java.util.Comparator.comparingLong(Long::parseLong));else java.util.Collections.sort(order);
+    var written=new java.util.HashMap<String,Map<String,Object>>();
+    for(String key:order)written.put(key,guardedWrite(e,g,Manifest.EDIT_NAMED_ROWS.getOrDefault(inner.name(),List.of()),
+      Manifest.ACCESS_CHECKS.get(inner.name()),Manifest.SHARED_EDIT_NAMED.getOrDefault(inner.name(),List.of()),key,null,changes,user));
+    if(b.mode().equals("delete"))return List.of();
+    var sensitive=e.fields().stream().filter(f->f.readCapability()!=null&&!granted(user,f.readCapability())).map(Manifest.Field::name).toList();
+    var items=new java.util.ArrayList<Object>();
+    for(String key:keys){
+      var record=new LinkedHashMap<String,Object>(written.get(key));
+      sensitive.forEach(record::remove);
+      items.add(readResponse(inner,record));
+    }
+    return items;
+  }
   private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,List<Manifest.NamedRow> namedRows,Manifest.AccessCheck access,
       List<Manifest.SharedNamed> sharedNamed,String id,Object parent,Map<String,Object> body,Authentication user){
     if(!g.entity().equals(e.name())||!g.table().equals(e.table()))throw new IllegalStateException("Guarded write plan mismatch");
@@ -3323,6 +3371,8 @@ public class DomainRuntime {
         for(var f:g.fields())if(foreignKeyViolation(ex,"fk_"+g.table()+"_"+f.column()))throw new InvalidInputField(f.name(),"reference");
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Constraint violation",ex);
       }
+      // A value another row already holds is a conflict, as on the NestJS target.
+      if(constraintSqlState(ex,"23505"))throw new ResponseStatusException(HttpStatus.CONFLICT,"Duplicate unique value",ex);
       throw ex;
     }
     return serialized(jdbc.queryForMap(selectSql(e)+" WHERE "+e.identityColumn()+" = :key",new MapSqlParameterSource().addValue("key",key)),e);
