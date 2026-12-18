@@ -841,4 +841,8 @@ test('F2 shared access replays the reference authority profile and adds its own 
  assert.equal(selectExecution([...extension,'packages/cli/regeneration.mjs']).result.workshop,'none');
  assert.deepEqual(selectExecution([...extension,'packages/cli/regeneration.mjs']).checks,e.checks);
  assert.notDeepEqual(selectExecution(extension.filter(x=>x!=='tests/vnext/f3-extension.test.mjs')).checks,e.checks);
+ // R10: the create form and reader controls replay every generated screen (the team-projects step runs under the UI focus).
+ const screens=selectExecution(['packages/adapters/ui-create.mjs','scripts/vnext/probe-team-projects-browser.mjs','packages/adapters/modular/templates/web/src/App.jsx',
+  'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs']);
+ assert.equal(screens.focus,'ui');assert.deepEqual(screens.checks,[]);assert.equal(screens.result.credit,'none');
 });

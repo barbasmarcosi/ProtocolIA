@@ -1,0 +1,26 @@
+// F2/R10: the generated create form offers exactly the fields the contract's
+// create request carries. A field the request does not carry (a
+// server-stamped moment, a write lock changed by its own operation,
+// a list written by its own operation) is answered by the server, never
+// typed by the user; the form would otherwise send a field the server refuses.
+const schemaOf=(openapi,schema)=>{
+  for(let i=0;i<8&&schema?.$ref;i++){
+    const m=/^#\/components\/schemas\/(.+)$/.exec(schema.$ref);
+    schema=m?openapi.components?.schemas?.[decodeURIComponent(m[1])]:undefined;
+  }
+  return schema;
+};
+export function createRequestFields(ir,openapi,entity){
+  const op=(ir.operations??[]).find(o=>o.entity===entity.name&&o.behavior?.kind==="create"&&!o.password);
+  if(!op)return null;
+  const method=String(op.wire?.method??op.method).toLowerCase();
+  let schema=schemaOf(openapi,openapi?.paths?.[op.path]?.[method]?.requestBody?.content?.["application/json"]?.schema);
+  if(op.requestEnvelope)schema=schemaOf(openapi,schema?.properties?.[op.requestEnvelope]);
+  if(!schema||schema.type!=="object"||!schema.properties)return null;
+  return new Set(Object.keys(schema.properties));
+}
+// Fields of an entity the create form must not offer.
+export function serverAnswered(ir,openapi,entity){
+  const names=createRequestFields(ir,openapi,entity);
+  return entity.fields.filter(f=>f.stampedWhen||(names&&!names.has(f.name)&&!f.ownerManaged&&!f.serverIdentity)).map(f=>f.name);
+}

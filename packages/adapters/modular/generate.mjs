@@ -1,3 +1,4 @@
+import {serverAnswered} from "../ui-create.mjs";
 import {assertComputeOperation,computeOperations,pascal} from "../extension.mjs";
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
@@ -910,6 +911,7 @@ export function generate(ir, openapi, outDir) {
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
     for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
     for(const field of entity.fields)if(field.serverIdentity)internal.add(field.name);
+    for(const name of serverAnswered(ir,openapi,entity))internal.add(name);
     // GEN-5: a state flipped by a transition starts at its default.
     for(const name of transitionStates(ir,entity))internal.add(name);
     return {

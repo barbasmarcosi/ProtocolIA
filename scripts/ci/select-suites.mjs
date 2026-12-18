@@ -460,6 +460,12 @@ const extensionPaths=new Set([...sharedAccessPaths,
  'packages/cli/protocolia.mjs','packages/cli/contract-source-snapshot.mjs','packages/cli/regeneration.mjs',
  'packages/adapters/structured-values.mjs','packages/adapters/jhipster/src/index.ts'
 ]);
+// F4.A R10: the generated create form offers only the fields the create
+// request carries and hides change controls from a reader; every generated
+// screen replays through the UI focus (which carries no witness check, as the
+// integration gate requires), and the team-projects step, which also runs
+// under that focus, walks case 27 of docs/vnext/s33r/ACCEPTANCE.md.
+const browserAcceptancePaths=new Set(['packages/adapters/ui-create.mjs','scripts/vnext/probe-team-projects-browser.mjs','scripts/vnext/probe-regeneration-determinism.mjs']);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
 export const s31Checks=Object.freeze(["wolf-composed","coffee-common","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);
@@ -647,6 +653,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/ui-create.mjs','scripts/vnext/probe-team-projects-browser.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>browserAcceptancePaths.has(p)||uiOnly.has(p)||extensionPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'ui',checks:[]};
  }
  if(!full&&['packages/adapters/extension.mjs','tests/vnext/f3-extension.test.mjs','scripts/vnext/probe-product-labels-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>extensionPaths.has(p)||routing.has(p))){
