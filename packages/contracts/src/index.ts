@@ -12,6 +12,7 @@ export const $lib = createTypeSpecLibrary({
     resourceMembership: {description:"Local account membership and derived count on stable resource"},
     accessGrant: {description:"F2: rows granting a principal a level of access to a record"},
     accessVia: {description:"F2: a row reached, and protected, through the record it references"},
+    inverseLink: {description:"F2: a directed link between two rows of one kind, kept together with its declared inverse"},
     resourceChildren: {description:"Authored dependent text collection with independent server identity"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
@@ -157,6 +158,9 @@ function accessGrant(context:DecoratorContext,target:Model,resource:string,princ
 // by the record its `field` references.
 function accessVia(context:DecoratorContext,target:Model,field:string):void {
   context.program.stateMap($lib.stateKeys.accessVia).set(target,{field});
+}
+function inverseLink(context:DecoratorContext,target:Model,source:string,targetField:string,kind:string,pairs:string):void {
+  context.program.stateMap($lib.stateKeys.inverseLink).set(target,{source,target:targetField,kind,pairs});
 }
 function resourceChildren(context:DecoratorContext,target:Model,relation:string,single:string,many:string,identity:string,body:string,maxLength:number,created:string,updated:string,author:string):void {
   context.program.stateMap($lib.stateKeys.resourceChildren).set(target,{relation,single,many,identity,body,maxLength,created,updated,author});
@@ -644,6 +648,7 @@ export const $decorators = {
     resourceMembership,
     accessGrant,
     accessVia,
+    inverseLink,
     resourceChildren,
     assignedReviewer,
     ownerIdentity,

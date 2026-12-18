@@ -105,6 +105,7 @@ export interface IrEntity {
   accessGrant?: {resource:string;principal:string;level:string};
   /** F2: the row is read and changed under the access of the record its `field` references. */
   accessVia?: {field:string};
+  inverseLink?: {source:string;target:string;kind:string;pairs:Record<string,string>};
   /** Authored append-only dependent text collection with server identity and clock. */
   resourceChildren?: {relation:string;single:string;many:string;identity:string;body:string;maxLength:number;created:string;updated:string;author:string};
   publicIdentity: string;
