@@ -876,7 +876,10 @@ public class DomainRuntime {
     if(matched.kind().equals("create")&&body!=null)namedRowAuthority(entity,Manifest.NAMED_ROWS.getOrDefault(entity.name(),List.of()),body,user);
     // F2: and, under shared access, the level the reference states on the named record.
     var shared=Manifest.SHARED_ACCESS.get(entity.name());
-    if(matched.kind().equals("create")&&body!=null&&shared!=null)sharedNamedAuthority(entity,shared.named(),body,user);
+    if(matched.kind().equals("create")&&body!=null&&shared!=null){
+      sharedNamedAuthority(entity,shared.named(),body,user);
+      if(shared.tree()!=null&&body.get(shared.tree().field())!=null)treeMove(shared.tree(),body.get(shared.tree().field()),null);
+    }
     var guarded=Manifest.GUARDED_WRITES.get(matched.name());
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
@@ -3148,6 +3151,7 @@ public class DomainRuntime {
       if(!body.containsKey(r.field()))continue;
       var f=e.fields().stream().filter(x->x.name().equals(r.field())).findFirst().orElseThrow();
       Object value=body.get(r.field());
+      if(value==null&&f.nullable())continue;
       if(f.type().equals("int32")?!(value instanceof Integer):!(value instanceof String))throw new InvalidInputField(r.field(),"invalid_type");
       var found=jdbc.queryForList(r.lock(),new MapSqlParameterSource().addValue("value",value));
       if(found.size()!=1)throw new InvalidInputField(r.field(),"reference");
@@ -3162,6 +3166,7 @@ public class DomainRuntime {
       if(!body.containsKey(r.field()))continue;
       var f=e.fields().stream().filter(x->x.name().equals(r.field())).findFirst().orElseThrow();
       Object value=body.get(r.field());
+      if(value==null&&f.nullable())continue;
       if(f.type().equals("int32")?!(value instanceof Integer):!(value instanceof String))throw new InvalidInputField(r.field(),"invalid_type");
       var found=jdbc.queryForList(r.lock(),new MapSqlParameterSource().addValue("subject",user.getName())
         .addValue("bypass",r.override()!=null&&granted(user,r.override())).addValue("value",value));
@@ -3169,6 +3174,13 @@ public class DomainRuntime {
       if(level<1)throw new InvalidInputField(r.field(),"reference");
       if(level<r.need())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level on the referenced record");
     }
+  }
+  // F2: a record never moves inside itself or below its own descendants, nor past the depth bound.
+  private void treeMove(Manifest.SharedTree tree,Object value,Object key){
+    var found=jdbc.queryForList(tree.move(),new MapSqlParameterSource().addValue("value",value).addValue("key",key));
+    int c=found.size()==1?((Number)found.get(0).get("c")).intValue():1;
+    if(c==1)throw new InvalidInputField(tree.field(),"cycle");
+    if(c!=0)throw new InvalidInputField(tree.field(),"depth");
   }
   private int accessLevel(Manifest.AccessCheck a,Object key,Authentication user){
     if(!a.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
@@ -3200,6 +3212,11 @@ public class DomainRuntime {
         if(names.contains(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
     }else if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected request body");
     Object key=keyValue(e,id);
+    var shared=Manifest.SHARED_ACCESS.get(e.name());
+    var tree=shared==null?null:shared.tree();
+    boolean moving=g.mode().equals("edit")&&tree!=null&&names.contains(tree.field());
+    // Moves in a hierarchy are serialized per kind, before any row lock.
+    if(moving)jdbc.queryForList(tree.lock(),new MapSqlParameterSource());
     var lockArgs=new MapSqlParameterSource().addValue("id",key);
     if(g.lock().contains(":parent"))lockArgs.addValue("parent",parent);
     var locked=jdbc.queryForList(g.lock(),lockArgs);
@@ -3217,7 +3234,8 @@ public class DomainRuntime {
       if(!allowed)throw g.denial()==404?new ResponseStatusException(HttpStatus.NOT_FOUND):new OwnerRefusal();
     }
     if(g.mode().equals("edit")){final List<String> named=names;namedRowAuthority(e,namedRows.stream().filter(r->named.contains(r.field())).toList(),body,user);
-      sharedNamedAuthority(e,sharedNamed.stream().filter(r->named.contains(r.field())).toList(),body,user);}
+      sharedNamedAuthority(e,sharedNamed.stream().filter(r->named.contains(r.field())).toList(),body,user);
+      if(moving&&body.get(tree.field())!=null)treeMove(tree,body.get(tree.field()),key);}
     try{
       switch(g.mode()){
         case "edit" -> {

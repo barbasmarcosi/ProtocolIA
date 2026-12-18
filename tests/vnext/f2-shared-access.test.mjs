@@ -94,3 +94,53 @@ test("a tampered IR is refused by both generators before anything is emitted",as
   }
  }
 });
+
+// Hierarchy: a shared record's own optional parent (@accessVia on it). Levels
+// are inherited down; moves are serialized per kind, never close a cycle and
+// stay within the depth bound. Second witness of a different domain:
+// examples/vnext/shared-folders with scripts/vnext/probe-shared-folders-http.mjs.
+const folders=readFileSync("examples/vnext/shared-folders/contracts/main.tsp","utf8");
+const fvariant=(...pairs)=>{let s=folders;for(const [a,b] of pairs){assert.ok(s.includes(a),a);s=s.replace(a,b);}return s;};
+
+test("a hierarchy is planned with inherited levels and guarded moves on both targets",async()=>{
+ const r=await build(folders);
+ assert.deepEqual(r.errors,{});
+ const plan=sharedAccessPlans(r.ir).get("Folder");
+ assert.equal(plan.tree.field,"parent");
+ assert.match(plan.tree.lock,/pg_advisory_xact_lock\(hashtext\('protocolia_tree_folder'\)\)/);
+ assert.match(plan.tree.move,/WITH RECURSIVE up/);assert.match(plan.tree.move,/> 32 THEN 2/);
+ assert.deepEqual(plan.named.map(n=>[n.field,n.need]),[["parent",2]]);
+ const fn=sharedAccessSchema(r.ir).find(x=>x.includes("FUNCTION protocolia_level_folder("));
+ assert.match(fn,/WITH RECURSIVE up/);assert.match(fn,/max\(GREATEST\(/);
+ for(const t of ["nest","spring"]){
+  assert.match(r[t],/protocolia_tree_folder/,t);
+  assert.match(r[t+"Schema"],/FOREIGN KEY \(parent\) REFERENCES folder \(id\) ON DELETE CASCADE/,t);
+ }
+});
+
+test("self references outside a shared hierarchy are refused",async()=>{
+ const refused=[
+  ["self reference without @accessVia",['@entity @accessVia("parent") @view("Carpetas")','@entity @view("Carpetas")']],
+  ["hierarchy without the level it needs",['@reference("Folder", "cascade", "write") parent?: int32 | null;','@reference("Folder", "cascade") parent?: int32 | null;']],
+  ["required parent",['@reference("Folder", "cascade", "write") parent?: int32 | null;','@reference("Folder", "cascade", "write") parent: int32;']],
+ ];
+ for(const [label,pair] of refused){
+  const r=await build(fvariant(pair),{emit:false});
+  assert.ok(r.codes?.length,label+": accepted");
+ }
+});
+
+test("a tampered hierarchy is refused by both generators",async()=>{
+ const tamperings={
+  "hierarchy to another kind":ir=>{ir.entities.find(e=>e.name==="Folder").fields.find(f=>f.name==="parent").reference.target="Circle";},
+  "hierarchy on a reached row":ir=>{const d=ir.entities.find(e=>e.name==="Document");d.fields.find(f=>f.name==="folder").reference.target="Document";},
+  "required hierarchy":ir=>{const f=ir.entities.find(e=>e.name==="Folder").fields.find(f=>f.name==="parent");f.required=true;},
+ };
+ for(const [label,tamper] of Object.entries(tamperings)){
+  const r=await build(folders,{tamper});
+  for(const t of ["nest","spring"]){
+   assert.ok(r.errors[t],label+": "+t+" accepted");
+   assert.doesNotMatch(r.errors[t],/ENOENT/,label+": "+t);
+  }
+ }
+});

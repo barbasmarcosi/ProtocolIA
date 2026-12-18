@@ -45,7 +45,7 @@ import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
+import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -225,14 +225,15 @@ export function generate(ir, openapi, outDir) {
     }
   }
   // F2: a reference deletes with its record only under shared access.
-  const cascades=cascadeReferences(ir);
+  const cascades=cascadeReferences(ir),trees=hierarchyReferences(ir);
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;
     const parent=entityMap.get(f.reference.target);
     const pk=parent?.fields.find(x=>x.name===parent.publicIdentity);
     const typed=pk?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
-    if(!parent||parent===e||!(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||
-       (!typed&&(f.type!=="string"||!pk||pk.type!=="string"))||!f.required||f.nullable||!pk||
+    const tree=trees.has(e.name+"."+f.name);
+    if(!parent||parent===e&&!tree||!(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||
+       (!typed&&(f.type!=="string"||!pk||pk.type!=="string"))||!tree&&(!f.required||f.nullable)||!pk||
        (!typed&&(f.maxLength??255)<(pk.maxLength??255)))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
   }
@@ -563,9 +564,10 @@ export function generate(ir, openapi, outDir) {
     "  public static final java.util.Map<String,List<NamedRow>> EDIT_NAMED_ROWS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need===undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need===undefined).map(r=>"new NamedRow("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+")").join(",")+"))").join(",")+");",
     // F2: rows under shared access: the level function, the named records and the level each write needs.
     "  public record SharedNamed(String field,String lock,String override,int need) {}",
-    "  public record SharedAccess(String function,String override,List<SharedNamed> named) {}",
+    "  public record SharedTree(String field,String lock,String move) {}",
+    "  public record SharedAccess(String function,String override,List<SharedNamed> named,SharedTree tree) {}",
     "  public record AccessCheck(String function,String override,int need) {}",
-    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+")))").join(",")+");",
+    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+"),"+(p.tree?"new SharedTree("+[p.tree.field,p.tree.lock,p.tree.move].map(j).join(",")+")":"null")+"))").join(",")+");",
     "  public static final java.util.Map<String,AccessCheck> ACCESS_CHECKS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.access).map(([name,g])=>"java.util.Map.entry("+j(name)+",new AccessCheck("+j(g.access.function)+","+(g.access.override?j(g.access.override):"null")+","+g.access.need+"))").join(",")+");",
     "  public static final java.util.Map<String,List<SharedNamed>> SHARED_EDIT_NAMED=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need!==undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need!==undefined).map(sharedNamed).join(",")+"))").join(",")+");",
     "  public static final java.util.Map<String,List<ReferenceRead>> CREATE_READS=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.composed?.createReads?.length).map(([name,s])=>"java.util.Map.entry("+j(name)+",List.of("+s.composed.createReads.map(r=>"new ReferenceRead("+j(r.field)+","+j(r.capability)+")").join(",")+"))").join(",")+");",
