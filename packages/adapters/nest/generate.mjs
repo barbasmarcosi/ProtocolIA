@@ -43,6 +43,7 @@ import {createHash} from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
+import {cascadeReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -220,12 +221,14 @@ export function generate(ir,spec,out){
         throw Error("Invalid string maximum length");
     }
   }
+  // F2: a reference deletes with its record only under shared access.
+  const cascades=cascadeReferences(ir);
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const target=entities.get(f.reference.target);
     const targetField=target?.fields.find(x=>x.name===target.publicIdentity);
     const typed=targetField?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
     if(!target||target===e||!targetField||(!typed&&(targetField.type!=="string"||f.type!=="string"))||
-      f.reference.onDelete!=="restrict"||!f.required||f.nullable||
+      !(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||!f.required||f.nullable||
       (!typed&&(f.maxLength??255)<(targetField.maxLength??255)))
       throw Error("Unsupported FK: "+e.name+"."+f.name);
   }
@@ -705,8 +708,11 @@ export function generate(ir,spec,out){
     const parent=entities.get(f.reference.target);
     schema.push("ALTER TABLE "+snake(e.name)+" ADD CONSTRAINT fk_"+snake(e.name)+"_"+
       snake(f.name)+" FOREIGN KEY ("+snake(f.name)+") REFERENCES "+
-      snake(parent.name)+" ("+snake(parent.publicIdentity)+") ON DELETE RESTRICT;");
+      snake(parent.name)+" ("+snake(parent.publicIdentity)+") ON DELETE "+(cascades.has(e.name+"."+f.name)?"CASCADE":"RESTRICT")+";");
   }
+  // F2: one access-level function per record kind under shared access.
+  const sharedPlans=sharedAccessPlans(ir);
+  schema.push(...sharedAccessSchema(ir));
   const queryIndexDdl=new Set();
   for(const op of ir.operations.filter(op=>op.behavior.kind==="queryPage"))
     for(const ddl of buildQueryPlan(ir,op).ddl)queryIndexDdl.add(ddl);
@@ -750,6 +756,7 @@ export function generate(ir,spec,out){
     ...(ownerScopes.get(e.name)?.composed?{ownerComposition:ownerScopes.get(e.name).composed}:{}),
     ...(transitionStates(ir,e).length?{transitionStates:transitionStates(ir,e)}:{}),
     ...(e.versioned?{versioned:true}:{}),
+    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named})=>({function:fn,...(override?{override}:{}),named}))(sharedPlans.get(e.name))}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name),
       ...(storedValue(f)||isReferenceList(f)?{value:structuredValueSpec(f)}:{}),
       ...(isReferenceList(f)?{link:{...valueLinks.get(e.name).find(x=>x.field===f.name),read:referenceListReadSql(valueLinks.get(e.name).find(x=>x.field===f.name))}}:{}),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),

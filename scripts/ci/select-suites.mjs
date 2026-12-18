@@ -400,6 +400,22 @@ const referenceAuthorityPaths=new Set([...declaredBindingPaths,
  'examples/vnext/board-cards/contracts/main.tsp','examples/vnext/board-cards/tspconfig.yaml',
  'scripts/vnext/probe-board-cards-http.mjs'
 ]);
+// F2 shared access: records shared per row with accounts and groups
+// (@accessGrant), rows reached through them (@accessVia), the level a reference
+// needs on a shared record, and cascade removal of shared rows. One SQL level
+// function per record kind, called by both runtimes on every read and guarded
+// write. Beside its own witness (shared-gardens: invisible rows and totals,
+// read/write/admin grants, groups, revocation on the next request, moderator
+// override, cascade, two write races, restart) it replays the reference
+// authority profile. No financial, tenant, JWT or provider change.
+const sharedAccessPaths=new Set([...referenceAuthorityPaths,
+ 'packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts',
+ 'packages/adapters/typed-storage.mjs','packages/adapters/nest/generate.mjs',
+ 'scripts/research/project-passport.mjs',
+ 'tests/vnext/f2-shared-access.test.mjs',
+ 'examples/vnext/shared-gardens/contracts/main.tsp','examples/vnext/shared-gardens/tspconfig.yaml',
+ 'scripts/vnext/probe-shared-gardens-http.mjs'
+]);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
 export const s31Checks=Object.freeze(["wolf-composed","coffee-common","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa"]);
@@ -587,6 +603,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/shared-access.mjs','scripts/vnext/probe-shared-gardens-http.mjs','tests/vnext/f2-shared-access.test.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']};
  }
  if(!full&&['packages/adapters/guarded-write.mjs','scripts/vnext/probe-board-cards-http.mjs','tests/vnext/f2-reference-authority.test.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>referenceAuthorityPaths.has(p)||routing.has(p))){

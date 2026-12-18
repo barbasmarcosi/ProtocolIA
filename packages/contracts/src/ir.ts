@@ -49,7 +49,8 @@ export interface IrField {
   /** Strict ordering against a required sibling int32 or exact decimal; scales may differ. */
   greaterThanField?: string;
   /** authority "write" (F2): naming a row requires the authority to write it (its owner or the target's override). */
-  reference?: {target: string; onDelete: "restrict"; authority?: "write"};
+  /** F2: onDelete "cascade" removes the referencing rows with the named one; authority "read"|"admin" only towards records under shared access. */
+  reference?: {target: string; onDelete: "restrict" | "cascade"; authority?: "read" | "write" | "admin"};
   initial?: string;
   /** Immutable, server-only string constant; checked in SQL and both HTTP adapters. */
   fixedInitial?: boolean;
@@ -100,6 +101,10 @@ export interface IrEntity {
   resourceTags?: {name:string;maximum:number;maxLength:number};
   /** Directional local-account membership on a stable resource. */
   resourceMembership?: {relation:string;member:string;count:string};
+  /** F2: each row grants `principal` (an account, or the holders of a group record) the `level` on the `resource` record. */
+  accessGrant?: {resource:string;principal:string;level:string};
+  /** F2: the row is read and changed under the access of the record its `field` references. */
+  accessVia?: {field:string};
   /** Authored append-only dependent text collection with server identity and clock. */
   resourceChildren?: {relation:string;single:string;many:string;identity:string;body:string;maxLength:number;created:string;updated:string;author:string};
   publicIdentity: string;

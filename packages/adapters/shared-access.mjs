@@ -1,0 +1,196 @@
+// F2: access granted per record, to accounts and to groups, and reached
+// through relations. Three declarations compose; none names an application.
+//
+// - A grant entity (@accessGrant(resource, principal, level)) gives a
+//   principal a level on a record. The principal is an account (a reference
+//   to the account entity) or a group: a reference to another record under
+//   shared access whose holders (level read or more) receive the grant. The
+//   level is one of read < write < admin.
+// - A record named as the resource of a grant is shared: its owner
+//   (@ownerIdentity("writes"), stamped from the session on create and never
+//   changed) holds admin, a holder of its owner override holds admin, and
+//   every other account holds the highest level any grant gives it.
+// - A row with @accessVia(field) has no access of its own: its level is the
+//   level on the record its field references (a shared record or another
+//   such row). The reference's authority is the level needed on that record
+//   to add, move, change or remove the row ("write" by default). When the row
+//   also has an owner (an author), the authority is what it takes to add it,
+//   and only its author changes or removes it.
+//
+// Effective levels are computed by one SQL function per record kind, created
+// in the schema and called by both runtimes on every request, so a revoked
+// grant stops working on the next request. Reads (get, list and the list's
+// total) keep only rows the caller may read; a row the caller cannot read is
+// answered as missing; a write needs its level after the row is locked.
+// Grant rows are read under the resource's read level and written under its
+// admin level; naming a group needs the authority to read it.
+//
+// All SQL identifiers come from the IR and are checked; values are bound.
+const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
+const CAP=/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/;
+export const ACCESS_LEVELS=Object.freeze({read:1,write:2,admin:3});
+const safe=v=>{if(typeof v!=="string"||!NAME.test(v))throw Error("Unsafe shared access identifier "+JSON.stringify(v));return v;};
+const snake=v=>safe(v).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
+const q=v=>'"'+snake(v)+'"';
+export const levelFunction=entity=>"protocolia_level_"+snake(entity);
+const fail=(e,why)=>{throw Error("Invalid shared access "+(e?.name??"?")+": "+why);};
+const levelCase=c=>"CASE "+c+" WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END";
+
+/** The shared access model of a contract, checked; empty when nothing is shared. */
+export function sharedAccessModel(ir){
+  const entities=ir.entities??[],ops=ir.operations??[];
+  const byName=new Map(entities.map(e=>[e.name,e]));
+  const grants=new Map(),roots=new Map(),vias=new Map();
+  const keyOf=e=>e.fields.find(f=>f.name===e.publicIdentity);
+  const account=entities.find(e=>e.account);
+  for(const e of entities.filter(x=>x.accessGrant)){
+    const g=e.accessGrant;
+    if(!g||Object.keys(g).sort().join()!=="level,principal,resource"||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
+    const res=e.fields.find(f=>f.name===g.resource),pri=e.fields.find(f=>f.name===g.principal),lvl=e.fields.find(f=>f.name===g.level);
+    if(!res?.reference||res.reference.onDelete!=="cascade"||res.reference.authority!==undefined)fail(e,"the resource must be a cascading reference with no authority");
+    if(!pri?.reference||pri.reference.onDelete!=="cascade")fail(e,"the principal must be a cascading reference");
+    const target=byName.get(res.reference.target),principal=byName.get(pri.reference.target);
+    if(!target||target===e||target.account||target.accessGrant||target.accessVia)fail(e,"resource "+res.reference.target);
+    const kind=principal?.account?"account":"group";
+    if(!principal||principal===target||principal===e)fail(e,"principal "+pri.reference.target);
+    if(kind==="account"&&(principal!==account||pri.reference.authority!==undefined))fail(e,"an account principal names the account entity with no authority");
+    if(kind==="group"&&pri.reference.authority!=="read")fail(e,"naming a group needs the authority to read it");
+    const levels=(lvl?.choices??[]).map(c=>c.value);
+    if(!lvl||lvl.type!=="string"||!lvl.required||lvl.nullable||lvl.reference||lvl.ownerManaged||lvl.initial!==undefined||lvl.default!==undefined||
+       !levels.length||levels.some(v=>!ACCESS_LEVELS[v])||new Set(levels).size!==levels.length)fail(e,"the level is a required choice of read, write and admin");
+    if(e.fields.some(f=>f.ownerManaged)||e.fields.length!==4||!keyOf(e)||![res,pri,lvl,keyOf(e)].every(f=>e.fields.includes(f)))fail(e,"a grant holds its identity, resource, principal and level only");
+    if((e.uniqueTogether??[]).slice().sort().join()!==[g.resource,g.principal].sort().join())fail(e,"one grant per resource and principal (@uniqueTogether)");
+    grants.set(e.name,{entity:e.name,resource:target.name,resourceField:res.name,principal:pri.name,principalKind:kind,principalTarget:principal.name,level:lvl.name});
+  }
+  for(const g of grants.values()){
+    const e=byName.get(g.resource);
+    if(!roots.has(e.name)){
+      const owner=e.fields.filter(f=>f.ownerManaged);
+      if(owner.length!==1||owner[0].ownerScope!=="writes"||owner[0].ownerReference||owner[0].ownerOverride?.parentOwner!==undefined)fail(e,"a shared record has one owner (@ownerIdentity(\"writes\"))");
+      const ov=owner[0].ownerOverride?.capability;
+      if(ov!==undefined&&(!CAP.test(ov)||ov.length>128))fail(e,"override");
+      roots.set(e.name,{entity:e.name,owner:owner[0].name,...(ov?{override:ov}:{}),grants:[]});
+    }
+    roots.get(e.name).grants.push(g);
+  }
+  // A group is a shared record whose own grants name accounts only, so a level never depends on itself.
+  for(const g of grants.values())if(g.principalKind==="group"){
+    const group=roots.get(g.principalTarget);
+    if(!group||group.grants.some(x=>x.principalKind!=="account"))fail(byName.get(g.entity),"a group is a shared record granted to accounts only");
+  }
+  for(const e of entities.filter(x=>x.accessVia)){
+    if(e.accessGrant||roots.has(e.name)||e.account)fail(e,"a row reached through another record has no access of its own");
+    const v=e.accessVia,f=e.fields.find(x=>x.name===v?.field);
+    if(!v||Object.keys(v).join()!=="field"||!f?.reference||!["restrict","cascade"].includes(f.reference.onDelete))fail(e,"accessVia names a required reference");
+    const owner=e.fields.filter(x=>x.ownerManaged);
+    if(owner.length>1||owner[0]&&(owner[0].ownerScope!=="writes"||owner[0].ownerReference||owner[0].ownerOverride!==undefined))fail(e,"an author is one @ownerIdentity(\"writes\") field");
+    const need=f.reference.authority??"write";
+    if(!ACCESS_LEVELS[need])fail(e,"authority");
+    vias.set(e.name,{entity:e.name,field:f.name,parent:f.reference.target,need,...(owner[0]?{author:owner[0].name}:{})});
+  }
+  // Every chain ends at a shared record, with no cycle.
+  const rootOf=new Map();
+  const resolve=(name,seen=[])=>{
+    if(roots.has(name))return name;
+    const v=vias.get(name);if(!v)return undefined;
+    if(seen.includes(name)||seen.length>8)fail(byName.get(name),"cycle");
+    return resolve(v.parent,[...seen,name]);
+  };
+  for(const v of vias.values()){const r=resolve(v.entity);if(!r)fail(byName.get(v.entity),"the referenced record is not under shared access");rootOf.set(v.entity,r);}
+  for(const r of roots.keys())rootOf.set(r,r);
+  for(const g of grants.values())rootOf.set(g.entity,g.resource);
+  // Every reference that names a shared record states the level it needs.
+  for(const e of entities)for(const f of e.fields){
+    if(!f.reference||!rootOf.has(f.reference.target))continue;
+    const grant=grants.get(e.name);
+    if(grant&&(f.name===grant.resourceField||f.name===grant.principal))continue;
+    if(!ACCESS_LEVELS[f.reference.authority])fail(e,"reference "+f.name+" to a shared record states the level it needs");
+    if(!rootOf.has(e.name))fail(e,"a row that names a shared record is itself under shared access");
+  }
+  // The keys bound in SQL.
+  for(const name of rootOf.keys()){
+    const e=byName.get(name),k=keyOf(e);
+    if(!k||!["string","int32"].includes(k.type))fail(e,"identity");
+    // Reads go through the filtered get and list only.
+    for(const o of ops.filter(x=>x.entity===name&&x.behavior?.kind!=="health")){
+      if(!["create","get","listPage","patchFields","transition","delete"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
+      if(!o.capability||o.capability==="public")fail(e,"operation "+o.name+" needs an authenticated grant");
+      if(o.wire?.parent!==undefined||o.audit||o.precondition||o.respondWith||o.responseMapping)fail(e,"operation shape "+o.name);
+      if(o.behavior.kind==="patchFields"&&(o.behavior.field!==undefined||!Array.isArray(o.editFields)))fail(e,"edits name their fields (@editFields)");
+    }
+    if(ops.filter(o=>o.entity===name&&o.behavior?.kind==="create").length!==1||ops.filter(o=>o.entity===name&&o.behavior?.kind==="get").length!==1)fail(e,"one create and one get");
+  }
+  // A grant's resource and principal, and a reached row's link, never move unless the new record is named with authority.
+  for(const g of grants.values())for(const o of ops.filter(x=>x.entity===g.entity&&x.behavior?.kind==="patchFields"))
+    if((o.editFields??[]).some(n=>n!==g.level))fail(byName.get(g.entity),"only a grant's level changes");
+  for(const r of roots.values())for(const o of ops.filter(x=>x.entity===r.entity))
+    if(o.behavior?.field===r.owner||(o.editFields??[]).includes(r.owner))fail(byName.get(r.entity),"the owner never changes");
+  return {roots,vias,grants,rootOf};
+}
+
+/** Level functions, in dependency order (groups, shared records, reached rows). */
+export function sharedAccessSchema(ir){
+  const m=sharedAccessModel(ir),byName=new Map((ir.entities??[]).map(e=>[e.name,e]));
+  const keyType=e=>e.fields.find(f=>f.name===e.publicIdentity).type==="int32"?"integer":"text";
+  const fn=(name,body)=>{const e=byName.get(name),id=q(e.publicIdentity);
+    return "CREATE OR REPLACE FUNCTION "+levelFunction(name)+"(subject text, bypass boolean, k "+keyType(e)+") RETURNS integer LANGUAGE sql STABLE AS $protocolia$\n"+
+      "SELECT COALESCE((SELECT "+body+" FROM "+q(name)+" t WHERE t."+id+" = k), 0)\n$protocolia$;";};
+  const root=r=>{
+    const e=byName.get(r.entity),id=q(e.publicIdentity);
+    const parts=["CASE WHEN bypass THEN 3 ELSE 0 END","CASE WHEN t."+q(r.owner)+" = subject THEN 3 ELSE 0 END",
+      ...r.grants.map(g=>"COALESCE((SELECT max("+levelCase("g."+q(g.level))+") FROM "+q(g.entity)+" g WHERE g."+q(g.resourceField)+" = t."+id+" AND "+
+        (g.principalKind==="account"?"g."+q(g.principal)+" = subject":levelFunction(g.principalTarget)+"(subject, false, g."+q(g.principal)+") >= 1")+"), 0)")];
+    return fn(r.entity,"GREATEST("+parts.join(", ")+")");
+  };
+  const groups=[...m.roots.values()].filter(r=>r.grants.every(g=>g.principalKind==="account"));
+  const others=[...m.roots.values()].filter(r=>!groups.includes(r));
+  const ordered=[];const seen=new Set();
+  const visit=v=>{if(seen.has(v.entity))return;if(m.vias.has(v.parent))visit(m.vias.get(v.parent));seen.add(v.entity);ordered.push(v);};
+  for(const v of m.vias.values())visit(v);
+  return [...groups.map(root),...others.map(root),
+    ...ordered.map(v=>fn(v.entity,levelFunction(v.parent)+"(subject, bypass, t."+q(v.field)+")")),
+    ...[...m.grants.values()].map(g=>fn(g.entity,levelFunction(g.resource)+"(subject, bypass, t."+q(g.resourceField)+")"))];
+}
+
+/** The runtime plan of one entity, or undefined when it is not under shared access. */
+export function sharedAccessPlan(ir,name){
+  const m=sharedAccessModel(ir);
+  if(!m.rootOf.has(name))return undefined;
+  const e=(ir.entities??[]).find(x=>x.name===name),root=m.roots.get(m.rootOf.get(name));
+  const v=m.vias.get(name),g=m.grants.get(name);
+  const need=v?ACCESS_LEVELS[v.need]:g?3:undefined;
+  const plan={function:levelFunction(name),
+    ...(root.override?{override:root.override}:{}),
+    // Level needed to change and to remove a row (after its lock).
+    write:g?3:v?(v.author?1:need):2,remove:g?3:v?(v.author?1:need):3,
+    ...(v?.author?{author:snake(v.author)}:{}),
+    // Records named by a create or an edit, checked in the same transaction.
+    named:[]};
+  const key=t=>{const te=(ir.entities??[]).find(x=>x.name===t);return {table:snake(t),key:snake(te.publicIdentity),type:te.fields.find(f=>f.name===te.publicIdentity).type};};
+  for(const f of e.fields){
+    if(!f.reference||!m.rootOf.has(f.reference.target))continue;
+    let level;
+    if(g&&f.name===g.resourceField)level=3;
+    else if(g&&f.name===g.principal)level=g.principalKind==="group"?1:undefined;
+    else level=ACCESS_LEVELS[f.reference.authority];
+    if(level===undefined)continue;
+    const t=key(f.reference.target),tr=m.roots.get(m.rootOf.get(f.reference.target));
+    plan.named.push({field:f.name,column:snake(f.name),need:level,
+      lock:"SELECT "+levelFunction(f.reference.target)+"(:subject, :bypass, t."+q(t.key)+') AS "l" FROM '+q(f.reference.target)+" t WHERE t."+q(t.key)+" = :value FOR SHARE",
+      ...(tr.override?{override:tr.override}:{})});
+  }
+  return plan;
+}
+/** Plans of every entity under shared access, keyed by entity. */
+export function sharedAccessPlans(ir){
+  const m=sharedAccessModel(ir);
+  return new Map([...m.rootOf.keys()].map(n=>[n,sharedAccessPlan(ir,n)]));
+}
+/** References that delete with their record (checked by the model): "Entity.field". */
+export function cascadeReferences(ir){
+  const m=sharedAccessModel(ir),out=new Set();
+  for(const e of ir.entities??[])if(m.rootOf.has(e.name))for(const f of e.fields)if(f.reference?.onDelete==="cascade")out.add(e.name+"."+f.name);
+  for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&!out.has(e.name+"."+f.name))
+    throw Error("Unsupported FK "+e.name+"."+f.name+": onDelete=cascade only between rows under shared access");
+  return out;
+}

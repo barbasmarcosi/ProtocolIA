@@ -137,9 +137,12 @@ export function bundlePassport(out,{requirements,decisions,project,contractSha25
       ['import {bindManagedContextualPolicy} from "./managed-contextual-policy.mjs";',"managed-contextual-policy.mjs"]
     ]},
     {from:"../../packages/adapters/account-relationships.mjs",name:"account-relationships.mjs",direct:true,edges:[]},
-    {from:"../../packages/adapters/guarded-write.mjs",name:"guarded-write.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/shared-access.mjs",name:"shared-access.mjs",direct:false,edges:[]},
+    {from:"../../packages/adapters/guarded-write.mjs",name:"guarded-write.mjs",direct:false,edges:[
+      ['import {sharedAccessPlan} from "./shared-access.mjs";',"shared-access.mjs"]
+    ]},
     {from:"../../packages/adapters/owner-scope.mjs",name:"owner-scope.mjs",direct:true,edges:[
-      ['import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,namedRowPlans,referenceReads} from "./guarded-write.mjs";',"guarded-write.mjs"]
+      ['import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,namedRowPlans,referenceReads,sharedEntity} from "./guarded-write.mjs";',"guarded-write.mjs"]
     ]},
     {from:"../../packages/adapters/create-integer-bounds.mjs",name:"create-integer-bounds.mjs",direct:true,edges:[]},
     {from:"../../packages/adapters/protected-collection.mjs",name:"protected-collection.mjs",direct:true,edges:[]},

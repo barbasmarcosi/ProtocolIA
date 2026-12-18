@@ -826,7 +826,7 @@ public class DomainRuntime {
         if(principalIssuer!=null)response.header("Vary","Authorization");
         return response.body(data);
       }
-      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,wireQuery(authorized,query),authorized,null,false);
+      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,wireQuery(authorized,query),authorized,null,false,null);
       // GEN-7: a declared page wire applies to an anonymous page as to any other.
       Object payload=readResponse(authorized,data);
       var wirePage=Manifest.WIRE_PAGES.get(authorized.name());
@@ -874,6 +874,9 @@ public class DomainRuntime {
       if(body.containsKey(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
     // F2: and, when the reference says so, the authority to write that row.
     if(matched.kind().equals("create")&&body!=null)namedRowAuthority(entity,Manifest.NAMED_ROWS.getOrDefault(entity.name(),List.of()),body,user);
+    // F2: and, under shared access, the level the reference states on the named record.
+    var shared=Manifest.SHARED_ACCESS.get(entity.name());
+    if(matched.kind().equals("create")&&body!=null&&shared!=null)sharedNamedAuthority(entity,shared.named(),body,user);
     var guarded=Manifest.GUARDED_WRITES.get(matched.name());
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
@@ -883,7 +886,8 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(guarded!=null){
       Object parent=parentScope==null?null:pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
-      result=guardedWrite(entity,guarded,Manifest.EDIT_NAMED_ROWS.getOrDefault(matched.name(),List.of()),publicKey,parent,body,user);
+      result=guardedWrite(entity,guarded,Manifest.EDIT_NAMED_ROWS.getOrDefault(matched.name(),List.of()),
+        Manifest.ACCESS_CHECKS.get(matched.name()),Manifest.SHARED_EDIT_NAMED.getOrDefault(matched.name(),List.of()),publicKey,parent,body,user);
     }else switch (matched.kind()) {
       case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
@@ -906,7 +910,7 @@ public class DomainRuntime {
           throw ex;
         }
       }
-      case "get" -> result = row(entity, publicKey, user.getName(),reviewer);
+      case "get" -> result = row(entity, publicKey, user.getName(),reviewer,shared==null?null:user);
       case "importRecords" -> result = importRecords(entity, matched, body, user);
       case "exportRecords" -> {
         return exportRecords(entity, matched, publicKey, user);
@@ -932,7 +936,7 @@ public class DomainRuntime {
       case "reconcileExact" -> result = reconcileExact(matched,publicKey);
       case "adjustExact" -> result = adjustExact(entity,publicKey,body,user);
       case "lookupExactAdjustment" -> result = lookupExactAdjustment(entity,publicKey,adjustmentKey,user.getName());
-      case "listPage" -> result = page(entity, wireQuery(matched,query), matched, user.getName(),reviewer);
+      case "listPage" -> result = page(entity, wireQuery(matched,query), matched, user.getName(),reviewer,shared==null?null:user);
       case "queryPage" -> {
         var plan=Manifest.QUERIES.get(matched.name());
         if(plan==null||plan.requiredRead().stream().anyMatch(c->user.getAuthorities().stream()
@@ -1990,6 +1994,17 @@ public class DomainRuntime {
     return row(e,id,subject,false);
   }
   private Map<String,Object> row(Manifest.Entity e, String id, String subject,boolean reviewer) {
+    return row(e,id,subject,reviewer,null);
+  }
+  // F2: the SQL predicate that keeps only rows the caller may read.
+  private String sharedReadPredicate(Manifest.Entity e,MapSqlParameterSource args,Authentication access){
+    var plan=Manifest.SHARED_ACCESS.get(e.name());
+    if(plan==null||!plan.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
+    if(access==null||!access.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    args.addValue("accessSubject",access.getName()).addValue("accessBypass",plan.override()!=null&&granted(access,plan.override()));
+    return plan.function()+"(:accessSubject,:accessBypass,"+e.identityColumn()+") >= 1";
+  }
+  private Map<String,Object> row(Manifest.Entity e, String id, String subject,boolean reviewer,Authentication access) {
     if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     if(privateOwner(e) && subject==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     try {
@@ -2005,6 +2020,8 @@ public class DomainRuntime {
         args.addValue("subject",subject);
         condition+=" AND public."+read+"(:tenant,:subject,"+e.identityColumn()+")";
       }
+      // F2: a row the caller may not read is answered as missing.
+      if(access!=null)condition+=" AND "+sharedReadPredicate(e,args,access);
       return serialized(jdbc.queryForMap(
           selectSql(e) + " WHERE " + e.identityColumn() + " = :key"+condition,
           args), e);
@@ -2780,7 +2797,7 @@ public class DomainRuntime {
     return row(e, assignedIdentity?String.valueOf(assignedId):(String) body.get(e.identity()),subject);
   }
 
-  private Map<String,Object> page(Manifest.Entity e, Map<String,String> query, Manifest.Op op, String subject,boolean reviewer) {
+  private Map<String,Object> page(Manifest.Entity e, Map<String,String> query, Manifest.Op op, String subject,boolean reviewer,Authentication access) {
     if (!query.keySet().stream().allMatch(k -> k.equals("limit") || k.equals("offset")))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
     int limit, offset;
@@ -2799,6 +2816,8 @@ public class DomainRuntime {
     if(tenant!=null)args.addValue("tenant",tenant);
     String predicate=(!privateOwner(e)?"":" WHERE "+visibility(e,reviewer))+
       (tenant==null?"":(!privateOwner(e)?" WHERE ":" AND ")+scopeColumn(e)+"=:tenant");
+    // F2: the page and its total count only rows the caller may read.
+    if(access!=null)predicate+=(predicate.isEmpty()?" WHERE ":" AND ")+sharedReadPredicate(e,args,access);
     String read=Manifest.CONTEXTUAL_READS.get(e.name());
     if(read!=null){
       if(subject==null||tenant==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -3136,8 +3155,29 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference write authority");
     }
   }
-  private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,List<Manifest.NamedRow> namedRows,String id,Object parent,
-      Map<String,Object> body,Authentication user){
+  // F2: under shared access a record the writer cannot read is answered as
+  // missing (400), one read below the reference's level as forbidden (403).
+  private void sharedNamedAuthority(Manifest.Entity e,List<Manifest.SharedNamed> rows,Map<String,Object> body,Authentication user){
+    for(var r:rows){
+      if(!body.containsKey(r.field()))continue;
+      var f=e.fields().stream().filter(x->x.name().equals(r.field())).findFirst().orElseThrow();
+      Object value=body.get(r.field());
+      if(f.type().equals("int32")?!(value instanceof Integer):!(value instanceof String))throw new InvalidInputField(r.field(),"invalid_type");
+      var found=jdbc.queryForList(r.lock(),new MapSqlParameterSource().addValue("subject",user.getName())
+        .addValue("bypass",r.override()!=null&&granted(user,r.override())).addValue("value",value));
+      int level=found.size()==1?((Number)found.get(0).get("l")).intValue():0;
+      if(level<1)throw new InvalidInputField(r.field(),"reference");
+      if(level<r.need())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level on the referenced record");
+    }
+  }
+  private int accessLevel(Manifest.AccessCheck a,Object key,Authentication user){
+    if(!a.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
+    Integer level=jdbc.queryForObject("SELECT "+a.function()+"(:subject,:bypass,:id)",new MapSqlParameterSource().addValue("subject",user.getName())
+      .addValue("bypass",a.override()!=null&&granted(user,a.override())).addValue("id",key),Integer.class);
+    return level==null?0:level;
+  }
+  private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,List<Manifest.NamedRow> namedRows,Manifest.AccessCheck access,
+      List<Manifest.SharedNamed> sharedNamed,String id,Object parent,Map<String,Object> body,Authentication user){
     if(!g.entity().equals(e.name())||!g.table().equals(e.table()))throw new IllegalStateException("Guarded write plan mismatch");
     if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if(id==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -3164,13 +3204,20 @@ public class DomainRuntime {
     if(g.lock().contains(":parent"))lockArgs.addValue("parent",parent);
     var locked=jdbc.queryForList(g.lock(),lockArgs);
     if(locked.size()!=1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+    // F2: a row the writer cannot read is missing; below the level it needs, forbidden.
+    if(access!=null){
+      int level=accessLevel(access,key,user);
+      if(level<1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(level<access.need())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing access level");
+    }
     if(g.ownerColumn()!=null){
       var row=locked.get(0);
       boolean allowed=user.getName().equals(row.get("o"))||(g.override()!=null&&granted(user,g.override()))||
         (g.mode().equals("delete")&&g.parentOwner()&&user.getName().equals(row.get("po")));
       if(!allowed)throw g.denial()==404?new ResponseStatusException(HttpStatus.NOT_FOUND):new OwnerRefusal();
     }
-    if(g.mode().equals("edit")){final List<String> named=names;namedRowAuthority(e,namedRows.stream().filter(r->named.contains(r.field())).toList(),body,user);}
+    if(g.mode().equals("edit")){final List<String> named=names;namedRowAuthority(e,namedRows.stream().filter(r->named.contains(r.field())).toList(),body,user);
+      sharedNamedAuthority(e,sharedNamed.stream().filter(r->named.contains(r.field())).toList(),body,user);}
     try{
       switch(g.mode()){
         case "edit" -> {

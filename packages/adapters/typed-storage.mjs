@@ -1,4 +1,4 @@
-import {composedEntity} from "./guarded-write.mjs";
+import {composedEntity,sharedEntity} from "./guarded-write.mjs";
 // GEN-2: typed storage shared by both generated targets.
 // A persisted boolean, a literal default stored when a create omits the
 // property, and a public int32 identity assigned by a PostgreSQL identity
@@ -44,9 +44,11 @@ export function assertTypedStorage(ir){
     }
     const typed=integerTargets.has(e.name)||e.fields.some(f=>f.reference&&integerTargets.has(f.reference.target));
     if(!typed)continue;
+    // F2: rows under shared access keep their grants unique per record and principal.
+    const shared=sharedEntity(ir,e);
     if(e.account||e.managedIdentity||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||e.versioned||e.versionedBy||
-       e.uniqueTogether||e.uniqueWhen||e.maxCardinality||e.nonOverlapping||e.referenceTogether||e.deferred||e.overdueAlert||
-       e.fields.some(f=>f.ownerManaged&&!composedEntity(ir,e)||f.assignedReviewer||f.readCapability||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal))
+       e.uniqueTogether&&!shared||e.uniqueWhen||e.maxCardinality||e.nonOverlapping||e.referenceTogether||e.deferred||e.overdueAlert||
+       e.fields.some(f=>f.ownerManaged&&!composedEntity(ir,e)&&!shared||f.assignedReviewer||f.readCapability||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal))
       throw Error("Integer identity storage supports plain entities only "+e.name);
     for(const op of ir.operations.filter(o=>o.entity===e.name)){
       const k=op.behavior?.kind;

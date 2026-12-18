@@ -10,6 +10,8 @@ export const $lib = createTypeSpecLibrary({
     resourceAlias: {description:"Server-generated UUID and mutable public slug derived from a declared source"},
     resourceTags: {description:"Ordered unique text labels with normalized resource association"},
     resourceMembership: {description:"Local account membership and derived count on stable resource"},
+    accessGrant: {description:"F2: rows granting a principal a level of access to a record"},
+    accessVia: {description:"F2: a row reached, and protected, through the record it references"},
     resourceChildren: {description:"Authored dependent text collection with independent server identity"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
@@ -144,6 +146,16 @@ function resourceAlias(context: DecoratorContext,target: Model,field:string,sour
 
 function resourceMembership(context:DecoratorContext,target:Model,relation:string,member:string,count:string):void {
   context.program.stateMap($lib.stateKeys.resourceMembership).set(target,{relation,member,count});
+}
+// F2: a grant row gives `principal` (an account, or the holders of a group
+// record) the `level` (read, write, admin) on the `resource` record.
+function accessGrant(context:DecoratorContext,target:Model,resource:string,principal:string,level:string):void {
+  context.program.stateMap($lib.stateKeys.accessGrant).set(target,{resource,principal,level});
+}
+// F2: a row with no access of its own: who may read or change it is decided
+// by the record its `field` references.
+function accessVia(context:DecoratorContext,target:Model,field:string):void {
+  context.program.stateMap($lib.stateKeys.accessVia).set(target,{field});
 }
 function resourceChildren(context:DecoratorContext,target:Model,relation:string,single:string,many:string,identity:string,body:string,maxLength:number,created:string,updated:string,author:string):void {
   context.program.stateMap($lib.stateKeys.resourceChildren).set(target,{relation,single,many,identity,body,maxLength,created,updated,author});
@@ -626,6 +638,8 @@ export const $decorators = {
     resourceAlias,
     resourceTags,
     resourceMembership,
+    accessGrant,
+    accessVia,
     resourceChildren,
     assignedReviewer,
     ownerIdentity,

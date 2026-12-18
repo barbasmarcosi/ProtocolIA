@@ -45,7 +45,7 @@ export function validateIr(ir){
   id(e.name,"entity");id(e.publicIdentity,"identity");check(Array.isArray(e.fields)&&e.fields.length>0&&e.fields.length<=150,"invalid fields");
   for(const f of e.fields){id(f.name,"field");check(TYPES.has(f.type),"unsupported field type");
    check(typeof f.required==="boolean"&&typeof f.nullable==="boolean","invalid required/nullable");
-   if(f.reference){id(f.reference.target,"FK target");check(f.reference.onDelete==="restrict","unsupported FK behavior");}
+   if(f.reference){id(f.reference.target,"FK target");check(["restrict","cascade"].includes(f.reference.onDelete),"unsupported FK behavior");check(f.reference.authority===undefined||["read","write","admin"].includes(f.reference.authority),"unsupported reference authority");}
    if(f.initial!==undefined)check(typeof f.initial==="string"&&/^[A-Za-z0-9_-]{1,80}$/.test(f.initial),"invalid state");
   }
   unique(e.fields.map(f=>f.name),"fields");check(e.fields.some(f=>f.name===e.publicIdentity),"missing public identity");
@@ -193,9 +193,11 @@ function filesFor(ir,h,rs,rh,ds,dh){
   "- Verified C4 container/deployment topology. Do not invent it.",""];
  const entityDoc=["# Entities","","These declarations describe intent in IR, not observed production enforcement.",""];
  for(const e of entities){entityDoc.push("## "+e.name,"","Identity: "+e.publicIdentity,"",
+  ...(e.accessGrant?["Shared access grant: gives "+e.accessGrant.principal+" the level in "+e.accessGrant.level+" on "+e.accessGrant.resource+" (read < write < admin).",""]:[]),
+  ...(e.accessVia?["Shared access: reached through "+e.accessVia.field+"; its level is the level on that record.",""]:[]),
   "| Field | Type | Required | Nullable | Constraints |","|---|---|---|---|---|");
   for(const f of ordered(e.fields)){
-   const c=[];if(f.unique)c.push("unique");if(f.reference)c.push("FK "+f.reference.target+" (restrict)");
+   const c=[];if(f.unique)c.push("unique");if(f.reference)c.push("FK "+f.reference.target+" ("+f.reference.onDelete+(f.reference.authority?", needs "+f.reference.authority+" on it":"")+")");
    if(f.initial!==undefined)c.push("initial "+f.initial);
    for(const n of ["min","max","minLength","maxLength"])if(f[n]!==undefined)c.push(n+" "+f[n]);
    if(f.decimal)c.push("exact decimal "+f.decimal.precision+","+f.decimal.scale);

@@ -1,4 +1,4 @@
-import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,namedRowPlans,referenceReads} from "./guarded-write.mjs";
+import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,namedRowPlans,referenceReads,sharedEntity} from "./guarded-write.mjs";
 // S1a: fail-closed subject ownership for single-entity create/get/listPage.
 // No arbitrary predicates, interpolation of credentials, bypass capabilities or joins.
 const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]*$/.test(x);
@@ -249,6 +249,8 @@ export function compileOwnerScopes(ir){
   const relationField=(entity,f)=>ir.operations.some(o=>o.entity===entity.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
   // Check all FK edges, including edges starting from unprotected entities.
   for(const entity of ir.entities){
+    // F2: rows under shared access are checked by their own model (shared-access.mjs).
+    if(sharedEntity(ir,entity))continue;
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
       if(relationField(entity,f))continue;
@@ -278,6 +280,14 @@ export function compileOwnerScopes(ir){
       continue;
     }
     if(composedEntity(ir,entity)){result.set(entity.name,composedPlan(ir,entity));continue;}
+    // F2: an owner under shared access holds admin there; its writes are guarded by level.
+    if(sharedEntity(ir,entity)){
+      for(const o of ir.operations.filter(o=>o.entity===entity.name&&["patchFields","transition","delete"].includes(o.behavior.kind)))
+        if(!guardedWritePlan(ir,o))throw Error("Unguarded shared access write "+o.name);
+      // The owner column is still filled from the session on create; reads stay governed by level.
+      if(owners.length===1)result.set(entity.name,{field:owners[0].name,column:snake(owners[0].name)});
+      continue;
+    }
     const field=owners[0],operations=ir.operations.filter(o=>o.entity===entity.name&&!["health","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed"].includes(o.behavior.kind));
     const localAccount=localAccountOwner(ir,entity,field);
     const resourceAlias=resourceAliasPlan(entity,operations,localAccount);
