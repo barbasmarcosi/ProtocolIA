@@ -830,7 +830,7 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
  assert.deepEqual(selectExecution(collaboration).checks,p.checks);
  assert.notDeepEqual(selectExecution(collaboration.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
- // F3: a declared extension adds its own witness, and the regeneration witness when evolution changes.
+ // F3: a declared extension adds its own witness, and its own evolution probe covers a regeneration change.
  const extension=['packages/adapters/extension.mjs','packages/adapters/extension.d.mts','tests/vnext/f3-extension.test.mjs',
   'examples/vnext/product-labels/contracts/main.tsp','examples/vnext/product-labels/extensions/nestjs/ean13-check.mjs',
   'scripts/vnext/probe-product-labels-http.mjs','scripts/vnext/probe-product-labels-evolution.mjs',
@@ -838,6 +838,7 @@ test('F2 shared access replays the reference authority profile and adds its own 
  const e=selectExecution(extension);
  assert.deepEqual(e.checks,[...p.checks,'extension']);
  assert.equal(e.result.workshop,'none');assert.equal(e.result.credit,'none');
- assert.equal(selectExecution([...extension,'packages/cli/regeneration.mjs']).result.workshop,'smoke');
+ assert.equal(selectExecution([...extension,'packages/cli/regeneration.mjs']).result.workshop,'none');
+ assert.deepEqual(selectExecution([...extension,'packages/cli/regeneration.mjs']).checks,e.checks);
  assert.notDeepEqual(selectExecution(extension.filter(x=>x!=='tests/vnext/f3-extension.test.mjs')).checks,e.checks);
 });

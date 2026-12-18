@@ -448,8 +448,8 @@ const sharedAccessPaths=new Set([...referenceAuthorityPaths,
 // input and output checks, the owner's refusal, capability, restart; and
 // evolution in place with persisted data keeping the owner's files, refusing
 // an incompatible declaration and an implementation edited only in the app).
-// It rides the shared-access witness profile, plus the regeneration witness
-// when the evolution path changes.
+// It rides the shared-access witness profile; its evolution probe covers a
+// change to the evolution path.
 const extensionPaths=new Set([...sharedAccessPaths,
  'packages/adapters/extension.mjs','packages/adapters/extension.d.mts','tests/vnext/f3-extension.test.mjs',
  'examples/vnext/product-labels/contracts/main.tsp','examples/vnext/product-labels/tspconfig.yaml',
@@ -650,9 +650,10 @@ export function selectExecution(paths,{full=false}={}){
  }
  if(!full&&['packages/adapters/extension.mjs','tests/vnext/f3-extension.test.mjs','scripts/vnext/probe-product-labels-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>extensionPaths.has(p)||routing.has(p))){
-  const result=semanticOnly();
-  if(executable.includes('packages/cli/regeneration.mjs'))result.workshop='smoke';
-  return {result,focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access','extension']};
+  // A focused run is semantic only (the integration gate refuses another
+  // group beside it): an evolution change is replayed by the witness's own
+  // in-place evolution probe and the regeneration unit tests.
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access','extension']};
  }
  if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs','packages/adapters/stamped-field.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs'].some(p=>executable.includes(p))&&
     executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){
