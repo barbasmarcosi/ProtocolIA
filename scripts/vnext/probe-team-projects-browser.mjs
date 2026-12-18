@@ -102,12 +102,13 @@ try{
   await ana.keyboard.press('Escape');
   // Listed and searched from the screen.
   await section(ana,'Proyectos');await section(ana,'Tareas');
-  await ana.getByText('Order chairs').first().waitFor();
+  const chairs=(await tasks()).find(t=>t.title==='Order chairs');
+  await ana.getByTestId('open-detail-'+chairs.id).waitFor();
   const filters=ana.getByTestId('query-filters');
   await filters.locator('summary').click();
   await filters.locator('input[type=text]').first().fill('brief');
   await filters.getByRole('button',{name:'Filtrar',exact:true}).click();
-  await wait(async()=>await ana.getByText('Order chairs').count()===0,'search result');
+  await wait(async()=>await ana.getByTestId('open-detail-'+chairs.id).count()===0,'search result');
   assert.ok(await ana.getByTestId('open-detail-'+brief.id).count()===1);
   // Shared with a team; ben joins the team (the team screen covers membership over HTTP).
   await section(ana,'Equipos');
