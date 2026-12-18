@@ -440,6 +440,11 @@ public class DomainRuntime {
 
   // Only a signed resource-server JWT or isolated demo principal grants
   // a tenant identity. A request header/body/path cannot nominate a tenant.
+  // GEN-7: a public row may carry the integer key of another publicly read row
+  // under a restricting reference (every generated reference restricts).
+  private static boolean publicReference(Manifest.Field f){
+    return "int32".equals(f.type())&&f.referenceTarget()!=null&&Manifest.OPS.stream().anyMatch(o->o.entity().equals(f.referenceTarget())&&o.kind().equals("get")&&o.capability().equals("public"));
+  }
   private boolean tenantEntity(Manifest.Entity e){
     return (Manifest.ATOMIC_COMMAND!=null&&Manifest.ATOMIC_COMMAND.scopeColumns().containsKey(e.name()))||Manifest.OPS.stream().anyMatch(op->op.entity().equals(e.name())&&
       op.kind().equals("create")&&
@@ -772,7 +777,7 @@ public class DomainRuntime {
       if(authorized.kind().equals("resourceFeed")&&(authorized.capability().equals("public")||relatedSql==null||!"local-account".equals(Manifest.PRINCIPAL_READ_ISSUERS.get(authorized.name()))||user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
       if(!Set.of("get","listPage","resourceFeed").contains(authorized.kind())||privateOwner(entity)||
           entity.ownerRelation()!=null||Manifest.ATOMIC_COMMAND!=null||tenantEntity(entity)||
-          entity.fields().stream().anyMatch(f->f.readCapability()!=null||(f.referenceTarget()!=null&&relatedSql==null)))
+          entity.fields().stream().anyMatch(f->f.readCapability()!=null||(f.referenceTarget()!=null&&relatedSql==null&&!publicReference(f))))
         throw new ResponseStatusException(HttpStatus.FORBIDDEN);
       if(authorized.kind().equals("get")&&!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
       if(relatedSql!=null){

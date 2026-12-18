@@ -3494,7 +3494,9 @@ class RuntimeService{
           if(!publicSession.capabilities.includes(op.capability)||op.capability==="public"||op.principalIssuer!=="local-account"||!op.relatedReadSql)throw new Problem(403,"Invalid contextual feed");
         }
         const e=this.entities.get(op.entity);
-        if(!e||e.fields.some(f=>(f.ownerManaged&&f.ownerScope!=="writes")||f.readCapability||(f.reference&&!op.relatedReadSql))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
+        // GEN-7: a public row may carry the integer key of another publicly read row under a restricting reference.
+        const publicReference=(f:Field)=>f.type==="int32"&&f.reference?.onDelete==="restrict"&&spec.operations.some(o=>o.entity===f.reference!.target&&o.kind==="get"&&o.capability==="public");
+        if(!e||e.fields.some(f=>(f.ownerManaged&&f.ownerScope!=="writes")||f.readCapability||(f.reference&&!op.relatedReadSql&&!publicReference(f)))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
           throw new Problem(403,"Invalid public entity");
         if(op.kind==="get"&&Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
         if(op.relatedReadSql){

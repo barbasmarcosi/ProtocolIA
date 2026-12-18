@@ -16,13 +16,14 @@ import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {generate as nest} from "../../packages/adapters/nest/generate.mjs";
 import {generate as spring} from "../../packages/adapters/modular/generate.mjs";
-import {assertGuardedWrites,guardedWritePlan} from "../../packages/adapters/guarded-write.mjs";
+import {assertGuardedWrites,composedReference,guardedWritePlan} from "../../packages/adapters/guarded-write.mjs";
 import {compileOwnerScopes} from "../../packages/adapters/owner-scope.mjs";
 
 const recipes=readFileSync(resolve("examples/vnext/recipe-share/contracts/main.tsp"),"utf8");
 // GEN-7 made the cuisine catalog of the witness public; the signed-in catalog
 // keeps the GEN-5 reference-read guarantee under test.
-const signedInCatalog=recipes.replaceAll('@behavior("get", "Cuisine") @capability("public")','@behavior("get", "Cuisine") @capability("catalog.read")').replaceAll('@behavior("listPage", "Cuisine") @capability("public")','@behavior("listPage", "Cuisine") @capability("catalog.read")');
+const signedInCatalog=recipes.replaceAll('@behavior("get", "Cuisine") @capability("public")','@behavior("get", "Cuisine") @capability("catalog.read")').replaceAll('@behavior("listPage", "Cuisine") @capability("public")','@behavior("listPage", "Cuisine") @capability("catalog.read")')
+ .replace('    @ownerIdentity("writes") @minLength(1) @maxLength(128) curator: string;\n','');
 const workshop=`import "@typespec/http";
 import "@protocolia/domain";
 using TypeSpec.Http;
@@ -188,6 +189,14 @@ test("GEN-7: a public catalog needs no reference read; a stated transition defau
  const plans=assertGuardedWrites(r.ir);
  assert.deepEqual(plans.get("replaceRecipe").referenceReads,[]);
  assert.equal(r.ir.entities.find(e=>e.name==="Recipe").fields.find(f=>f.name==="published").default,false);
+ // The cuisine is kept by its curator, yet any cook names it: anyone may read it.
+ const recipe=r.ir.entities.find(e=>e.name==="Recipe"),cuisineRef=recipe.fields.find(f=>f.name==="cuisine");
+ assert.equal(r.ir.entities.find(e=>e.name==="Cuisine").fields.find(f=>f.name==="curator").ownerScope,"writes");
+ assert.equal(composedReference(r.ir,recipe,cuisineRef),true);
+ const hidden=structuredClone(r.ir);hidden.operations.find(o=>o.name==="getCuisine").capability="catalog.read";
+ assert.equal(composedReference(hidden,hidden.entities.find(e=>e.name==="Recipe"),cuisineRef),false);
+ const cascading=structuredClone(r.ir),cf=cascading.entities.find(e=>e.name==="Recipe").fields.find(f=>f.name==="cuisine");cf.reference.onDelete="cascade";
+ assert.equal(composedReference(cascading,cascading.entities.find(e=>e.name==="Recipe"),cf),false);
  assert.match(r.spring.manifest,/TRANSITION_DEFAULTS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe\.published",false\),java\.util\.Map\.entry\("Tip\.pinned",false\)\);/);
 });
 

@@ -4093,7 +4093,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // parent (its one reference to a "writes" owned entity, whose parent path
     // operations name it). Only on a "writes" owner, whose rows are readable.
     for(const e of entities)for(const f of e.fields.filter(x=>x.ownerOverride)){
-      const o=f.ownerOverride!,parents=e.fields.filter(x=>x.reference&&entities.find(t=>t.name===x.reference!.target)?.fields.some(y=>y.ownerManaged&&y.ownerScope==="writes"));
+      const o=f.ownerOverride!,parents=e.fields.filter(x=>x.reference&&entities.find(t=>t.name===x.reference!.target)?.fields.some(y=>y.ownerManaged&&y.ownerScope==="writes")&&
+        // GEN-7: a reference to a row anyone may read, not named by a parent path, is no parent.
+        operations.some(o=>o.entity===e.name&&o.wire?.parent?.field===x.name));
       const used=operations.some(x=>x.entity===e.name&&x.behavior.kind==="delete");
       if(!f.ownerManaged||f.ownerScope!=="writes"||f.reference||e.account||e.resourceAlias||
          !/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/.test(o.capability)||o.capability.length>128||

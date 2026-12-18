@@ -13,8 +13,10 @@ using ProtocolIA.Domain;
 // recipe. A recipe names a cuisine of the catalog, which must exist; editing
 // replaces several fields at once, publishing flips a boolean, and every
 // refusal leaves the rows as they were. GEN-7: anyone, signed in or not,
-// browses the cuisine catalog, while recipes keep their signed-in reads; a
-// cook may state that a new recipe starts unpublished.
+// browses the cuisine catalog, while recipes keep their signed-in reads; each
+// cuisine is kept by the moderator who added it, yet any cook may name it,
+// since anyone may read it; a cook may state that a new recipe starts
+// unpublished.
 @service(#{ title: "Recipe Share" })
 namespace RecipeShare {
   model Health { status: string; }
@@ -50,10 +52,12 @@ namespace RecipeShare {
   model Cuisine {
     @publicIdentity @unique @minLength(2) @maxLength(20) @pattern("^[a-z-]+$") code: string;
     @minLength(1) @maxLength(60) name: string;
+    @ownerIdentity("writes") @minLength(1) @maxLength(128) curator: string;
   }
+  model CuisineInput { @pattern("^[a-z-]+$") @minLength(2) @maxLength(20) code: string; @minLength(1) @maxLength(60) name: string; }
   model CuisinePage { items: Cuisine[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
   @route("/api/cuisines") @post @behavior("create", "Cuisine") @capability("cuisines.write")
-  op addCuisine(@body input: Cuisine): { @statusCode _: 201; @body cuisine: Cuisine; } | Invalid | Conflict | Unauthorized | Forbidden;
+  op addCuisine(@body input: CuisineInput): { @statusCode _: 201; @body cuisine: Cuisine; } | Invalid | Conflict | Unauthorized | Forbidden;
   @route("/api/cuisines/{code}") @get @behavior("get", "Cuisine") @capability("public")
   op getCuisine(@path code: string): Cuisine | Missing | Unauthorized | Forbidden;
   @route("/api/cuisines") @get @behavior("listPage", "Cuisine") @capability("public")

@@ -82,7 +82,7 @@ try{
   assert.equal(count('cuisine'),3);
   // GEN-7: anyone, signed in or not, browses the cuisine catalog: the same
   // rows and page as a signed-in cook; a missing cuisine is still missing.
-  assert.deepEqual(await call('GET','/api/cuisines/{code}',200,{values:{code:'italian'}}),{code:'italian',name:'Italian'});
+  assert.deepEqual(await call('GET','/api/cuisines/{code}',200,{values:{code:'italian'}}),{code:'italian',name:'Italian',curator:cooks.mia.id});
   const catalog=await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'}});
   assert.deepEqual(catalog,await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'},token:cy}));
   assert.equal(catalog.total,3);assert.equal(catalog.items.length,2);

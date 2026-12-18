@@ -78,6 +78,11 @@ export function assertPublicReadProfile(ir,api){
  // (an account's administration, another entity's transitions or queries) do
  // not change what an anonymous read returns. Tenant isolation stays global.
  const publicEntities=new Set(publicOps.map(o=>o.entity));
+ // GEN-7: a public row may carry the integer key of another publicly read row
+ // under a restricting reference; the key discloses nothing the target's own
+ // public read does not, and deleting the target stays refused.
+ const publicReference=(x,f)=>f.type==='int32'&&f.reference?.onDelete==='restrict'&&f.reference.target!==x.name&&
+  publicEntities.has(f.reference.target)&&Object.keys(f.reference).every(k=>['target','onDelete'].includes(k));
  const touches=o=>publicEntities.has(o.entity)||[...publicEntities].some(n=>JSON.stringify(o.behavior??{}).includes('"'+n+'"'));
  if(ir.operations.some(o=>typeof o.capability!=='string'||/\.(tenant|checked)$/.test(o.capability))||
     ir.operations.some(o=>touches(o)&&!ordinaryReadOperation(ir,o)))fail('mixed operation profile');
@@ -86,7 +91,7 @@ export function assertPublicReadProfile(ir,api){
   const e=ir.entities.find(e=>e.name===op.entity);
   // GEN-7: a view label is presentation only.
   if(!e||Object.keys(e).some(k=>!['name','publicIdentity','fields','view','resourceAlias','resourceTags','resourceMembership','resourceChildren',...(graph.boundedChildren.has(e.name)?['maxCardinality']:[])].includes(k))||
-     e.fields.some(f=>!publicField(e,f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target))))fail('nonpublic field or entity metadata');
+     e.fields.some(f=>!publicField(e,f)||((f.nullable||f.type==="utcDateTime")&&!op.responseMapping)||(f.reference&&!graphReferenceAllowed(graph,e.name,f.name,f.reference.target)&&!publicReference(e,f))))fail('nonpublic field or entity metadata');
   // A relation junction (S25) may point at a public row: it only records the
   // subject's own relation and is read under its own private grant.
   const relationField=(x,f)=>ir.operations.some(o=>o.entity===x.name&&["relate","unrelate"].includes(o.behavior?.kind)&&o.behavior.field===f.name);
@@ -94,7 +99,7 @@ export function assertPublicReadProfile(ir,api){
   // referenced row exists, which its public read already discloses; deleting a
   // referenced row stays refused. Cascading or nulling references would let a
   // public row's removal change private rows, and stay outside the profile.
-  const restricting=(x,f)=>f.reference?.onDelete==='restrict'&&!publicEntities.has(x.name);
+  const restricting=(x,f)=>f.reference?.onDelete==='restrict'&&(!publicEntities.has(x.name)||publicReference(x,f));
   if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name)&&!relationField(x,f)&&!restricting(x,f))))fail('referenced public entity');
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||

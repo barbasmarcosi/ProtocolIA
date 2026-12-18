@@ -69,3 +69,23 @@ test('GEN-7 public read accepts a server identity, an owner override, a scalar l
  const b=structuredClone(a);b.paths['/api/catalog'].get.parameters=[{name:'limit',in:'query'},{name:'offset',in:'query'}];
  assert.throws(()=>assertPublicReadProfile(x,b),/Unsupported public read profile/);
 });
+test('GEN-7 a public row may carry the integer key of another publicly read row under a restricting reference',()=>{
+ const shelf={name:'Shelf',publicIdentity:'id',fields:[{name:'id',type:'int32',required:true,nullable:false,unique:true,serverIdentity:true}]};
+ const x=structuredClone(ir),a=structuredClone(api);
+ x.entities[0].fields.push({name:'shelf',type:'int32',required:true,nullable:false,unique:false,reference:{target:'Shelf',onDelete:'restrict'}});
+ x.entities.push(shelf);
+ x.operations.push({entity:'Shelf',name:'getShelf',behavior:{kind:'get'},method:'GET',path:'/api/shelves/{id}',capability:'public'},
+  {entity:'Shelf',name:'listShelves',behavior:{kind:'listPage'},method:'GET',path:'/api/shelves',capability:'public'});
+ const m={type:'object',required:['code','shelf'],properties:{code:{type:'string'},shelf:{type:'integer'}}},sm={type:'object',required:['id'],properties:{id:{type:'integer'}}};
+ a.paths['/api/catalog/{code}'].get.responses[200].content['application/json'].schema=m;
+ a.paths['/api/catalog'].get.responses[200].content['application/json'].schema.properties.items.items=m;
+ a.paths['/api/shelves/{id}']={get:{...ok(sm),parameters:[{name:'id',in:'path',required:true}]}};
+ a.paths['/api/shelves']={get:{...ok({type:'object',required:['items','limit','offset','total'],properties:{items:{type:'array',items:sm},limit:{type:'integer'},offset:{type:'integer'},total:{type:'integer'}}}),parameters:[{name:'limit',in:'query'},{name:'offset',in:'query'}]}};
+ assert.doesNotThrow(()=>assertPublicReadProfile(x,a));
+ for(const mutate of [
+  y=>y.entities[0].fields[1].reference.onDelete='cascade',
+  y=>y.entities[0].fields[1].type='string',
+  y=>y.operations.filter(o=>o.entity==='Shelf').forEach(o=>o.capability='shelves.read'),
+  y=>y.entities[0].fields[1].reference.via='x'
+ ]){const y=structuredClone(x);mutate(y);assert.throws(()=>assertPublicReadProfile(y,a),/Unsupported public read profile/);}
+});
