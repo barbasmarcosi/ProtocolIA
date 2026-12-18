@@ -1,4 +1,4 @@
-import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,referenceReads} from "./guarded-write.mjs";
+import {composedEntity,composedReference,isGenericEdit,guardedWritePlan,namedRowPlans,referenceReads} from "./guarded-write.mjs";
 // S1a: fail-closed subject ownership for single-entity create/get/listPage.
 // No arbitrary predicates, interpolation of credentials, bypass capabilities or joins.
 const ident=x=>typeof x==="string"&&/^[A-Za-z][A-Za-z0-9_]*$/.test(x);
@@ -379,6 +379,8 @@ function composedPlan(ir,entity){
   for(const f of entity.fields.filter(x=>x.reference&&x!==field))if(!composedReference(ir,entity,f))bad("reference "+f.name);
   const create=ops.find(o=>o.behavior.kind==="create");
   const named=entity.fields.filter(f=>f.reference&&f.name!==create.wire?.parent?.field).map(f=>f.name);
+  const namedRows=namedRowPlans(ir,entity).filter(r=>named.includes(r.field));
   return {field:field.name,column:snake(field.name),composed:{createReads:referenceReads(ir,entity,named),
+    ...(namedRows.length?{namedRows}:{}),
     ...(field.ownerOverride?{override:field.ownerOverride.capability}:{})}};
 }

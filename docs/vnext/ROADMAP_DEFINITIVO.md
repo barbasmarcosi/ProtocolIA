@@ -95,10 +95,10 @@ Entregar una app navegable instalable, con persistencia real, recorridos funcion
 
 ## 8. Estado de ejecución
 
-| Fase | Estado inicial | Evidencia de cierre |
+| Fase | Estado | Evidencia de cierre |
 |---|---|---|
-| F1 | PENDIENTE | — |
-| F2 | PENDIENTE | — |
+| F1 | PASS | PR #438 → main `ecdabb0`. Un comportamiento, dos perfiles de transporte (`binding-canonical`/`binding-declared`: alta POST 201 vs PUT 200, sign-up 201 vs 200, edición PATCH vs POST, limit/offset vs page/size, parámetro de ruta renombrado), login y perfil propio como operaciones separadas; HTTP, PostgreSQL y OpenAPI 3.1 en NestJS y Spring modular (CI integration run 50356613255, paso `declared-binding` y testigos GEN-7 en ambos targets). Chequeo de capacidad por target antes de emitir; contratos inválidos e IR adulterado rechazados (`tests/vnext/f1-binding.test.mjs`). `check:vnext` 819/819; IR de los 156 ejemplos existentes sin cambios. |
+| F2 | EN CURSO | Corte 1 (relación + permisos, mecanismo de S061): `@reference(entidad, onDelete, "write")`, nombrar una fila exige poder escribirla; testigo `board-cards` en ambos targets. Pendiente: resto de la sección 4. |
 | F3 | PENDIENTE | — |
 | F4 | PENDIENTE | — |
 

@@ -206,8 +206,8 @@ function uniqueTogether(context: DecoratorContext, target: Model, fields: string
   context.program.stateMap($lib.stateKeys.uniqueTogether).set(target,{fields});
 }
 
-function reference(context: DecoratorContext, target: ModelProperty, entity: string, onDelete?: string): void {
-  context.program.stateMap($lib.stateKeys.reference).set(target, {entity, onDelete: onDelete ?? "restrict"});
+function reference(context: DecoratorContext, target: ModelProperty, entity: string, onDelete?: string, authority?: string): void {
+  context.program.stateMap($lib.stateKeys.reference).set(target, {entity, onDelete: onDelete ?? "restrict", ...(authority===undefined?{}:{authority})});
 }
 
 function view(context: DecoratorContext, target: Model, label: string): void {

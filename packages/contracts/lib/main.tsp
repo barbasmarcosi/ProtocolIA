@@ -125,7 +125,10 @@ namespace ProtocolIA.Domain {
   // Required tuple refers to the same target row as its identity reference.
   extern dec referenceTogether(target: Model, local: valueof string,
     entity: valueof string, remote: valueof string, mode?: valueof string);
-  extern dec reference(target: ModelProperty, entity: valueof string, onDelete?: valueof string);
+  // F2: authority "write" means a writer may name only a row it may itself
+  // write (the target's owner or a holder of its override), checked by the
+  // server on create and edit; without it, the target's read grant suffices.
+  extern dec reference(target: ModelProperty, entity: valueof string, onDelete?: valueof string, authority?: valueof string);
   extern dec view(target: Model, label: valueof string);
   // Presentation metadata only: never changes business validation or authorization.
   extern dec uiLabel(target: ModelProperty, label: valueof string);

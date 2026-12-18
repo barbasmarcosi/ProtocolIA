@@ -194,7 +194,8 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     }} : {}),
     ...(metadata(p,"reference",prop) ? {reference:{
       target:String(metadata(p,"reference",prop)?.entity),
-      onDelete:String(metadata(p,"reference",prop)?.onDelete) as "restrict"
+      onDelete:String(metadata(p,"reference",prop)?.onDelete) as "restrict",
+      ...(metadata(p,"reference",prop)?.authority!==undefined?{authority:String(metadata(p,"reference",prop)?.authority) as "write"}:{})
     }} : {}),
     ...(getMinLength(p,prop) !== undefined ? {minLength:getMinLength(p,prop)} : {}),
     ...(getMaxLength(p,prop) !== undefined ? {maxLength:getMaxLength(p,prop)} : {}),
@@ -761,6 +762,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
           (f.maxLength!==undefined && key.maxLength!==undefined && f.maxLength < key.maxLength)) {
         reject("invalid-reference",entity.name+"."+f.name+
           " must reference another entity's public string or int32 identity, with its type, onDelete=restrict and sufficient length",
+          models.find(m=>m.name===entity.name)!);
+      }
+      // F2: write authority over the named row is decided by the target's own
+      // write policy, so the target must have one (a row owner that writes it).
+      const targetOwner=target?.fields.find(x=>x.ownerManaged);
+      if(f.reference.authority!==undefined&&(f.reference.authority!=="write"||!targetOwner||targetOwner.ownerScope!=="writes"||
+         !entity.fields.some(x=>x.ownerManaged))){
+        reject("invalid-reference-authority",entity.name+"."+f.name+
+          " reference authority must be \"write\", between rows each written by their owner (@ownerIdentity(\"writes\"))",
           models.find(m=>m.name===entity.name)!);
       }
     }
