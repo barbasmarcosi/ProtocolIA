@@ -1,5 +1,7 @@
 # ProtocolIA — Próxima etapa: generalización verificable
 
+> **Archivo histórico (18/12/2026):** el mandato operativo es [F1–F4](ROADMAP_DEFINITIVO.md). GEN-0…GEN-8 fueron ejecutados en el alcance documentado. GEN-9/S33 terminó FAIL en el motor congelado; ver [resultado](https://github.com/barbasmarcosi/ProtocolIA/blob/0a961a6815887896b5fe7417c365ea9f9553bc84/experiments/s33-vikunja/results/RESULTS.md). El texto y los gates originales se preservan; no son instrucciones de continuación y no se inicia GEN-10.
+
 **Fecha:** 2026-12-17. **Estado:** plan de ejecución; ninguna entrega de esta etapa se declara verificada por este documento.
 
 Este es el punto operativo de continuación después de la consolidación del 16/12. [GENERALIZACION.md](GENERALIZACION.md) conserva el recorrido S21–S32, [BACKLOG.md](BACKLOG.md) los otros pendientes, [PRODUCT_COMPLETION.md](PRODUCT_COMPLETION.md) las garantías de producto y [CI.md](../CI.md) la política de validación. Los identificadores GEN-0…GEN-9 no sustituyen los hitos históricos G0–G5 ni S21–S32.

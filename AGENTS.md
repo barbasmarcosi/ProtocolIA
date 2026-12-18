@@ -1,8 +1,8 @@
 # ProtocolIA — Guidance for coding agents
 
-## Operational entry point (2026-12-17)
+## Operational entry point (2026-12-18)
 
-For the next product stage, use [GEN-0…GEN-9](docs/vnext/GENERALIZACION_EJECUCION.md) as the authoritative active roadmap. I–K are closed within the workshop scope; preserve the [consolidated release](docs/releases/consolidated-2026-12-16.md) and frozen S31/S32 evidence. GEN-0 reconciles and natively verifies the separate S32 recovery candidate before integration. Do not restart old milestones or mistake post-holdout recovery for holdout results.
+Use [F1–F4: definitive product roadmap](docs/vnext/ROADMAP_DEFINITIVO.md) as the sole active product execution mandate. GEN-0…GEN-8 are historical executed stages; GEN-9/S33 failed on the frozen engine. Preserve the frozen results and scope; do not start GEN-10/S34 or restart previous milestones. Implement incremental F1–F4 and close with the bounded recovery, actual GastroApp and release gates. Existing invariants and CI policy below remain binding.
 
 ### Stable operating guidance (2026-12-01)
 
