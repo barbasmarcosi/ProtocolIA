@@ -244,7 +244,11 @@ export interface IrOperation {
    * `{"<envelope>":{"<field>":["<message>"]}}` with the declared status; the
    * runtime never invents another error shape for these operations.
    */
-  errorBodies?: {status:number;envelope:string;messages?:{key:string;message:string;code?:string}[]}[];
+  // S27c envelope maps ({envelope:{field:[message]}}) or, with `cause`, a GEN-7
+  // shaped refusal body: role fields and literal constants (none: empty body).
+  errorBodies?: {status:number;envelope:string;messages?:{key:string;message:string;code?:string}[];
+    cause?:"unauthenticated"|"forbidden"|"owner"|"missing"|"validation"|"conflict";
+    fields?:{name:string;role?:"status"|"reason"|"message"|"path"|"timestamp"|"issues";value?:string|number|boolean}[]}[];
   emptyToNull?: string[];
   statuses: number[];
 }

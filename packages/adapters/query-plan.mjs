@@ -1,4 +1,4 @@
-import {composedEntity} from "./guarded-write.mjs";
+import {composedEntity,privateComposed} from "./guarded-write.mjs";
 import {createHash} from "node:crypto";
 import {parentScope,linkPredicate,assertParentPaths} from "./parent-path.mjs";
 
@@ -41,7 +41,7 @@ export function buildQueryPlan(ir,operation){
     min:parent.min,max:parent.max,pattern:parent.pattern,resolve:parent.resolve,predicate:parent.predicate};
  }
  // GEN-5: a "writes" owner shares its reads, so a composed owned entity may be queried.
- if(entity.fields.some(f=>f.ownerManaged&&!composedEntity(ir,entity)||f.readCapability))throw Error("Unsafe scoped query root");
+ if(entity.fields.some(f=>f.ownerManaged&&(!composedEntity(ir,entity)||privateComposed(ir,entity))||f.readCapability))throw Error("Unsafe scoped query root");
  const same=new Set(),viaMap=new Map(),filters=[],indexes=new Map();
  for(const filter of b.filters){
   if(!filter||!safe(filter.parameter)||same.has(filter.parameter)||

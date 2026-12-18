@@ -57,6 +57,8 @@ export const $lib = createTypeSpecLibrary({
     textExport: {description:"Repeatable section of a delimited text export (S27)"},
     requestEnvelope: {description:"Request body wrapped in one named property"},
     errorMessage: {description:"Explicit wire message for a declared refusal or typed issue; repeatable"},
+    refusal: {description:"GEN-7: the refusal cause answered by a declared error body"},
+    errorField: {description:"GEN-7: role of a property in a declared error body"},
     normalizeEmptyToNull: {description:"Normalize explicitly selected nullable account edit fields from empty string to null"},
     responseEnvelope: {description:"Response body wrapped in one named property"},
     readCapability: {description:"Omit an optional sensitive response field without its independent read permission"},
@@ -375,6 +377,12 @@ function requestEnvelope(context: DecoratorContext, target: Operation, name: str
 function errorMessage(context: DecoratorContext,target: Operation,status:number,key:string,message:string,code?:string):void {
   const map=context.program.stateMap($lib.stateKeys.errorMessage);
   map.set(target,[...((map.get(target) as unknown[]|undefined)??[]),{status,key,message,...(code!==undefined?{code}:{})}]);
+}
+function refusal(context: DecoratorContext,target: Model,cause:string):void {
+  context.program.stateMap($lib.stateKeys.refusal).set(target,{cause});
+}
+function errorField(context: DecoratorContext,target: ModelProperty,role:string):void {
+  context.program.stateMap($lib.stateKeys.errorField).set(target,{role});
 }
 function normalizeEmptyToNull(context:DecoratorContext,target:Operation,fields:string):void {
   context.program.stateMap($lib.stateKeys.normalizeEmptyToNull).set(target,{fields});
@@ -718,6 +726,8 @@ export const $decorators = {
     textExport,
     requestEnvelope,
     errorMessage,
+    refusal,
+    errorField,
     normalizeEmptyToNull,
     responseEnvelope,
     selectOne,

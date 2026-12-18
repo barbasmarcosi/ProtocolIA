@@ -80,6 +80,14 @@ try{
   await call('POST','/api/cuisines',403,{body:{code:'french',name:'French'},token:ana});
   await call('POST','/api/cuisines',401,{body:{code:'french',name:'French'}});
   assert.equal(count('cuisine'),3);
+  // GEN-7: anyone, signed in or not, browses the cuisine catalog: the same
+  // rows and page as a signed-in cook; a missing cuisine is still missing.
+  assert.deepEqual(await call('GET','/api/cuisines/{code}',200,{values:{code:'italian'}}),{code:'italian',name:'Italian',curator:cooks.mia.id});
+  const catalog=await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'}});
+  assert.deepEqual(catalog,await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'},token:cy}));
+  assert.equal(catalog.total,3);assert.equal(catalog.items.length,2);
+  await call('GET','/api/cuisines/{code}',404,{values:{code:'french'}});
+  await call('GET','/api/cuisines',400,{query:{limit:'999'},checkRequest:false});
 
   // Create: the author comes from the session, never from the body; the
   // cuisine must exist; booleans take their declared defaults.
@@ -88,7 +96,11 @@ try{
   const tacos=await call('POST',R,201,{body:{title:'Tacos',cuisine:'mexican',servings:4,vegetarian:true},token:ana});
   const soup=await call('POST',R,201,{body:{title:'Soup',cuisine:'italian',servings:3},token:ben});
   await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,author:cooks.ben.id},token:ana,checkRequest:false});
-  await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,published:true},token:ana,checkRequest:false});
+  await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,published:true},token:ana});
+  // GEN-7: stating the default state is not choosing another one.
+  const draft=await call('POST',R,201,{body:{title:'Draft',cuisine:'mexican',servings:1,published:false},token:cy});
+  assert.equal(draft.published,false);
+  await call('DELETE',ONE,204,{values:{id:draft.id},token:cy});
   await call('POST',R,400,{body:{title:'Nowhere',cuisine:'nowhere',servings:2},token:ana});
   await call('POST',R,401,{body:{title:'Anonymous',cuisine:'italian',servings:2}});
   assert.equal(count('recipe'),3);assert.equal(count('recipe',"title IN ('Smuggled','Nowhere','Anonymous')"),0);
@@ -234,6 +246,46 @@ try{
   const [child,gone]=await Promise.all([raw('POST',REV,{recipe:lonely.id},{rating:3,text:'Late'},ben),raw('DELETE',ONE,{id:lonely.id},undefined,cy)]);
   assert.ok([[201,409],[404,204],[400,204]].some(([a,b])=>child.status===a&&gone.status===b),child.status+'/'+gone.status+' '+child.text+' '+gone.text);
   assert.equal(count('review r','NOT EXISTS (SELECT 1 FROM recipe c WHERE c.id=r.recipe)'),0);
+
+  // GEN-7: a private shopping list. Only the cook who added an item reads or
+  // changes it; another cook's item, even for a moderator, is answered as
+  // missing on every read and write, and the row is left as it was.
+  const S='/api/shopping',S1='/api/shopping/{id}';
+  const flour=await call('POST',S,201,{body:{item:'Flour',quantity:2},token:ana});
+  assert.deepEqual(flour,{id:flour.id,shopper:cooks.ana.id,item:'Flour',quantity:2,bought:false});
+  const eggs=await call('POST',S,201,{body:{item:'Eggs',quantity:12},token:ben});
+  await call('POST',S,400,{body:{item:'Flour',quantity:2,shopper:cooks.ben.id},token:ana,checkRequest:false});
+  await call('POST',S,401,{body:{item:'Salt',quantity:1}});
+  assert.equal(count('shopping_item'),2);
+  const shelf=()=>sql("SELECT string_agg(id||'|'||shopper||'|'||item||'|'||quantity||'|'||bought,';' ORDER BY id) FROM shopping_item");
+  const kept=shelf();
+  for(const who of [ben,mia]){
+    await call('GET',S1,404,{values:{id:flour.id},token:who});
+    await call('PUT',S1,404,{values:{id:flour.id},body:{item:'Sugar',quantity:9},token:who});
+    await call('PUT',S1+'/bought',404,{values:{id:flour.id},token:who});
+    await call('DELETE',S1,404,{values:{id:flour.id},token:who});
+  }
+  await call('GET',S1,401,{values:{id:flour.id}});
+  assert.equal(shelf(),kept);
+  // Each list holds its owner's items only.
+  assert.deepEqual((await call('GET',S,200,{token:ana})).items.map(x=>x.item),['Flour']);
+  assert.deepEqual((await call('GET',S,200,{token:ben})).items.map(x=>x.item),['Eggs']);
+  assert.equal((await call('GET',S,200,{token:mia})).total,0);
+  // The owner replaces both fields at once; a bad value changes nothing.
+  await call('PUT',S1,400,{values:{id:flour.id},body:{item:'Flour',quantity:100},token:ana,checkRequest:false});
+  await call('PUT',S1,400,{values:{id:flour.id},body:{item:'Flour',quantity:3,bought:true},token:ana,checkRequest:false});
+  assert.equal(shelf(),kept);
+  assert.deepEqual(await call('PUT',S1,200,{values:{id:flour.id},body:{item:'Rye flour',quantity:3},token:ana}),
+    {id:flour.id,shopper:cooks.ana.id,item:'Rye flour',quantity:3,bought:false});
+  // Ticking an item off happens once, even when raced.
+  const ticks=await Promise.all(Array.from({length:6},()=>raw('PUT',S1+'/bought',{id:flour.id},undefined,ana)));
+  assert.deepEqual(ticks.map(r=>r.status).sort(),[200,409,409,409,409,409]);
+  assert.equal(sql('SELECT bought FROM shopping_item WHERE id='+flour.id),'t');
+  assert.equal((await call('GET',S1,200,{values:{id:eggs.id},token:ben})).bought,false);
+  // The owner removes the item; it is then missing for everyone.
+  await call('DELETE',S1,204,{values:{id:flour.id},token:ana});
+  await call('GET',S1,404,{values:{id:flour.id},token:ana});
+  assert.equal(shelf(),eggs.id+'|'+cooks.ben.id+'|Eggs|12|false');
 
   if(process.env.PROTOCOLIA_BROWSER_VERIFY==='true'){
     // The generated screen offers each change only to whoever the server would

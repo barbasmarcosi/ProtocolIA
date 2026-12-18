@@ -82,6 +82,11 @@ namespace ProtocolIA.Domain {
   // S26/S27: request or response body wrapped in one named property ({"user":{...}}).
   extern dec requestEnvelope(target: Operation, name: valueof string);
   extern dec errorMessage(target: Operation, status: valueof int32, key: valueof string, message: valueof string, code?: valueof string);
+  // GEN-7: a declared error body answers one refusal cause (unauthenticated,
+  // forbidden, owner, missing, validation, conflict) with an explicit shape:
+  // role fields, literal constants, or no body at all.
+  extern dec refusal(target: Model, cause: valueof string);
+  extern dec errorField(target: ModelProperty, role: valueof string);
   extern dec normalizeEmptyToNull(target: Operation, fields: valueof string);
   extern dec responseEnvelope(target: Operation, name: valueof string);
   // Required immutable subject selected at creation. Decision also needs a separate role.

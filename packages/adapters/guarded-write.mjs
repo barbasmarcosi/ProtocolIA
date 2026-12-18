@@ -45,11 +45,27 @@ export function composedReference(ir,e,f){
   if(!owner||(owner.ownerScope??"private")!=="writes"||!f?.reference||f===owner||f.ownerManaged||!target||target.account||target.name===e.name||
      f.name===e.publicIdentity||f.unique||f.initial!==undefined||!f.required||f.nullable||f.reference.onDelete!=="restrict")return false;
   if(!targetOwner)return true;
-  return !targetOwner.ownerReference&&(targetOwner.ownerScope??"private")==="writes"&&
-    (ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===f.name);
+  if(targetOwner.ownerReference||(targetOwner.ownerScope??"private")!=="writes")return false;
+  // GEN-7: a row that anyone may read (a public GET of its entity) may be named
+  // by any writer: naming it discloses nothing its own read does not, and the
+  // restricting reference keeps its owner from deleting it while named.
+  const gets=(ir.operations??[]).filter(o=>o.entity===target.name&&o.behavior?.kind==="get");
+  if(gets.length===1&&gets[0].capability==="public")return true;
+  return (ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===f.name);
+}
+/** GEN-7: a row only its owner reads (private scope) whose edits, boolean
+ * transitions or deletes take the GEN-5 guarded write; a row of another owner
+ * is answered as missing. Kept to plain scalar fields with no reference,
+ * parent path, query or override, so every read stays the owner-filtered one. */
+export function privateComposed(ir,e){
+  const owner=ownedBy(e);
+  if(!owner||(owner.ownerScope??"private")!=="private"||owner.ownerOverride!==undefined||e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||
+     e.resourceChildren||e.assignedReviewer||e.fields.some(f=>f.readCapability||f.reference||!["string","int32","boolean"].includes(f.type)))return false;
+  return (ir.operations??[]).some(o=>o.entity===e.name&&(isGenericEdit(ir,o)||isBooleanTransition(ir,o)||o.behavior?.kind==="delete"));
 }
 /** An entity whose writes follow GEN-5 (guarded by owner, override and parent owner). */
 export function composedEntity(ir,e){
+  if(privateComposed(ir,e))return true;
   const owner=ownedBy(e);
   if(!owner||(owner.ownerScope??"private")!=="writes"||e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||
      e.assignedReviewer||e.fields.some(f=>f.readCapability))return false;

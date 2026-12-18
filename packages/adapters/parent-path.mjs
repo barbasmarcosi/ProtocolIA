@@ -1,4 +1,4 @@
-import {composedEntity} from "./guarded-write.mjs";
+import {composedEntity,privateComposed} from "./guarded-write.mjs";
 // GEN-4: parent-scoped addresses and link filters shared by both generators.
 //
 // - wire.parent: the first path parameter of a create, get, edit, transition,
@@ -41,7 +41,8 @@ export function scopedQuery(op){
 }
 /** Runtime plan of an operation's parent path, or undefined. SQL uses :parent and :id. */
 export function parentScope(ir,op){
-  composedOf=e=>composedEntity(ir,e);
+  // GEN-7: a private row is never a parent or a link target: its reads are its owner's only.
+  composedOf=e=>composedEntity(ir,e)&&!privateComposed(ir,e);
   const scope=op.wire?.parent;if(scope===undefined)return undefined;
   const e=ir.entities.find(x=>x.name===op.entity),kind=op.behavior?.kind;
   const fk=e?.fields.find(x=>x.name===scope.field),parent=ir.entities.find(x=>x.name===fk?.reference?.target);
@@ -64,7 +65,7 @@ export function parentScope(ir,op){
 }
 /** A link filter of a queryPage: its SQL predicate (? = the bound value) and, on the path, the target resolution. */
 export function linkPredicate(ir,op,filter){
-  composedOf=e=>composedEntity(ir,e);
+  composedOf=e=>composedEntity(ir,e)&&!privateComposed(ir,e);
   const e=ir.entities.find(x=>x.name===op.entity),link=ir.entities.find(x=>x.name===filter.link?.entity);
   const source=link?.fields.find(x=>x.name===filter.link?.source),target=link?.fields.find(x=>x.name===filter.link?.target);
   const other=ir.entities.find(x=>x.name===target?.reference?.target),key=keyField(other,filter.field);

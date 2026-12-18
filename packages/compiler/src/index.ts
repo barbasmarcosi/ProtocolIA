@@ -39,6 +39,38 @@ const metadata = (p: Program, name: string, target: Type) =>
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
   ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","health"];
+// GEN-7: the refusal a runtime raises by default for each declared status.
+const DEFAULT_REFUSAL_CAUSE:Record<number,string>={400:"validation",401:"unauthenticated",403:"forbidden",404:"missing",409:"conflict",422:"validation"};
+const REFUSAL_CAUSES=new Set(["unauthenticated","forbidden","owner","missing","validation","conflict"]);
+// A shaped refusal body: each property is a role (status, reason, message,
+// path, timestamp, issues) or a literal constant; no body answers empty.
+function refusalShape(p:Program,status:number,cause:string,body:Type|undefined):{name:string;role?:"status"|"reason"|"message"|"path"|"timestamp"|"issues";value?:string|number|boolean}[]|string{
+  if(!REFUSAL_CAUSES.has(cause))return "unknown refusal cause "+cause;
+  // A cause is answered with its own status unless the contract moves an owner
+  // or validation refusal to another refusal status.
+  if(DEFAULT_REFUSAL_CAUSE[status]!==cause&&!(cause==="owner"&&[401,403,404].includes(status))&&!(cause==="validation"&&[400,422].includes(status)))
+    return "refusal "+cause+" cannot be answered with HTTP "+status;
+  if(body===undefined)return [];
+  if(body.kind!=="Model"||body.indexer||body.properties.size===0||body.properties.size>12)return "a shaped body is a model of 1..12 properties";
+  const fields:{name:string;role?:"status"|"reason"|"message"|"path"|"timestamp"|"issues";value?:string|number|boolean}[]=[];
+  const roles=new Set<string>();
+  for(const [name,prop] of body.properties){
+    if(!/^[A-Za-z][A-Za-z0-9_]{0,39}$/.test(name)||prop.optional)return "property "+name+" must be a required plain name";
+    const role=metadata(p,"errorField",prop)?.role as string|undefined,t=prop.type;
+    if(role!==undefined){
+      const scalar=t.kind==="Scalar"?t.name:undefined;
+      const ok=role==="status"?scalar==="int32":role==="timestamp"?scalar==="utcDateTime"||scalar==="string":
+        ["reason","message","path"].includes(role)?scalar==="string":
+        role==="issues"?t.kind==="Model"&&t.name==="Array"&&t.indexer?.value?.kind==="Scalar"&&t.indexer.value.name==="string"&&cause==="validation":false;
+      if(!ok||roles.has(role))return "property "+name+" has an invalid or repeated role "+role;
+      roles.add(role);fields.push({name,role:role as "status"});continue;
+    }
+    if(t.kind==="String"||t.kind==="Boolean")fields.push({name,value:t.value});
+    else if(t.kind==="Number"&&Number.isSafeInteger(t.value))fields.push({name,value:t.value});
+    else return "property "+name+" is neither a role nor a literal constant";
+  }
+  return fields;
+}
 
 const modelOfType=(t:Type|undefined):Model|undefined=>t?.kind==="Model"&&!t.indexer?t:undefined;
 // GEN-3: a declared request envelope ({"<name>":{...}}) is a closed wire
@@ -4061,7 +4093,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // parent (its one reference to a "writes" owned entity, whose parent path
     // operations name it). Only on a "writes" owner, whose rows are readable.
     for(const e of entities)for(const f of e.fields.filter(x=>x.ownerOverride)){
-      const o=f.ownerOverride!,parents=e.fields.filter(x=>x.reference&&entities.find(t=>t.name===x.reference!.target)?.fields.some(y=>y.ownerManaged&&y.ownerScope==="writes"));
+      const o=f.ownerOverride!,parents=e.fields.filter(x=>x.reference&&entities.find(t=>t.name===x.reference!.target)?.fields.some(y=>y.ownerManaged&&y.ownerScope==="writes")&&
+        // GEN-7: a reference to a row anyone may read, not named by a parent path, is no parent.
+        operations.some(o=>o.entity===e.name&&o.wire?.parent?.field===x.name));
       const used=operations.some(x=>x.entity===e.name&&x.behavior.kind==="delete");
       if(!f.ownerManaged||f.ownerScope!=="writes"||f.reference||e.account||e.resourceAlias||
          !/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/.test(o.capability)||o.capability.length>128||
@@ -4424,6 +4458,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
       for(const response of http.responses){
         const status=response.statusCodes;
         if(typeof status!=="number"||!EXTERNAL_ERROR_STATUS.has(status)||!o.statuses.includes(status))continue;
+        // GEN-7: bodies whose model names its refusal cause are shaped refusals.
+        const shaped=response.responses.filter(c=>{
+          const model=c.properties.find(x=>x.kind==="statusCode")?.property.model;
+          return !!model&&!!metadata(p,"refusal",model);
+        });
+        for(const content of shaped){
+          const model=content.properties.find(x=>x.kind==="statusCode")!.property.model!;
+          const cause=String(metadata(p,"refusal",model)?.cause);
+          const shape=refusalShape(p,status,cause,content.body?.type);
+          if(typeof shape==="string"){reject("invalid-refusal-body",o.name+" "+model.name+": "+shape,source);continue;}
+          if(bodies.some(b=>b.cause===cause)){reject("ambiguous-error-body",o.name+" declares two bodies for refusal "+cause,source);continue;}
+          bodies.push({status,envelope:"",cause:cause as NonNullable<NonNullable<IrOperation["errorBodies"]>[number]["cause"]>,fields:shape});
+        }
+        if(shaped.length)continue;
         const body=response.responses[0]?.body?.type;
         if(body?.kind!=="Model"||body.indexer||body.properties.size!==1)continue;
         const [envelope,property]=[...body.properties.entries()][0];
@@ -4431,13 +4479,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
         if(!/^[A-Za-z][A-Za-z0-9]{0,39}$/.test(envelope)||map.kind!=="Model"||!map.indexer||
            map.indexer.key?.kind!=="Scalar"||map.indexer.key.name!=="string"||!stringArray(map.indexer.value))
           continue;
-        if(bodies.some(b=>b.status===status)){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
+        if(bodies.some(b=>b.status===status||b.cause===DEFAULT_REFUSAL_CAUSE[status])){reject("ambiguous-error-body",o.name+" declares two bodies for HTTP "+status,source);continue;}
         if([401,403].includes(status)&&!rules.some(r=>r.status===status))continue;
         bodies.push({status,envelope});
       }
       const seen=new Set<string>();
       for(const rule of rules){
-        const body=bodies.find(b=>b.status===rule.status),key=rule.key,code=rule.code;
+        // A shaped body's own message names its cause; other rules word its issues.
+        const candidates=bodies.filter(b=>b.status===rule.status);
+        const body=candidates.find(b=>b.cause!==undefined&&b.cause===rule.code&&b.fields?.some(f=>f.role==="message"&&f.name===rule.key))??
+          candidates.find(b=>b.cause===undefined||b.cause==="validation"&&b.fields?.some(f=>f.role==="issues")),key=rule.key,code=rule.code;
         const selector=String(rule.status)+":"+String(code??"default")+":"+(code===undefined?"":String(key));
         if(!body||typeof key!=="string"||!(key==="*"&&code!==undefined||/^[A-Za-z][A-Za-z0-9_]{0,63}$/.test(key)&&!["constructor","prototype","__proto__"].includes(key))||
           typeof rule.message!=="string"||!rule.message.trim()||rule.message.length>160||/[\x00-\x1f\x7f]/.test(rule.message)||
@@ -4448,6 +4499,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
         seen.add(selector);
         (body.messages??=[]).push({key,message:rule.message,...(code!==undefined?{code}:{})});
       }
+      for(const b of bodies)if(b.cause!==undefined&&bodies.some(x=>x.cause===undefined&&(x.status===b.status&&DEFAULT_REFUSAL_CAUSE[b.status]===b.cause||DEFAULT_REFUSAL_CAUSE[x.status]===b.cause)))
+        reject("ambiguous-error-body",o.name+" declares an error map and a shaped body for refusal "+b.cause,source);
       for(const body of bodies)body.messages?.sort((a,b)=>(a.code??"").localeCompare(b.code??"")||a.key.localeCompare(b.key));
       if(['login','updateAccount'].includes(o.behavior.kind)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject('invalid-account-operation',o.name+' requires an explicit external validation error body for 422',source);
       if(entities.find(e=>e.name===o.entity)?.resourceAlias&&o.statuses.includes(422)&&!o.statuses.includes(400)&&!bodies.some(b=>b.status===422))reject("invalid-resource-validation-status",o.name+" requires a declared 422 error map",source);
