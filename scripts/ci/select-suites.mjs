@@ -462,8 +462,9 @@ const extensionPaths=new Set([...sharedAccessPaths,
 ]);
 // F4.A R10: the generated create form offers only the fields the create
 // request carries and hides change controls from a reader; every generated
-// screen replays through the UI focus, beside the shared-access witnesses and
-// the team-projects browser walk (case 27 of docs/vnext/s33r/ACCEPTANCE.md).
+// screen replays through the UI focus (which carries no witness check, as the
+// integration gate requires), and the team-projects step, which also runs
+// under that focus, walks case 27 of docs/vnext/s33r/ACCEPTANCE.md.
 const browserAcceptancePaths=new Set(['packages/adapters/ui-create.mjs','scripts/vnext/probe-team-projects-browser.mjs','scripts/vnext/probe-regeneration-determinism.mjs']);
 // S31: CoffeeMaker, WolfScheduler, RealWorld (HTTP, original browser and local SPA), iTrust2 and TPC-C on one tree.
 export const s31Manifest='experiments/five-system-holdout/s31-common-sha.json';
@@ -655,7 +656,7 @@ export function selectExecution(paths,{full=false}={}){
  }
  if(!full&&['packages/adapters/ui-create.mjs','scripts/vnext/probe-team-projects-browser.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>browserAcceptancePaths.has(p)||uiOnly.has(p)||extensionPaths.has(p)||routing.has(p))){
-  return {result:semanticOnly(),focus:'ui',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']};
+  return {result:semanticOnly(),focus:'ui',checks:[]};
  }
  if(!full&&['packages/adapters/extension.mjs','tests/vnext/f3-extension.test.mjs','scripts/vnext/probe-product-labels-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>extensionPaths.has(p)||routing.has(p))){

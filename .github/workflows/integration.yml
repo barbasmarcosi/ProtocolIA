@@ -1224,7 +1224,7 @@ jobs:
           npm run app:build -- "examples/vnext/versioned-${domain}" --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-versioned-write-http.mjs "$output" ${{ matrix.target }}
       - name: Install pinned browser tools once per target
-        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',wolf-composed,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',account-lifecycle,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',library-accounts,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',typed-storage,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',transport-wire,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',relational-scope,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',owner-composition,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',structured-values,') }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',coffee-common,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',wolf-composed,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',account-lifecycle,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',library-accounts,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',typed-storage,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',transport-wire,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',relational-scope,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',owner-composition,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',structured-values,') || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
         timeout-minutes: 12
         run: |
           sudo sed -i 's|http://azure.archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' /etc/apt/sources.list.d/ubuntu.sources
@@ -1488,7 +1488,7 @@ jobs:
           node scripts/vnext/probe-product-labels-http.mjs "$output" ${{ matrix.target }}
           node scripts/vnext/probe-product-labels-evolution.mjs ${{ matrix.target }}
       - name: Check the S33-R collaborative acceptance (R01-R11), against OpenAPI, PostgreSQL and the generated screens
-        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
         timeout-minutes: 40
         run: |
           output="${RUNNER_TEMP}/team-projects"
