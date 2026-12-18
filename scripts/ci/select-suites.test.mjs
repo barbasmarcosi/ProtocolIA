@@ -763,3 +763,19 @@ test('F1 declared binding replays every GEN-7 witness and the sign-up witnesses,
  for(const extra of ['packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
  assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-declared-binding-http.mjs')).checks,p.checks);
 });
+
+test('F2 reference authority replays the F1 profile and adds its own witness, nothing unrelated',()=>{
+ const paths=['packages/adapters/guarded-write.mjs','packages/adapters/owner-scope.mjs',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java',
+  'packages/adapters/nest/templates/main.ts','packages/cli/passport-bundle.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'tests/vnext/f2-reference-authority.test.mjs','examples/vnext/board-cards/contracts/main.tsp','examples/vnext/board-cards/tspconfig.yaml',
+  'scripts/vnext/probe-board-cards-http.mjs',
+  '.github/workflows/integration.yml','scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/CI.md','docs/vnext/ROADMAP_DEFINITIVO.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-board-cards-http.mjs')).checks,p.checks);
+});

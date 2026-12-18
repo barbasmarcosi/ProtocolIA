@@ -67,7 +67,7 @@ type ValueSpec={kind:"object";shape:ValueProp[]}|{kind:"list";items:ValueScalar;
 type LinkPlan={field:string;read:string;mode:"existing"|"create";keyType:string;table:string;ownerColumn:string;targetColumn:string;positionColumn:string;
   ownerTable:string;ownerIdentity:string;targetTable:string;targetIdentity:string;targetType:string;targetKey:string;readCapability?:string;createCapability?:string};
 type Field={name:string;column:string;value?:ValueSpec;link?:LinkPlan;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];ownerComposition?:{createReads:{field:string;capability:string}[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -96,9 +96,11 @@ type ExactBound={name:string;min:string;max:string};
 type ExactTable={sql:string;parameters:ExactBound[];columns:ExactBound[];count:string};
 type SelectedParameter={name:string;type:"string"|"int32";minLength?:number;maxLength?:number;min?:number;max?:number};
 type WirePage={index:string;size:string;base:0|1;indexMax:number;sizeMin:number;sizeMax:number;sizeDefault:number;items:string;number?:string;sizeField?:string;total?:string;pages?:string;first?:string;last?:string};
+// F2: a referenced row the writer must be allowed to write (its owner or the override).
+type NamedRow={field:string;column:string;lock:string;override?:string};
 // GEN-5: a write guarded by row ownership, run in one transaction.
 type GuardedWrite={entity:string;table:string;identity:string;identityType:string;mode:"edit"|"transition"|"delete";
-  fields?:{name:string;column:string;type:string}[];replace?:boolean;referenceReads?:{field:string;capability:string}[];
+  fields?:{name:string;column:string;type:string}[];replace?:boolean;referenceReads?:{field:string;capability:string}[];namedRows?:NamedRow[];
   field?:string;fieldType?:string;from?:unknown;to?:unknown;owner?:{column:string;denial:403|404;override?:string;parent?:{sql:string}};lock:string;write?:string};
 type Operation={guardedWrite?:GuardedWrite;parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
@@ -2324,6 +2326,23 @@ class RuntimeService{
         ") SELECT $1, x.id, (x.n - 1)::integer FROM unnest($2::"+ids+") WITH ORDINALITY AS x(id,n)",[owner,keys.map(k=>byKey.get(k))]);
     }
   }
+  // F2: each named row must exist (400) and be one the writer may write (403).
+  // The owner of such a row never changes and the restricting reference keeps
+  // it from being deleted while named, so the check holds when the write commits.
+  private async namedRowAuthority(db:{query:(text:string,values?:unknown[])=>Promise<{rowCount:number|null;rows:Record<string,unknown>[]}>},
+    e:Entity,rows:NamedRow[],body:Record<string,unknown>,session:{username:string;capabilities:string[]}):Promise<void>{
+    for(const r of rows){
+      if(!Object.hasOwn(body,r.field))continue;
+      const f=e.fields.find(x=>x.name===r.field);
+      if(!f)throw new Error("Named row plan mismatch");
+      const value=body[r.field];
+      if(f.type==="int32"?!Number.isInteger(value):typeof value!=="string")throw invalidField(f,"invalid_type");
+      const found=await db.query(namedSql(r.lock,["value"]),[value]);
+      if(found.rowCount!==1)throw new Problem(400,"Validation failed",[{field:r.field,code:"reference"}]);
+      if(found.rows[0].o!==session.username&&!(r.override&&session.capabilities.includes(r.override)))
+        throw new Problem(403,"Missing reference write authority");
+    }
+  }
   private async guardedWrite(e:Entity,op:Operation,key:string,parent:unknown,body:unknown,
     session:{username:string;capabilities:string[]}):Promise<Record<string,unknown>|undefined>{
     const g=op.guardedWrite!;
@@ -2358,6 +2377,7 @@ class RuntimeService{
           (g.mode==="delete"&&!!g.owner.parent&&row.po===session.username);
         if(!allowed)throw ownerRefusal(g.owner.denial===404?404:403);
       }
+      if(g.namedRows)await this.namedRowAuthority(client,e,g.namedRows.filter(r=>names.includes(r.field)),input,session);
       let out:Record<string,unknown>|undefined;
       if(g.mode==="edit"){
         const declared=e.fields.filter(f=>names.includes(f.name));
@@ -3732,6 +3752,9 @@ class RuntimeService{
       if(op.kind==="create"&&entity.ownerComposition&&isRecord(req.body))
         for(const r of entity.ownerComposition.createReads)
           if(Object.hasOwn(req.body,r.field)&&!session.capabilities.includes(r.capability))throw new Problem(403,"Missing reference read authority");
+      // F2: and, when the reference says so, the authority to write that row.
+      if(op.kind==="create"&&entity.ownerComposition?.namedRows&&isRecord(req.body))
+        await this.namedRowAuthority(this.sqlPool(),entity,entity.ownerComposition.namedRows,req.body,session);
       if(op.guardedWrite){
         const parent=op.parentScope?pathKey(req.params?.[op.parentScope.parameter],op.parentScope,op.parentScope.parameter):undefined;
         const out=await this.guardedWrite(entity,op,identity,parent,req.body,session);

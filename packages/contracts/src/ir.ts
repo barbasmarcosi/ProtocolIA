@@ -48,7 +48,8 @@ export interface IrField {
   afterField?: string;
   /** Strict ordering against a required sibling int32 or exact decimal; scales may differ. */
   greaterThanField?: string;
-  reference?: {target: string; onDelete: "restrict"};
+  /** authority "write" (F2): naming a row requires the authority to write it (its owner or the target's override). */
+  reference?: {target: string; onDelete: "restrict"; authority?: "write"};
   initial?: string;
   /** Immutable, server-only string constant; checked in SQL and both HTTP adapters. */
   fixedInitial?: boolean;

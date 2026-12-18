@@ -872,6 +872,8 @@ public class DomainRuntime {
     // GEN-5: naming a row through a reference needs that row's read grant.
     if(matched.kind().equals("create")&&body!=null)for(var r:Manifest.CREATE_READS.getOrDefault(entity.name(),List.of()))
       if(body.containsKey(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
+    // F2: and, when the reference says so, the authority to write that row.
+    if(matched.kind().equals("create")&&body!=null)namedRowAuthority(entity,Manifest.NAMED_ROWS.getOrDefault(entity.name(),List.of()),body,user);
     var guarded=Manifest.GUARDED_WRITES.get(matched.name());
     Object result;
     var review=Manifest.REVIEWS.get(entity.name());
@@ -881,7 +883,7 @@ public class DomainRuntime {
       throw new ResponseStatusException(HttpStatus.FORBIDDEN);
     if(guarded!=null){
       Object parent=parentScope==null?null:pathKey(parentKey,parentScope.parameter(),parentScope.type(),parentScope.minLength(),parentScope.maxLength(),parentScope.min(),parentScope.max(),parentScope.pattern());
-      result=guardedWrite(entity,guarded,publicKey,parent,body,user);
+      result=guardedWrite(entity,guarded,Manifest.EDIT_NAMED_ROWS.getOrDefault(matched.name(),List.of()),publicKey,parent,body,user);
     }else switch (matched.kind()) {
       case "placeGroupedDocument" -> result = placeGroupedDocument(body,user);
       case "receiveFrozenOrder" -> result = receiveFrozenOrder(entity,body,user);
@@ -3119,7 +3121,22 @@ public class DomainRuntime {
   }
   // GEN-5: lock the row, check owner/override/parent owner, then write, all in
   // the @Transactional dispatch: any refusal or failure rolls back the whole operation.
-  private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,String id,Object parent,
+  // F2: each named row must exist (400) and be one the writer may write (403).
+  // The owner of such a row never changes and the restricting reference keeps
+  // it from being deleted while named, so the check holds when the write commits.
+  private void namedRowAuthority(Manifest.Entity e,List<Manifest.NamedRow> rows,Map<String,Object> body,Authentication user){
+    for(var r:rows){
+      if(!body.containsKey(r.field()))continue;
+      var f=e.fields().stream().filter(x->x.name().equals(r.field())).findFirst().orElseThrow();
+      Object value=body.get(r.field());
+      if(f.type().equals("int32")?!(value instanceof Integer):!(value instanceof String))throw new InvalidInputField(r.field(),"invalid_type");
+      var found=jdbc.queryForList(r.lock(),new MapSqlParameterSource().addValue("value",value));
+      if(found.size()!=1)throw new InvalidInputField(r.field(),"reference");
+      if(!user.getName().equals(found.get(0).get("o"))&&!(r.override()!=null&&granted(user,r.override())))
+        throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference write authority");
+    }
+  }
+  private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,List<Manifest.NamedRow> namedRows,String id,Object parent,
       Map<String,Object> body,Authentication user){
     if(!g.entity().equals(e.name())||!g.table().equals(e.table()))throw new IllegalStateException("Guarded write plan mismatch");
     if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
@@ -3153,6 +3170,7 @@ public class DomainRuntime {
         (g.mode().equals("delete")&&g.parentOwner()&&user.getName().equals(row.get("po")));
       if(!allowed)throw g.denial()==404?new ResponseStatusException(HttpStatus.NOT_FOUND):new OwnerRefusal();
     }
+    if(g.mode().equals("edit")){final List<String> named=names;namedRowAuthority(e,namedRows.stream().filter(r->named.contains(r.field())).toList(),body,user);}
     try{
       switch(g.mode()){
         case "edit" -> {

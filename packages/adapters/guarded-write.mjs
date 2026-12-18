@@ -44,8 +44,10 @@ export function composedReference(ir,e,f){
   const owner=ownedBy(e),target=ir.entities.find(x=>x.name===f?.reference?.target),targetOwner=target?.fields.find(x=>x.ownerManaged);
   if(!owner||(owner.ownerScope??"private")!=="writes"||!f?.reference||f===owner||f.ownerManaged||!target||target.account||target.name===e.name||
      f.name===e.publicIdentity||f.unique||f.initial!==undefined||!f.required||f.nullable||f.reference.onDelete!=="restrict")return false;
-  if(!targetOwner)return true;
+  if(!targetOwner)return f.reference.authority===undefined;
   if(targetOwner.ownerReference||(targetOwner.ownerScope??"private")!=="writes")return false;
+  // F2: naming the row needs the authority to write it (checked by namedRowPlans).
+  if(f.reference.authority==="write")return true;
   // GEN-7: a row that anyone may read (a public GET of its entity) may be named
   // by any writer: naming it discloses nothing its own read does not, and the
   // restricting reference keeps its owner from deleting it while named.
@@ -84,6 +86,36 @@ export function referenceReads(ir,e,names){
   }
   return out;
 }
+/** F2: references whose named row the writer must be allowed to write.
+ * The target's own write policy decides: its owner, or a holder of its
+ * override. The owner column of a GEN-5 row is never written after create
+ * (editableField refuses it), and the reference restricts deletion, so a
+ * check made before the write stays true when the write commits. The
+ * plans are built only from the IR, and every such reference must belong to
+ * a GEN-5 entity, so no path writes it without the check. */
+export function namedRowPlans(ir,e){
+  const out=[];
+  for(const f of e?.fields??[]){
+    if(f.reference?.authority===undefined)continue;
+    const why=w=>{throw Error("Invalid reference authority "+e.name+"."+f.name+": "+w);};
+    if(f.reference.authority!=="write")why("authority");
+    if(!composedEntity(ir,e)||!composedReference(ir,e,f))why("the row is not written under GEN-5 ownership");
+    const target=ir.entities.find(x=>x.name===f.reference.target),owner=ownedBy(target),key=target?.fields.find(x=>x.name===target.publicIdentity);
+    if(!owner||(owner.ownerScope??"private")!=="writes"||!key||!["string","int32"].includes(key.type))why("target owner");
+    // Nothing may move the target's owner: no operation names the owner field.
+    if((ir.operations??[]).some(o=>o.entity===target.name&&(o.behavior?.field===owner.name||o.editFields?.includes(owner.name))))why("target owner may change");
+    const ov=owner.ownerOverride?.capability;
+    if(ov!==undefined&&(!CAP.test(ov)||ov.length>128))why("override");
+    out.push({field:f.name,column:snake(f.name),
+      lock:"SELECT t."+col(owner.name)+' AS "o" FROM '+table(target.name)+" t WHERE t."+col(key.name)+" = :value FOR SHARE",
+      ...(ov?{override:ov}:{})});
+  }
+  return out;
+}
+/** Every reference with an authority is checked on every path that writes it. */
+export function assertNamedRows(ir){
+  for(const e of ir.entities??[])namedRowPlans(ir,e);
+}
 function editableField(ir,e,name,op){
   const f=e.fields.find(x=>x.name===name);
   if(!f)fail(op,"unknown field "+name);
@@ -110,6 +142,8 @@ export function guardedWritePlan(ir,op){
       ...(f.reference?{reference:{target:f.reference.target}}:{})};});
     plan.replace=generic&&op.method==="PUT";
     plan.referenceReads=referenceReads(ir,e,names);
+    const named=namedRowPlans(ir,e).filter(r=>names.includes(r.field));
+    if(named.length)plan.namedRows=named;
   }else if(plan.mode==="transition"){
     const f=e.fields.find(x=>x.name===op.behavior.field);
     if(!f||f.nullable||f.type==="boolean"&&(f.required||typeof f.default!=="boolean"))fail(op,"transition field");
@@ -141,6 +175,7 @@ export function guardedWritePlan(ir,op){
 }
 /** A guard for a tampered IR: each operation that needs a guarded write gets a valid plan. */
 export function assertGuardedWrites(ir){
+  assertNamedRows(ir);
   const plans=new Map();
   for(const op of ir.operations??[]){const p=guardedWritePlan(ir,op);if(p)plans.set(op.name,p);}
   return plans;
