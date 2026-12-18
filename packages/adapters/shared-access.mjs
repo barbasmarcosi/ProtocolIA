@@ -47,7 +47,7 @@ const q=v=>'"'+snake(v)+'"';
 export const levelFunction=entity=>"protocolia_level_"+snake(entity);
 export const lockFunction=entity=>"protocolia_locked_"+snake(entity);
 const fail=(e,why)=>{throw Error("Invalid shared access "+(e?.name??"?")+": "+why);};
-const levelCase=(c,roles)=>roles?"CASE "+c+Object.entries(roles).map(([r,l])=>" WHEN '"+safe(r)+"' THEN "+ACCESS_LEVELS[l]).join("")+" ELSE 0 END":
+const levelCase=(c,roles)=>roles?"CASE "+c+Object.entries(roles).map(([r,l])=>" WHEN '"+safe(r)+"' THEN "+(l==="none"?0:ACCESS_LEVELS[l])).join("")+" ELSE 0 END":
   "CASE "+c+" WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END";
 
 /** The shared access model of a contract, checked; empty when nothing is shared. */
@@ -62,7 +62,7 @@ export function sharedAccessModel(ir){
     const keys=Object.keys(g??{}).filter(k=>k!=="roles").sort().join();
     // F4: roles of the domain, each giving one level ("employee=write,admin=admin").
     const roles=g?.roles;
-    if(roles!==undefined&&(typeof roles!=="object"||Array.isArray(roles)||!Object.keys(roles).length||Object.entries(roles).some(([r,l])=>!/^[a-z][a-z0-9_]{0,31}$/.test(r)||!ACCESS_LEVELS[l])))fail(e,"grant roles");
+    if(roles!==undefined&&(typeof roles!=="object"||Array.isArray(roles)||!Object.keys(roles).length||Object.entries(roles).some(([r,l])=>!/^[a-z][a-z0-9_]{0,31}$/.test(r)||!ACCESS_LEVELS[l]&&l!=="none")||Object.values(roles).every(l=>l==="none")))fail(e,"grant roles");
     if(!g||!["level,principal,resource","leave,level,principal,resource"].includes(keys)||g.leave!==undefined&&g.leave!==true||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
     const res=e.fields.find(f=>f.name===g.resource),pri=e.fields.find(f=>f.name===g.principal),lvl=e.fields.find(f=>f.name===g.level);
     if(!res?.reference||res.reference.onDelete!=="cascade"||res.reference.authority!==undefined)fail(e,"the resource must be a cascading reference with no authority");

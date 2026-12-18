@@ -61,8 +61,9 @@ namespace PrintQuotes {
   @route("/api/shops") @get @behavior("listPage", "Shop") @capability("print.read")
   op listShops(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): ShopPage | Invalid | Unauthorized | Forbidden;
 
-  enum Role { viewer: "viewer", clerk: "clerk", manager: "manager" }
-  @entity @accessGrant("shop", "clerk", "role", "viewer=read,clerk=write,manager=admin") @uniqueTogether("shop,clerk") @view("Equipo")
+  // A clerk who leaves keeps the role "former", with no access at all.
+  enum Role { viewer: "viewer", clerk: "clerk", manager: "manager", former: "former" }
+  @entity @accessGrant("shop", "clerk", "role", "viewer=read,clerk=write,manager=admin,former=none") @uniqueTogether("shop,clerk") @view("Equipo")
   model Desk {
     @publicIdentity @unique @serverIdentity id: int32;
     @reference("Shop", "cascade") shop: int32;
@@ -223,6 +224,30 @@ namespace PrintQuotes {
   op getReprint(@path id: int32): Reprint | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/reprints") @get @behavior("listPage", "Reprint") @capability("print.read")
   op listReprints(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): ReprintPage | Invalid | Unauthorized | Forbidden;
+
+  // A desk's role changes as a record of its own that names the grant row:
+  // who changed it, from what to what.
+  @entity @accessVia("shop") @view("Cambios de puesto")
+  model DeskChange {
+    @publicIdentity @unique @serverIdentity id: int32;
+    @reference("Shop", "cascade", "admin") shop: int32;
+    @reference("Desk", "cascade", "admin") desk: int32;
+    @ownerIdentity("writes") @minLength(1) @maxLength(128) changedBy: string;
+    previousRole?: Role | null;
+    newRole: Role;
+  }
+  model DeskChangeInput { shop: int32; desk: int32; newRole: Role; }
+  model DeskChangePage { items: DeskChange[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
+  @route("/api/desk-changes") @post @behavior("create", "DeskChange")
+  @derive("previousRole", "desk.role")
+  @derive("desk.role", "newRole")
+  @require("desk.shop = shop", "The desk belongs to another shop")
+  @capability("print.write")
+  op changeDesk(@body input: DeskChangeInput): { @statusCode _: 201; @body change: DeskChange; } | Invalid | Unauthorized | Forbidden | Conflict | Unprocessable;
+  @route("/api/desk-changes/{id}") @get @behavior("get", "DeskChange") @capability("print.read")
+  op getDeskChange(@path id: int32): DeskChange | Missing | Invalid | Unauthorized | Forbidden;
+  @route("/api/desk-changes") @get @behavior("listPage", "DeskChange") @capability("print.read")
+  op listDeskChanges(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): DeskChangePage | Invalid | Unauthorized | Forbidden;
 
   @route("/health") @get @behavior("health", "Shop") @capability("public") op health(): Health;
 }

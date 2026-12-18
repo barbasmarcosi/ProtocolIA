@@ -114,7 +114,7 @@ export interface IrEntity {
   /** F2: each row grants `principal` (an account, or the holders of a group record) the `level` on the `resource` record. */
   accessGrant?: {resource:string;principal:string;level:string;leave?:true;
     /** F4: the grant names roles of the domain, each giving one level. */
-    roles?:Record<string,"read"|"write"|"admin">};
+    roles?:Record<string,"read"|"write"|"admin"|"none">};
   /** F2: response-only property carrying the caller's effective level (read, write, admin); never stored. */
   callerLevel?: string;
   /** F2: the row is read and changed under the access of the record its `field` references. */

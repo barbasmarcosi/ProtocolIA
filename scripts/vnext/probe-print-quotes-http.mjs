@@ -165,6 +165,15 @@ try{
   // A shop with no footer: the quote stores none, which is not an error.
   const qo=await call('POST','/api/quotes',201,{body:{shop:other.id,customer:'Zona',lines:[{material:foreign.id,quantity:'1',unit:'m'}]},token:t.out});
   assert.deepEqual([qo.footer??null,qo.number],[null,1]);
+  // A desk's role, changed through a record that names the grant row; "former" gives no access.
+  const desks=(await call('GET','/api/desks',200,{token:t.ona})).items;
+  const valDesk=desks.find(d=>d.clerk==='val');
+  await call('POST','/api/desk-changes',403,{body:{shop:s.id,desk:valDesk.id,newRole:'former'},token:t.cle});
+  await call('POST','/api/desk-changes',400,{body:{shop:other.id,desk:valDesk.id,newRole:'former'},token:t.out});
+  const dc=await call('POST','/api/desk-changes',201,{body:{shop:s.id,desk:valDesk.id,newRole:'former'},token:t.man});
+  assert.deepEqual([dc.changedBy,dc.previousRole,dc.newRole],['man','viewer','former']);
+  await call('GET','/api/quotes/{id}',404,{values:{id:q1.id},token:t.val});
+  assert.equal((await call('GET','/api/shops',200,{token:t.val})).total,0);
   docker('restart','app');await healthy();
   const cle2=(await call('POST','/api/session',200,{body:{username:'cle',password:'pass-cle-1234'}})).token;
   const back=await call('GET','/api/quotes/{id}',200,{values:{id:q1.id},token:cle2});

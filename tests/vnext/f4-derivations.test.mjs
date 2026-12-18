@@ -10,6 +10,7 @@ import {mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {compile,NodeHost} from "@typespec/compiler";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
+import {sharedAccessSchema} from "../../packages/adapters/shared-access.mjs";
 import {parseExpression,unitScale,derivationModel,derivedFields,documentFunctionSql,recomputeFunctionSql} from "../../packages/adapters/derivation.mjs";
 
 const source=readFileSync("examples/vnext/print-quotes/contracts/main.tsp","utf8");
@@ -71,6 +72,10 @@ test("a document, its derivations, conditions and recomputation",async()=>{
  // A condition false on what was sent is the reason, before a derivation it rules out.
  assert.ok(doc.indexOf("A line unit must convert")<doc.indexOf("Cannot derive amount"));
  assert.doesNotMatch(doc,/EXECUTE|format\(/);
+ // A role that gives no access, and a record that names a grant row.
+ assert.equal(ir.entities.find(e=>e.name==="Desk").accessGrant.roles.former,"none");
+ assert.match(sharedAccessSchema(ir).join("\n"),/WHEN 'former' THEN 0/);
+ assert.deepEqual(derivationModel(ir,ir.operations.find(o=>o.name==="changeDesk")).related.map(r=>[r.entity,r.field]),[["Desk","role"]]);
  // A filter's declared default reaches the query plan.
  assert.deepEqual(ir.operations.find(o=>o.name==="searchMaterials").behavior.filters.map(f=>[f.parameter,f.default]),[["shop",undefined],["active","true"]]);
  const re=recomputeFunctionSql(ir,revalue,{function:"protocolia_level_quote",need:2,read:1});
@@ -108,6 +113,8 @@ test("derivations outside their safe shape are refused",async()=>{
   [['QuoteLine.unit = unit : quantity','QuoteLine.unit = price : quantity'],"invalid-derivation"],
   // A query filter defaults only as an ungrouped eq filter of its field's type.
   [['@queryFilter("active", "eq") active?: boolean = true','@queryFilter("active", "eq") active?: int32 = 1'],"query-filter"],
+  // Some role gives access.
+  [['"viewer=read,clerk=write,manager=admin,former=none"','"viewer=none,clerk=none,manager=none,former=none"'],"invalid-shared-access"],
   // A unit scale names each value of its enum once.
   [['@unitScale("g=1,kg=1000|cm=1,m=100|sheet=1")','@unitScale("g=1,kg=1000|cm=1,m=100")'],"invalid-unit-scale"],
  ];

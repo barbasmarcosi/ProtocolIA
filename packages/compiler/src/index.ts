@@ -230,12 +230,13 @@ function field(p: Program, prop: ModelProperty): IrField | null {
 // uniqueness, a reference list and display hints.
 // F2/F4: grant options: "leave" (an account removes its own grant) and
 // "role=level" pairs naming the domain's roles, each giving read, write or admin.
-function grantOptions(options:string):{leave?:true;roles?:Record<string,"read"|"write"|"admin">}|undefined{
-  const out:{leave?:true;roles?:Record<string,"read"|"write"|"admin">}={};
+function grantOptions(options:string):{leave?:true;roles?:Record<string,"read"|"write"|"admin"|"none">}|undefined{
+  const out:{leave?:true;roles?:Record<string,"read"|"write"|"admin"|"none">}={};
   for(const token of options.split(",").map(x=>x.trim())){
-    const pair=/^([a-z][a-z0-9_]{0,31})=(read|write|admin)$/.exec(token);
+    // F4: a role may give no access at all ("former=none"): kept, not removed.
+    const pair=/^([a-z][a-z0-9_]{0,31})=(read|write|admin|none)$/.exec(token);
     if(token==="leave"&&!out.leave)out.leave=true;
-    else if(pair&&!out.roles?.[pair[1]])out.roles={...(out.roles??{}),[pair[1]]:pair[2] as "read"|"write"|"admin"};
+    else if(pair&&!out.roles?.[pair[1]])out.roles={...(out.roles??{}),[pair[1]]:pair[2] as "read"|"write"|"admin"|"none"};
     else return undefined;
   }
   return out;
@@ -825,7 +826,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       // write policy, so the target must have one (a row owner that writes it).
       const targetOwner=target?.fields.find(x=>x.ownerManaged);
       // F2: towards a record under shared access the level is decided by its grants.
-      const sharedTarget=!!target&&(entities.some(x=>x.accessGrant?.resource!==undefined&&x.fields.find(g=>g.name===x.accessGrant!.resource)?.reference?.target===target.name)||!!target.accessVia);
+      // F4: a grant row too (its level is the level on the record it grants).
+      const sharedTarget=!!target&&(entities.some(x=>x.accessGrant?.resource!==undefined&&x.fields.find(g=>g.name===x.accessGrant!.resource)?.reference?.target===target.name)||!!target.accessVia||!!target.accessGrant);
       if(f.reference.authority!==undefined&&!(sharedTarget&&["read","write","admin"].includes(f.reference.authority))&&(f.reference.authority!=="write"||!targetOwner||targetOwner.ownerScope!=="writes"||
          !entity.fields.some(x=>x.ownerManaged))){
         reject("invalid-reference-authority",entity.name+"."+f.name+
