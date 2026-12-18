@@ -47,7 +47,7 @@ import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+import {accessLevels,cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
 import {stampedFieldSchema} from "../stamped-field.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
@@ -265,6 +265,7 @@ export function generate(ir, openapi, outDir) {
   const guardedWrites=assertGuardedWrites(ir);
   const batches=batchPlans(ir);
   const sharedPlans=sharedAccessPlans(ir);
+  const opLevels=ir.entities.some(e=>e.accessGrant)?accessLevels(ir):new Map();
   const sharedNamed=r=>"new SharedNamed("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+","+r.need+")";
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
@@ -577,10 +578,13 @@ export function generate(ir, openapi, outDir) {
     // F2: rows under shared access: the level function, the named records and the level each write needs.
     "  public record SharedNamed(String field,String lock,String override,int need) {}",
     "  public record SharedTree(String field,String lock,String move) {}",
-    "  public record SharedAccess(String function,String override,List<SharedNamed> named,SharedTree tree,String callerLevel) {}",
-    "  public record AccessCheck(String function,String override,int need) {}",
-    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+"),"+(p.tree?"new SharedTree("+[p.tree.field,p.tree.lock,p.tree.move].map(j).join(",")+")":"null")+","+(p.callerLevel?j(p.callerLevel):"null")+"))").join(",")+");",
-    "  public static final java.util.Map<String,AccessCheck> ACCESS_CHECKS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.access).map(([name,g])=>"java.util.Map.entry("+j(name)+",new AccessCheck("+j(g.access.function)+","+(g.access.override?j(g.access.override):"null")+","+g.access.need+"))").join(",")+");",
+    "  public record SharedAccess(String function,String override,List<SharedNamed> named,SharedTree tree,String callerLevel,java.util.Map<String,Integer> hidden) {}",
+    // F4: operations that need more than the default shared level (@accessLevel); field: the reference a created row is reached through.
+    "  public record OwnLevel(int level,String field) {}",
+    "  public static final java.util.Map<String,OwnLevel> ACCESS_LEVELS=java.util.Map.ofEntries("+[...opLevels].map(([name,l])=>"java.util.Map.entry("+j(name)+",new OwnLevel("+l.level+","+(l.field?j(l.field):"null")+"))").join(",")+");",
+    "  public record AccessCheck(String function,String override,int need,int read) {}",
+    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+"),"+(p.tree?"new SharedTree("+[p.tree.field,p.tree.lock,p.tree.move].map(j).join(",")+")":"null")+","+(p.callerLevel?j(p.callerLevel):"null")+",java.util.Map.ofEntries("+Object.entries(p.hidden??{}).map(([f,l])=>"java.util.Map.entry("+j(f)+","+l+")").join(",")+")))").join(",")+");",
+    "  public static final java.util.Map<String,AccessCheck> ACCESS_CHECKS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.access).map(([name,g])=>"java.util.Map.entry("+j(name)+",new AccessCheck("+j(g.access.function)+","+(g.access.override?j(g.access.override):"null")+","+g.access.need+","+(g.access.read??1)+"))").join(",")+");",
     "  public static final java.util.Map<String,List<SharedNamed>> SHARED_EDIT_NAMED=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need!==undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need!==undefined).map(sharedNamed).join(",")+"))").join(",")+");",
     // F2: a guarded write applied to many rows in one transaction.
     "  public record Batch(String of,String mode,String ids,String changes,int max,String identityType) {}",

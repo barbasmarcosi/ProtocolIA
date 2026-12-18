@@ -170,6 +170,7 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     ...(metadata(p,"serverIdentity",prop)?{serverIdentity:true as const}:{}),
     ...(declaredDefault(prop)!==undefined?{default:declaredDefault(prop)}:{}),
     ...(metadata(p,"writeLock",prop)?{writeLock:true as const}:{}),
+    ...(metadata(p,"readLevel",prop)?{readLevel:String(metadata(p,"readLevel",prop)!.level) as "write"|"admin"}:{}),
     ...(metadata(p,"stampedWhen",prop)?{stampedWhen:String(metadata(p,"stampedWhen",prop)!.field)}:{}),
     ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
@@ -224,6 +225,18 @@ function field(p: Program, prop: ModelProperty): IrField | null {
 
 // GEN-6: a stored value takes no field-level domain decorator except list
 // uniqueness, a reference list and display hints.
+// F2/F4: grant options: "leave" (an account removes its own grant) and
+// "role=level" pairs naming the domain's roles, each giving read, write or admin.
+function grantOptions(options:string):{leave?:true;roles?:Record<string,"read"|"write"|"admin">}|undefined{
+  const out:{leave?:true;roles?:Record<string,"read"|"write"|"admin">}={};
+  for(const token of options.split(",").map(x=>x.trim())){
+    const pair=/^([a-z][a-z0-9_]{0,31})=(read|write|admin)$/.exec(token);
+    if(token==="leave"&&!out.leave)out.leave=true;
+    else if(pair&&!out.roles?.[pair[1]])out.roles={...(out.roles??{}),[pair[1]]:pair[2] as "read"|"write"|"admin"};
+    else return undefined;
+  }
+  return out;
+}
 const VALUE_DECORATORS=new Set(["distinctItems","referenceList","principalAccess","uiLabel","uiHelp","uiSection"]);
 function structuredFieldPlain(p:Program,prop:ModelProperty,f:IrField):boolean{
   const domain=[...prop.decorators].filter(d=>d.definition?.namespace?.name==="Domain").map(d=>d.definition!.name.replace(/^@/,""));
@@ -757,7 +770,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
       ...(metadata(p,"accessGrant",m)?{accessGrant:{resource:String(metadata(p,"accessGrant",m)!.resource),principal:String(metadata(p,"accessGrant",m)!.principal),level:String(metadata(p,"accessGrant",m)!.level),
-        ...(metadata(p,"accessGrant",m)!.options!==undefined?(String(metadata(p,"accessGrant",m)!.options)==="leave"?{leave:true as const}:(reject("invalid-shared-access",m.name+" unknown grant option",m),{})):{})}}:{}),
+        ...(metadata(p,"accessGrant",m)!.options!==undefined?(grantOptions(String(metadata(p,"accessGrant",m)!.options))??(reject("invalid-shared-access",m.name+" unknown grant option",m),{})):{})}}:{}),
       ...(callerLevel!==undefined?{callerLevel}:{}),
       ...(metadata(p,"accessVia",m)?{accessVia:{field:String(metadata(p,"accessVia",m)!.field)}}:{}),
       ...(metadata(p,"inverseLink",m)?{inverseLink:inverseLinkOf(metadata(p,"inverseLink",m)!)}:{}),
@@ -4302,8 +4315,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
       if(props.some(n=>stamped.has(n)))reject("invalid-stamped-field",o.name+" cannot carry a field the server records",sourceOperations.get(o.name)!);
     }
   }
+  // F4: the shared level an operation needs; checked against the shared access model below.
+  for(const [name,source] of sourceOperations){
+    const level=metadata(p,"accessLevel",source)?.level;
+    if(level===undefined)continue;
+    const o=operations.find(x=>x.name===name);
+    if(!o||!["write","admin"].includes(String(level))){reject("invalid-access-level",name+" @accessLevel names write or admin on an operation of a shared record",source);continue;}
+    o.accessLevel=String(level) as "write"|"admin";
+  }
   // F2: per-record access, groups and rows reached through relations.
-  if(entities.some(e=>e.accessGrant||e.accessVia)){
+  if(entities.some(e=>e.accessGrant||e.accessVia)||operations.some(o=>o.accessLevel)||entities.some(e=>e.fields.some(f=>f.readLevel))){
     try{sharedAccessModel({entities,operations});}
     catch(e){reject("invalid-shared-access",String(e),models[0]);}
   }
@@ -4575,8 +4596,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const actual=prop?field(p,prop):undefined;
         return !f||!prop||!actual||n===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp!==undefined||f.readCapability||f.assignedReviewer||
           f.initial!==undefined||f.fixedInitial||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
-          f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||parentFields.has(f.name)||
-          !["string","int32","boolean","utcDateTime"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
+          f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||driven.has(f.name)||parentFields.has(f.name)||
+          // F4: an exact decimal is edited with the same precision, scale and bounds as stored.
+          JSON.stringify(actual.decimal)!==JSON.stringify(f.decimal)||
+          !["string","int32","boolean","utcDateTime","decimal"].includes(f.type)||prop.optional!==!put||actual.type!==f.type||actual.nullable!==f.nullable||
           actual.min!==f.min||actual.max!==f.max||actual.minLength!==f.minLength||actual.maxLength!==f.maxLength||actual.pattern!==f.pattern||
           JSON.stringify(actual.choices)!==JSON.stringify(f.choices)||actual.ownerManaged||actual.reference;
       });

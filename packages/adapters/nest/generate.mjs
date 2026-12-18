@@ -45,7 +45,7 @@ import {createHash} from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+import {accessLevels,cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
 import {stampedFieldSchema} from "../stamped-field.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
@@ -254,6 +254,8 @@ export function generate(ir,spec,out){
   assertTransportWire(ir);
   // GEN-5: guarded writes (owner, override, parent owner; generic edits and boolean transitions).
   const guardedWrites=assertGuardedWrites(ir);
+  // F4: operations that need more than the default shared level.
+  const levels=ir.entities.some(e=>e.accessGrant)?accessLevels(ir):new Map();
   const batches=batchPlans(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const numbered=sql=>{const order=[];const text=sql.replace(/:([a-z]+)\b/g,(_,n)=>{if(!order.includes(n))order.push(n);return "$"+(order.indexOf(n)+1);});return {text,params:order};};
@@ -463,7 +465,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,...wireBinding(op),
-        kind,capability:op.capability,...(guarded?{guardedWrite:guarded}:{}),...(batches.has(op.name)?{batch:batches.get(op.name)}:{}),...(kind==="compute"?{compute:{...assertComputeOperation(op),file:implementationPath(op.behavior.extension.name,"nestjs")}}:{}),...(op.wire?.parent&&kind!=="queryPage"?{parentScope:parentScope(ir,op)}:{}),...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(guarded?{guardedWrite:guarded}:{}),...(levels.has(op.name)?{accessLevel:levels.get(op.name)}:{}),...(batches.has(op.name)?{batch:batches.get(op.name)}:{}),...(kind==="compute"?{compute:{...assertComputeOperation(op),file:implementationPath(op.behavior.extension.name,"nestjs")}}:{}),...(op.wire?.parent&&kind!=="queryPage"?{parentScope:parentScope(ir,op)}:{}),...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
         ...(op.password?{password:op.password}:{}),...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
@@ -768,7 +770,7 @@ export function generate(ir,spec,out){
     ...(ownerScopes.get(e.name)?.composed?{ownerComposition:ownerScopes.get(e.name).composed}:{}),
     ...(transitionStates(ir,e).length?{transitionStates:transitionStates(ir,e)}:{}),
     ...(e.versioned?{versioned:true}:{}),
-    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree,callerLevel})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{}),...(callerLevel?{callerLevel}:{})}))(sharedPlans.get(e.name))}:{}),
+    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree,callerLevel,hidden})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{}),...(callerLevel?{callerLevel}:{}),...(Object.keys(hidden??{}).length?{hidden}:{})}))(sharedPlans.get(e.name))}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name),
       ...(storedValue(f)||isReferenceList(f)?{value:structuredValueSpec(f)}:{}),
       ...(isReferenceList(f)?{link:{...valueLinks.get(e.name).find(x=>x.field===f.name),read:referenceListReadSql(valueLinks.get(e.name).find(x=>x.field===f.name))}}:{}),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),

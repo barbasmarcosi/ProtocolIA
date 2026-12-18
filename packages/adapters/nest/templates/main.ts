@@ -67,7 +67,7 @@ type ValueSpec={kind:"object";shape:ValueProp[]}|{kind:"list";items:ValueScalar;
 type LinkPlan={field:string;read:string;mode:"existing"|"create";keyType:string;table:string;ownerColumn:string;targetColumn:string;positionColumn:string;
   ownerTable:string;ownerIdentity:string;targetTable:string;targetIdentity:string;targetType:string;targetKey:string;readCapability?:string;createCapability?:string};
 type Field={name:string;column:string;value?:ValueSpec;link?:LinkPlan;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[];tree?:SharedTree;callerLevel?:string};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[];tree?:SharedTree;callerLevel?:string;hidden?:Record<string,number>};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -102,12 +102,12 @@ type NamedRow={field:string;column:string;lock:string;override?:string;need?:num
 // GEN-5: a write guarded by row ownership, run in one transaction.
 type GuardedWrite={entity:string;table:string;identity:string;identityType:string;mode:"edit"|"transition"|"delete";
   fields?:{name:string;column:string;type:string}[];replace?:boolean;referenceReads?:{field:string;capability:string}[];namedRows?:NamedRow[];
-  field?:string;fieldType?:string;from?:unknown;to?:unknown;owner?:{column:string;denial:403|404;override?:string;parent?:{sql:string}};access?:SharedLevel&{need:number};lock:string;write?:string};
+  field?:string;fieldType?:string;from?:unknown;to?:unknown;owner?:{column:string;denial:403|404;override?:string;parent?:{sql:string}};access?:SharedLevel&{need:number;read?:number};lock:string;write?:string};
 // F2: the access level of a row under shared access, computed by its schema function.
 type SharedLevel={function:string;override?:string};
 // F2: a hierarchy of shared records: moves serialized per kind, no cycle, bounded depth.
 type SharedTree={field:string;column:string;lock:string;move:string};
-type Operation={compute?:Compute;guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={compute?:Compute;accessLevel?:{level:number;field?:string};guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -1349,7 +1349,7 @@ class RuntimeService{
       "=$1 AND document_version<2147483647",[id]);
     if(changed.rowCount!==1)throw new Problem(409,"Document version exhausted");
   }
-  private async row(e:Entity,id:string,subject?:string,tenant?:string,reviewer=false,access?:{username:string;capabilities:string[]}):Promise<Record<string,unknown>>{
+  private async row(e:Entity,id:string,subject?:string,tenant?:string,reviewer=false,access?:{username:string;capabilities:string[];level?:number}):Promise<Record<string,unknown>>{
     const owner=e.fields.find(f=>f.ownerManaged&&f.ownerScope!=="writes");
     if(owner&&!subject)throw new Problem(403,"Owner identity is required");
     const scopeColumn=spec.atomicCommand?.scopeColumns[e.name];
@@ -1470,7 +1470,7 @@ class RuntimeService{
     if(!result.rows.length)throw new Problem(404,"Parent not found");
     return {totalUnits:String(result.rows[0].totalUnits)};
   }
-  private async page(e:Entity,op:Operation,query:Record<string,unknown>,subject?:string,tenant?:string,reviewer=false,access?:{username:string;capabilities:string[]}):Promise<unknown>{
+  private async page(e:Entity,op:Operation,query:Record<string,unknown>,subject?:string,tenant?:string,reviewer=false,access?:{username:string;capabilities:string[];level?:number}):Promise<unknown>{
     if(Object.keys(query).some(k=>!["limit","offset"].includes(k)))throw new Problem(400,"Unknown query");
     function integer(value:unknown,def:number):number{
       if(value===undefined)return def;
@@ -1550,7 +1550,8 @@ class RuntimeService{
     if(plan.access){
       if(!session?.username||!entity.sharedAccess)throw new Problem(401,"Authentication required");
       values.push(session.username,!!entity.sharedAccess.override&&session.capabilities.includes(entity.sharedAccess.override));
-      clause+=" AND "+safeIdentifier(plan.access.function)+"($"+(values.length-1)+",$"+values.length+","+plan.access.column+") >= 1";
+      const need=op.accessLevel?.level===2||op.accessLevel?.level===3?op.accessLevel.level:1;
+      clause+=" AND "+safeIdentifier(plan.access.function)+"($"+(values.length-1)+",$"+values.length+","+plan.access.column+") >= "+need;
     }
     const lower=new Map<string,number>(),upper=new Map<string,number>();
     // F2: filters of a group are alternatives (OR); groups and the rest all apply (AND).
@@ -2470,8 +2471,8 @@ class RuntimeService{
   }
   /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
   private async withCallerLevel(e:Entity,data:unknown,session:{username:string;capabilities:string[]}):Promise<unknown>{
-    const plan=e.sharedAccess,name=plan?.callerLevel;
-    if(!plan||!name)return data;
+    const plan=e.sharedAccess,name=plan?.callerLevel,hidden=Object.entries(plan?.hidden??{});
+    if(!plan||!name&&!hidden.length)return data;
     const rows=(isRecord(data)&&Array.isArray(data.items)?data.items:[data]).filter(isRecord);
     if(!rows.length)return data;
     const id=e.fields.find(f=>f.name===e.publicIdentity)!;
@@ -2479,15 +2480,23 @@ class RuntimeService{
       [session.username,!!plan.override&&session.capabilities.includes(plan.override),rows.map(r=>r[e.publicIdentity])]);
     const levels=new Map(found.rows.map(r=>[String(r.k),Number(r.l)]));
     const named=(l:number)=>l>=3?"admin":l>=2?"write":"read";
-    const mark=(r:Record<string,unknown>)=>({...r,[name]:named(levels.get(String(r[e.publicIdentity]))??0)});
+    // F4: a property above the caller's level on the row is not answered (@readLevel).
+    const mark=(r:Record<string,unknown>)=>{
+      const level=levels.get(String(r[e.publicIdentity]))??0,out={...r};
+      for(const [field,need] of hidden)if(level<need)delete out[field];
+      if(name)out[name]=named(level);
+      return out;
+    };
     return isRecord(data)&&Array.isArray(data.items)?{...data,items:data.items.map(r=>isRecord(r)?mark(r):r)}:isRecord(data)?mark(data):data;
   }
   /** F2: the SQL predicate that keeps only rows the caller may read. */
-  private sharedReadPredicate(e:Entity,args:unknown[],access?:{username:string;capabilities:string[]}):string{
+  private sharedReadPredicate(e:Entity,args:unknown[],access?:{username:string;capabilities:string[];level?:number}):string{
     const plan=e.sharedAccess!;
     if(!access?.username)throw new Problem(401,"Authentication required");
     args.push(access.username,!!plan.override&&access.capabilities.includes(plan.override));
-    return safeIdentifier(plan.function)+"($"+(args.length-1)+",$"+args.length+","+safeIdentifier(e.identityColumn)+") >= 1";
+    // F4: an operation's own level (@accessLevel) raises the level a reader needs.
+    const need=access.level===2||access.level===3?access.level:1;
+    return safeIdentifier(plan.function)+"($"+(args.length-1)+",$"+args.length+","+safeIdentifier(e.identityColumn)+") >= "+need;
   }
   /** Checks the request of a guarded write once, before any row is touched. */
   private guardedInput(e:Entity,g:GuardedWrite,body:unknown,session:{username:string;capabilities:string[]}):{input:Record<string,unknown>;names:string[]}{
@@ -2568,7 +2577,7 @@ class RuntimeService{
       // F2: a row the writer cannot read is missing; below the level it needs, forbidden.
       if(g.access){
         const level=await this.accessLevel(client,g.access,key,session);
-        if(level<1)throw new Problem(404,"Not found");
+        if(level<Math.max(1,g.access.read??1))throw new Problem(404,"Not found");
         // F2: a principal may leave its own grant ("p", plan with "leave").
         const leaving=locked.rows[0].p!=null&&locked.rows[0].p===session.username;
         if(level<g.access.need&&!g.owner&&!leaving)throw new Problem(403,"Missing access level");
@@ -3982,7 +3991,9 @@ class RuntimeService{
         await this.namedRowAuthority(this.sqlPool(),entity,entity.ownerComposition.namedRows,req.body,session);
       // F2: and, under shared access, the level the reference states on the named record.
       if(op.kind==="create"&&entity.sharedAccess&&isRecord(req.body)){
-        await this.namedRowAuthority(this.sqlPool(),entity,entity.sharedAccess.named,req.body,session);
+        // F4: an operation's own level (@accessLevel) raises what the reached record needs.
+        const own=op.accessLevel;
+        await this.namedRowAuthority(this.sqlPool(),entity,entity.sharedAccess.named.map(n=>own?.field===n.field?{...n,need:Math.max(n.need??0,own.level)}:n),req.body,session);
         const tree=entity.sharedAccess.tree;
         if(tree&&req.body[tree.field]!=null)await this.treeMove(this.sqlPool(),tree,req.body[tree.field],null);
       }
@@ -4012,7 +4023,7 @@ class RuntimeService{
           }
           data=await this.create(entity,op,req.body,session.username,session.capabilities,req.headers["if-match"],session.tenant);break;
         }
-        case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer,session);break;
+        case "get":data=await this.row(entity,identity,session.username,session.tenant,reviewer,{...session,level:op.accessLevel?.level});break;
         case "importRecords":data=await this.importRecords(entity,op,req.body,session.username,session.capabilities);break;
         case "exportRecords":{
           const text=await this.exportRecords(entity,op,identity,session.capabilities);
@@ -4037,7 +4048,7 @@ class RuntimeService{
         case "adjustExact":data=await this.adjustExact(entity,identity,req.body,session.username);break;
         case "lookupExactAdjustment":data=await this.lookupExactAdjustment(
           entity,identity,req.params?.adjustmentId,session.username);break;
-        case "listPage":data=await this.page(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},session.username,session.tenant,reviewer,session);break;
+        case "listPage":data=await this.page(entity,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{},session.username,session.tenant,reviewer,{...session,level:op.accessLevel?.level});break;
         case "queryPage":
           if(!op.query?.requiredRead.every(c=>session.capabilities.includes(c)))
             throw new Problem(403,"Missing related read authority");
@@ -4075,7 +4086,7 @@ class RuntimeService{
         Number.isInteger(data.documentVersion))
         res.setHeader("ETag",'"'+String(data.documentVersion)+'"');
       if(spec.atomicCommand||["lookupExactAdjustment","exactTablePreview"].includes(op.kind))res.setHeader("Cache-Control","no-store");
-      if(entity.sharedAccess?.callerLevel&&["create","get","listPage","queryPage"].includes(op.kind))data=await this.withCallerLevel(entity,data,session);
+      if((entity.sharedAccess?.callerLevel||entity.sharedAccess?.hidden)&&["create","get","listPage","queryPage"].includes(op.kind))data=await this.withCallerLevel(entity,data,session);
       let payload=this.readResponse(op,data);
       if(op.wirePage)payload=wirePageBody(op.wirePage,payload);
       if(op.kind==="currentAccount"&&(op.issueToken||op.accountReply?.fields)&&isRecord(payload)){

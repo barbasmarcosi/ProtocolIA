@@ -41,6 +41,14 @@ namespace ProtocolIA.Domain {
   // implementation sees only that input and never the database. A missing or
   // incompatible implementation stops the build.
   extern dec extension(target: Operation, name: valueof string, version: valueof string);
+  // F4: the shared level (read, write or admin) an operation needs on the row
+  // it reads or writes; to add a row, on the record the row is reached through.
+  // It only raises what the operation needs: a reader below it does not see
+  // the row (missing, outside lists and totals), a writer below it is refused.
+  extern dec accessLevel(target: Operation, level: valueof string);
+  // F4: a property of a shared record (or of a row reached through one) that a
+  // caller below this level never receives; filters and orders on it need it too.
+  extern dec readLevel(target: ModelProperty, level: valueof string);
   /** F2: every account a reference list names must hold at least this level (read, write, admin) on the row that owns the list. */
   extern dec principalAccess(target: ModelProperty, level: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);

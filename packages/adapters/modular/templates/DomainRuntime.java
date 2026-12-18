@@ -549,6 +549,8 @@ public class DomainRuntime {
     return ResponseEntity.ok().header("Cache-Control","no-store").body(new java.util.LinkedHashMap<String,Object>(p.acknowledgment()));
   }
 
+  // F4: the shared level the current operation needs to read a row (@accessLevel raises it).
+  private static final ThreadLocal<Integer> READ_LEVEL=ThreadLocal.withInitial(()->1);
   @Transactional
   @RequestMapping("/api/**")
   public ResponseEntity<Object> dispatch(
@@ -556,6 +558,7 @@ public class DomainRuntime {
       @RequestBody(required = false) Map<String, Object> rawBody,
       @RequestParam Map<String, String> query,
       Authentication user) {
+    READ_LEVEL.set(1);
     Manifest.Op matched = null;
     String publicKey = null;
     String adjustmentKey = null;
@@ -593,6 +596,8 @@ public class DomainRuntime {
     if(Manifest.ACCOUNT_PROJECTIONS.containsKey(matched.name()))return accountProjection(matched,publicKey,body,query,user,request);
     if(Manifest.ACCOUNT_ADMIN.containsKey(matched.name()))return accountAdministration(matched,publicKey,rawBody,query,user,request);
     Manifest.Op authorized = matched;
+    var ownLevel=Manifest.ACCESS_LEVELS.get(authorized.name());
+    READ_LEVEL.set(ownLevel!=null&&(ownLevel.level()==2||ownLevel.level()==3)?ownLevel.level():1);
     if((Set.of("currentAccount","updateAccount").contains(authorized.kind())||(!authorized.capability().equals("public")&&Manifest.LOCAL_ACCOUNT_OWNERS.contains(authorized.entity())))&&(user==null||!user.getName().equals(request.getAttribute("protocolia.verifiedLocalAccount"))))
       throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     if (!authorized.capability().equals("public") &&
@@ -878,7 +883,9 @@ public class DomainRuntime {
     // F2: and, under shared access, the level the reference states on the named record.
     var shared=Manifest.SHARED_ACCESS.get(entity.name());
     if(matched.kind().equals("create")&&body!=null&&shared!=null){
-      sharedNamedAuthority(entity,shared.named(),body,user);
+      // F4: an operation's own level (@accessLevel) raises what the reached record needs.
+      var own=Manifest.ACCESS_LEVELS.get(matched.name());
+      sharedNamedAuthority(entity,shared.named().stream().map(r->own!=null&&r.field().equals(own.field())?new Manifest.SharedNamed(r.field(),r.lock(),r.override(),Math.max(r.need(),own.level())):r).toList(),body,user);
       if(shared.tree()!=null&&body.get(shared.tree().field())!=null)treeMove(shared.tree(),body.get(shared.tree().field()),null);
     }
     var guarded=Manifest.GUARDED_WRITES.get(matched.name());
@@ -972,7 +979,7 @@ public class DomainRuntime {
         request.getHeader("If-Match"),body);
       default -> throw new IllegalStateException("Unsupported generated behavior");
     }
-    if(shared!=null&&shared.callerLevel()!=null&&Set.of("create","get","listPage","queryPage","patchFields","transition").contains(matched.kind()))
+    if(shared!=null&&(shared.callerLevel()!=null||!shared.hidden().isEmpty())&&Set.of("create","get","listPage","queryPage","patchFields","transition").contains(matched.kind()))
       result=withCallerLevel(entity,shared,result,user);
     if(!matched.audit().isEmpty()&&!matched.kind().equals("delete")){
       if(user==null || !user.isAuthenticated())
@@ -2088,7 +2095,7 @@ public class DomainRuntime {
     if(plan==null||!plan.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
     if(access==null||!access.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
     args.addValue("accessSubject",access.getName()).addValue("accessBypass",plan.override()!=null&&granted(access,plan.override()));
-    return plan.function()+"(:accessSubject,:accessBypass,"+e.identityColumn()+") >= 1";
+    return plan.function()+"(:accessSubject,:accessBypass,"+e.identityColumn()+") >= "+READ_LEVEL.get();
   }
   private Map<String,Object> row(Manifest.Entity e, String id, String subject,boolean reviewer,Authentication access) {
     if (id == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
@@ -3016,7 +3023,7 @@ public class DomainRuntime {
         throw new IllegalStateException("Shared access plan mismatch");
       if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
       args.addValue("accessSubject",user.getName()).addValue("accessBypass",shared.override()!=null&&granted(user,shared.override()));
-      where.append(" AND ").append(shared.function()).append("(:accessSubject,:accessBypass,").append(plan.access().column()).append(") >= 1");
+      where.append(" AND ").append(shared.function()).append("(:accessSubject,:accessBypass,").append(plan.access().column()).append(") >= ").append(READ_LEVEL.get());
     }
     var lower=new java.util.HashMap<String,Comparable>();
     var upper=new java.util.HashMap<String,Comparable>();
@@ -3324,7 +3331,7 @@ public class DomainRuntime {
   }
   /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
   private Object withCallerLevel(Manifest.Entity e,Manifest.SharedAccess plan,Object data,Authentication user){
-    if(plan==null||plan.callerLevel()==null||data==null||user==null)return data;
+    if(plan==null||plan.callerLevel()==null&&plan.hidden().isEmpty()||data==null||user==null)return data;
     if(!plan.function().matches("[a-z_][a-z0-9_]{0,62}"))throw new IllegalStateException("Shared access plan mismatch");
     boolean page=data instanceof Map<?,?> m&&m.get("items") instanceof List<?>;
     List<?> rows=page?(List<?>)((Map<?,?>)data).get("items"):List.of(data);
@@ -3340,7 +3347,9 @@ public class DomainRuntime {
       var record=new LinkedHashMap<String,Object>();
       m.forEach((k,v)->record.put(String.valueOf(k),v));
       int l=levels.getOrDefault(String.valueOf(m.get(e.identity())),0);
-      record.put(plan.callerLevel(),l>=3?"admin":l>=2?"write":"read");
+      // F4: a property above the caller's level on the row is not answered (@readLevel).
+      plan.hidden().forEach((field,need)->{if(l<need)record.remove(field);});
+      if(plan.callerLevel()!=null)record.put(plan.callerLevel(),l>=3?"admin":l>=2?"write":"read");
       return record;
     };
     if(!page)return mark.apply(data);
@@ -3431,7 +3440,7 @@ public class DomainRuntime {
     // F2: a row the writer cannot read is missing; below the level it needs, forbidden.
     if(access!=null){
       int level=accessLevel(access,key,user);
-      if(level<1)throw new ResponseStatusException(HttpStatus.NOT_FOUND);
+      if(level<Math.max(1,access.read()))throw new ResponseStatusException(HttpStatus.NOT_FOUND);
       // F2: a principal may leave its own grant ("p", plan with "leave").
       Object principal=locked.get(0).get("p");
       boolean leaving=principal!=null&&principal.equals(user.getName());

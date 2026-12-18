@@ -62,6 +62,8 @@ export interface IrField {
   writeLock?: true;
   /** F2: every account this reference list names holds at least this level on the owning row (checked by the database on each link). */
   principalAccess?: "read" | "write" | "admin";
+  /** F4: answered only to callers holding at least this shared level on the row. */
+  readLevel?: "write" | "admin";
   computedSum?: string[];
   /** Database-generated exact product of two required source decimals. */
   computedProduct?: [string,string];
@@ -108,7 +110,9 @@ export interface IrEntity {
   /** Directional local-account membership on a stable resource. */
   resourceMembership?: {relation:string;member:string;count:string};
   /** F2: each row grants `principal` (an account, or the holders of a group record) the `level` on the `resource` record. */
-  accessGrant?: {resource:string;principal:string;level:string;leave?:true};
+  accessGrant?: {resource:string;principal:string;level:string;leave?:true;
+    /** F4: the grant names roles of the domain, each giving one level. */
+    roles?:Record<string,"read"|"write"|"admin">};
   /** F2: response-only property carrying the caller's effective level (read, write, admin); never stored. */
   callerLevel?: string;
   /** F2: the row is read and changed under the access of the record its `field` references. */
@@ -263,6 +267,8 @@ export interface IrOperation {
     sortable?: {parameter:string;fields:string[]};
   };
   capability: string;
+  /** F4: the shared level the operation needs on its row (or, to add one, on the record it is reached through). */
+  accessLevel?: "write" | "admin";
   /** Main task menu entry of the generated UI; presentation only. */
   uiTask?: {label:string;order:number;mode?:"startupWhenEmpty"|"saveFile"};
   uiPublication?: {brand:string;routes:string[];fields:string[];profileFields:string[];tokenStorage:string;debug:string;pageSize:number};

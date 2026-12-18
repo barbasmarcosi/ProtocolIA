@@ -131,8 +131,8 @@ function editableField(ir,e,name,op){
   const f=e.fields.find(x=>x.name===name);
   if(!f)fail(op,"unknown field "+name);
   // A child's parent comes from the path on create and never moves (GEN-4).
-  if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.stampedWhen!==undefined||f.computed||f.readCapability||
-     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean","utcDateTime","object","list"].includes(f.type))fail(op,"field "+name+" is not editable");
+  if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.stampedWhen!==undefined||f.computed||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||f.readCapability||
+     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean","utcDateTime","decimal","object","list"].includes(f.type))fail(op,"field "+name+" is not editable");
   return f;
 }
 /** Runtime plan of a guarded write, or undefined when the operation keeps its existing path. */
@@ -167,7 +167,11 @@ export function guardedWritePlan(ir,op){
   if(shared){
     // The level on the row decides; a reached row with an author is changed
     // and removed by its author only (who must still read it).
-    plan.access={function:shared.function,need:plan.mode==="delete"?shared.remove:shared.write,...(shared.override?{override:shared.override}:{})};
+    // F4: an operation's own level (@accessLevel) raises what it needs.
+    const own={write:2,admin:3}[op.accessLevel]??0;
+    // A writer who may not read the row (the level its get needs) finds it missing.
+    const read={write:2,admin:3}[(ir.operations??[]).find(o=>o.entity===e.name&&o.behavior?.kind==="get")?.accessLevel]??1;
+    plan.access={function:shared.function,need:Math.max(own,plan.mode==="delete"?shared.remove:shared.write),...(read>1?{read}:{}),...(shared.override?{override:shared.override}:{})};
     if(shared.author)plan.owner={column:shared.author,denial:403};
   }else if(owner){
     const ov=owner.ownerOverride;

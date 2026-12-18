@@ -830,6 +830,14 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
  assert.deepEqual(selectExecution(collaboration).checks,p.checks);
  assert.notDeepEqual(selectExecution(collaboration.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
+ // F4 levels per operation and per property, with their witness, select it too.
+ const levels=['tests/vnext/f4-levels.test.mjs','examples/vnext/studio-bookings/contracts/main.tsp','examples/vnext/studio-bookings/tspconfig.yaml',
+  'scripts/vnext/probe-studio-bookings-http.mjs','scripts/research/project-passport.mjs',
+  'packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts','packages/adapters/guarded-write.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
+ assert.deepEqual(selectExecution(levels).checks,p.checks);
+ assert.notDeepEqual(selectExecution(levels.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
  // F3: a declared extension adds its own witness, and its own evolution probe covers a regeneration change.
  const extension=['packages/adapters/extension.mjs','packages/adapters/extension.d.mts','tests/vnext/f3-extension.test.mjs',
   'examples/vnext/product-labels/contracts/main.tsp','examples/vnext/product-labels/extensions/nestjs/ean13-check.mjs',
