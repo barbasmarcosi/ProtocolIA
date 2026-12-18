@@ -1,0 +1,3542 @@
+{
+ "mechanisms": {
+  "R1": "HTTP binding: method and status chosen per operation (PUT create, POST edit, 200 create, extra login fields, inbox path and paging)",
+  "R2": "Shared authorization: records reachable by non-owners through user, team or link grants with read/write/admin levels, inherited by children and sub-projects, revocable",
+  "R3": "Relations between arbitrary records: junction rows that link other accounts, teams, labels or tasks, with attributes and child lists",
+  "R4": "Nested resources under a shared parent (parentPath and cross-entity ownership)",
+  "R5": "Query language: filter expressions with AND/OR, comparisons, relative dates, sort and paging names",
+  "R6": "Account profile: the reply carries the account id and settings; user search scoped by each user's consent",
+  "R7": "Binary content: file fields, multipart upload, download",
+  "R8": "Polymorphic and static routes: /{kind}/{id}, entity-generic subscriptions, static reads",
+  "R9": "Ordered collections and per-viewer state: views, buckets, positions, read markers",
+  "R10": "Events, notifications and background jobs: webhooks, inbox, job status",
+  "R11": "Composite atomic operations: bulk all-or-nothing updates, deep copy",
+  "R12": "Generator composition: account profiles the compiler accepts but the generator refuses",
+  "R13": "Account security lifecycle: mailed confirmation and reset tokens, TOTP, secondary credentials (API and CalDAV tokens), token renewal, self-deletion, background export",
+  "T": "Test-only endpoint (not a product capability)"
+ },
+ "assignment": {
+  "OP005": [
+   "R1",
+   "R5"
+  ],
+  "OP006": [
+   "R1",
+   "R5"
+  ],
+  "OP007": [
+   "R1",
+   "R5"
+  ],
+  "OP008": [
+   "R1",
+   "R5"
+  ],
+  "OP009": [
+   "R8"
+  ],
+  "OP010": [
+   "R1",
+   "R2"
+  ],
+  "OP011": [
+   "R1",
+   "R2"
+  ],
+  "OP012": [
+   "R1",
+   "R2"
+  ],
+  "OP013": [
+   "R1",
+   "R2"
+  ],
+  "OP014": [
+   "R1",
+   "R2"
+  ],
+  "OP015": [
+   "R1",
+   "R12"
+  ],
+  "OP018": [
+   "R10"
+  ],
+  "OP019": [
+   "R10",
+   "R7"
+  ],
+  "OP020": [
+   "R10"
+  ],
+  "OP023": [
+   "R10"
+  ],
+  "OP026": [
+   "R10"
+  ],
+  "OP027": [
+   "R10",
+   "R7"
+  ],
+  "OP028": [
+   "R10"
+  ],
+  "OP029": [
+   "R1",
+   "R10"
+  ],
+  "OP030": [
+   "R1",
+   "R10"
+  ],
+  "OP031": [
+   "R1",
+   "R10"
+  ],
+  "OP032": [
+   "R1",
+   "R2"
+  ],
+  "OP033": [
+   "R1",
+   "R2"
+  ],
+  "OP034": [
+   "R1",
+   "R2"
+  ],
+  "OP035": [
+   "R1",
+   "R2"
+  ],
+  "OP036": [
+   "R1",
+   "R2"
+  ],
+  "OP037": [
+   "R2",
+   "R7"
+  ],
+  "OP038": [
+   "R2",
+   "R7"
+  ],
+  "OP040": [
+   "R2",
+   "R7"
+  ],
+  "OP041": [
+   "R2"
+  ],
+  "OP042": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP043": [
+   "R2",
+   "R3"
+  ],
+  "OP044": [
+   "R1",
+   "R2",
+   "R3"
+  ],
+  "OP045": [
+   "R2",
+   "R3"
+  ],
+  "OP046": [
+   "R1",
+   "R2",
+   "R3"
+  ],
+  "OP047": [
+   "R2",
+   "R4",
+   "R9"
+  ],
+  "OP048": [
+   "R2",
+   "R4",
+   "R9"
+  ],
+  "OP049": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP050": [
+   "R1",
+   "R10",
+   "R2"
+  ],
+  "OP051": [
+   "R1",
+   "R10",
+   "R2"
+  ],
+  "OP052": [
+   "R1",
+   "R10",
+   "R2"
+  ],
+  "OP053": [
+   "R1",
+   "R10",
+   "R2"
+  ],
+  "OP054": [
+   "R11",
+   "R2"
+  ],
+  "OP055": [
+   "R1",
+   "R3"
+  ],
+  "OP056": [
+   "R3"
+  ],
+  "OP057": [
+   "R1",
+   "R3"
+  ],
+  "OP058": [
+   "R3"
+  ],
+  "OP059": [
+   "R2",
+   "R4",
+   "R9"
+  ],
+  "OP060": [
+   "R2",
+   "R4",
+   "R9"
+  ],
+  "OP061": [
+   "R2"
+  ],
+  "OP062": [
+   "R2"
+  ],
+  "OP063": [
+   "R2"
+  ],
+  "OP064": [
+   "R2"
+  ],
+  "OP065": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP066": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP067": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP068": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP069": [
+   "R2",
+   "R4",
+   "R5",
+   "R9"
+  ],
+  "OP070": [
+   "R2",
+   "R4",
+   "R9"
+  ],
+  "OP071": [
+   "R1"
+  ],
+  "OP072": [
+   "R8"
+  ],
+  "OP073": [
+   "R2"
+  ],
+  "OP074": [
+   "R10",
+   "R8"
+  ],
+  "OP075": [
+   "R10",
+   "R8"
+  ],
+  "OP076": [
+   "R2",
+   "R5"
+  ],
+  "OP077": [
+   "R11",
+   "R2"
+  ],
+  "OP078": [
+   "R1",
+   "R2"
+  ],
+  "OP079": [
+   "R1",
+   "R2"
+  ],
+  "OP080": [
+   "R1",
+   "R2"
+  ],
+  "OP081": [
+   "R2",
+   "R4",
+   "R7"
+  ],
+  "OP082": [
+   "R2",
+   "R4",
+   "R7"
+  ],
+  "OP083": [
+   "R2",
+   "R4",
+   "R7"
+  ],
+  "OP084": [
+   "R2",
+   "R4",
+   "R7"
+  ],
+  "OP085": [
+   "R9"
+  ],
+  "OP086": [
+   "R9"
+  ],
+  "OP087": [
+   "R3"
+  ],
+  "OP088": [
+   "R1",
+   "R3"
+  ],
+  "OP089": [
+   "R11",
+   "R3"
+  ],
+  "OP090": [
+   "R1",
+   "R3"
+  ],
+  "OP091": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP092": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP093": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP094": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP095": [
+   "R1",
+   "R2",
+   "R4"
+  ],
+  "OP096": [
+   "R11",
+   "R3"
+  ],
+  "OP097": [
+   "R3"
+  ],
+  "OP098": [
+   "R3"
+  ],
+  "OP099": [
+   "R3"
+  ],
+  "OP100": [
+   "R1",
+   "R3"
+  ],
+  "OP101": [
+   "R1",
+   "R3"
+  ],
+  "OP102": [
+   "R1",
+   "R2"
+  ],
+  "OP103": [
+   "R1",
+   "R2"
+  ],
+  "OP104": [
+   "R1",
+   "R2"
+  ],
+  "OP105": [
+   "R1",
+   "R2"
+  ],
+  "OP106": [
+   "R1",
+   "R2"
+  ],
+  "OP107": [
+   "R2",
+   "R3"
+  ],
+  "OP108": [
+   "R1",
+   "R3"
+  ],
+  "OP109": [
+   "R2",
+   "R3"
+  ],
+  "OP110": [
+   "T"
+  ],
+  "OP111": [
+   "R1",
+   "R13"
+  ],
+  "OP112": [
+   "R1",
+   "R13"
+  ],
+  "OP113": [
+   "R1",
+   "R13"
+  ],
+  "OP114": [
+   "R12",
+   "R6"
+  ],
+  "OP115": [
+   "R13"
+  ],
+  "OP116": [
+   "R13"
+  ],
+  "OP117": [
+   "R13"
+  ],
+  "OP118": [
+   "R13"
+  ],
+  "OP119": [
+   "R10",
+   "R13"
+  ],
+  "OP120": [
+   "R10",
+   "R13"
+  ],
+  "OP121": [
+   "R10",
+   "R13"
+  ],
+  "OP122": [
+   "R1",
+   "R13"
+  ],
+  "OP123": [
+   "R13"
+  ],
+  "OP124": [
+   "R13"
+  ],
+  "OP125": [
+   "R6",
+   "R7"
+  ],
+  "OP126": [
+   "R6",
+   "R7"
+  ],
+  "OP127": [
+   "R6",
+   "R7"
+  ],
+  "OP128": [
+   "R1",
+   "R13"
+  ],
+  "OP129": [
+   "R1"
+  ],
+  "OP130": [
+   "R13"
+  ],
+  "OP131": [
+   "R13"
+  ],
+  "OP132": [
+   "R13"
+  ],
+  "OP133": [
+   "R13"
+  ],
+  "OP134": [
+   "R13"
+  ],
+  "OP135": [
+   "R13"
+  ],
+  "OP136": [
+   "R13"
+  ],
+  "OP137": [
+   "R13",
+   "R7"
+  ],
+  "OP138": [
+   "R8"
+  ],
+  "OP139": [
+   "R13"
+  ],
+  "OP140": [
+   "R12",
+   "R6"
+  ],
+  "OP141": [
+   "R8"
+  ],
+  "OP142": [
+   "R8"
+  ],
+  "OP143": [
+   "R8"
+  ],
+  "OP144": [
+   "R8"
+  ],
+  "OP145": [
+   "R6",
+   "R7"
+  ]
+ },
+ "per_mechanism": {
+  "R1": 52,
+  "R2": 61,
+  "R3": 21,
+  "R4": 21,
+  "R5": 11,
+  "R6": 6,
+  "R7": 14,
+  "R8": 9,
+  "R9": 13,
+  "R10": 19,
+  "R11": 4,
+  "R12": 3,
+  "R13": 23,
+  "T": 1
+ },
+ "single_gap": {
+  "R1": [
+   "OP071",
+   "OP129"
+  ],
+  "R2": [
+   "OP041",
+   "OP061",
+   "OP062",
+   "OP063",
+   "OP064",
+   "OP073"
+  ],
+  "R3": [
+   "OP056",
+   "OP058",
+   "OP087",
+   "OP097",
+   "OP098",
+   "OP099"
+  ],
+  "R8": [
+   "OP009",
+   "OP072",
+   "OP138",
+   "OP141",
+   "OP142",
+   "OP143",
+   "OP144"
+  ],
+  "R9": [
+   "OP085",
+   "OP086"
+  ],
+  "R10": [
+   "OP018",
+   "OP020",
+   "OP023",
+   "OP026",
+   "OP028"
+  ],
+  "R13": [
+   "OP115",
+   "OP116",
+   "OP117",
+   "OP118",
+   "OP123",
+   "OP124",
+   "OP130",
+   "OP131",
+   "OP132",
+   "OP133",
+   "OP134",
+   "OP135",
+   "OP136",
+   "OP139"
+  ],
+  "T": [
+   "OP110"
+  ]
+ },
+ "greedy_order": [
+  {
+   "mechanism": "R8",
+   "scenarios_free": 1,
+   "security_free": 0,
+   "ops_free": 7
+  },
+  {
+   "mechanism": "R1",
+   "scenarios_free": 2,
+   "security_free": 0,
+   "ops_free": 9
+  },
+  {
+   "mechanism": "R12",
+   "scenarios_free": 8,
+   "security_free": 0,
+   "ops_free": 10
+  },
+  {
+   "mechanism": "R2",
+   "scenarios_free": 19,
+   "security_free": 0,
+   "ops_free": 34
+  },
+  {
+   "mechanism": "R4",
+   "scenarios_free": 36,
+   "security_free": 2,
+   "ops_free": 40
+  },
+  {
+   "mechanism": "R3",
+   "scenarios_free": 77,
+   "security_free": 17,
+   "ops_free": 59
+  },
+  {
+   "mechanism": "R13",
+   "scenarios_free": 86,
+   "security_free": 19,
+   "ops_free": 78
+  },
+  {
+   "mechanism": "R6",
+   "scenarios_free": 93,
+   "security_free": 21,
+   "ops_free": 80
+  },
+  {
+   "mechanism": "R10",
+   "scenarios_free": 99,
+   "security_free": 21,
+   "ops_free": 97
+  },
+  {
+   "mechanism": "R7",
+   "scenarios_free": 105,
+   "security_free": 21,
+   "ops_free": 111
+  },
+  {
+   "mechanism": "R11",
+   "scenarios_free": 111,
+   "security_free": 23,
+   "ops_free": 115
+  },
+  {
+   "mechanism": "R9",
+   "scenarios_free": 115,
+   "security_free": 24,
+   "ops_free": 122
+  },
+  {
+   "mechanism": "R5",
+   "scenarios_free": 144,
+   "security_free": 31,
+   "ops_free": 133
+  }
+ ],
+ "local": 134,
+ "scenarios": {
+  "A-001": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP114"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6"
+   ]
+  },
+  "A-002": {
+   "ops": [
+    "OP015",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12"
+   ]
+  },
+  "A-003": {
+   "ops": [
+    "OP015",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12"
+   ]
+  },
+  "A-004": {
+   "ops": [
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1"
+   ]
+  },
+  "A-005": {
+   "ops": [
+    "OP015",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12"
+   ]
+  },
+  "A-006": {
+   "ops": [
+    "OP015",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12"
+   ]
+  },
+  "A-007": {
+   "ops": [
+    "OP015"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12"
+   ]
+  },
+  "A-008": {
+   "ops": [
+    "OP010",
+    "OP029",
+    "OP032",
+    "OP033",
+    "OP076",
+    "OP102",
+    "OP114"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R5",
+    "R6"
+   ]
+  },
+  "A-009": {
+   "ops": [
+    "OP032",
+    "OP114"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R6"
+   ]
+  },
+  "A-010": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP114"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6"
+   ]
+  },
+  "A-011": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP122"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-012": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP122"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-013": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP114",
+    "OP129"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6"
+   ]
+  },
+  "A-014": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP140"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6"
+   ]
+  },
+  "A-015": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP129",
+    "OP140"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6"
+   ]
+  },
+  "A-016": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP133",
+    "OP134",
+    "OP135",
+    "OP136",
+    "OP137"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13",
+    "R7"
+   ]
+  },
+  "A-017": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP134",
+    "OP135",
+    "OP136"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-018": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP071",
+    "OP072",
+    "OP102",
+    "OP111",
+    "OP112",
+    "OP113"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13",
+    "R2",
+    "R8"
+   ]
+  },
+  "A-019": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP071",
+    "OP112"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13",
+    "R2"
+   ]
+  },
+  "A-020": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP071",
+    "OP111",
+    "OP112",
+    "OP113"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13",
+    "R2"
+   ]
+  },
+  "A-021": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP139"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-022": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP102",
+    "OP103",
+    "OP104"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "A-023": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP103",
+    "OP104"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "A-024": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP103",
+    "OP104",
+    "OP105",
+    "OP106",
+    "OP107",
+    "OP108",
+    "OP109"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-025": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP103",
+    "OP104",
+    "OP105",
+    "OP106",
+    "OP107",
+    "OP108",
+    "OP109"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-026": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP103",
+    "OP107"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-027": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP103",
+    "OP104",
+    "OP107",
+    "OP109"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-028": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP044",
+    "OP071",
+    "OP078",
+    "OP079",
+    "OP103",
+    "OP107",
+    "OP109"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-029": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP036",
+    "OP042",
+    "OP045",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP079",
+    "OP080"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-030": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP036",
+    "OP042",
+    "OP045",
+    "OP046",
+    "OP071",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-031": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP045",
+    "OP046",
+    "OP057",
+    "OP058",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-032": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP057",
+    "OP058",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-033": {
+   "ops": [
+    "OP005",
+    "OP006",
+    "OP010",
+    "OP011",
+    "OP012",
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP078",
+    "OP081",
+    "OP087",
+    "OP091",
+    "OP092",
+    "OP093",
+    "OP099",
+    "OP100"
+   ],
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R7",
+    "R9"
+   ]
+  },
+  "A-034": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP035",
+    "OP045",
+    "OP046",
+    "OP057",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-035": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP045",
+    "OP046",
+    "OP057",
+    "OP058",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-036": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP046",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-037": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP061",
+    "OP062",
+    "OP063",
+    "OP064",
+    "OP071",
+    "OP073",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "A-038": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP061",
+    "OP062",
+    "OP071",
+    "OP073"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "A-039": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP046",
+    "OP062",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-040": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP041",
+    "OP046",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "A-041": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP125",
+    "OP126",
+    "OP145"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6",
+    "R7"
+   ]
+  },
+  "A-042": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP125",
+    "OP127",
+    "OP145"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R6",
+    "R7"
+   ]
+  },
+  "A-043": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP130",
+    "OP131",
+    "OP132"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-044": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP119",
+    "OP120",
+    "OP121"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R13"
+   ]
+  },
+  "A-045": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP138"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R8"
+   ]
+  },
+  "A-046": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP043",
+    "OP044",
+    "OP055",
+    "OP056",
+    "OP071",
+    "OP103",
+    "OP107"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "A-047": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP044",
+    "OP071",
+    "OP103"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "B-001": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-002": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-003": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP035",
+    "OP042",
+    "OP071",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "B-004": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-005": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-006": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP036",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "B-007": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-008": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP035",
+    "OP046",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "B-009": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-010": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-011": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP035",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "B-012": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP044",
+    "OP046",
+    "OP071",
+    "OP103",
+    "OP107"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "B-013": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP049",
+    "OP054",
+    "OP071",
+    "OP076",
+    "OP092",
+    "OP097",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "B-014": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP054",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2"
+   ]
+  },
+  "B-015": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP065",
+    "OP066",
+    "OP067",
+    "OP068",
+    "OP069",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "B-016": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP046",
+    "OP065",
+    "OP066",
+    "OP068",
+    "OP069",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "B-017": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP034",
+    "OP035",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "B-018": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP037",
+    "OP038",
+    "OP040",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R7"
+   ]
+  },
+  "B-019": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP050",
+    "OP051",
+    "OP052",
+    "OP053",
+    "OP071",
+    "OP141"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R8"
+   ]
+  },
+  "B-020": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP046",
+    "OP050",
+    "OP051",
+    "OP053",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R3"
+   ]
+  },
+  "B-021": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP036",
+    "OP042",
+    "OP071",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "B-022": {
+   "ops": [
+    "OP015",
+    "OP032",
+    "OP036",
+    "OP071",
+    "OP114"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R6"
+   ]
+  },
+  "C-001": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-002": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-003": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-004": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-005": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP080"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-006": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP076",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5"
+   ]
+  },
+  "C-007": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP049",
+    "OP071",
+    "OP078",
+    "OP079",
+    "OP080"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-008": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-009": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP087",
+    "OP088",
+    "OP090"
+   ],
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-010": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP087",
+    "OP088"
+   ],
+   "group": "security",
+   "oracle": "ORACLE_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-011": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP087",
+    "OP089"
+   ],
+   "group": "positive",
+   "oracle": "ORACLE_DEFECT",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-012": {
+   "ops": [
+    "OP010",
+    "OP011",
+    "OP012",
+    "OP013",
+    "OP014",
+    "OP015",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "C-013": {
+   "ops": [
+    "OP010",
+    "OP011",
+    "OP012",
+    "OP013",
+    "OP014",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP100"
+   ],
+   "group": "security",
+   "oracle": "ORACLE_SECURITY_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-014": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP096",
+    "OP099",
+    "OP100",
+    "OP101"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-015": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP096",
+    "OP099",
+    "OP100"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-016": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP091",
+    "OP092",
+    "OP093",
+    "OP094",
+    "OP095"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-017": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP091",
+    "OP092",
+    "OP093",
+    "OP094",
+    "OP095"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-018": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP077",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-019": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP077",
+    "OP078"
+   ],
+   "group": "atomicity",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-020": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP081",
+    "OP082",
+    "OP083",
+    "OP084"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R7"
+   ]
+  },
+  "C-021": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP049",
+    "OP071",
+    "OP085"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-022": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP047",
+    "OP048",
+    "OP059",
+    "OP060",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R9"
+   ]
+  },
+  "C-023": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP047",
+    "OP060",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R9"
+   ]
+  },
+  "C-024": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP047",
+    "OP049",
+    "OP070",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-025": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP047",
+    "OP049",
+    "OP059",
+    "OP070",
+    "OP071"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-026": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP049",
+    "OP067",
+    "OP070",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-027": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP086"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R9"
+   ]
+  },
+  "C-028": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP092",
+    "OP142",
+    "OP143",
+    "OP144"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R8"
+   ]
+  },
+  "C-029": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP142",
+    "OP143"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R8"
+   ]
+  },
+  "C-030": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP071",
+    "OP074",
+    "OP075",
+    "OP078"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R4",
+    "R8"
+   ]
+  },
+  "C-031": {
+   "ops": [
+    "OP015",
+    "OP029",
+    "OP030",
+    "OP031",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP088",
+    "OP092"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-032": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "C-033": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP070",
+    "OP071",
+    "OP078",
+    "OP082",
+    "OP085",
+    "OP092"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R7",
+    "R9"
+   ]
+  },
+  "C-034": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP047",
+    "OP049",
+    "OP070",
+    "OP071"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-040": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP049",
+    "OP071"
+   ],
+   "group": "concurrent",
+   "oracle": "ORACLE_INTEGRITY_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "C-041": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP087",
+    "OP088"
+   ],
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-042": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP099",
+    "OP100"
+   ],
+   "group": "concurrent",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-043": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP087",
+    "OP088"
+   ],
+   "group": "concurrent",
+   "oracle": "ORACLE_DEFECT",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-044": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP042",
+    "OP046",
+    "OP058",
+    "OP071"
+   ],
+   "group": "concurrent",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "C-045": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP077"
+   ],
+   "group": "concurrent",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R11",
+    "R12",
+    "R2",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "D-040": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "concurrent",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-001": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-002": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-003": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097",
+    "OP098"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-004": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-005": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP080",
+    "OP097"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-006": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-007": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP097"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "D-008": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP078",
+    "OP097",
+    "OP098"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "E-001": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-002": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-003": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-004": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-005": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-006": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-007": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-008": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-009": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-010": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-011": {
+   "ops": [
+    "OP005",
+    "OP006",
+    "OP007",
+    "OP008",
+    "OP011",
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP065",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-012": {
+   "ops": [
+    "OP005",
+    "OP006",
+    "OP007",
+    "OP008",
+    "OP011",
+    "OP015",
+    "OP032",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP065",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-013": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP088",
+    "OP100"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-014": {
+   "ops": [
+    "OP010",
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP071",
+    "OP088",
+    "OP100",
+    "OP102",
+    "OP103"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4"
+   ]
+  },
+  "E-015": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP066",
+    "OP071",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "E-016": {
+   "ops": [
+    "OP011",
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP046",
+    "OP049",
+    "OP071",
+    "OP076",
+    "OP088",
+    "OP100"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R3",
+    "R4",
+    "R5",
+    "R9"
+   ]
+  },
+  "F-001": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "F-002": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "F-003": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "F-004": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "F-005": {
+   "ops": [
+    "OP015",
+    "OP033",
+    "OP042",
+    "OP071",
+    "OP078",
+    "OP079"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2",
+    "R4"
+   ]
+  },
+  "O-001": {
+   "ops": [
+    "OP009"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R8"
+   ]
+  },
+  "O-002": {
+   "ops": [
+    "OP012",
+    "OP015",
+    "OP033",
+    "OP034",
+    "OP071",
+    "OP078",
+    "OP104"
+   ],
+   "group": "negative",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R2"
+   ]
+  },
+  "O-003": {
+   "ops": [
+    "OP015",
+    "OP019",
+    "OP020",
+    "OP027",
+    "OP028",
+    "OP032",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12",
+    "R2",
+    "R7"
+   ]
+  },
+  "O-004": {
+   "ops": [
+    "OP110"
+   ],
+   "group": "security",
+   "oracle": "OK",
+   "needs": [
+    "T"
+   ]
+  },
+  "O-006": {
+   "ops": [
+    "OP015",
+    "OP018",
+    "OP023",
+    "OP026",
+    "OP071"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R10",
+    "R12"
+   ]
+  },
+  "O-005": {
+   "ops": [
+    "OP015",
+    "OP071",
+    "OP131"
+   ],
+   "group": "positive",
+   "oracle": "OK",
+   "needs": [
+    "R1",
+    "R12",
+    "R13"
+   ]
+  }
+ },
+ "per_mechanism_scenarios": {
+  "R1": 143,
+  "R2": 120,
+  "R3": 66,
+  "R4": 86,
+  "R5": 29,
+  "R6": 10,
+  "R7": 8,
+  "R8": 7,
+  "R9": 31,
+  "R10": 8,
+  "R11": 8,
+  "R12": 142,
+  "R13": 11,
+  "T": 1
+ }
+}
