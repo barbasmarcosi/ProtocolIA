@@ -193,7 +193,8 @@ export function sharedAccessModel(ir){
       fail(e,"@readLevel ("+f.name+") belongs to an optional plain property");
     const level=ACCESS_LEVELS[f.readLevel];
     // Whoever writes it may read it: an edit or a create that carries it needs its level.
-    for(const o of ops.filter(x=>x.entity===e.name&&(x.editFields??[]).includes(f.name)||x.entity===e.name&&x.behavior?.kind==="create")){
+    // (A create that derives it writes it as the server: it is never the caller's.)
+    for(const o of ops.filter(x=>x.entity===e.name&&(x.editFields??[]).includes(f.name)||x.entity===e.name&&x.behavior?.kind==="create"&&!(x.derive??[]).some(d=>d.target===f.name))){
       const need=Math.max(o.accessLevel?ACCESS_LEVELS[o.accessLevel]:0,defaultNeed(e.name,o.behavior.kind)??0);
       if(need<level)fail(e,"writing "+f.name+" needs @accessLevel(\""+f.readLevel+"\") ("+o.name+")");
     }

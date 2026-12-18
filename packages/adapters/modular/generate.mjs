@@ -49,8 +49,9 @@ import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.m
 import {assertGuardedWrites,transitionStates as booleanStates} from "../guarded-write.mjs";
 // GEN-5 states set by transitions, and (F4) the fields an operation derives:
 // both the server's, refused in a create that would choose them.
-const transitionStates=(ir,e)=>[...new Set([...booleanStates(ir,e),...derivedFields(ir,e.name)])];
-import {accessLevels,cascadeReferences,hierarchyReferences,levelFunction,optionalReferences,sharedAccessPlan,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+let SPEC=null;
+const transitionStates=(ir,e)=>[...new Set([...booleanStates(ir,e),...derivedFields(ir,e.name,SPEC)])];
+import {SHARED_RESOURCE_MAXIMUM,accessLevels,cascadeReferences,hierarchyReferences,levelFunction,optionalReferences,sharedAccessPlan,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {derivationPlans,documentOperation,derivedFields} from "../derivation.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
 import {stampedFieldSchema} from "../stamped-field.mjs";
@@ -112,6 +113,7 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
+  SPEC=openapi;
   // GEN-6: structured values are checked before any table is planned.
   const valueLinks=assertStructuredValues(ir);
   for(const op of ir.operations)accountLoginWire(ir,op,openapi);
@@ -128,7 +130,8 @@ export function generate(ir, openapi, outDir) {
   const accountRelationships=accountRelationshipPlans(ir,openapi);
   const publication=publicationUiManifest(ir,openapi);
   if(ir.irVersion !== "vnext-a0.1") throw Error("Unsupported canonical IR version");
-  if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>11)
+  // F2: a contract wholly covered by shared access may hold up to its maximum.
+  if(!Array.isArray(ir.entities)||ir.entities.length===0||ir.entities.length>(sharedCoverage(ir)?SHARED_RESOURCE_MAXIMUM:11))
     throw Error("Modular A4 supports 1–8 entities");
   const relatedReads=assertPublicReadProfile(ir,openapi);
   const selectedReads=new Map([...selectedReadPlans(ir),...protectedWindowRuntimePlans(ir,openapi)]);
@@ -271,7 +274,7 @@ export function generate(ir, openapi, outDir) {
   const sharedPlans=sharedAccessPlans(ir);
   const opLevels=ir.entities.some(e=>e.accessGrant)?accessLevels(ir):new Map();
   // F4: documents with lines, derivations and recomputations, run by PostgreSQL functions.
-  const derivations=ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels:opLevels}):{plans:new Map(),schema:[]};
+  const derivations=ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels:opLevels,spec:openapi}):{plans:new Map(),schema:[]};
   const sharedNamed=r=>"new SharedNamed("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+","+r.need+")";
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
@@ -566,7 +569,7 @@ export function generate(ir, openapi, outDir) {
     "  public record ReverseUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceColumn,String targetColumn,String amountColumn,int maxBalance,String parentWriteCapability) {}",
     "  public record ExactDebit(String balanceTable,String balanceKey,String balanceColumn,String referenceField,String amountField,String parentWriteCapability) {}",
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
-    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String predicate,List<String> choices,String group) {}",
+    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String predicate,List<String> choices,String group,String fallback) {}",
     "  public record QuerySort(String name,java.util.Map<String,String> fields,String tie,int max) {}",
     "  public record QueryAccess(String function,String column) {}",
     "  // GEN-4: a parent or link named on the path; resolve binds :parent, member :id and :parent, a predicate's ? is the bound value.",
@@ -648,7 +651,7 @@ export function generate(ir, openapi, outDir) {
         plan.filters.map(f=>"new QueryFilter("+[
           j(f.name),f.expression?j(f.expression):"null",f.comparator?j(f.comparator):"null",j(f.type),
           n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null",f.predicate?j(f.predicate):"null",
-          f.choices?"List.of("+f.choices.map(j).join(",")+")":"null",f.group?j(f.group):"null"
+          f.choices?"List.of("+f.choices.map(j).join(",")+")":"null",f.group?j(f.group):"null",f.default!==undefined?j(f.default):"null"
         ].join(",")+")").join(",")+")",
         plan.scope?"new QueryScope("+[j(plan.scope.name),j(plan.scope.type),n(plan.scope.minLength),n(plan.scope.maxLength),n(plan.scope.min),n(plan.scope.max),plan.scope.pattern?j(plan.scope.pattern):"null",j(plan.scope.resolve),j(plan.scope.predicate)].join(",")+")":"null",
         plan.sortable?"new QuerySort("+j(plan.sortable.name)+",java.util.Map.ofEntries("+Object.entries(plan.sortable.fields).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+"),"+j(plan.sortable.tie)+","+plan.sortable.max+")":"null",

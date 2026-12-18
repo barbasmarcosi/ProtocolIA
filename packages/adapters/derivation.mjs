@@ -55,7 +55,7 @@ function tokenize(text){
     if((m=/^(?:<=|>=|!=|[=<>+\-*/().,:])/.exec(text.slice(i)))){tokens.push({t:"op",v:m[0]});i+=m[0].length;continue;}
     if((m=/^(?:0|[1-9][0-9]{0,17})(?:\.[0-9]{1,12})?/.exec(text.slice(i)))){tokens.push({t:"num",v:m[0]});i+=m[0].length;continue;}
     if((m=/^[A-Za-z][A-Za-z0-9_]{0,63}/.exec(text.slice(i)))){tokens.push({t:"name",v:m[0]});i+=m[0].length;continue;}
-    if((m=/^'([A-Za-z0-9_ .-]{0,60})'/.exec(text.slice(i)))){tokens.push({t:"text",v:m[1]});i+=m[0].length;continue;}
+    if((m=/^'([A-Za-z0-9_ .\/+-]{0,60})'/.exec(text.slice(i)))){tokens.push({t:"text",v:m[1]});i+=m[0].length;continue;}
     fail("unexpected "+JSON.stringify(text.slice(i,i+12)));
   }
   return tokens;
@@ -85,8 +85,26 @@ export function parseExpression(text){
     if(t.t!=="name")fail("unexpected "+t.v);
     if(t.v==="true"||t.v==="false"){p++;return node({k:"boolean",v:t.v==="true"});}
     if(t.v==="sum"&&tokens[p+1]?.v==="("){
-      p+=2;const entity=take().v;take(".");const field=take().v;take("=");const of=path();take(":");const body=or();take(")");
-      return node({k:"sum",entity,field,of,body});
+      // sum(E.ref = path [, E.field = expression]* : body): the rows of E that
+      // reference the record at path and match every further equality.
+      p+=2;const entity=take().v;take(".");const field=take().v;take("=");const of=path();
+      const also=[];
+      while(peek(",")){take(",");const e2=take().v;if(e2!==entity)fail("sum conditions name "+entity);take(".");const f2=take().v;take("=");also.push({field:f2,value:add()});}
+      if(also.length>3)fail("sum conditions");
+      take(":");const body=or();take(")");
+      return node({k:"sum",entity,field,of,also,body});
+    }
+    if(t.v==="now"&&tokens[p+1]?.v==="("&&tokens[p+2]?.v===")"){p+=3;return node({k:"now"});}
+    // optional(expression): a derivation that may store nothing (null).
+    if(t.v==="optional"&&tokens[p+1]?.v==="("){p+=2;const e=or();take(")");return node({k:"optional",e});}
+    // coalesce(value, fallback): the value, or the fallback where it is empty.
+    if(t.v==="coalesce"&&tokens[p+1]?.v==="("){p+=2;const a=or();take(",");const b=or();take(")");return node({k:"coalesce",a,b});}
+    // if(condition, then, otherwise): both branches of one type.
+    if(t.v==="if"&&tokens[p+1]?.v==="("){p+=2;const c=or();take(",");const a=or();take(",");const b=or();take(")");return node({k:"if",c,a,b});}
+    // year(time, zone) and month(time, zone): the calendar of a time zone.
+    if((t.v==="year"||t.v==="month")&&tokens[p+1]?.v==="("){
+      p+=2;const time=path();take(",");const zone=tokens[p]?.t==="text"?(p++,node({k:"text",v:tokens[p-1].v})):path();take(")");
+      return node({k:"calendar",part:t.v,time,zone});
     }
     if((t.v==="convert"||t.v==="convertible")&&tokens[p+1]?.v==="("){
       p+=2;const args=[path()];while(peek(",")){take(",");args.push(path());}take(")");
@@ -122,19 +140,34 @@ export function compileExpression(ir,entityName,tree,alias="t0",depth=0){
   };
   const typed=f=>f.unitScale?{type:"unit",scale:f.unitScale}:
     f.type==="int32"?{type:"number",scale:0}:f.type==="decimal"?{type:"number",scale:f.decimal?.scale}:
-    f.type==="boolean"?{type:"boolean"}:f.type==="string"?{type:"text"}:fail("a "+f.type+" cannot take part in a derivation");
+    f.type==="boolean"?{type:"boolean"}:f.type==="string"?{type:"text"}:f.type==="utcDateTime"?{type:"time"}:fail("a "+f.type+" cannot take part in a derivation");
   const sameScale=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
   const go=t=>{
     switch(t.k){
       case "num":return {sql:"("+t.v+"::numeric)",type:"number"};
       case "text":return {sql:"'"+t.v.replace(/'/g,"")+"'",type:"text"};
       case "boolean":return {sql:t.v?"TRUE":"FALSE",type:"boolean"};
+      case "optional":{if(depth||t!==tree)fail("optional(...) is a whole derivation");return {...go(t.e),optional:true};}
+      case "coalesce":{const x=go(t.a),y=go(t.b);
+        if(x.type!==y.type||x.type==="unit"&&!sameScale(x.scale,y.scale))fail("coalesce(a, b) of one type");
+        return {sql:"COALESCE("+x.sql+", "+y.sql+")",type:x.type,...(x.scale!==undefined?{scale:x.scale}:{})};}
+      case "if":{const c=go(t.c),x=go(t.a),y=go(t.b);
+        if(c.type!=="boolean"||x.type!==y.type||x.type==="unit"&&!sameScale(x.scale,y.scale))fail("if(boolean, a, b) of one type");
+        return {sql:"(CASE WHEN "+c.sql+" THEN "+x.sql+" ELSE "+y.sql+" END)",type:x.type,...(x.scale!==undefined?{scale:x.scale}:{})};}
+      // The transaction's own moment: one value for the whole document.
+      case "now":return {sql:"now()",type:"time"};
+      case "calendar":{
+        const time=go(t.time),zone=go(t.zone);
+        if(time.type!=="time"||zone.type!=="text")fail(t.part+"(time, zone)");
+        if(t.zone.k==="text"&&!/^[A-Za-z][A-Za-z0-9_+-]*(?:\/[A-Za-z0-9_+-]+){0,2}$/.test(t.zone.v))fail("time zone "+t.zone.v);
+        return {sql:"(EXTRACT("+(t.part==="year"?"YEAR":"MONTH")+" FROM ("+time.sql+" AT TIME ZONE "+zone.sql+"))::numeric)",type:"number"};
+      }
       case "path":{const r=resolve(entityName,t.steps,alias);return {sql:r.sql,...typed(r.field)};}
       case "neg":{const e=go(t.e);if(e.type!=="number")fail("negation of a "+e.type);return {sql:"(-"+e.sql+")",type:"number"};}
       case "arith":{const l=go(t.l),r=go(t.r);if(l.type!=="number"||r.type!=="number")fail(t.op+" of "+l.type+" and "+r.type);
         return {sql:"("+l.sql+" "+t.op+" "+(t.op==="/"?"NULLIF("+r.sql+", 0)":r.sql)+")",type:"number"};}
       case "cmp":{const l=go(t.l),r=go(t.r);
-        const ok=l.type===r.type&&(l.type==="number"||["=","!="].includes(t.op))||[l.type,r.type].sort().join()==="text,unit"&&["=","!="].includes(t.op);
+        const ok=l.type===r.type&&(l.type==="number"||l.type==="time"||["=","!="].includes(t.op))||[l.type,r.type].sort().join()==="text,unit"&&["=","!="].includes(t.op);
         if(!ok)fail("comparison of "+l.type+" and "+r.type);
         return {sql:"("+l.sql+" "+(t.op==="!="?"<>":t.op)+" "+r.sql+")",type:"boolean"};}
       case "bool":{const l=go(t.l),r=go(t.r);if(l.type!=="boolean"||r.type!=="boolean")fail(t.op+" of non-booleans");return {sql:"("+l.sql+" "+t.op.toUpperCase()+" "+r.sql+")",type:"boolean"};}
@@ -146,7 +179,14 @@ export function compileExpression(ir,entityName,tree,alias="t0",depth=0){
         if(of.field.type!==keyOf(entities.get(f.reference.target)).type)fail("sum key type");
         const a="s"+depth+"_"+(n++),body=compileExpression(ir,child.name,t.body,a,depth+1);
         if(body.type!=="number")fail("sum of a "+body.type);
-        return {sql:"COALESCE((SELECT SUM("+body.sql+") FROM "+q(child.name)+" "+a+" WHERE "+a+"."+q(f.name)+" = "+of.sql+"), 0::numeric)",type:"number"};
+        const where=[a+"."+q(f.name)+" = "+of.sql];
+        for(const c of t.also??[]){
+          const cf=child.fields.find(x=>x.name===c.field);if(!cf||cf.type==="object"||cf.type==="list")fail("sum condition on "+t.entity+"."+c.field);
+          const left={sql:a+"."+q(cf.name),...typed(cf)},right=go(c.value);
+          if(left.type!==right.type||left.type==="unit"&&!sameScale(left.scale,right.scale))fail("sum condition "+t.entity+"."+c.field+" of "+left.type+" and "+right.type);
+          where.push(left.sql+" = "+right.sql);
+        }
+        return {sql:"COALESCE((SELECT SUM("+body.sql+") FROM "+q(child.name)+" "+a+" WHERE "+where.join(" AND ")+"), 0::numeric)",type:"number"};
       }
       case "convert":{
         const [qty,from,to]=t.args.map(go);
@@ -172,6 +212,7 @@ function assignment(target,compiled){
   if(f.type==="string"&&!f.unitScale&&compiled.type==="text")return "("+compiled.sql+")::text";
   if(f.type==="string"&&f.unitScale&&compiled.type==="unit")return "("+compiled.sql+")::text";
   if(f.type==="boolean"&&compiled.type==="boolean")return "("+compiled.sql+")";
+  if(f.type==="utcDateTime"&&compiled.type==="time")return "("+compiled.sql+")";
   fail("a "+compiled.type+" cannot be stored in "+f.name+" ("+f.type+")");
 }
 const DOCUMENT_STATE=`RAISE EXCEPTION USING ERRCODE = 'PZ422', MESSAGE = `;
@@ -182,7 +223,7 @@ export const recomputeFunction=op=>"protocolia_recompute_"+snake(op);
 /** The derivations and conditions of one operation, checked against the IR. */
 /** F4: the fields of an entity that some operation derives: the server's to
  * write, refused in any request that would set them. */
-export function derivedFields(ir,entityName){
+export function derivedFields(ir,entityName,spec){
   const entities=byName(ir),out=new Set();
   for(const op of ir.operations??[])for(const d of op.derive??[]){
     const parts=String(d.target).split("."),e=entities.get(op.entity);
@@ -193,7 +234,17 @@ export function derivedFields(ir,entityName){
       if(target===entityName)out.add(parts[1]);
     }
   }
+  // With the OpenAPI document: a field the entity's create request declares is
+  // its initial value, set by the client, and only then kept by the server.
+  if(spec)for(const op of (ir.operations??[]).filter(o=>o.entity===entityName&&o.behavior?.kind==="create"))
+    for(const name of requestProperties(spec,op))out.delete(name);
   return [...out];
+}
+const deref=(spec,x)=>{for(let i=0;x?.$ref&&i<8;i++)x=x.$ref.split("/").slice(1).reduce((o,k)=>o?.[k],spec);return x;};
+function requestProperties(spec,op){
+  const endpoint=spec.paths?.[op.path]?.[String(op.method??"post").toLowerCase()];
+  const schema=deref(spec,deref(spec,endpoint?.requestBody)?.content?.["application/json"]?.schema);
+  return Object.keys(schema?.properties??{});
 }
 export function derivationModel(ir,op,levels){
   const entities=byName(ir),e=entities.get(op.entity);
@@ -221,8 +272,9 @@ export function derivationModel(ir,op,levels){
     if(where!=="related"&&(field.required||!field.nullable))fail(op.name+": derived "+d.target+" is optional and nullable (the server writes it)");
     if(assigned.has(d.target))fail(op.name+": "+d.target+" derived twice");assigned.add(d.target);
     const compiled=compileExpression(ir,where==="rows"?child.name:e.name,parseExpression(d.expression));
+    if(compiled.optional&&!field.nullable)fail(op.name+": "+d.target+" stores nothing only if it is nullable");
     out[where==="related"?"related":"derive"].push({where,entity:entity.name,field:field.name,column:snake(field.name),
-      ...(via?{via:via.name,viaColumn:snake(via.name)}:{}),sql:assignment(field,compiled)});
+      ...(via?{via:via.name,viaColumn:snake(via.name)}:{}),sql:assignment(field,compiled),...(compiled.optional?{optional:true}:{})});
   }
   for(const r of require){
     if(typeof r.message!=="string"||!/^[^\n'\\]{1,160}$/.test(r.message))fail(op.name+": condition message");
@@ -248,17 +300,19 @@ const writable=(e,derived)=>e.fields.filter(f=>!f.serverIdentity&&!f.ownerManage
 const defaulted=(f,src)=>f.default!==undefined?"COALESCE("+cast(f,src)+", "+(typeof f.default==="string"?literal(f.default):String(f.default))+")":cast(f,src);
 
 /** SQL for the derivations applied to one row (`k` its key) and the conditions it must meet. */
-function rowSteps(e,steps,conditions,key){
+function rowSteps(e,steps,conditions,key,late=true){
   const id=q(keyOf(e).name),out=[];
   const check=(c,test)=>"  IF (SELECT "+c.sql+" FROM "+q(e.name)+" t0 WHERE t0."+id+" = "+key+") "+test+" THEN "+DOCUMENT_STATE+literal(c.message)+"; END IF;";
   // A condition already false on what the client sent is its reason, before a
-  // derivation it rules out (a unit that does not convert) can fail.
-  if(steps.length)for(const c of conditions)out.push(check(c,"IS FALSE"));
+  // derivation it rules out (a unit that does not convert) can fail; one that
+  // reads no derived field must hold outright (a missing price is its reason).
+  const readsDerived=c=>steps.some(x=>c.sql.includes("t0."+q(x.field)));
+  if(steps.length)for(const c of conditions)out.push(check(c,readsDerived(c)?"IS FALSE":"IS NOT TRUE"));
   for(const s of steps){
     out.push("  UPDATE "+q(e.name)+" t0 SET "+q(s.field)+" = "+s.sql+" WHERE t0."+id+" = "+key+" RETURNING t0."+q(s.field)+" IS NULL INTO missing;",
-      "  IF missing IS NOT FALSE THEN "+DOCUMENT_STATE+literal("Cannot derive "+s.field)+"; END IF;");
+      ...(s.optional?[]:["  IF missing IS NOT FALSE THEN "+DOCUMENT_STATE+literal("Cannot derive "+s.field)+"; END IF;"]));
   }
-  for(const c of conditions)out.push(check(c,"IS NOT TRUE"));
+  if(late)for(const c of conditions)out.push(check(c,"IS NOT TRUE"));
   return out;
 }
 
@@ -266,23 +320,25 @@ function rowSteps(e,steps,conditions,key){
  * @createDetails, its lines), applies its derivations and checks its
  * conditions, under the caller's shared level on every record the lines
  * name. Answers the new row's key. */
-export function documentFunctionSql(ir,op,named){
+export function documentFunctionSql(ir,op,named,spec){
   const entities=byName(ir),e=entities.get(op.entity),m=derivationModel(ir,op);
   const details=op.behavior?.createDetails,child=details?entities.get(details.childEntity):undefined;
   // Whatever any operation derives is the server's: never taken from the request.
-  const derivedRow=new Set([...m.derive.filter(d=>d.where==="row").map(d=>d.field),...derivedFields(ir,e.name)]);
-  const derivedRows=new Set([...m.derive.filter(d=>d.where==="rows").map(d=>d.field),...(child?derivedFields(ir,child.name):[])]);
+  const derivedRow=new Set([...m.derive.filter(d=>d.where==="row").map(d=>d.field),...derivedFields(ir,e.name,spec)]);
+  const derivedRows=new Set([...m.derive.filter(d=>d.where==="rows").map(d=>d.field),...(child?derivedFields(ir,child.name,spec):[])]);
   const k=keyOf(e),keyType=sqlType(k);
   const cols=writable(e,derivedRow).filter(f=>f.name!==k.name||!k.serverIdentity);
   const stamps=e.fields.filter(f=>f.serverTimestamp!==undefined);
+  // Who wrote it (@ownerIdentity) is the caller, never the request.
+  const authors=e.fields.filter(f=>f.ownerManaged&&f.type==="string");
   const body=["DECLARE","  new_key "+keyType+";","  line_key "+(child?sqlType(keyOf(child)):"integer")+";","  line jsonb;","  missing boolean;","  lvl integer;","BEGIN"];
   // Records written through a reference are locked first, in a fixed order.
   for(const r of [...new Map(m.related.map(x=>[x.via,x])).values()]){
     const via=e.fields.find(f=>f.name===r.via),target=entities.get(via.reference.target),tk=keyOf(target);
     body.push("  PERFORM 1 FROM "+q(target.name)+" WHERE "+q(tk.name)+" = "+cast(via,"parent")+" FOR UPDATE;");
   }
-  body.push("  INSERT INTO "+q(e.name)+" ("+[...cols,...stamps].map(f=>q(f.name)).join(", ")+") VALUES ("+
-    [...cols.map(f=>defaulted(f,"parent")),...stamps.map(()=>"now()")].join(", ")+") RETURNING "+q(k.name)+" INTO new_key;");
+  body.push("  INSERT INTO "+q(e.name)+" ("+[...cols,...stamps,...authors].map(f=>q(f.name)).join(", ")+") VALUES ("+
+    [...cols.map(f=>defaulted(f,"parent")),...stamps.map(()=>"now()"),...authors.map(()=>"subject")].join(", ")+") RETURNING "+q(k.name)+" INTO new_key;");
   if(child){
     const ck=keyOf(child),parentField=child.fields.find(f=>f.name===details.parentField);
     const ccols=writable(child,derivedRows).filter(f=>f.name!==parentField.name&&(f.name!==ck.name||!ck.serverIdentity));
@@ -299,13 +355,14 @@ export function documentFunctionSql(ir,op,named){
       ...rowSteps(child,m.derive.filter(d=>d.where==="rows"),m.require.filter(c=>c.where==="rows"),"line_key").map(x=>"  "+x),
       "  END LOOP;");
   }
-  body.push(...rowSteps(e,m.derive.filter(d=>d.where==="row"),[],"new_key"));
+  // The row's conditions hold on the row as derived, against the related
+  // records as they were before this document writes them.
+  body.push(...rowSteps(e,m.derive.filter(d=>d.where==="row"),m.require.filter(c=>c.where==="row"),"new_key"));
   for(const r of m.related){
     const via=e.fields.find(f=>f.name===r.via),target=entities.get(via.reference.target),tk=keyOf(target);
     body.push("  UPDATE "+q(target.name)+" SET "+q(r.field)+" = (SELECT "+r.sql.replace(/\bt0\./g,"t0.")+" FROM "+q(e.name)+" t0 WHERE t0."+q(k.name)+" = new_key) WHERE "+q(tk.name)+" = (SELECT "+q(via.name)+" FROM "+q(e.name)+" WHERE "+q(k.name)+" = new_key) RETURNING "+q(r.field)+" IS NULL INTO missing;",
-      "  IF missing IS NOT FALSE THEN "+DOCUMENT_STATE+literal("Cannot derive "+r.via+"."+r.field)+"; END IF;");
+      ...(r.optional?[]:["  IF missing IS NOT FALSE THEN "+DOCUMENT_STATE+literal("Cannot derive "+r.via+"."+r.field)+"; END IF;"]));
   }
-  body.push(...rowSteps(e,[],m.require.filter(c=>c.where==="row"),"new_key"));
   body.push("  RETURN new_key;","END");
   return "CREATE OR REPLACE FUNCTION "+documentFunction(op.name)+"(subject text, bypass boolean, parent jsonb, lines jsonb) RETURNS "+keyType+" LANGUAGE plpgsql AS $protocolia$\n"+body.join("\n")+"\n$protocolia$;";
 }
@@ -334,13 +391,13 @@ export function documentOperation(ir,op){
 }
 /** The plans and the schema of every document create and recomputation of a
  * contract, given its shared-access plans and per-operation levels. */
-export function derivationPlans(ir,{sharedPlan,levelFunction,levels}){
+export function derivationPlans(ir,{sharedPlan,levelFunction,levels,spec}){
   const entities=byName(ir),plans=new Map(),schema=[];
   for(const op of (ir.operations??[]).filter(o=>documentOperation(ir,o))){
     const d=op.behavior.createDetails,child=d?entities.get(d.childEntity):undefined;
     const named=child?(sharedPlan(child.name).named??[]).filter(n=>n.field!==d.parentField).map(n=>({entity:child.name,field:n.field,need:n.need,
       function:levelFunction(child.fields.find(f=>f.name===n.field).reference.target)})):[];
-    schema.push(documentFunctionSql(ir,op,named));
+    schema.push(documentFunctionSql(ir,op,named,spec));
     // The records a document updates, locked for update before anything reads
     // them under a weaker lock in the same transaction (no lock upgrade).
     const e=entities.get(op.entity);

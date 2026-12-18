@@ -38,12 +38,15 @@ test('portable identity class admits literal underscore without admitting cross-
  assert.equal(supportsDomainPattern(f('^[A-_]+$',1,20)),false);
 });
 
-test("a colon is a portable literal outside character classes only",()=>{
+test("a colon and a slash are portable literals outside character classes only",()=>{
  const f=(pattern,minLength,maxLength)=>({type:"string",minLength,maxLength,pattern});
  assert.equal(supportsDomainPattern(f("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$",16,16)),true);
  assert.equal(supportsDomainPattern(f("^[0-9]{2}:[0-9]{2} (am|pm)$",8,8)),true);
  assert.equal(supportsDomainPattern(f("^[:0-9]{5}$",5,5)),false);
  assert.equal(supportsDomainPattern(f("^[0-9:]{5}$",5,5)),false);
- assert.equal(supportsDomainPattern(f("^[0-9]{2}/[0-9]{2}$",5,5)),false);
+ // F4: a slash likewise (time zone names such as America/Santiago), never in a class.
+ assert.equal(supportsDomainPattern(f("^[0-9]{2}/[0-9]{2}$",5,5)),true);
+ assert.equal(supportsDomainPattern(f("^(UTC|America/Santiago)$",3,16)),true);
+ assert.equal(supportsDomainPattern(f("^[0-9/]{5}$",5,5)),false);
  assert.equal(domainPatternSql("slot",f("^[0-9]{2}:[0-9]{2}$",5,5)),"CHECK (slot COLLATE \"C\" ~ '^[0-9]{2}:[0-9]{2}$')");
 });

@@ -47,8 +47,9 @@ import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.m
 import {assertGuardedWrites,transitionStates as booleanStates} from "../guarded-write.mjs";
 // GEN-5 states set by transitions, and (F4) the fields an operation derives:
 // both the server's, refused in a create that would choose them.
-const transitionStates=(ir,e)=>[...new Set([...booleanStates(ir,e),...derivedFields(ir,e.name)])];
-import {accessLevels,cascadeReferences,hierarchyReferences,levelFunction,optionalReferences,sharedAccessPlan,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+let SPEC=null;
+const transitionStates=(ir,e)=>[...new Set([...booleanStates(ir,e),...derivedFields(ir,e.name,SPEC)])];
+import {SHARED_RESOURCE_MAXIMUM,accessLevels,cascadeReferences,hierarchyReferences,levelFunction,optionalReferences,sharedAccessPlan,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
 import {derivationPlans,documentOperation,derivedFields} from "../derivation.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
 import {stampedFieldSchema} from "../stamped-field.mjs";
@@ -102,6 +103,7 @@ function numberSchema(spec,op,query){
   return field;
 }
 export function generate(ir,spec,out){
+  SPEC=spec;
   for(const op of ir.operations)accountLoginWire(ir,op,spec);
   const managed=managedIdentitySql(ir,spec);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,spec):null;
@@ -116,7 +118,7 @@ export function generate(ir,spec,out){
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
-    ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
+    ir.entities.length<1||ir.entities.length>(sharedCoverage(ir)?SHARED_RESOURCE_MAXIMUM:11)||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
   const relatedReads=assertPublicReadProfile(ir,spec);
   const selectedReads=new Map([...selectedReadPlans(ir),...protectedWindowRuntimePlans(ir,spec)]);
@@ -263,7 +265,7 @@ export function generate(ir,spec,out){
   // F4: operations that need more than the default shared level.
   const levels=ir.entities.some(e=>e.accessGrant)?accessLevels(ir):new Map();
   // F4: documents with lines, derivations and recomputations, run by PostgreSQL functions.
-  const derivations=ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels}):{plans:new Map(),schema:[]};
+  const derivations=ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels,spec}):{plans:new Map(),schema:[]};
   const batches=batchPlans(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const numbered=sql=>{const order=[];const text=sql.replace(/:([a-z]+)\b/g,(_,n)=>{if(!order.includes(n))order.push(n);return "$"+(order.indexOf(n)+1);});return {text,params:order};};
@@ -731,7 +733,7 @@ export function generate(ir,spec,out){
   // F2: one access-level function per record kind under shared access.
   const sharedPlans=sharedAccessPlans(ir);
   schema.push(...sharedAccessSchema(ir));
-  schema.push(...(ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels:accessLevels(ir)}).schema:[]));
+  schema.push(...(ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels:accessLevels(ir),spec}).schema:[]));
   schema.push(...principalAccessSchema(ir));
   // F2: a directed link kept together with its declared inverse.
   schema.push(...inverseLinkSchema(ir));

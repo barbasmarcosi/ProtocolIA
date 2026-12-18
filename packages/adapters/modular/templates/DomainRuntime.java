@@ -3045,8 +3045,9 @@ public class DomainRuntime {
     // F2: filters of a group are alternatives (OR); groups and the rest all apply (AND).
     var groups=new java.util.LinkedHashMap<String,List<String>>();
     for(var filter:plan.filters()){
-      if(!query.containsKey(filter.name()))continue;
-      String value=query.get(filter.name());
+      // F4: an absent filter with a declared default takes it.
+      if(!query.containsKey(filter.name())&&filter.fallback()==null)continue;
+      String value=query.containsKey(filter.name())?query.get(filter.name()):filter.fallback();
       String condition;
       if(filter.predicate()!=null){
         args.addValue(filter.name(),queryScalar(filter,filter.type(),value));
@@ -3378,7 +3379,13 @@ public class DomainRuntime {
     }
     var allowedParent=new java.util.HashSet<String>();
     for(var f:e.fields())if(documentInput(e,f)&&!own.contains(f.name()))allowedParent.add(f.name());
-    validate(e,parent,true,allowedParent);
+    // The author (@ownerIdentity) is the caller, written by the function: never sent.
+    var checkedParent=new LinkedHashMap<String,Object>(parent);
+    if(e.ownerField()!=null){
+      if(parent.containsKey(e.ownerField()))throw new InvalidInputField(e.ownerField(),"server_managed");
+      checkedParent.put(e.ownerField(),"x");allowedParent.add(e.ownerField());
+    }
+    validate(e,checkedParent,true,allowedParent);
     var plan=Manifest.SHARED_ACCESS.get(e.name());
     if(!d.function().matches("protocolia_doc_[a-z0-9_]{1,60}"))throw new IllegalStateException("Document plan mismatch");
     Object key;

@@ -261,6 +261,8 @@ export interface IrOperation {
     filters?: {parameter:string;field:string;via?:string;operator:"eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull"|"has";type:IrField["type"];
       /** F2: filters of one group match when any of them does. */
       group?:string;
+      /** F4: the value an absent "eq" filter takes (its declared default). */
+      default?:string;
       /** GEN-4: rows related to the named target row through a link entity
        *  ("field" is the target's key); on the path the target must exist. */
       link?:{entity:string;source:string;target:string};path?:true}[];

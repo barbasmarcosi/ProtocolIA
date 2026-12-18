@@ -79,7 +79,7 @@ type ReverseUnits={stockTable:string;stockKeyColumn:string;availableColumn:strin
 type ExactDebit={balanceTable:string;balanceKey:string;balanceColumn:string;referenceField:string;amountField:string;parentWriteCapability:string};
 type ExactReverse=ExactDebit&{referenceColumn:string;amountColumn:string;maxBalance:string};
 type Release={stockTable:string;stockKeyColumn:string;availableColumn:string;referenceColumn:string;amountColumn:string;stockWriteCapability:string};
-type QueryFilter={name:string;expression?:string;comparator?:string;predicate?:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null;choices?:string[];group?:string};
+type QueryFilter={name:string;expression?:string;comparator?:string;predicate?:string;type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null;choices?:string[];group?:string;default?:string};
 // GEN-4: a parent or a link named on the path; resolve uses :parent, member :id and :parent.
 type PathKey={type:string;minLength:number|null;maxLength:number|null;min:number|null;max:number|null;pattern:string|null};
 type QueryScope=PathKey&{name:string;resolve:string;predicate:string};
@@ -1580,8 +1580,9 @@ class RuntimeService{
       throw new Error("Invalid generated query type");
     };
     for(const filter of plan.filters){
-      if(!Object.hasOwn(query,filter.name))continue;
-      const raw=query[filter.name];
+      // F4: an absent filter with a declared default takes it.
+      if(!Object.hasOwn(query,filter.name)&&filter.default===undefined)continue;
+      const raw=Object.hasOwn(query,filter.name)?query[filter.name]:filter.default;
       if(typeof raw!=="string")throw new Problem(400,"Invalid filter input");
       let condition:string;
       if(filter.predicate){values.push(scalar(filter,raw));condition=filter.predicate.replace("?","$"+values.length);}
@@ -2498,7 +2499,11 @@ class RuntimeService{
       });
     }
     const allowedParent=e.fields.filter(f=>plain(f)&&!own.includes(f.name)).map(f=>f.name);
-    const input={...validateInput(e,parent,allowedParent,true)};
+    // The author (@ownerIdentity) is the caller, written by the function: never sent.
+    const authors=e.fields.filter(f=>f.ownerManaged);
+    for(const f of authors)if(Object.hasOwn(parent,f.name))throw new Problem(400,"Validation failed",[{field:f.name,code:"server_managed"}]);
+    const input={...validateInput(e,{...parent,...Object.fromEntries(authors.map(f=>[f.name,"x"]))},[...allowedParent,...authors.map(f=>f.name)],true)};
+    for(const f of authors)delete input[f.name];
     for(const f of e.fields)if(f.default!==undefined&&!Object.hasOwn(input,f.name)&&allowedParent.includes(f.name))input[f.name]=f.default;
     const plan=e.sharedAccess!;
     try{

@@ -3192,9 +3192,21 @@ export function compileDomain(p: Program): IrDocument | undefined {
           reject("query-filter",op.name+"."+prop.name+" is not a typed, whitelisted local/one-hop FK filter",op);
           break;
         }
+        // F4: a declared default applies when the parameter is absent (an "eq"
+        // filter of a boolean, a whole number or a text choice).
+        const dv=(prop as {defaultValue?:{valueKind?:string;value?:unknown}}).defaultValue;
+        let fallback:string|undefined;
+        if(dv!==undefined){
+          const v=dv.valueKind==="BooleanValue"||dv.valueKind==="StringValue"?dv.value:dv.valueKind==="NumericValue"?Number((dv.value as {asNumber?:()=>number})?.asNumber?.()):undefined;
+          if(operator!=="eq"||group!==undefined||!(typeof v==="boolean"&&actual.type==="boolean"||typeof v==="string"&&actual.type==="string"||Number.isInteger(v)&&actual.type==="int32")){
+            reject("query-filter",op.name+"."+prop.name+" may default only as an ungrouped eq filter of its field's type",op);
+            break;
+          }
+          fallback=String(v);
+        }
         queryFilters.push({parameter:prop.name,field:actual.name,
           ...(via?{via:via.name}:{}),operator:operator as "eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull"|"has",type:has?actual.items!.type:actual.type,
-          ...(group!==undefined?{group}:{})});
+          ...(group!==undefined?{group}:{}),...(fallback!==undefined?{default:fallback}:{})});
       }
       if(queryFilters.length!==filterProperties.length)continue;
       // F2: a group combines at least two filters.

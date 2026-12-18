@@ -46,9 +46,13 @@ namespace PrintQuotes {
     @ownerIdentity("writes") @minLength(1) @maxLength(128) owner: string;
     @minLength(1) @maxLength(80) name: string;
     @minValue(0) @maxValue(1000000) quotes?: int32 = 0;
+    // The calendar its quotes are dated in.
+    @minLength(3) @maxLength(16) @pattern("^(America/Santiago|Europe/Madrid|UTC)$") timeZone?: string = "UTC";
+    // Printed at the foot of its quotes, as it read when each was written.
+    @maxLength(80) footer?: string | null;
     @callerLevel level: Level;
   }
-  model ShopInput { @minLength(1) @maxLength(80) name: string; }
+  model ShopInput { @minLength(1) @maxLength(80) name: string; @maxLength(80) footer?: string | null; @minLength(3) @maxLength(16) @pattern("^(America/Santiago|Europe/Madrid|UTC)$") timeZone?: string = "UTC"; }
   model ShopPage { items: Shop[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
   @route("/api/shops") @post @behavior("create", "Shop") @capability("print.write")
   op createShop(@body input: ShopInput): { @statusCode _: 201; @body shop: Shop; } | Invalid | Unauthorized | Forbidden | Conflict;
@@ -87,6 +91,8 @@ namespace PrintQuotes {
     unit: Unit;
     @encode(string) @exactDecimal(12, 4, "0", "99999999.9999") price: decimal;
     active: boolean;
+    // How much was quoted in the material's own unit, as last counted.
+    @encode(string) @exactDecimal(14, 3, "0", "99999999999.999") quotedInOwnUnit?: decimal | null;
   }
   model MaterialInput { shop: int32; @minLength(1) @maxLength(80) name: string; unit: Unit; @encode(string) @exactDecimal(12, 4, "0", "99999999.9999") price: decimal; active: boolean; }
   model PriceChange { @encode(string) @exactDecimal(12, 4, "0", "99999999.9999") price: decimal; }
@@ -98,8 +104,21 @@ namespace PrintQuotes {
   op getMaterial(@path id: int32): Material | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/materials") @get @behavior("listPage", "Material") @capability("print.read")
   op listMaterials(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): MaterialPage | Invalid | Unauthorized | Forbidden;
+  // Active materials unless asked otherwise: a filter with a default.
+  @route("/api/materials/search") @get @behavior("queryPage", "Material") @queryOrder("name", "asc") @capability("print.read")
+  op searchMaterials(
+    @query @queryFilter("shop", "eq") shop?: int32,
+    @query @queryFilter("active", "eq") active?: boolean = true,
+    @query @minValue(1) @maxValue(50) limit?: int32 = 20,
+    @query @minValue(0) @maxValue(1000) offset?: int32 = 0
+  ): MaterialPage | Invalid | Unauthorized | Forbidden;
   @route("/api/materials/{id}/price") @put @behavior("patchFields", "Material") @editFields("price") @capability("print.write")
   op changePrice(@path id: int32, @body input: PriceChange): Material | Missing | Invalid | Unauthorized | Forbidden;
+  // Lines written in the material's own unit only: a sum with a further condition.
+  @route("/api/materials/{id}/usage") @post @behavior("recompute", "Material")
+  @derive("quotedInOwnUnit", "sum(QuoteLine.material = id, QuoteLine.unit = unit : quantity)")
+  @capability("print.write")
+  op countUsage(@path id: int32): Material | Missing | Unauthorized | Forbidden | Unprocessable;
   @route("/api/materials/{id}/active") @put @behavior("patchFields", "Material") @editFields("active") @capability("print.write")
   op changeActive(@path id: int32, @body input: ActiveChange): Material | Missing | Invalid | Unauthorized | Forbidden;
 
@@ -110,8 +129,16 @@ namespace PrintQuotes {
     @reference("Shop", "cascade", "write") shop: int32;
     @minLength(1) @maxLength(120) customer: string;
     @minValue(1) @maxValue(1000000) number?: int32 | null;
+    // A deposit of 30% from 1000 up, none below; the shop's footer as it read.
+    @encode(string) @exactDecimal(14, 2, "0", "999999999999.99") deposit?: decimal | null;
+    @maxLength(80) footer?: string | null;
+    @minValue(0) @maxValue(100000) reprints?: int32 | null;
     @encode(string) @exactDecimal(14, 2, "0", "999999999999.99") total?: decimal | null;
     @encode(string) @exactDecimal(14, 2, "0", "999999999999.99") currentValue?: decimal | null;
+    quotedAt?: utcDateTime | null;
+    @minValue(1) @maxValue(12) quotedMonth?: int32 | null;
+    // How many lines it has: the managers' figure, derived as the clerk writes.
+    @readLevel("admin") @minValue(0) @maxValue(100) lineCount?: int32 | null;
   }
   model QuoteItem {
     material: int32;
@@ -125,10 +152,15 @@ namespace PrintQuotes {
   }
   model QuotePage { items: Quote[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
   @route("/api/quotes") @post @behavior("create", "Quote") @createDetails("QuoteLine", "quote", "lines")
+  @derive("quotedAt", "now()")
+  @derive("quotedMonth", "month(quotedAt, shop.timeZone)")
   @derive("number", "shop.quotes + 1")
   @derive("shop.quotes", "number")
   @derive("lines.amount", "convert(quantity, unit, material.unit) * material.price")
   @derive("total", "sum(QuoteLine.quote = id : amount)")
+  @derive("lineCount", "sum(QuoteLine.quote = id : 1)")
+  @derive("deposit", "if(total >= 1000, total * 30 / 100, 0)")
+  @derive("footer", "optional(shop.footer)")
   @require("convertible(unit, material.unit)", "A line unit must convert to the unit of its material", "lines")
   @require("material.active", "A line names an active material", "lines")
   @capability("print.write")
@@ -145,7 +177,7 @@ namespace PrintQuotes {
   ): QuotePage | Invalid | Unauthorized | Forbidden;
   // Today's value of the same lines, at the materials' current prices.
   @route("/api/quotes/{id}/revalue") @post @behavior("recompute", "Quote")
-  @derive("currentValue", "sum(QuoteLine.quote = id : convert(quantity, unit, material.unit) * material.price)")
+  @derive("currentValue", "coalesce(sum(QuoteLine.quote = id : convert(quantity, unit, material.unit) * material.price), total)")
   @capability("print.write")
   op revalueQuote(@path id: int32): Quote | Missing | Unauthorized | Forbidden | Unprocessable;
 
@@ -169,6 +201,28 @@ namespace PrintQuotes {
     @query @minValue(1) @maxValue(50) limit?: int32 = 50,
     @query @minValue(0) @maxValue(1000) offset?: int32 = 0
   ): QuoteLinePage | Invalid | Unauthorized | Forbidden;
+
+  // Reprints: who asked for copies of a quote (the caller, never the
+  // request), and the quote's running count of copies.
+  @entity @accessVia("quote") @view("Reimpresiones")
+  model Reprint {
+    @publicIdentity @unique @serverIdentity id: int32;
+    @reference("Quote", "cascade", "write") quote: int32;
+    @ownerIdentity("writes") @minLength(1) @maxLength(128) author: string;
+    @minValue(1) @maxValue(50) copies: int32;
+    reprintedAt?: utcDateTime | null;
+  }
+  model ReprintInput { quote: int32; @minValue(1) @maxValue(50) copies: int32; }
+  model ReprintPage { items: Reprint[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
+  @route("/api/reprints") @post @behavior("create", "Reprint")
+  @derive("reprintedAt", "now()")
+  @derive("quote.reprints", "coalesce(quote.reprints, 0) + copies")
+  @capability("print.write")
+  op reprint(@body input: ReprintInput): { @statusCode _: 201; @body reprint: Reprint; } | Invalid | Unauthorized | Forbidden | Conflict | Unprocessable;
+  @route("/api/reprints/{id}") @get @behavior("get", "Reprint") @capability("print.read")
+  op getReprint(@path id: int32): Reprint | Missing | Invalid | Unauthorized | Forbidden;
+  @route("/api/reprints") @get @behavior("listPage", "Reprint") @capability("print.read")
+  op listReprints(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): ReprintPage | Invalid | Unauthorized | Forbidden;
 
   @route("/health") @get @behavior("health", "Shop") @capability("public") op health(): Health;
 }
