@@ -47,8 +47,9 @@ const out=mkdtempSync(resolve('examples/vnext/.composition-denial-'));
 try{for(const [name,generate] of [['nest',nest],['spring',spring]])generate(ir,api,join(out,name));}
 finally{rmSync(out,{recursive:true,force:true});}
 const duplicate=structuredClone(original);duplicate.name='review_credit';
-const collision=compile(addOp(expanded,duplicate,'AllocationResult'));
-assert.throws(()=>atomicCommandComposition(collision.ir,collision.api),/Shared append collection/);
+// Both targets now refuse the shared append collection while compiling the contract,
+// so the collision never reaches an IR from which code could be generated.
+compile(addOp(expanded,duplicate,'AllocationResult'),'Shared append collection unsupported');
 const args=['-X','-qAt','-h','127.0.0.1','-U','postgres','-d','boundary','-v','ON_ERROR_STOP=1'];
 function sql(statement,expected){
  const r=spawnSync('psql',args,{input:statement+'\n',encoding:'utf8',timeout:30000});
