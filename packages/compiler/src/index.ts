@@ -759,8 +759,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
       const key = target?.fields.find(x=>x.name===target.publicIdentity);
       // GEN-2: a typed reference carries the target identity's own type (string, or int32 with no extra bounds).
       const integer=f.type==="int32"&&key?.type==="int32"&&f.min===undefined&&f.max===undefined&&!f.serverIdentity&&f.default===undefined;
-      if (!target || !key || target.name===entity.name || (f.type!=="string"&&!integer) ||
-          f.nullable || !f.required || !["restrict","cascade"].includes(f.reference.onDelete) ||
+      // F2: the one self-reference allowed is a hierarchy under shared access
+      // (@accessVia on the record's own optional parent); shared-access.mjs checks it.
+      const tree=target?.name===entity.name&&entity.accessVia?.field===f.name;
+      if (!target || !key || (target.name===entity.name&&!tree) || (f.type!=="string"&&!integer) ||
+          (!tree&&(f.nullable || !f.required)) || !["restrict","cascade"].includes(f.reference.onDelete) ||
           (key.type!=="string"&&!integer) ||
           (f.maxLength!==undefined && key.maxLength!==undefined && f.maxLength < key.maxLength)) {
         reject("invalid-reference",entity.name+"."+f.name+

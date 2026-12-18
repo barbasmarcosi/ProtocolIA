@@ -29,6 +29,8 @@
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const CAP=/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/;
 export const ACCESS_LEVELS=Object.freeze({read:1,write:2,admin:3});
+/** The deepest a hierarchy may grow (a record at the top is at depth 1). */
+export const TREE_DEPTH=32;
 const safe=v=>{if(typeof v!=="string"||!NAME.test(v))throw Error("Unsafe shared access identifier "+JSON.stringify(v));return v;};
 const snake=v=>safe(v).replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 const q=v=>'"'+snake(v)+'"';
@@ -50,7 +52,8 @@ export function sharedAccessModel(ir){
     if(!res?.reference||res.reference.onDelete!=="cascade"||res.reference.authority!==undefined)fail(e,"the resource must be a cascading reference with no authority");
     if(!pri?.reference||pri.reference.onDelete!=="cascade")fail(e,"the principal must be a cascading reference");
     const target=byName.get(res.reference.target),principal=byName.get(pri.reference.target);
-    if(!target||target===e||target.account||target.accessGrant||target.accessVia)fail(e,"resource "+res.reference.target);
+    const treeOf=x=>x?.accessVia&&x.fields.find(f=>f.name===x.accessVia.field)?.reference?.target===x.name;
+    if(!target||target===e||target.account||target.accessGrant||(target.accessVia&&!treeOf(target)))fail(e,"resource "+res.reference.target);
     const kind=principal?.account?"account":"group";
     if(!principal||principal===target||principal===e)fail(e,"principal "+pri.reference.target);
     if(kind==="account"&&(principal!==account||pri.reference.authority!==undefined))fail(e,"an account principal names the account entity with no authority");
@@ -69,7 +72,16 @@ export function sharedAccessModel(ir){
       if(owner.length!==1||owner[0].ownerScope!=="writes"||owner[0].ownerReference||owner[0].ownerOverride?.parentOwner!==undefined)fail(e,"a shared record has one owner (@ownerIdentity(\"writes\"))");
       const ov=owner[0].ownerOverride?.capability;
       if(ov!==undefined&&(!CAP.test(ov)||ov.length>128))fail(e,"override");
-      roots.set(e.name,{entity:e.name,owner:owner[0].name,...(ov?{override:ov}:{}),grants:[]});
+      // A hierarchy: the record's own optional parent (@accessVia on it). Every
+      // level held on a folder is held on every record below it.
+      let tree;
+      if(e.accessVia){
+        const f=e.fields.find(x=>x.name===e.accessVia.field);
+        if(Object.keys(e.accessVia).join()!=="field"||!f?.reference||f.reference.target!==e.name||f.required||f.unique||f.ownerManaged||f.initial!==undefined||f.default!==undefined||
+           !["restrict","cascade"].includes(f.reference.onDelete)||!ACCESS_LEVELS[f.reference.authority])fail(e,"a hierarchy is an optional reference to the record's own kind with the level it needs");
+        tree={field:f.name,need:f.reference.authority};
+      }
+      roots.set(e.name,{entity:e.name,owner:owner[0].name,...(ov?{override:ov}:{}),...(tree?{tree}:{}),grants:[]});
     }
     roots.get(e.name).grants.push(g);
   }
@@ -79,6 +91,7 @@ export function sharedAccessModel(ir){
     if(!group||group.grants.some(x=>x.principalKind!=="account"))fail(byName.get(g.entity),"a group is a shared record granted to accounts only");
   }
   for(const e of entities.filter(x=>x.accessVia)){
+    if(roots.get(e.name)?.tree)continue;
     if(e.accessGrant||roots.has(e.name)||e.account)fail(e,"a row reached through another record has no access of its own");
     const v=e.accessVia,f=e.fields.find(x=>x.name===v?.field);
     if(!v||Object.keys(v).join()!=="field"||!f?.reference||!["restrict","cascade"].includes(f.reference.onDelete))fail(e,"accessVia names a required reference");
@@ -140,7 +153,14 @@ export function sharedAccessSchema(ir){
     const parts=["CASE WHEN bypass THEN 3 ELSE 0 END","CASE WHEN t."+q(r.owner)+" = subject THEN 3 ELSE 0 END",
       ...r.grants.map(g=>"COALESCE((SELECT max("+levelCase("g."+q(g.level))+") FROM "+q(g.entity)+" g WHERE g."+q(g.resourceField)+" = t."+id+" AND "+
         (g.principalKind==="account"?"g."+q(g.principal)+" = subject":levelFunction(g.principalTarget)+"(subject, false, g."+q(g.principal)+") >= 1")+"), 0)")];
-    return fn(r.entity,"GREATEST("+parts.join(", ")+")");
+    if(!r.tree)return fn(r.entity,"GREATEST("+parts.join(", ")+")");
+    // Levels are inherited down the hierarchy: the highest level held on the
+    // record or on any of its ancestors (the depth is bounded when moving).
+    const p=q(r.tree.field);
+    return "CREATE OR REPLACE FUNCTION "+levelFunction(r.entity)+"(subject text, bypass boolean, k "+keyType(e)+") RETURNS integer LANGUAGE sql STABLE AS $protocolia$\n"+
+      "WITH RECURSIVE up(id, d) AS (SELECT t."+id+", 1 FROM "+q(r.entity)+" t WHERE t."+id+" = k"+
+      " UNION ALL SELECT t."+p+", u.d + 1 FROM "+q(r.entity)+" t JOIN up u ON t."+id+" = u.id WHERE t."+p+" IS NOT NULL AND u.d < "+(TREE_DEPTH+8)+")\n"+
+      "SELECT COALESCE((SELECT max(GREATEST("+parts.join(", ")+")) FROM up JOIN "+q(r.entity)+" t ON t."+id+" = up.id), 0)\n$protocolia$;";
   };
   const groups=[...m.roots.values()].filter(r=>r.grants.every(g=>g.principalKind==="account"));
   const others=[...m.roots.values()].filter(r=>!groups.includes(r));
@@ -166,6 +186,21 @@ export function sharedAccessPlan(ir,name){
     ...(v?.author?{author:snake(v.author)}:{}),
     // Records named by a create or an edit, checked in the same transaction.
     named:[]};
+  if(root.entity===name&&root.tree){
+    // Moving a record in its hierarchy: moves are serialized per kind (lock
+    // taken before any row lock), then the new parent must not be the record
+    // or one of its descendants (1) and the moved subtree must stay within
+    // the depth bound (2). :key is null on create.
+    const id=q(e.publicIdentity),p=q(root.tree.field),t=q(name),kt=e.fields.find(f=>f.name===e.publicIdentity).type==="int32"?"integer":"text";
+    plan.tree={field:root.tree.field,column:snake(root.tree.field),
+      lock:"SELECT 1 AS \"x\" FROM (SELECT pg_advisory_xact_lock(hashtext('protocolia_tree_"+snake(name)+"'))) a",
+      move:"WITH RECURSIVE up(id, d) AS (SELECT t."+id+", 1 FROM "+t+" t WHERE t."+id+" = CAST(:value AS "+kt+")"+
+        " UNION ALL SELECT t."+p+", u.d + 1 FROM "+t+" t JOIN up u ON t."+id+" = u.id WHERE t."+p+" IS NOT NULL AND u.d < "+(TREE_DEPTH+8)+"),"+
+        " down(id, d) AS (SELECT t."+id+", 0 FROM "+t+" t WHERE t."+id+" = CAST(:key AS "+kt+")"+
+        " UNION ALL SELECT t."+id+", w.d + 1 FROM "+t+" t JOIN down w ON t."+p+" = w.id WHERE w.d < "+(TREE_DEPTH+8)+")"+
+        " SELECT CASE WHEN EXISTS (SELECT 1 FROM up WHERE up.id = CAST(:key AS "+kt+")) THEN 1"+
+        " WHEN COALESCE((SELECT max(d) FROM up), 0) + 1 + COALESCE((SELECT max(d) FROM down), 0) > "+TREE_DEPTH+" THEN 2 ELSE 0 END AS \"c\""};
+  }
   const key=t=>{const te=(ir.entities??[]).find(x=>x.name===t);return {table:snake(t),key:snake(te.publicIdentity),type:te.fields.find(f=>f.name===te.publicIdentity).type};};
   for(const f of e.fields){
     if(!f.reference||!m.rootOf.has(f.reference.target))continue;
@@ -193,4 +228,9 @@ export function cascadeReferences(ir){
   for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&!out.has(e.name+"."+f.name))
     throw Error("Unsupported FK "+e.name+"."+f.name+": onDelete=cascade only between rows under shared access");
   return out;
+}
+/** Hierarchy references (a record's own optional parent, checked by the model): "Entity.field". */
+export function hierarchyReferences(ir){
+  const m=sharedAccessModel(ir);
+  return new Set([...m.roots.values()].filter(r=>r.tree).map(r=>r.entity+"."+r.tree.field));
 }

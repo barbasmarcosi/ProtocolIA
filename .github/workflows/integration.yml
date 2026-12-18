@@ -1458,11 +1458,14 @@ jobs:
           node scripts/vnext/probe-board-cards-http.mjs "$output" ${{ matrix.target }}
       - name: Check records shared per row with accounts and groups, against OpenAPI and PostgreSQL
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
-        timeout-minutes: 15
+        timeout-minutes: 25
         run: |
           output="${RUNNER_TEMP}/shared-gardens"
           npm run app:build -- examples/vnext/shared-gardens --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-shared-gardens-http.mjs "$output" ${{ matrix.target }}
+          output="${RUNNER_TEMP}/shared-folders"
+          npm run app:build -- examples/vnext/shared-folders --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-shared-folders-http.mjs "$output" ${{ matrix.target }}
       - name: Check local account owner FK and contextual public projections
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',local-account-related,') }}
         timeout-minutes: 10

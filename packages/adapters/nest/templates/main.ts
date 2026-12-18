@@ -67,7 +67,7 @@ type ValueSpec={kind:"object";shape:ValueProp[]}|{kind:"list";items:ValueScalar;
 type LinkPlan={field:string;read:string;mode:"existing"|"create";keyType:string;table:string;ownerColumn:string;targetColumn:string;positionColumn:string;
   ownerTable:string;ownerIdentity:string;targetTable:string;targetIdentity:string;targetType:string;targetKey:string;readCapability?:string;createCapability?:string};
 type Field={name:string;column:string;value?:ValueSpec;link?:LinkPlan;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
-type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[]};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
+type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];sharedAccess?:SharedLevel&{named:NamedRow[];tree?:SharedTree};ownerComposition?:{createReads:{field:string;capability:string}[];namedRows?:NamedRow[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
  ownerRelation?:{field:string;parentTable:string;parentKey:string;parentOwnerColumn:string;parentReadCapability:string}};
@@ -104,6 +104,8 @@ type GuardedWrite={entity:string;table:string;identity:string;identityType:strin
   field?:string;fieldType?:string;from?:unknown;to?:unknown;owner?:{column:string;denial:403|404;override?:string;parent?:{sql:string}};access?:SharedLevel&{need:number};lock:string;write?:string};
 // F2: the access level of a row under shared access, computed by its schema function.
 type SharedLevel={function:string;override?:string};
+// F2: a hierarchy of shared records: moves serialized per kind, no cycle, bounded depth.
+type SharedTree={field:string;column:string;lock:string;move:string};
 type Operation={guardedWrite?:GuardedWrite;parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
@@ -2342,6 +2344,7 @@ class RuntimeService{
       const f=e.fields.find(x=>x.name===r.field);
       if(!f)throw new Error("Named row plan mismatch");
       const value=body[r.field];
+      if(value===null&&f.nullable)continue;
       if(f.type==="int32"?!Number.isInteger(value):typeof value!=="string")throw invalidField(f,"invalid_type");
       // F2: under shared access a record the writer cannot read is answered as
       // missing (400), one read below the reference's level as forbidden (403).
@@ -2357,6 +2360,14 @@ class RuntimeService{
       if(found.rows[0].o!==session.username&&!(r.override&&session.capabilities.includes(r.override)))
         throw new Problem(403,"Missing reference write authority");
     }
+  }
+  /** F2: a record never moves inside itself or below its own descendants, nor past the depth bound. */
+  private async treeMove(db:{query:(text:string,values?:unknown[])=>Promise<{rowCount:number|null;rows:Record<string,unknown>[]}>},
+    tree:SharedTree,value:unknown,key:unknown):Promise<void>{
+    const found=await db.query(namedSql(tree.move,["value","key"]),[value,key??null]);
+    const c=Number(found.rows[0]?.c??1);
+    if(c===1)throw new Problem(400,"Validation failed",[{field:tree.field,code:"cycle"}]);
+    if(c!==0)throw new Problem(400,"Validation failed",[{field:tree.field,code:"depth"}]);
   }
   private async accessLevel(db:{query:(text:string,values?:unknown[])=>Promise<{rowCount:number|null;rows:Record<string,unknown>[]}>},
     plan:SharedLevel,key:unknown,session:{username:string;capabilities:string[]}):Promise<number>{
@@ -2395,6 +2406,8 @@ class RuntimeService{
     const client=await this.sqlPool().connect();
     try{
       await client.query("BEGIN");
+      const tree=e.sharedAccess?.tree,moving=g.mode==="edit"&&!!tree&&names.includes(tree.field);
+      if(moving)await client.query(tree!.lock);
       const lockNames=g.lock.includes(":parent")?["id","parent"]:["id"];
       const locked=await client.query(namedSql(g.lock,lockNames),lockNames.length===2?[key,parent]:[key]);
       if(locked.rowCount!==1)throw new Problem(404,"Not found");
@@ -2411,6 +2424,7 @@ class RuntimeService{
         if(!allowed)throw ownerRefusal(g.owner.denial===404?404:403);
       }
       if(g.namedRows)await this.namedRowAuthority(client,e,g.namedRows.filter(r=>names.includes(r.field)),input,session);
+      if(moving&&input[tree!.field]!=null)await this.treeMove(client,tree!,input[tree!.field],key);
       let out:Record<string,unknown>|undefined;
       if(g.mode==="edit"){
         const declared=e.fields.filter(f=>names.includes(f.name));
@@ -3789,8 +3803,11 @@ class RuntimeService{
       if(op.kind==="create"&&entity.ownerComposition?.namedRows&&isRecord(req.body))
         await this.namedRowAuthority(this.sqlPool(),entity,entity.ownerComposition.namedRows,req.body,session);
       // F2: and, under shared access, the level the reference states on the named record.
-      if(op.kind==="create"&&entity.sharedAccess&&isRecord(req.body))
+      if(op.kind==="create"&&entity.sharedAccess&&isRecord(req.body)){
         await this.namedRowAuthority(this.sqlPool(),entity,entity.sharedAccess.named,req.body,session);
+        const tree=entity.sharedAccess.tree;
+        if(tree&&req.body[tree.field]!=null)await this.treeMove(this.sqlPool(),tree,req.body[tree.field],null);
+      }
       if(op.guardedWrite){
         const parent=op.parentScope?pathKey(req.params?.[op.parentScope.parameter],op.parentScope,op.parentScope.parameter):undefined;
         const out=await this.guardedWrite(entity,op,identity,parent,req.body,session);

@@ -793,5 +793,10 @@ test('F2 shared access replays the reference authority profile and adds its own 
  assert.deepEqual(p.checks,['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']);
  assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
  for(const extra of ['packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
- assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-shared-gardens-http.mjs')).checks,p.checks);
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='packages/adapters/shared-access.mjs')).checks,p.checks);
+ // The hierarchy witness alone (a later change) selects the same profile.
+ const tree=['packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts','tests/vnext/f2-shared-access.test.mjs','packages/compiler/src/index.ts',
+  'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java',
+  'examples/vnext/shared-folders/contracts/main.tsp','examples/vnext/shared-folders/tspconfig.yaml','scripts/vnext/probe-shared-folders-http.mjs'];
+ assert.deepEqual(selectExecution(tree).checks,p.checks);
 });
