@@ -1345,8 +1345,9 @@ function FormField({field:declaredField,value:rawValue,onChange,choices,referenc
 // Route state is bound to the generated manifest, never arbitrary URL paths.
 // A list's route filters: the search's own, and the parent of a scoped list.
 function routeFilters(resource){
+  const sortable=resource?.operations?.queryPage?.behavior?.sortable;
   return [...new Set([...(resource?.operations?.queryPage?.behavior?.filters??[]).map(f=>f.parameter),
-    ...(resource?.scopedQueries??[]).map(q=>q.parent.parameter)])];
+    ...(sortable?[sortable.parameter]:[]),...(resource?.scopedQueries??[]).map(q=>q.parent.parameter)])];
 }
 function readWorkspaceRoute(config){
   const resources=config.resources?.length?config.resources:[config],p=new URLSearchParams(window.location.search);
@@ -2044,8 +2045,10 @@ export default function App(){
     if(kind==="queryPage")for(const filter of searchFilters){
       const value=appliedFilters[filter.parameter];
       if(value===undefined||value==="")continue;
-      query[filter.parameter]=filter.type==="utcDateTime"?new Date(value).toISOString():value;
+      query[filter.parameter]=filter.type==="utcDateTime"&&filter.operator!=="isNull"?new Date(value).toISOString():value;
     }
+    const sortable=operations.queryPage?.behavior?.sortable;
+    if(kind==="queryPage"&&sortable&&appliedFilters[sortable.parameter])query[sortable.parameter]=appliedFilters[sortable.parameter];
     return {kind,query};
   }
 
@@ -2567,13 +2570,47 @@ export default function App(){
             const inputType=source&&isMonthField(source)?"month":
               filter.type==="utcDateTime"?"datetime-local":filter.type==="int32"?"number":"text";
             const hintId=source?.uiHelp?"filter-"+filter.parameter+"-help":undefined;
+            const set=value=>setDraftFilters(old=>({...old,[filter.parameter]:value}));
+            const current=draftFilters[filter.parameter]??"";
+            const choices=active.entity.fields.find(f=>f.name===filter.field&&!filter.via)?.choices;
+            // F2: yes/no, unset/set, a closed list, or several values of a closed list.
+            const control=filter.operator==="isNull"||filter.type==="boolean"?
+              <select aria-label={caption} aria-describedby={hintId} value={current} onChange={event=>set(event.target.value)}>
+                <option value="">Todos</option>
+                <option value="true">{filter.operator==="isNull"?"Sin valor":"Sí"}</option>
+                <option value="false">{filter.operator==="isNull"?"Con valor":"No"}</option>
+              </select>:
+              choices&&filter.operator==="in"?
+              <select multiple aria-label={caption} aria-describedby={hintId} value={current?current.split(","):[]}
+                onChange={event=>set([...event.target.selectedOptions].map(o=>o.value).join(","))}>
+                {choices.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>:
+              choices&&filter.operator!=="contains"?
+              <select aria-label={caption} aria-describedby={hintId} value={current} onChange={event=>set(event.target.value)}>
+                <option value="">Todos</option>
+                {choices.map(c=><option key={c.value} value={c.value}>{c.label}</option>)}
+              </select>:
+              <input aria-label={caption} aria-describedby={hintId} type={inputType} value={current}
+                placeholder={filter.operator==="in"?"valor, valor":undefined} onChange={event=>set(event.target.value)}/>;
             return <label className="field" key={filter.parameter}>
               <span>{caption}</span>
-              <input aria-label={caption} aria-describedby={hintId} type={inputType} value={draftFilters[filter.parameter]??""}
-                onChange={event=>setDraftFilters(old=>({...old,[filter.parameter]:event.target.value}))}/>
+              {control}
               {source?.uiHelp&&<span className="field-hint field-help-copy" id={hintId}>{source.uiHelp}</span>}
             </label>;
           })}
+          {operations.queryPage?.behavior?.sortable&&(()=>{
+            const sortable=operations.queryPage.behavior.sortable;
+            const name=f=>{const x=active.entity.fields.find(y=>y.name===f);return x?fieldLabel(x):label({name:f});};
+            return <label className="field" key={sortable.parameter}>
+              <span>Ordenar por</span>
+              <select aria-label="Ordenar por" value={draftFilters[sortable.parameter]??""}
+                onChange={event=>setDraftFilters(old=>({...old,[sortable.parameter]:event.target.value}))}>
+                <option value="">Orden predeterminado</option>
+                {sortable.fields.flatMap(f=>[<option key={f} value={f}>{name(f)} (ascendente)</option>,
+                  <option key={"-"+f} value={"-"+f}>{name(f)} (descendente)</option>])}
+              </select>
+            </label>;
+          })()}
           </div>
           <div className="actions"><button type="submit">Filtrar</button>
             <button type="button" className="ghost" onClick={()=>{

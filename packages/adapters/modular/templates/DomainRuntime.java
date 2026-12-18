@@ -944,7 +944,7 @@ public class DomainRuntime {
         var plan=Manifest.QUERIES.get(matched.name());
         if(plan==null||plan.requiredRead().stream().anyMatch(c->user.getAuthorities().stream()
             .noneMatch(a->a.getAuthority().equals(c))))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
-        result=queryPage(entity,wireQuery(matched,query),matched,parentKey);
+        result=queryPage(entity,wireQuery(matched,query),matched,parentKey,user);
       }
       case "inboxPage", "ackNotification" -> result = inbox(entity, matched, publicKey, query, body, user, request);
       case "auditPage" -> result = auditPage(entity, publicKey, query, matched);
@@ -2865,7 +2865,38 @@ public class DomainRuntime {
          constraint.equals(pg.getServerErrorMessage().getConstraint()))return true;
     return false;
   }
-  private Map<String,Object> queryPage(Manifest.Entity entity,Map<String,String> query,Manifest.Op operation,String pathValue) {
+  private Object queryScalar(Manifest.QueryFilter filter,String type,String value){
+    if(type.equals("string")){
+      if(value==null||value.isBlank()||
+         (filter.minLength()!=null&&value.length()<filter.minLength())||
+         (filter.maxLength()!=null&&value.length()>filter.maxLength())||
+         (filter.pattern()!=null&&!Pattern.matches(filter.pattern(),value))||
+         (filter.choices()!=null&&!"ILIKE".equals(filter.comparator())&&!filter.choices().contains(value)))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid text filter");
+      return value;
+    }else if(type.equals("int32")){
+      try {
+        int number=Integer.parseInt(value);
+        if((filter.min()!=null&&number<filter.min())||
+           (filter.max()!=null&&number>filter.max()))
+          throw new NumberFormatException();
+        return number;
+      }catch(NumberFormatException ex){
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid integer filter");
+      }
+    }else if(type.equals("utcDateTime")){
+      try {return OffsetDateTime.parse(value);}
+      catch(RuntimeException ex){
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid timestamp filter");
+      }
+    }else if(type.equals("boolean")){
+      if(!"true".equals(value)&&!"false".equals(value))
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid boolean filter");
+      return Boolean.parseBoolean(value);
+    }
+    throw new IllegalStateException("Unsupported declared filter");
+  }
+  private Map<String,Object> queryPage(Manifest.Entity entity,Map<String,String> query,Manifest.Op operation,String pathValue,Authentication user) {
     Manifest.QuerySpec plan=Manifest.QUERIES.get(operation.name());
     if(plan==null)throw new IllegalStateException("Unresolved generated query");
     // GEN-4: the parent or linked row named on the path must exist (404); its identity scopes the rows.
@@ -2880,6 +2911,7 @@ public class DomainRuntime {
     var allowed=new java.util.HashSet<String>();
     allowed.add("limit");allowed.add("offset");
     for(var f:plan.filters())allowed.add(f.name());
+    if(plan.sortable()!=null)allowed.add(plan.sortable().name());
     if(!allowed.containsAll(query.keySet()))
       throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unknown filter");
     int limit,offset;
@@ -2894,58 +2926,81 @@ public class DomainRuntime {
     var args=new MapSqlParameterSource().addValue("limit",limit).addValue("offset",offset);
     var where=new StringBuilder(" WHERE TRUE");
     if(plan.scope()!=null){args.addValue("pia_scope",scoped);where.append(" AND ").append(plan.scope().predicate().replace("?",":pia_scope"));}
+    // F2: under shared access, only rows the caller may read are paged and counted.
+    if(plan.access()!=null){
+      var shared=Manifest.SHARED_ACCESS.get(entity.name());
+      if(shared==null||!plan.access().function().equals(shared.function())||!shared.function().matches("[a-z_][a-z0-9_]{0,62}"))
+        throw new IllegalStateException("Shared access plan mismatch");
+      if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+      args.addValue("accessSubject",user.getName()).addValue("accessBypass",shared.override()!=null&&granted(user,shared.override()));
+      where.append(" AND ").append(shared.function()).append("(:accessSubject,:accessBypass,").append(plan.access().column()).append(") >= 1");
+    }
     var lower=new java.util.HashMap<String,Comparable>();
     var upper=new java.util.HashMap<String,Comparable>();
+    // F2: filters of a group are alternatives (OR); groups and the rest all apply (AND).
+    var groups=new java.util.LinkedHashMap<String,List<String>>();
     for(var filter:plan.filters()){
       if(!query.containsKey(filter.name()))continue;
       String value=query.get(filter.name());
-      Object parsed;
-      if(filter.type().equals("string")){
-        if(value==null||value.isBlank()||
-           (filter.minLength()!=null&&value.length()<filter.minLength())||
-           (filter.maxLength()!=null&&value.length()>filter.maxLength())||
-           (filter.pattern()!=null&&!Pattern.matches(filter.pattern(),value)))
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid text filter");
-        parsed=value;
-      }else if(filter.type().equals("int32")){
-        try {
-          int number=Integer.parseInt(value);
-          if((filter.min()!=null&&number<filter.min())||
-             (filter.max()!=null&&number>filter.max()))
-            throw new NumberFormatException();
-          parsed=number;
-        }catch(NumberFormatException ex){
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid integer filter");
-        }
-      }else if(filter.type().equals("utcDateTime")){
-        try {parsed=OffsetDateTime.parse(value);}
-        catch(RuntimeException ex){
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid timestamp filter");
-        }
-      }else throw new IllegalStateException("Unsupported declared filter");
+      String condition;
       if(filter.predicate()!=null){
+        args.addValue(filter.name(),queryScalar(filter,filter.type(),value));
+        condition=filter.predicate().replace("?",":"+filter.name());
+      }else if(filter.comparator().equals("ISNULL")){
+        condition=filter.expression()+((Boolean)queryScalar(filter,"boolean",value)?" IS NULL":" IS NOT NULL");
+      }else if(filter.comparator().equals("IN")){
+        String[] items=value==null?new String[0]:value.split(",",-1);
+        if(items.length==0||items.length>20)
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid list filter");
+        var seen=new java.util.HashSet<String>();
+        var parsed=new java.util.ArrayList<Object>();
+        for(String item:items){
+          if(!seen.add(item))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid list filter");
+          parsed.add(queryScalar(filter,filter.type(),item));
+        }
         args.addValue(filter.name(),parsed);
-        where.append(" AND ").append(filter.predicate().replace("?",":"+filter.name()));
-        continue;
+        condition=filter.expression()+" IN (:"+filter.name()+")";
+      }else{
+        Object parsed=queryScalar(filter,filter.type(),value);
+        if(filter.group()==null){
+          if(filter.comparator().equals(">="))lower.put(filter.expression(),(Comparable)parsed);
+          if(filter.comparator().equals("<="))upper.put(filter.expression(),(Comparable)parsed);
+        }
+        // Only allowlisted columns can be searched; wildcard input stays literal.
+        if(filter.comparator().equals("ILIKE"))
+          parsed="%"+value.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
+        args.addValue(filter.name(),parsed);
+        condition=filter.expression()+" "+filter.comparator()+" :"+filter.name()+
+          (filter.comparator().equals("ILIKE")?" ESCAPE '!'":"");
       }
-      if(filter.comparator().equals(">="))lower.put(filter.expression(),(Comparable)parsed);
-      if(filter.comparator().equals("<="))upper.put(filter.expression(),(Comparable)parsed);
-      // Only allowlisted columns can be searched; wildcard input stays literal.
-      if(filter.comparator().equals("ILIKE"))
-        parsed="%"+value.replace("!","!!").replace("%","!%").replace("_","!_")+"%";
-      args.addValue(filter.name(),parsed);
-      where.append(" AND ").append(filter.expression()).append(" ")
-          .append(filter.comparator()).append(" :").append(filter.name());
-      if(filter.comparator().equals("ILIKE"))where.append(" ESCAPE '!'");
-
+      if(filter.group()!=null)groups.computeIfAbsent(filter.group(),k->new java.util.ArrayList<>()).add(condition);
+      else where.append(" AND ").append(condition);
     }
+    for(var conditions:groups.values())where.append(" AND (").append(String.join(" OR ",conditions)).append(")");
     for(var key:lower.keySet()){
       if(upper.containsKey(key)&&lower.get(key).compareTo(upper.get(key))>0)
         throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Inverted query range");
     }
+    // F2: a caller-chosen order among declared fields, the identity last.
+    String order=plan.order();
+    if(plan.sortable()!=null&&query.containsKey(plan.sortable().name())){
+      String raw=query.get(plan.sortable().name());
+      String[] keys=raw==null?new String[0]:raw.split(",",-1);
+      var seen=new java.util.HashSet<String>();
+      var parts=new java.util.ArrayList<String>();
+      for(String key:keys){
+        String name=key.startsWith("-")?key.substring(1):key;
+        if(!plan.sortable().fields().containsKey(name)||!seen.add(name))
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid sort");
+        parts.add(plan.sortable().fields().get(name)+(key.startsWith("-")?" DESC":" ASC")+" NULLS LAST");
+      }
+      if(parts.isEmpty()||parts.size()>plan.sortable().max())
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid sort");
+      order=" ORDER BY "+String.join(",",parts)+","+plan.sortable().tie();
+    }
     String source=plan.source()+where;
     var rows=jdbc.queryForList("WITH page AS ("+plan.projection()+",row_number() OVER ("+
-      plan.order()+") AS _pia_pos"+source+plan.order()+" LIMIT :limit OFFSET :offset) "+
+      order+") AS _pia_pos"+source+order+" LIMIT :limit OFFSET :offset) "+
       "SELECT page.*,counts._pia_total FROM (SELECT count(*)::integer AS _pia_total"+
       source+") counts LEFT JOIN page ON TRUE ORDER BY page._pia_pos",args);
     Number total=(Number)rows.get(0).get("_pia_total");

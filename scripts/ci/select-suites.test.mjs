@@ -799,4 +799,10 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/generate.mjs','packages/adapters/nest/templates/main.ts','packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java',
   'examples/vnext/shared-folders/contracts/main.tsp','examples/vnext/shared-folders/tspconfig.yaml','scripts/vnext/probe-shared-folders-http.mjs'];
  assert.deepEqual(selectExecution(tree).checks,p.checks);
+ // The query witness selects it too, with or without the query planner,
+ // whose other queries the related-query and transport witnesses replay.
+ const tickets=['examples/vnext/shared-tickets/contracts/main.tsp','examples/vnext/shared-tickets/tspconfig.yaml','scripts/vnext/probe-shared-tickets-http.mjs',
+  'tests/vnext/f2-queries.test.mjs','packages/adapters/shared-access.mjs','packages/compiler/src/index.ts','packages/adapters/modular/templates/web/src/App.jsx'];
+ assert.deepEqual(selectExecution(tickets).checks,p.checks);
+ assert.deepEqual(selectExecution([...tickets,'packages/adapters/query-plan.mjs','scripts/vnext/openapi-conformance.mjs']).checks,p.checks);
 });

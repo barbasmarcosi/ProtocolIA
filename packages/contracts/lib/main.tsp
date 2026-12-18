@@ -260,7 +260,15 @@ namespace ProtocolIA.Domain {
   extern dec readCollection(target: Operation, name: valueof string, child: valueof string, reference: valueof string, fields: valueof string, orderField?: valueof string, direction?: valueof string, mode?: valueof string);
   extern dec readRelated(target: Operation, name: valueof string, reference: valueof string, fields: valueof string, principalField?: valueof string);
   extern dec readResponse(target: Operation, envelope: valueof string, fields: valueof string, count?: valueof string);
-  extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string);
+  // F2: operator is eq, ne, gte, lte, contains, in (a comma-separated list of
+  // values of a string or int32 field) or isNull (a boolean: unset or set, on an
+  // optional field). Filters naming the same group match when any of them does
+  // (OR); groups and ungrouped filters must all match (AND).
+  extern dec queryFilter(target: ModelProperty, path: valueof string, operator: valueof string, group?: valueof string);
+  // F2: an optional string query parameter choosing the order: up to three of
+  // the listed fields, each optionally prefixed by "-" for descending, separated
+  // by commas. The entity identity always breaks ties. Absent: the declared order.
+  extern dec querySort(target: ModelProperty, fields: valueof string);
   // GEN-4: a path parameter that names the parent row through a required restrict
   // reference of the operation's entity, by the parent's identity or by another
   // unique field of the parent ("key"). Lists are scoped to that parent; keyed

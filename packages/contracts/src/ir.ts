@@ -233,11 +233,15 @@ export interface IrOperation {
     reconcileExact?: {openingField:string;availableField:string;childEntity:string;referenceField:string;amountField:string;stateField:string;postedState:string;reversedState:string;chargeSource?:string;chargeSources?:string[];serverOnly?:boolean;lifecycle?:boolean;adjustmentPreview?:boolean;adjustmentJournal?:boolean};
     release?: {stockEntity: string; availableField: string; referenceField: string; quantityField: string};
     audit?: string[];
-    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"gte"|"lte"|"contains";type:IrField["type"];
+    filters?: {parameter:string;field:string;via?:string;operator:"eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull";type:IrField["type"];
+      /** F2: filters of one group match when any of them does. */
+      group?:string;
       /** GEN-4: rows related to the named target row through a link entity
        *  ("field" is the target's key); on the path the target must exist. */
       link?:{entity:string;source:string;target:string};path?:true}[];
     sort?: {field:string;direction:"asc"|"desc"};
+    /** F2: query parameter choosing the order among these fields. */
+    sortable?: {parameter:string;fields:string[]};
   };
   capability: string;
   /** Main task menu entry of the generated UI; presentation only. */

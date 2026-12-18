@@ -2838,7 +2838,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
           projection&&projection===through&&(through?.mode==="scalar"||through?.mode==="scalarAll")?segments.length===1?target?.fields.find(f=>f.name===through.fields[0]):undefined:
           segments.length===2&&projection&&projection.fields.includes(segments[1])?target?.fields.find(f=>f.name===segments[1]):undefined;
         const minLength=getMinLength(p,prop),maxLength=getMaxLength(p,prop);
-        if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||!actual||actual.type!=="string"||actual.nullable||!actual.required||actual.reference||actual.readCapability||actual.ownerManaged||
+        if(!safeFilter(prop.name)||!prop.optional||meta?.operator!=="eq"||meta?.group!==undefined||!actual||actual.type!=="string"||actual.nullable||!actual.required||actual.reference||actual.readCapability||actual.ownerManaged||
           typeOfField(prop)?.type!=="string"||typeOfField(prop)?.nullable||getPattern(p,prop)!==undefined||
           minLength===undefined||maxLength===undefined||!Number.isInteger(minLength)||!Number.isInteger(maxLength)||minLength<1||maxLength>256||minLength>maxLength||(tagFilter&&maxLength>tags!.maxLength)||(memberFilter&&maxLength>(memberField?.maxLength??255))){
           reject("projected-query-filter",op.name+"."+prop.name+" requires optional bounded exact equality on an explicitly projected string",op);
@@ -2852,7 +2852,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       responseMapping.filters=filters.sort((a,b)=>a.parameter.localeCompare(b.parameter,"en"));
     }
     if(kind!=="queryPage"&&!projectedFilterProfile&&((!projectedSort&&metadata(p,"queryOrder",op))||
-       [...op.parameters.properties.values()].some(prop=>metadata(p,"queryFilter",prop)))){
+       [...op.parameters.properties.values()].some(prop=>metadata(p,"queryFilter",prop)||metadata(p,"querySort",prop)))){
       reject("orphan-query-decorator",op.name+" applies query decorators to a non-query operation",op);
       continue;
     }
@@ -2974,14 +2974,16 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     let queryFilters: NonNullable<IrOperation["behavior"]["filters"]>|undefined;
     let querySort: {field:string;direction:"asc"|"desc"}|undefined;
+    let querySortable: {parameter:string;fields:string[]}|undefined;
     if(kind==="queryPage"){
       const sort=metadata(p,"queryOrder",op);
       const sortField=entity.fields.find(x=>x.name===sort?.field);
       const filterProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"queryFilter",x));
       const linkProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"linkFilter",x));
+      const sortProperties=[...op.parameters.properties.values()].filter(x=>!!metadata(p,"querySort",x));
       const paging=wire?.page?[wire.page.index,wire.page.size]:["limit","offset"];
       const allowed=new Set([...paging,...filterProperties.map(x=>x.name),...linkProperties.map(x=>x.name),
-        ...(wire?.parent?[wire.parent.parameter]:[])]);
+        ...sortProperties.map(x=>x.name),...(wire?.parent?[wire.parent.parameter]:[])]);
       const pathNames=[...http0.path.matchAll(/\{([^}]+)\}/g)].map(x=>x[1]);
       if(f!==undefined||input!==undefined||auditMeta||reservation||release||
          metadata(p,"transition",op)||op.parameters.properties.has("input")||
@@ -2989,7 +2991,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
          !(filterProperties.length+linkProperties.length+(wire?.parent?1:0))||filterProperties.length+linkProperties.length>8||
          paging.some(x=>!op.parameters.properties.has(x))||
          [...op.parameters.properties.keys()].some(key=>!allowed.has(key))||
-         filterProperties.some(prop=>!prop.optional||metadata(p,"parentPath",prop))||
+         filterProperties.some(prop=>!prop.optional||metadata(p,"parentPath",prop)||metadata(p,"querySort",prop))||
+         sortProperties.length>1||sortProperties.some(prop=>!prop.optional||metadata(p,"linkFilter",prop)||metadata(p,"parentPath",prop))||
          linkProperties.some(prop=>metadata(p,"queryFilter",prop)||metadata(p,"parentPath",prop))||
          pathNames.length>1||pathNames.some(n=>n!==wire?.parent?.parameter&&!linkProperties.some(x=>x.name===n&&!x.optional))){
         reject("query-shape",op.name+" must be read-only, sorted and bind 1–8 optional typed query filters",op);
@@ -3000,21 +3003,38 @@ export function compileDomain(p: Program): IrDocument | undefined {
         const meta=metadata(p,"queryFilter",prop);
         const segments=String(meta?.path??"").split(".");
         const operator=String(meta?.operator??"");
+        const group=meta?.group===undefined?undefined:String(meta.group);
         const via=segments.length===2?entity.fields.find(x=>x.name===segments[0]):undefined;
         const target=via?.reference?declared.get(via.reference.target):undefined;
         const actual=(segments.length===1?entity:target)?.fields.find(x=>x.name===segments.at(-1));
-        const propertyType=typeOfField(prop);
-        if(segments.length>2||!["eq","gte","lte","contains"].includes(operator)||!actual||
+        // F2: "in" takes a list of the field's values; "isNull" a boolean.
+        const listed=operator==="in"&&prop.type.kind==="Model"&&prop.type.name==="Array"&&prop.type.indexer?.value?
+          typeOfField({...prop,type:prop.type.indexer.value} as ModelProperty):undefined;
+        const propertyType=operator==="in"?listed:typeOfField(prop);
+        const wantType=operator==="isNull"?"boolean":actual?.type;
+        const allowedFor=(t:string)=>({eq:["string","int32","utcDateTime","boolean"],ne:["string","int32","boolean"],
+          gte:["int32","utcDateTime"],lte:["int32","utcDateTime"],contains:["string"],in:["string","int32"],
+          isNull:["string","int32","utcDateTime","boolean"]} as Record<string,string[]>)[operator]?.includes(t);
+        if(segments.length>2||!actual||
            (segments.length===2&&(!via?.reference||!target))||
-           propertyType?.type!==actual.type||propertyType?.nullable||
-           (operator==="contains"?actual.type!=="string":operator!=="eq"&&!["int32","utcDateTime"].includes(actual.type))){
+           propertyType?.type!==wantType||propertyType?.nullable||!allowedFor(actual.type)||
+           (operator==="isNull"&&actual.required&&!actual.nullable)||
+           (group!==undefined&&(!/^[A-Za-z][A-Za-z0-9_]{0,31}$/.test(group)))){
           reject("query-filter",op.name+"."+prop.name+" is not a typed, whitelisted local/one-hop FK filter",op);
           break;
         }
         queryFilters.push({parameter:prop.name,field:actual.name,
-          ...(via?{via:via.name}:{}),operator:operator as "eq"|"gte"|"lte"|"contains",type:actual.type});
+          ...(via?{via:via.name}:{}),operator:operator as "eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull",type:actual.type,
+          ...(group!==undefined?{group}:{})});
       }
       if(queryFilters.length!==filterProperties.length)continue;
+      // F2: a group combines at least two filters.
+      const groups=new Map<string,number>();
+      for(const x of queryFilters)if(x.group)groups.set(x.group,(groups.get(x.group)??0)+1);
+      if([...groups.values()].some(n=>n<2)){
+        reject("query-filter-group",op.name+" names a filter group with a single filter",op);
+        continue;
+      }
       // GEN-4: link filters relate the listed rows to another entity through a
       // link entity with one required restrict reference to each.
       for(const prop of linkProperties){
@@ -3042,6 +3062,17 @@ export function compileDomain(p: Program): IrDocument | undefined {
       }
       if(queryFilters.length!==filterProperties.length+linkProperties.length)continue;
       querySort={field:sortField.name,direction:sort?.direction as "asc"|"desc"};
+      if(sortProperties.length){
+        const prop=sortProperties[0];
+        const names=String(metadata(p,"querySort",prop)?.fields??"").split(",").map(x=>x.trim());
+        const t=typeOfField(prop);
+        if(t?.type!=="string"||t.nullable||names.length<1||names.length>8||new Set(names).size!==names.length||
+           names.some(n=>{const x=entity.fields.find(f=>f.name===n);return !x||!["string","int32","utcDateTime","boolean","decimal"].includes(x.type)||x.readCapability||x.ownerManaged;})){
+          reject("query-sort",op.name+"."+prop.name+" must be an optional string choosing among 1–8 distinct scalar fields of "+entity.name,op);
+          continue;
+        }
+        querySortable={parameter:prop.name,fields:names};
+      }
     }
     if(kind==="auditPage"){
       if(f!==undefined||input!==undefined||op.parameters.properties.has("input")||
@@ -3613,7 +3644,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(metadata(p,"editFields",op)?{editFields:String(metadata(p,"editFields",op)!.fields).split(",").map(x=>x.trim())}:{}),
       ...(createIntegerBounds.length?{createIntegerBounds:createIntegerBounds.sort((a,b)=>a.field.localeCompare(b.field,"en"))}:{}),
       behavior:{kind:kind as Kind,...(f?{field:f}:{}),...(patchNames?{input:patchNames.join(",")}:input?{input}:{}),...(auditFields?{audit:auditFields}:{}),
-        ...(queryFilters?{filters:queryFilters,sort:querySort}:{}),
+        ...(queryFilters?{filters:queryFilters,sort:querySort,...(querySortable?{sortable:querySortable}:{})}:{}),
         ...(kind==="transition" ? {
           from:String(metadata(p,"transition",op)?.from),
           to:String(metadata(p,"transition",op)?.to)

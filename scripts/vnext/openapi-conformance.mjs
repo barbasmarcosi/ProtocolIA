@@ -46,7 +46,11 @@ export function openApiConformance(spec){
       for(const [name,raw] of Object.entries(query)){
         const p=params.find(x=>x.name===name);
         if(!p)throw Error('Undeclared query parameter '+name+' for '+method+' '+template);
-        const value=['integer','number'].includes(p.schema?.type)&&/^-?[0-9]+(\.[0-9]+)?$/.test(raw)?Number(raw):raw;
+        // Query text becomes the declared scalar; a form array (explode false) is comma-separated.
+        const ref=x=>x?.$ref?x.$ref.split('/').slice(1).reduce((o,k)=>o?.[k],spec):x;
+        const scalar=(schema,text)=>['integer','number'].includes(ref(schema)?.type)&&/^-?[0-9]+(\.[0-9]+)?$/.test(text)?Number(text):
+          ref(schema)?.type==='boolean'&&(text==='true'||text==='false')?text==='true':text;
+        const value=p.schema?.type==='array'&&p.explode===false?String(raw).split(',').map(x=>scalar(p.schema.items,x)):scalar(p.schema,raw);
         check(open,p.schema,value,'query '+name,false);
       }
       for(const p of params)if(p.required&&!(p.name in query))throw Error('Missing required query '+p.name);

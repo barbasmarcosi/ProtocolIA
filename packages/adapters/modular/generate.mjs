@@ -549,10 +549,12 @@ export function generate(ir, openapi, outDir) {
     "  public record ReverseUnits(String stockTable,String stockKeyColumn,String availableColumn,String sourceColumn,String targetColumn,String amountColumn,int maxBalance,String parentWriteCapability) {}",
     "  public record ExactDebit(String balanceTable,String balanceKey,String balanceColumn,String referenceField,String amountField,String parentWriteCapability) {}",
     "  public record ExactReverse(String balanceTable,String balanceKey,String balanceColumn,String referenceColumn,String amountColumn,String parentWriteCapability,String maxBalance) {}",
-    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String predicate) {}",
+    "  public record QueryFilter(String name,String expression,String comparator,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String predicate,List<String> choices,String group) {}",
+    "  public record QuerySort(String name,java.util.Map<String,String> fields,String tie,int max) {}",
+    "  public record QueryAccess(String function,String column) {}",
     "  // GEN-4: a parent or link named on the path; resolve binds :parent, member :id and :parent, a predicate's ? is the bound value.",
     "  public record QueryScope(String name,String type,Integer minLength,Integer maxLength,Integer min,Integer max,String pattern,String resolve,String predicate) {}",
-    "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters,QueryScope scope) {}",
+    "  public record QuerySpec(List<String> requiredRead,String projection,String source,String order,List<QueryFilter> filters,QueryScope scope,QuerySort sortable,QueryAccess access) {}",
     "  // GEN-5: a write guarded by row ownership; lock binds :id (and :parent), a transition write :to, :id, :from.",
     "  public record GuardedField(String name,String column,String type) {}",
     "  public record ReferenceRead(String field,String capability) {}",
@@ -618,9 +620,12 @@ export function generate(ir, openapi, outDir) {
       ["List.of("+plan.requiredRead.map(j).join(",")+")",j(plan.projection),j(plan.source),j(plan.order),"List.of("+
         plan.filters.map(f=>"new QueryFilter("+[
           j(f.name),f.expression?j(f.expression):"null",f.comparator?j(f.comparator):"null",j(f.type),
-          n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null",f.predicate?j(f.predicate):"null"
+          n(f.minLength),n(f.maxLength),n(f.min),n(f.max),f.pattern?j(f.pattern):"null",f.predicate?j(f.predicate):"null",
+          f.choices?"List.of("+f.choices.map(j).join(",")+")":"null",f.group?j(f.group):"null"
         ].join(",")+")").join(",")+")",
-        plan.scope?"new QueryScope("+[j(plan.scope.name),j(plan.scope.type),n(plan.scope.minLength),n(plan.scope.maxLength),n(plan.scope.min),n(plan.scope.max),plan.scope.pattern?j(plan.scope.pattern):"null",j(plan.scope.resolve),j(plan.scope.predicate)].join(",")+")":"null"].join(",")+
+        plan.scope?"new QueryScope("+[j(plan.scope.name),j(plan.scope.type),n(plan.scope.minLength),n(plan.scope.maxLength),n(plan.scope.min),n(plan.scope.max),plan.scope.pattern?j(plan.scope.pattern):"null",j(plan.scope.resolve),j(plan.scope.predicate)].join(",")+")":"null",
+        plan.sortable?"new QuerySort("+j(plan.sortable.name)+",java.util.Map.ofEntries("+Object.entries(plan.sortable.fields).map(([k,v])=>"java.util.Map.entry("+j(k)+","+j(v)+")").join(",")+"),"+j(plan.sortable.tie)+","+plan.sortable.max+")":"null",
+        plan.access?"new QueryAccess("+j(plan.access.function)+","+j(plan.access.column)+")":"null"].join(",")+
       "))").join(",\n"),
     "  );",
     "  public record GroupedPlacement(String functionName,String batch,String store,List<String> required) {}",
