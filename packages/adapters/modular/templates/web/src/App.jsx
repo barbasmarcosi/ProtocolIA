@@ -2019,8 +2019,10 @@ export default function App(){
   // Keep child names separate from identically named header fields.
   const detailReferenceKey=name=>"detail."+name;
   const referenceReady=key=>["ready","paged"].includes(referenceStatus[key]?.state);
+  // An optional reference with no rows yet (a first project, with no parent
+  // to choose) leaves the form usable: only a required one must have choices.
   const referencesReady=(active?.entity?.fields.filter(f=>f.reference)
-    .every(f=>referenceReady(f.name))??true)&&
+    .every(f=>referenceReady(f.name)||!f.required&&referenceStatus[f.name]?.state==="empty")??true)&&
     detailFields.filter(f=>f.reference&&f.required).every(f=>referenceReady(detailReferenceKey(f.name)));
   function rememberReference(key,choice){
     setReferenceOptions(prev=>{
