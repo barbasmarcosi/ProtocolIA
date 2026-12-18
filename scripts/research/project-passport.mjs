@@ -27,7 +27,7 @@ import {bindManagedTransactionLog,managedTransactionLogModel} from "../../packag
 import {accountRelationshipPlans} from "../../packages/adapters/account-relationships.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
 const KINDS=new Set("accountRole accountDelete keyAvailable importRecords exportRecords relate unrelate login managedProvision managedLogout managedPasswordChange managedPasswordResetRequest managedPasswordResetComplete managedContextRead managedContextTransition managedContextCreate managedContextList managedTransactionLog managedContextEdit managedContextReassign managedContextProfile managedContextUpsert managedCatalogCreate managedCatalogView managedCatalogList managedCatalogEdit managedCatalogDelete managedRecordCreate managedRecordView managedRecordList managedRecordEdit managedRecordDelete managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete health".split(" "));
-const TYPES=new Set(["string","int32","utcDateTime","decimal","boolean"]);
+const TYPES=new Set(["string","int32","utcDateTime","decimal","boolean","object","list"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
 const obj=v=>v!==null&&typeof v==="object"&&!Array.isArray(v);
@@ -199,6 +199,9 @@ function filesFor(ir,h,rs,rh,ds,dh){
    if(f.initial!==undefined)c.push("initial "+f.initial);
    for(const n of ["min","max","minLength","maxLength"])if(f[n]!==undefined)c.push(n+" "+f[n]);
    if(f.decimal)c.push("exact decimal "+f.decimal.precision+","+f.decimal.scale);
+   if(f.type==="object")c.push("embedded value ("+f.shape.map(x=>x.name+(x.type==="object"?" {"+x.shape.map(y=>y.name).join(", ")+"}":"")).join(", ")+")");
+   if(f.type==="list"){c.push("ordered list of "+f.items.type+(f.items.choices?" choice":"")+", at most "+f.maxItems+(f.minItems?", at least "+f.minItems:""));
+    if(f.distinctItems)c.push("distinct items");if(f.referenceList)c.push("links "+f.referenceList.target+"."+f.referenceList.key+" ("+f.referenceList.mode+")");}
    if(f.computedSum)c.push("computed sum");if(f.ownerManaged)c.push("owner-managed");if(f.assignedReviewer)c.push("assigned reviewer with independent decision grant");
    entityDoc.push("| "+f.name+" | "+f.type+" | "+(f.required?"yes":"no")+" | "+(f.nullable?"yes":"no")+" | "+c.join("; ")+" |");
   }entityDoc.push("");

@@ -5,6 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
+import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql} from "../structured-values.mjs";
 import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
@@ -159,7 +160,7 @@ export function generate(ir,spec,out){
       safe(f.name);
       if(columns.has(snake(f.name)))throw Error("Duplicate SQL column");
       columns.add(snake(f.name));
-      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type))throw Error("Unsupported field type");
+      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type)&&!isStructured(f))throw Error("Unsupported field type");
       assertDecimalField(f,e.name+"."+f.name);
       assertComputedProduct(f,e);
       assertComputedRoundedProduct(f,e);
@@ -239,6 +240,7 @@ export function generate(ir,spec,out){
   const keyAvailability=keyAvailabilityPlans(ir);
   // GEN-1: account roles and administration (validated plans, numbered SQL).
   assertTypedStorage(ir);
+  const valueLinks=assertStructuredValues(ir);
   assertTransportWire(ir);
   // GEN-5: guarded writes (owner, override, parent owner; generic edits and boolean transitions).
   const guardedWrites=assertGuardedWrites(ir);
@@ -619,7 +621,8 @@ export function generate(ir,spec,out){
   const overdueRules=compileOverduePolicies(ir);
   const schema=[];
   for(const e of ir.entities){
-    const fields=e.fields.map(f=>{
+    const fields=e.fields.filter(f=>!isReferenceList(f)).map(f=>{
+      if(storedValue(f))return "  "+snake(f.name)+" "+structuredColumnSql(f);
       const col=snake(f.name),sqlType=typedColumnSql(f)??(f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
         f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE");
       const checks=[f.name===e.publicIdentity?"PRIMARY KEY":"",
@@ -695,6 +698,8 @@ export function generate(ir,spec,out){
   schema.push(...clockUpdateSql(ir),...[...resourceTagPlans(ir).values()].flatMap(t=>t.ddl),...resourceMembershipPlans(ir).schema,...resourceChildrenPlans(ir).schema);
   schema.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of ir.entities)schema.push(...uniqueWhenSql(e,ir.operations));
+  // GEN-6: link tables of reference lists, after every table they name.
+  for(const plans of valueLinks.values())for(const plan of plans)schema.push(referenceListTableSql(ir,plan));
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const parent=entities.get(f.reference.target);
     schema.push("ALTER TABLE "+snake(e.name)+" ADD CONSTRAINT fk_"+snake(e.name)+"_"+
@@ -744,7 +749,9 @@ export function generate(ir,spec,out){
     ...(ownerScopes.get(e.name)?.composed?{ownerComposition:ownerScopes.get(e.name).composed}:{}),
     ...(transitionStates(ir,e).length?{transitionStates:transitionStates(ir,e)}:{}),
     ...(e.versioned?{versioned:true}:{}),
-    fields:e.fields.map(f=>({...f,column:snake(f.name),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),
+    fields:e.fields.map(f=>({...f,column:snake(f.name),
+      ...(storedValue(f)||isReferenceList(f)?{value:structuredValueSpec(f)}:{}),
+      ...(isReferenceList(f)?{link:{...valueLinks.get(e.name).find(x=>x.field===f.name),read:referenceListReadSql(valueLinks.get(e.name).find(x=>x.field===f.name))}}:{}),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),
     operations:orderRoutes(compiled),readCapabilities:reads,writeCapabilities:writes,auditCapabilities:audits,assignmentCapabilities:assignments,
     fieldReadCapabilities,
     hasOverdueRules:overdueRules.length>0,

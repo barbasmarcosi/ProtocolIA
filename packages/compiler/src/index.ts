@@ -170,6 +170,103 @@ function field(p: Program, prop: ModelProperty): IrField | null {
   };
 }
 
+// GEN-6: a stored value takes no field-level domain decorator except list
+// uniqueness, a reference list and display hints.
+const VALUE_DECORATORS=new Set(["distinctItems","referenceList","uiLabel","uiHelp","uiSection"]);
+function structuredFieldPlain(p:Program,prop:ModelProperty,f:IrField):boolean{
+  const domain=[...prop.decorators].filter(d=>d.definition?.namespace?.name==="Domain").map(d=>d.definition!.name.replace(/^@/,""));
+  return prop.defaultValue===undefined&&domain.every(n=>VALUE_DECORATORS.has(n))&&!f.unique&&!f.reference&&
+    (f.type==="list"||!readDomainDecorator(p,"distinctItems",prop));
+}
+// GEN-6: structured values. An entity property typed as a plain model (no
+// @entity) is an embedded value: its own scalar properties, or another plain
+// model, at most three levels deep. A property typed as a list (T[]) holds
+// string or int32 items with a declared maximum count. Both are values owned by
+// the row; an entity is never embedded (it is a relation, declared with
+// @reference or @referenceList). Every bound here is checked again by the
+// generated targets before a write.
+const VALUE_DEPTH=3,VALUE_FIELDS=16,LIST_ITEMS_MAX=100;
+type ValueField=NonNullable<IrField["shape"]>[number];
+type ValueItem=NonNullable<IrField["items"]>;
+function nullableOf(t:Type):{t:Type;nullable:boolean}|null{
+  if(t.kind!=="Union")return {t,nullable:false};
+  const variants=[...t.variants.values()].map(v=>v.type);
+  const values=variants.filter(v=>v.kind!=="Intrinsic"||v.name!=="null");
+  return values.length===1?{t:values[0],nullable:values.length!==variants.length}:null;
+}
+const STD_SCALARS=new Set(["string","int32","boolean"]);
+// A declared scalar (scalar Name extends string) carries its own bounds.
+function scalarBase(t:Type):{name:string;chain:Type[]}|null{
+  const chain:Type[]=[];let cur:Type|undefined=t;
+  while(cur&&cur.kind==="Scalar"){chain.push(cur);if(STD_SCALARS.has(cur.name)&&cur.namespace?.name==="TypeSpec")return {name:cur.name,chain};cur=cur.baseScalar;}
+  return null;
+}
+function bounds(p:Program,targets:Type[],type:string,error:(m:string)=>void){
+  const pick=<T,>(get:(t:Type)=>T|undefined)=>{for(const t of targets){const v=get(t);if(v!==undefined)return v;}return undefined;};
+  const minLength=pick(t=>getMinLength(p,t as ModelProperty)),maxLength=pick(t=>getMaxLength(p,t as ModelProperty));
+  const pattern=pick(t=>getPattern(p,t as ModelProperty)),min=pick(t=>getMinValue(p,t as ModelProperty)),max=pick(t=>getMaxValue(p,t as ModelProperty));
+  if(type!=="string"&&(minLength!==undefined||maxLength!==undefined||pattern!==undefined))error("length or pattern on a non-string value");
+  if(type!=="int32"&&(min!==undefined||max!==undefined))error("numeric bounds on a non-int32 value");
+  if(type==="string"&&(maxLength===undefined||maxLength<1||maxLength>2000||(minLength??0)>maxLength))error("a string value needs @maxLength 1..2000");
+  if(type==="int32"&&min!==undefined&&max!==undefined&&min>max)error("min greater than max");
+  return {...(minLength!==undefined?{minLength}:{}),...(maxLength!==undefined?{maxLength}:{}),...(pattern!==undefined?{pattern}:{}),
+    ...(min!==undefined?{min}:{}),...(max!==undefined?{max}:{})};
+}
+function enumChoices(t:Type):Array<{value:string;label:string}>|null|undefined{
+  if(t.kind!=="Enum")return undefined;
+  const choices=[...t.members.values()].map(m=>({value:m.value,label:m.name.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/_/g," ")}));
+  if(choices.length<2||choices.length>16||choices.some(x=>typeof x.value!=="string"||!/^[a-z][a-z0-9_-]{0,63}$/.test(x.value))||
+     new Set(choices.map(x=>x.value)).size!==choices.length)return null;
+  return choices as Array<{value:string;label:string}>;
+}
+function valueShape(p:Program,m:Model,depth:number,error:(m:string)=>void,seen:Set<Model>):ValueField[]{
+  if(readDomainDecorator(p,"entity",m))return error("entity "+m.name+" cannot be embedded; use @reference or @referenceList"),[];
+  if(depth>VALUE_DEPTH)return error("embedded values nest at most "+VALUE_DEPTH+" levels"),[];
+  if(seen.has(m))return error("recursive embedded value "+m.name),[];
+  if(m.baseModel||m.properties.size<1||m.properties.size>VALUE_FIELDS)return error("embedded value "+m.name+" needs 1.."+VALUE_FIELDS+" own properties"),[];
+  const out:ValueField[]=[];
+  for(const prop of m.properties.values()){
+    const where=(x:string)=>error(m.name+"."+prop.name+": "+x);
+    if(!/^[A-Za-z][A-Za-z0-9]{0,62}$/.test(prop.name)){where("invalid property name");continue;}
+    if(prop.defaultValue!==undefined||[...prop.decorators].some(d=>d.definition?.namespace?.name==="Domain")){where("no defaults or domain decorators inside an embedded value");continue;}
+    const u=nullableOf(prop.type);if(!u){where("unsupported union");continue;}
+    const base={name:prop.name,required:!prop.optional,nullable:u.nullable};
+    if(u.t.kind==="Model"&&!u.t.indexer){out.push({...base,type:"object",shape:valueShape(p,u.t,depth+1,error,new Set([...seen,m]))});continue;}
+    const choices=enumChoices(u.t);
+    if(choices===null){where("enum values must be 2..16 lower-case strings");continue;}
+    if(choices){out.push({...base,type:"string",choices});continue;}
+    const sc=scalarBase(u.t);
+    if(!sc){where("embedded values hold string, int32, boolean, enum or another plain model");continue;}
+    const type=sc.name as "string"|"int32"|"boolean";
+    out.push({...base,type,...bounds(p,[prop,...sc.chain],type,where)});
+  }
+  return out;
+}
+function structuredField(p:Program,prop:ModelProperty,error:(m:string)=>void):IrField|null{
+  const u=nullableOf(prop.type);
+  if(!u||u.t.kind!=="Model")return null;
+  const common={name:prop.name,required:!prop.optional,nullable:u.nullable,unique:false};
+  if(!u.t.indexer)return {...common,type:"object",shape:valueShape(p,u.t,1,error,new Set())};
+  if(u.t.indexer.key.name!=="integer")return null;
+  const raw=u.t.indexer.value,where=(x:string)=>error(prop.name+": "+x);
+  const maxItems=getMaxItems(p,prop),minItems=getMinItems(p,prop);
+  if(maxItems===undefined||maxItems<1||maxItems>LIST_ITEMS_MAX||(minItems??0)>maxItems)where("a list needs @maxItems 1.."+LIST_ITEMS_MAX+" not below @minItems");
+  let items:ValueItem|undefined;
+  const choices=enumChoices(raw);
+  if(choices===null)where("enum values must be 2..16 lower-case strings");
+  else if(choices)items={type:"string",choices};
+  else{
+    const sc=scalarBase(raw);
+    if(!sc||sc.name==="boolean")where("list items are string, int32 or a string enum");
+    else items={type:sc.name as "string"|"int32",...bounds(p,sc.chain,sc.name,where)};
+  }
+  const ref=readDomainDecorator(p,"referenceList",prop);
+  return {...common,type:"list",items:items??{type:"string",maxLength:1},
+    ...(minItems!==undefined?{minItems}:{}),...(maxItems!==undefined?{maxItems}:{}),
+    ...(readDomainDecorator(p,"distinctItems",prop)?{distinctItems:true as const}:{}),
+    ...(ref?{referenceList:{target:String(ref.entity),key:String(ref.key),mode:String(ref.mode) as "existing"|"create"}}:{})};
+}
+
 function report(p: Program, code: string, message: string, target: Type) {
   p.reportDiagnostic({code:"protocolia-" + code, severity:"error", message, target});
 }
@@ -205,11 +302,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
     const fields: IrField[] = [];
     const publicKeys: string[] = [];
     for (const prop of m.properties.values()) {
-      const value = field(p,prop);
+      const errors:string[]=[];
+      const value = field(p,prop)??structuredField(p,prop,x=>errors.push(x));
       if (!value) {
         reject("unsupported-field","Unsupported field type on " + m.name + "." + prop.name,prop);
         continue;
       }
+      if(errors.length){
+        reject("invalid-structured-value",m.name+"."+errors.join("; "),prop);
+        continue;
+      }
+      if((value.type==="object"||value.type==="list")&&!structuredFieldPlain(p,prop,value))
+        reject("invalid-structured-value",m.name+"."+prop.name+" is a stored value: no identity, uniqueness, reference, owner, default, derivation, condition or UI control decorators",prop);
+      if(value.type!=="list"&&(readDomainDecorator(p,"distinctItems",prop)||readDomainDecorator(p,"referenceList",prop)))
+        reject("invalid-structured-value",m.name+"."+prop.name+" @distinctItems and @referenceList apply to list values",prop);
       // A column named by a PostgreSQL reserved word cannot be created unquoted; refuse it here
       // instead of emitting a schema that fails when the generated app starts.
       if (SQL_RESERVED.has(prop.name.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase()))
@@ -4200,7 +4306,14 @@ export function compileDomain(p: Program): IrDocument | undefined {
       o.behavior.audit||o.behavior.input!==undefined||o.respondWith||o.precondition||o.capability==="public"||
       ![200,400,404].every(c=>o.statuses.includes(c))||!dto||dto.properties.size!==names.length||
       names.some(n=>{
-        const f=e.fields.find(x=>x.name===n),prop=dto.properties.get(n),actual=prop?field(p,prop):undefined;
+        const f=e.fields.find(x=>x.name===n),prop=dto.properties.get(n);
+        // GEN-6: a structured value is replaced whole; the DTO repeats its shape or item bounds.
+        if(f&&prop&&(f.type==="object"||f.type==="list")){
+          const value=structuredField(p,prop,()=>{});
+          return !value||prop.optional!==!put||value.type!==f.type||value.nullable!==f.nullable||driven.has(f.name)||parentFields.has(f.name)||
+            JSON.stringify(value.shape)!==JSON.stringify(f.shape)||JSON.stringify(value.items)!==JSON.stringify(f.items)||value.minItems!==f.minItems||value.maxItems!==f.maxItems;
+        }
+        const actual=prop?field(p,prop):undefined;
         return !f||!prop||!actual||n===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp!==undefined||f.readCapability||f.assignedReviewer||
           f.initial!==undefined||f.fixedInitial||f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal||
           f.requiredWhen||f.forbidWhen||f.afterField||f.greaterThanField||f.decimal||driven.has(f.name)||parentFields.has(f.name)||

@@ -27,6 +27,8 @@ export const $lib = createTypeSpecLibrary({
     assignedReviewer: {description:"Designated subject for role-checked decisions"},
     ownerIdentity: {description:"Non-client-writable owner field bound to authenticated subject"},
     ownerOverride: {description:"GEN-5: actors besides the owner who may change or remove an owned row"},
+    distinctItems: {description:"GEN-6: a list value refuses repeated items"},
+    referenceList: {description:"GEN-6: list items name rows of another entity by a unique key (link table)"},
     account: {description:"Local account entity: login field, granted capabilities and token scheme (S26)"},
     managedIdentity: {description:"Candidate managed identity and role-specific session policy"},
     managedContextualRead: {description:"Explicit role and relationship scoped read"},
@@ -517,6 +519,12 @@ function queryFilter(context: DecoratorContext, target: ModelProperty, path: str
 function ownerOverride(context: DecoratorContext, target: ModelProperty, capability: string, parentOwner?: string): void {
   context.program.stateMap($lib.stateKeys.ownerOverride).set(target,{capability,...(parentOwner!==undefined?{parentOwner}:{})});
 }
+function distinctItems(context: DecoratorContext, target: ModelProperty): void {
+  context.program.stateMap($lib.stateKeys.distinctItems).set(target,{});
+}
+function referenceList(context: DecoratorContext, target: ModelProperty, entity: string, key: string, mode: string): void {
+  context.program.stateMap($lib.stateKeys.referenceList).set(target,{entity,key,mode});
+}
 function parentPath(context: DecoratorContext, target: ModelProperty, field: string, key?: string): void {
   context.program.stateMap($lib.stateKeys.parentPath).set(target,{field,...(key!==undefined?{key}:{})});
 }
@@ -675,6 +683,8 @@ export const $decorators = {
     queryFilter,
     parentPath,
     ownerOverride,
+    distinctItems,
+    referenceList,
     linkFilter,
     readPrincipalMembership,
     readCount,

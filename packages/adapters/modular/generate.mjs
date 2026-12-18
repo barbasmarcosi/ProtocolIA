@@ -5,6 +5,7 @@ import {accountLoginWire,accountLoginKeySql} from "../account-login-wire.mjs";
 import {keyAvailabilityPlans} from "../key-availability.mjs";
 import {accountRolePlan,accountAdminPlans,accountRoleSql,accountAdminSql} from "../account-roles.mjs";
 import {assertTypedStorage,supportedPublicIdentity,typedColumnSql,defaultSql,integerPathParameters} from "../typed-storage.mjs";
+import {assertStructuredValues,isStructured,isReferenceList,storedValue,structuredColumnSql,structuredValueSpec,referenceListReadSql,referenceListTableSql} from "../structured-values.mjs";
 import {assertTransportWire,transportMethod,transportStatus,pageBounds,bodyEnvelopes,pathIdentity} from "../transport-wire.mjs";
 import {managedIdentitySql} from "../managed-identity-sql.mjs";
 import {managedAdministrationSql} from "../managed-administration-sql.mjs";
@@ -101,6 +102,8 @@ function inputBounds(spec, op) {
   return field;
 }
 export function generate(ir, openapi, outDir) {
+  // GEN-6: structured values are checked before any table is planned.
+  const valueLinks=assertStructuredValues(ir);
   for(const op of ir.operations)accountLoginWire(ir,op,openapi);
   const managed=managedIdentitySql(ir,openapi);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,openapi):null;
@@ -195,7 +198,7 @@ export function generate(ir, openapi, outDir) {
           throw Error("Invalid conditional requirement "+e.name+"."+f.name);
       }
       if(f.pattern!==undefined&&!supportsDomainPattern(f))throw Error("Unsupported domain pattern "+e.name+"."+f.name);
-      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type))
+      if(!["string","int32","utcDateTime","decimal","boolean"].includes(f.type)&&!isStructured(f))
         throw Error("Unsupported field type: "+f.type);
       assertDecimalField(f,e.name+"."+f.name);
       assertComputedProduct(f,e);
@@ -508,7 +511,7 @@ export function generate(ir, openapi, outDir) {
     "  public static final List<String> UI_PAGE_PATHS=List.of("+publicationPagePaths(publication).map(j).join(",")+");",
     "  public static final boolean HAS_OVERDUE_RULES="+(overdueRules.length>0?"true":"false")+";",
     "  public static final boolean PROVIDER_INBOX_ENABLED="+([...exactReconciliations.values()].some(x=>x.unverifiedProofField)?"true":"false")+";",
-    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique) {}",
+    "  public record Field(String name,String column,String type,boolean required,boolean nullable,Integer min,Integer max,Integer minLength,Integer maxLength,String pattern,String referenceTarget,String initial,boolean fixedInitial,boolean computed,List<String> choices,String requiredSource,String requiredValue,String forbidSource,String forbidValue,Integer precision,Integer scale,String decimalMin,String decimalMax,String afterField,String greaterThanField,String readCapability,boolean allowEmptyText,boolean unique,String value) {}",
     "  public static final java.util.Set<String> SERVER_IDENTITIES=java.util.Set.of("+entities.filter(e=>e.fields.some(f=>f.serverIdentity&&f.name===e.publicIdentity)).map(e=>j(e.name)).join(",")+");",
     "  public static final java.util.Map<String,Object> FIELD_DEFAULTS=java.util.Map.ofEntries("+entities.flatMap(e=>e.fields.filter(f=>f.default!==undefined).map(f=>"java.util.Map.entry("+j(e.name+"."+f.name)+","+(typeof f.default==="boolean"?(f.default?"Boolean.TRUE":"Boolean.FALSE"):typeof f.default==="number"?"Integer.valueOf("+f.default+")":j(f.default))+")")).join(",")+");",
     "  // GEN-3: declared page/size transports and delete acknowledgments.",
@@ -712,8 +715,9 @@ export function generate(ir, openapi, outDir) {
     "  public static final List<String> ASSIGN_CAPABILITIES=List.of("+assignmentCaps.map(j).join(",")+");",
     "  public static final List<Entity> ENTITIES=List.of(",
     entities.map(e=>{
+      const linkOf=f=>valueLinks.get(e.name)?.find(x=>x.field===f.name);
       const parts=e.fields.map(f=>"      new Field("+[
-        j(f.name),j(snake(f.name)),j(f.type),f.required,f.nullable,
+        j(f.name),isReferenceList(f)?j(referenceListReadSql(linkOf(f))):j(snake(f.name)),j(f.type),f.required,f.nullable,
         n(f.min),n(f.max),n(f.minLength),n(f.maxLength),f.pattern?j(f.pattern):"null",f.reference?j(f.reference.target):"null",f.initial!==undefined?j(f.initial):"null",Boolean(f.fixedInitial),Boolean(f.computedSum||f.computedProduct||f.computedRoundedProduct||f.computedDiscountedTotal),
         "List.of("+(f.choices??[]).map(c=>j(c.value)).join(",")+")",
         f.requiredWhen?j(f.requiredWhen.field):"null",f.requiredWhen?j(f.requiredWhen.equals):"null",
@@ -721,7 +725,8 @@ export function generate(ir, openapi, outDir) {
         n(f.decimal?.precision),n(f.decimal?.scale),f.decimal?.min!==undefined?j(f.decimal.min):"null",f.decimal?.max!==undefined?j(f.decimal.max):"null",
         f.afterField!==undefined?j(f.afterField):"null",
         f.greaterThanField!==undefined?j(f.greaterThanField):"null",
-        f.readCapability!==undefined?j(f.readCapability):"null",allowsEmptyText(e,f),Boolean(f.unique)
+        f.readCapability!==undefined?j(f.readCapability):"null",allowsEmptyText(e,f),Boolean(f.unique),
+        storedValue(f)||isReferenceList(f)?j(JSON.stringify({...structuredValueSpec(f),...(isReferenceList(f)?{link:linkOf(f)}:{})})):"null"
       ].join(",")+")").join(",\n");
       const owned=ownerScopes.get(e.name);
       const rel=owned?.relation;
@@ -903,8 +908,9 @@ export function generate(ir, openapi, outDir) {
   const sql=[];
   for(const e of entities){
     const table=snake(e.name),key=e.publicIdentity;
-    const columns=e.fields.map(f=>{
+    const columns=e.fields.filter(f=>!isReferenceList(f)).map(f=>{
       const col=snake(f.name);
+      if(storedValue(f))return "  "+col+" "+structuredColumnSql(f);
       const type=typedColumnSql(f)??(f.type==="string"?"VARCHAR("+(f.maxLength??255)+")":
         f.type==="int32"?"INTEGER":f.type==="decimal"?decimalSql(f,col).type:"TIMESTAMP WITH TIME ZONE");
       const checks=[];
@@ -997,6 +1003,8 @@ export function generate(ir, openapi, outDir) {
   sql.push(...accountRelationships.schema);
   sql.push(...intervals,...compoundReferences,...cardinalities,...collectionIndexes(ir),...versioningSql(ir),...resetSql(ir),...selectedReadIndexes(ir),...[...batchIncrements.values(),...relatedDecrements.values(),...ownedCollections.values()].map(p=>p.sql));
   for(const e of entities)sql.push(...uniqueWhenSql(e,ops));
+  // GEN-6: link tables of reference lists, after every table they name.
+  for(const plans of valueLinks.values())for(const plan of plans)sql.push(referenceListTableSql(ir,plan));
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;
     const parent=entityMap.get(f.reference.target);

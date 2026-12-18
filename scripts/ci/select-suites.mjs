@@ -317,6 +317,20 @@ const ownerCompositionPaths=new Set([...relationalScopePaths,
  'examples/vnext/recipe-share/contracts/main.tsp','examples/vnext/recipe-share/tspconfig.yaml',
  'scripts/vnext/probe-recipe-share-http.mjs'
 ]);
+// GEN-6: structured values (an embedded value up to three levels deep, an
+// ordered bounded list, an ordered set of references kept in a link table).
+// It edits the compiler, the IR, both runtimes' validation, storage and write
+// paths, the passport, the JDL planner's refusal and the shared screen, so
+// besides its own second-domain witness (HTTP, database checks, canonical JSON
+// on both targets, late failures rolled back with their links, races, browser
+// and OpenAPI conformance) it replays every GEN-5 witness. No financial,
+// tenant, JWT or provider change.
+const structuredValuePaths=new Set([...ownerCompositionPaths,
+ 'packages/adapters/structured-values.mjs','packages/adapters/jhipster/src/index.ts','scripts/research/project-passport.mjs',
+ 'packages/adapters/modular/templates/web/src/style.css','tests/vnext/gen6-structured-values.test.mjs',
+ 'examples/vnext/venue-directory/contracts/main.tsp','examples/vnext/venue-directory/tspconfig.yaml',
+ 'scripts/vnext/probe-venue-directory-http.mjs'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -522,6 +536,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/structured-values.mjs','scripts/vnext/probe-venue-directory-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>structuredValuePaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values']};
  }
  if(!full&&['packages/adapters/guarded-write.mjs','scripts/vnext/probe-recipe-share-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>ownerCompositionPaths.has(p)||routing.has(p))){

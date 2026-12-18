@@ -1593,7 +1593,8 @@ public class DomainRuntime {
     Map<String,Object> converted = new LinkedHashMap<>(original);
     for (var f : e.fields()) {
       Object value = converted.get(f.name());
-      if (f.type().equals("decimal") && value instanceof BigDecimal bd) converted.put(f.name(), bd.toPlainString());
+      if (f.value()!=null && value!=null && !(value instanceof Map) && !(value instanceof List)) converted.put(f.name(), new tools.jackson.databind.ObjectMapper().readValue(value.toString(),Object.class));
+      else if (f.type().equals("decimal") && value instanceof BigDecimal bd) converted.put(f.name(), bd.toPlainString());
       else if (f.type().equals("utcDateTime") && value instanceof Timestamp ts) converted.put(f.name(), portableTimestamp(e,f)?portableInstant(ts.toInstant()):ts.toInstant().toString());
       else if (f.type().equals("utcDateTime") && value instanceof OffsetDateTime odt) converted.put(f.name(), portableTimestamp(e,f)?portableInstant(odt.toInstant()):odt.toInstant().toString());
     }
@@ -1984,6 +1985,11 @@ public class DomainRuntime {
         if (!f.nullable()) throw new InvalidInputField(f.name(),"required");
         continue;
       }
+      if (f.value()!=null) {
+        var issue=structuredIssue(f,v);
+        if(issue!=null)throw new InvalidInputField(issue[0],issue[1]);
+        continue;
+      }
       if (f.type().equals("string")) {
         if (!(v instanceof String s) || (s.isBlank()&&!(f.allowEmptyText()&&s.isEmpty())) ||
             (f.minLength()!=null && s.length() < f.minLength()) ||
@@ -2055,6 +2061,7 @@ public class DomainRuntime {
   }
 
   private Object sqlValue(Manifest.Field f, Object v) {
+    if (f.value()!=null && link(f)==null) return jsonValue(f,v);
     if (v instanceof String s && f.type().equals("utcDateTime")) return OffsetDateTime.parse(s);
     if (v instanceof String s && f.type().equals("decimal")) return new BigDecimal(s);
     return v;
@@ -2629,7 +2636,11 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Document detail limit reached");
     }
     var params = new MapSqlParameterSource();
-    java.util.function.Predicate<Manifest.Field> persisted=f->!f.computed()&&!serverTimestamp(e,f)&&!(assignedIdentity&&f.name().equals(e.identity()));
+    java.util.function.Predicate<Manifest.Field> persisted=f->!f.computed()&&!serverTimestamp(e,f)&&!(assignedIdentity&&f.name().equals(e.identity()))&&link(f)==null;
+    // GEN-6: naming reference-list targets needs their grants (403 before any write).
+    final Map<String,Object> input=body;
+    var links=e.fields().stream().filter(f->link(f)!=null&&input!=null&&input.containsKey(f.name())).toList();
+    linkAuthority(links,user);
     for (var f : e.fields()) if (persisted.test(f)) params.addValue(f.name(), sqlValue(f, body.get(f.name())));
     String names = e.fields().stream().filter(persisted).map(Manifest.Field::column).reduce((a,b)->a+","+b).orElseThrow();
     String values = e.fields().stream().filter(persisted).map(f -> ":" + f.name()).reduce((a,b)->a+","+b).orElseThrow();
@@ -2679,6 +2690,8 @@ public class DomainRuntime {
         throw new ResponseStatusException(HttpStatus.CONFLICT,"Cardinality limit reached");
       throw ex;
     }
+    // GEN-6: the row and its reference-list links (and created targets) commit together.
+    if(!links.isEmpty())writeLinks(links,assignedIdentity?assignedId:body.get(e.identity()),body,false,user);
     if(details!=null)for(var detail:details)create(detailEntity,detailCreate,detail,user,null,true);
     if(versionedParent!=null)incrementDocumentVersion(versionedParent,versionedParentId);
     if(assignedIdentity&&assignedId==null)throw new IllegalStateException("Server identity was not assigned");
@@ -2907,6 +2920,123 @@ public class DomainRuntime {
   private static boolean granted(Authentication user,String capability){
     return user!=null&&user.getAuthorities().stream().anyMatch(a->a.getAuthority().equals(capability));
   }
+  // GEN-6: structured values. A value is checked whole before any SQL; the
+  // first issue names its path (contact.address.city, tags[2]).
+  private static final java.util.concurrent.ConcurrentHashMap<String,Map<String,Object>> VALUE_SPECS=new java.util.concurrent.ConcurrentHashMap<>();
+  @SuppressWarnings("unchecked")
+  private static Map<String,Object> valueSpec(Manifest.Field f){
+    if(f.value()==null)return null;
+    return VALUE_SPECS.computeIfAbsent(f.value(),json->(Map<String,Object>)new tools.jackson.databind.ObjectMapper().readValue(json,Map.class));
+  }
+  @SuppressWarnings("unchecked")
+  private static Map<String,Object> link(Manifest.Field f){
+    var v=valueSpec(f);
+    return v==null?null:(Map<String,Object>)v.get("link");
+  }
+  private static int intOf(Object v,int fallback){return v instanceof Number n?n.intValue():fallback;}
+  @SuppressWarnings("unchecked")
+  private static String valueScalarIssue(Map<String,Object> v,Object value){
+    String type=(String)v.get("type");
+    if(type.equals("boolean"))return value instanceof Boolean?null:"invalid_type";
+    if(type.equals("int32")){
+      if(value instanceof Long||value instanceof java.math.BigInteger)return "out_of_range";
+      if(!(value instanceof Integer n))return "invalid_type";
+      return (v.get("min")!=null&&n<intOf(v.get("min"),0))||(v.get("max")!=null&&n>intOf(v.get("max"),0))?"out_of_range":null;
+    }
+    if(!(value instanceof String s))return "invalid_type";
+    var choices=(List<Map<String,Object>>)v.get("choices");
+    if(choices!=null&&!choices.isEmpty())return choices.stream().anyMatch(c->s.equals(c.get("value")))?null:"invalid_choice";
+    String pattern=(String)v.get("pattern");
+    return !s.isBlank()&&s.length()>=intOf(v.get("minLength"),0)&&s.length()<=intOf(v.get("maxLength"),255)&&
+      (pattern==null||Pattern.matches(pattern,s))?null:"invalid_format";
+  }
+  @SuppressWarnings("unchecked")
+  private static String[] valueShapeIssue(List<Map<String,Object>> shape,Object value,String path){
+    if(!(value instanceof Map<?,?> m))return new String[]{path,"invalid_type"};
+    for(Object k:m.keySet())if(shape.stream().noneMatch(p->p.get("name").equals(k)))return new String[]{path+"."+k,"unknown_field"};
+    for(var p:shape){
+      String name=(String)p.get("name"),where=path+"."+name;
+      if(!m.containsKey(name)){if(Boolean.TRUE.equals(p.get("required")))return new String[]{where,"required"};continue;}
+      Object v=m.get(name);
+      if(v==null){if(!Boolean.TRUE.equals(p.get("nullable")))return new String[]{where,"required"};continue;}
+      if("object".equals(p.get("type"))){var issue=valueShapeIssue((List<Map<String,Object>>)p.get("shape"),v,where);if(issue!=null)return issue;continue;}
+      String code=valueScalarIssue(p,v);
+      if(code!=null)return new String[]{where,code};
+    }
+    return null;
+  }
+  @SuppressWarnings("unchecked")
+  private static String[] structuredIssue(Manifest.Field f,Object value){
+    var v=valueSpec(f);
+    if("object".equals(v.get("kind")))return valueShapeIssue((List<Map<String,Object>>)v.get("shape"),value,f.name());
+    if(!(value instanceof List<?> list))return new String[]{f.name(),"invalid_type"};
+    if(list.size()>intOf(v.get("maxItems"),0)||list.size()<intOf(v.get("minItems"),0))return new String[]{f.name(),"out_of_range"};
+    var items=(Map<String,Object>)v.get("items");
+    for(int i=0;i<list.size();i++){String code=valueScalarIssue(items,list.get(i));if(code!=null)return new String[]{f.name()+"["+i+"]",code};}
+    if(Boolean.TRUE.equals(v.get("distinct"))&&new java.util.HashSet<>(list).size()!=list.size())return new String[]{f.name(),"duplicate_item"};
+    return null;
+  }
+  // Stored in declared order (JSON keeps it), so both targets read the same order.
+  @SuppressWarnings("unchecked")
+  private static Map<String,Object> canonicalValue(List<Map<String,Object>> shape,Map<?,?> value){
+    var out=new LinkedHashMap<String,Object>();
+    for(var p:shape){
+      String name=(String)p.get("name");
+      if(!value.containsKey(name))continue;
+      Object v=value.get(name);
+      out.put(name,"object".equals(p.get("type"))&&v!=null?canonicalValue((List<Map<String,Object>>)p.get("shape"),(Map<?,?>)v):v);
+    }
+    return out;
+  }
+  @SuppressWarnings("unchecked")
+  private static Object jsonValue(Manifest.Field f,Object v){
+    if(v==null)return null;
+    var spec=valueSpec(f);
+    Object canonical="object".equals(spec.get("kind"))?canonicalValue((List<Map<String,Object>>)spec.get("shape"),(Map<?,?>)v):v;
+    try{
+      var json=new org.postgresql.util.PGobject();
+      json.setType("json");
+      json.setValue(new tools.jackson.databind.ObjectMapper().writeValueAsString(canonical));
+      return json;
+    }catch(java.sql.SQLException ex){throw new IllegalStateException(ex);}
+  }
+  private static String linkIdentifier(Map<String,Object> p,String key){
+    Object v=p.get(key);
+    if(!(v instanceof String s)||!s.matches("[a-z][a-z0-9_]{0,62}"))throw new IllegalStateException("Unsafe link identifier");
+    return s;
+  }
+  // GEN-6: naming targets needs their read grant (403 before any write).
+  private static void linkAuthority(List<Manifest.Field> links,Authentication user){
+    for(var f:links){
+      var p=link(f);
+      if(p.get("readCapability") instanceof String cap&&!granted(user,cap))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
+    }
+  }
+  // GEN-6: replace the links of one owner row, in list order, inside the dispatch transaction.
+  // Creating a missing target needs its create grant: without it, a missing name is a 403 and the transaction rolls back.
+  private void writeLinks(List<Manifest.Field> links,Object owner,Map<String,Object> body,boolean replace,Authentication user){
+    for(var f:links){
+      var p=link(f);
+      List<?> keys=body.get(f.name()) instanceof List<?> l?l:List.of();
+      String t=linkIdentifier(p,"table"),oc=linkIdentifier(p,"ownerColumn"),tc=linkIdentifier(p,"targetColumn"),pc=linkIdentifier(p,"positionColumn");
+      String tt=linkIdentifier(p,"targetTable"),ti=linkIdentifier(p,"targetIdentity"),tk=linkIdentifier(p,"targetKey");
+      if(replace)jdbc.update("DELETE FROM "+t+" WHERE "+oc+"=:owner",Map.of("owner",owner));
+      if(keys.isEmpty())continue;
+      boolean creates="create".equals(p.get("mode"))&&(!(p.get("createCapability") instanceof String cap)||granted(user,cap));
+      if(creates)
+        for(Object k:new java.util.TreeSet<Object>(keys))
+          jdbc.update("INSERT INTO "+tt+" ("+tk+") VALUES (:k) ON CONFLICT ("+tk+") DO NOTHING",Map.of("k",k));
+      var byKey=new java.util.HashMap<Object,Object>();
+      for(var r:jdbc.queryForList("SELECT "+ti+" AS id,"+tk+" AS k FROM "+tt+" WHERE "+tk+" IN (:keys) FOR KEY SHARE",Map.of("keys",keys)))
+        byKey.put(r.get("k"),r.get("id"));
+      for(int i=0;i<keys.size();i++)if(!byKey.containsKey(keys.get(i))){
+        if("create".equals(p.get("mode"))&&!creates)throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference create authority");
+        throw new InvalidInputField(f.name()+"["+i+"]","reference");
+      }
+      for(int i=0;i<keys.size();i++)
+        jdbc.update("INSERT INTO "+t+" ("+oc+","+tc+","+pc+") VALUES (:owner,:target,:pos)",Map.of("owner",owner,"target",byKey.get(keys.get(i)),"pos",i));
+    }
+  }
   // GEN-5: lock the row, check owner/override/parent owner, then write, all in
   // the @Transactional dispatch: any refusal or failure rolls back the whole operation.
   private Map<String,Object> guardedWrite(Manifest.Entity e,Manifest.GuardedWrite g,String id,Object parent,
@@ -2927,6 +3057,8 @@ public class DomainRuntime {
       if(names.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected at least one field");
       if(g.replace())for(String name:allowed)if(!names.contains(name))throw new InvalidInputField(name,"required");
       validate(e,body,false,Set.copyOf(allowed));
+      final List<String> named=names;
+      linkAuthority(e.fields().stream().filter(f->link(f)!=null&&named.contains(f.name())).toList(),user);
       for(var r:g.referenceReads())
         if(names.contains(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
     }else if(body!=null&&!body.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected request body");
@@ -2944,15 +3076,17 @@ public class DomainRuntime {
     try{
       switch(g.mode()){
         case "edit" -> {
-          var fields=g.fields().stream().filter(f->body.containsKey(f.name())).toList();
+          java.util.function.Function<String,Manifest.Field> declared=n->e.fields().stream().filter(x->x.name().equals(n)).findFirst().orElseThrow();
+          writeLinks(g.fields().stream().filter(f->body.containsKey(f.name())).map(f->declared.apply(f.name())).filter(f->link(f)!=null).toList(),key,body,true,user);
+          var fields=g.fields().stream().filter(f->body.containsKey(f.name())&&link(declared.apply(f.name()))==null).toList();
           var args=new MapSqlParameterSource().addValue("id",key);
           var sets=new java.util.ArrayList<String>();
           for(int i=0;i<fields.size();i++){
             var f=fields.get(i);
             sets.add("\""+f.column()+"\"=:v"+i);
-            args.addValue("v"+i,body.get(f.name()));
+            args.addValue("v"+i,sqlValue(declared.apply(f.name()),body.get(f.name())));
           }
-          if(jdbc.update("UPDATE \""+g.table()+"\" SET "+String.join(",",sets)+" WHERE \""+g.identity()+"\"=:id",args)!=1)
+          if(!sets.isEmpty()&&jdbc.update("UPDATE \""+g.table()+"\" SET "+String.join(",",sets)+" WHERE \""+g.identity()+"\"=:id",args)!=1)
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         }
         case "transition" -> {
