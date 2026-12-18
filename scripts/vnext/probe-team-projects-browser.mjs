@@ -51,7 +51,8 @@ try{
   const section=(page,name)=>page.getByRole('navigation',{name:'Secciones de la aplicación'}).getByRole('button',{name,exact:true}).click();
   const pick=async(scope,page,field,text)=>{
     await scope.getByTestId('create-'+field).click();
-    await page.getByRole('option').filter({hasText:new RegExp('^\\s*'+text+'\\s*$','i')}).first().click();
+    // The accessible name: a record's name, without its code shown beside it.
+    await page.getByRole('option',{name:new RegExp('^\\s*'+text.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'\\s*$','i')}).first().click();
   };
   const create=async(page,fill)=>{
     await page.getByTestId('open-create').click();
