@@ -1,0 +1,16 @@
+name: s33-oracle-sqlite
+services:
+  vikunja:
+    image: vikunja/vikunja@sha256:096e8d4067483b770f3899e20655d6235b0b4c6c9c6ec5ef39bae5b270e1a92a
+    environment:
+      VIKUNJA_DATABASE_TYPE: sqlite
+      VIKUNJA_DATABASE_PATH: /app/vikunja/files/vikunja.db
+      VIKUNJA_SERVICE_JWTSECRET: s33-synthetic-secret-not-for-production
+      VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3457/
+      VIKUNJA_SERVICE_TIMEZONE: UTC
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "true"
+      VIKUNJA_MAILER_ENABLED: "false"
+      VIKUNJA_SERVICE_TESTINGTOKEN: s33-testing-token
+      VIKUNJA_RATELIMIT_NOAUTHLIMIT: "1000000"
+    tmpfs: ["/app/vikunja/files:uid=1000,gid=1000,mode=0755", "/tmp:mode=1777"]
+    ports: ["127.0.0.1:3457:3456"]

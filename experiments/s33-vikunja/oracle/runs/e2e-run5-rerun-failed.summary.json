@@ -1,0 +1,126 @@
+{
+ "stats": {
+  "startTime": "2026-12-18T16:21:32.186Z",
+  "duration": 229707.986,
+  "expected": 2,
+  "skipped": 0,
+  "unexpected": 17,
+  "flaky": 0
+ },
+ "tests": [
+  {
+   "file": "misc/sidebar-resize.spec.ts",
+   "title": "Sidebar Resize > should not reload tasks when resizing the sidebar",
+   "status": "timedOut",
+   "error": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should show task count when alwaysShowBucketTaskCount setting is enabled",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.kanban .bucket .bucket-header span.limit').first()\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - wait"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > Invalid Drop Targets > Does not move task when dropped on a saved filter",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > Invalid Drop Targets > Does not move task when dropped on a read-only shared project",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a new task with a very soon due date at the top",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"showTasks\"] .card .task').first()\nExpected substring: \u001b[32m\"New Task\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" "
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should not show a new task without a date at the bottom when there are > 50 tasks",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).not.\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"showTasks\"]')\nExpected substring: not \u001b[32m\"New Task\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"not toContainText\" with tim"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a new task without a date at the bottom when there are < 50 tasks",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"showTasks\"]')\nExpected substring: \u001b[32m\"New Task\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a task without a due date added via default project at the bottom",
+   "status": "timedOut",
+   "error": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can edit the description",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"saveEditor\"]').filter({ hasText: 'Save' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - wai"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add an assignee to a task",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"taskDetail.assign\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator('["
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can remove a label from a task",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('.task-view .details.labels-list .multiselect .input-wrapper').locator('> *').first().locator('[data-cy=\"taskDetail.removeLabel\"]')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not foun"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a due date for a task",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"closeDatepicker\"]').filter({ hasText: 'Confirm' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a due date to a specific date for a task",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"closeDatepicker\"]').filter({ hasText: 'Confirm' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can change a due date to a specific date for a task",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"closeDatepicker\"]').filter({ hasText: 'Confirm' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2"
+  },
+  {
+   "file": "task/tiptap-editor-save.spec.ts",
+   "title": "TipTap Editor Save > Should not crash when saving description (issue #1770)",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"saveEditor\"]').filter({ hasText: 'Save' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - wai"
+  },
+  {
+   "file": "task/tiptap-editor-save.spec.ts",
+   "title": "TipTap Editor Save > Should not crash when rapidly toggling edit mode (issue #1770)",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"saveEditor\"]').filter({ hasText: 'Save' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - wai"
+  },
+  {
+   "file": "user/openid-login.spec.ts",
+   "title": "OpenID Login > logs in via Dex provider",
+   "status": "timedOut",
+   "error": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+  },
+  {
+   "file": "user/settings.spec.ts",
+   "title": "User Settings > Changes the user avatar",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"uploadAvatar\"]')\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - waiting for locator('[data-cy"
+  },
+  {
+   "file": "user/settings.spec.ts",
+   "title": "User Settings > Updates the name",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"saveGeneralSettings\"]')\nExpected: visible\nTimeout: 10000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 10000ms\u001b[22m\n\u001b[2m  - waiting for locator("
+  }
+ ]
+}

@@ -1,0 +1,1206 @@
+{
+ "stats": {
+  "startTime": "2026-12-18T16:01:17.537Z",
+  "duration": 397774.91,
+  "expected": 33,
+  "skipped": 0,
+  "unexpected": 166,
+  "flaky": 0
+ },
+ "tests": [
+  {
+   "file": "filters/filter-autocomplete.spec.ts",
+   "title": "Filter Autocomplete > Saved Filter Creation with Autocomplete > should replace single-word project name via autocomplete",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "filters/filter-autocomplete.spec.ts",
+   "title": "Filter Autocomplete > Saved Filter Creation with Autocomplete > should replace multi-word project name with spaces via autocomplete",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "filters/filter-autocomplete.spec.ts",
+   "title": "Filter Autocomplete > Saved Filter Creation with Autocomplete > should handle autocomplete after logical operator",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "filters/filter-autocomplete.spec.ts",
+   "title": "Filter Autocomplete > Edit Saved Filter with Multi-Value Autocomplete (Issue #2010 Regression) > should preserve filter text after editing and adding trailing space",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/menu.spec.ts",
+   "title": "The Menu > Is visible by default on desktop",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/menu.spec.ts",
+   "title": "The Menu > Can be hidden on desktop",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/menu.spec.ts",
+   "title": "The Menu > Is hidden by default on mobile",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/menu.spec.ts",
+   "title": "The Menu > Is can be shown on mobile",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/notifications.spec.ts",
+   "title": "Duplicate Notifications > Merges duplicate notifications and shows count",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/sidebar-resize.spec.ts",
+   "title": "Sidebar Resize > should not reload tasks when resizing the sidebar",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/sidebar-resize.spec.ts",
+   "title": "Sidebar Resize > should persist sidebar width after resize",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "misc/sidebar-resize.spec.ts",
+   "title": "Sidebar Resize > should not show resize handle on mobile",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/filter-persistence.spec.ts",
+   "title": "Filter Persistence Across Views > should persist filters in List view after page refresh",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/filter-persistence.spec.ts",
+   "title": "Filter Persistence Across Views > should persist filters in Table view after page refresh",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/filter-persistence.spec.ts",
+   "title": "Filter Persistence Across Views > should persist filters in Kanban view after page refresh",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/filter-persistence.spec.ts",
+   "title": "Filter Persistence Across Views > should handle URL sharing with filters",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/parent-project-clear.spec.ts",
+   "title": "Parent Project Clear > Should clear the parent project field and persist the change",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/parent-project-clear.spec.ts",
+   "title": "Parent Project Clear > Should not jump back after selecting and deleting the parent project text",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-history.spec.ts",
+   "title": "Project History > should show a project history on the home page",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Hides tasks with no dates",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Shows tasks from the current and next month",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Shows tasks with dates",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Shows tasks with no dates after enabling them",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Drags a task around",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Should change the query parameters when selecting a date range",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Should change the date range based on date query parameters",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-gantt.spec.ts",
+   "title": "Project View Gantt > Should open a task when double clicked on it",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Shows all buckets with their tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can add a new task to a bucket",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can create a new bucket",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can set a bucket limit",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can rename a bucket",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can delete a bucket",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Can drag tasks around",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should navigate to the task when the task card is clicked",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should remove a task from the kanban board when moving it to another project",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Shows a button to filter the kanban board",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should remove a task from the board when deleting it",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should show a task description icon if the task has a description",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should not show a task description icon if the task has an empty description",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should not show a task description icon if the task has a description containing only an empty p tag",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should respect filter query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should respect search query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should not show task count by default when bucket has no limit",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should show task count when alwaysShowBucketTaskCount setting is enabled",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-kanban.spec.ts",
+   "title": "Project View Kanban > Should show count/limit format when bucket has a limit set",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should be an empty project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should create a new task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should navigate to the task when the title is clicked",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should not see any elements for a project which is shared read only",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should only show the color of a project in the navigation and not in the list view",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should paginate for > 50 tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should show cross-project subtasks in their own project List view",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should show same-project subtasks under their parent",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should respect filter query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-list.spec.ts",
+   "title": "Project View List > Should respect search query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-table.spec.ts",
+   "title": "Project View Table > Should show a table with tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-table.spec.ts",
+   "title": "Project View Table > Should have working column switches",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-table.spec.ts",
+   "title": "Project View Table > Should navigate to the task when the title is clicked",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-table.spec.ts",
+   "title": "Project View Table > Should respect filter query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project-view-table.spec.ts",
+   "title": "Project View Table > Should respect search query parameter from URL",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should create a new project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should redirect to a specific project view after visited",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should rename the project in all places",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should remove a project when deleting it",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should archive a project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should show all projects on the projects page",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/project.spec.ts",
+   "title": "Projects > Should not show archived projects if the filter is not checked",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/saved-filter-favorite.spec.ts",
+   "title": "Saved Filter Favorites > Can mark a saved filter as favorite",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/saved-filter-favorite.spec.ts",
+   "title": "Saved Filter Favorites > Can remove a saved filter from favorites",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "project/saved-filter-favorite.spec.ts",
+   "title": "Saved Filter Favorites > Saved filter favorite status persists after page reload",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "sharing/linkShare.spec.ts",
+   "title": "Link shares > Can view a link share",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('h1.title')\nExpected substring: \u001b[32m\"First Project\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2"
+  },
+  {
+   "file": "sharing/linkShare.spec.ts",
+   "title": "Link shares > Should work when directly viewing a project with share hash present",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('h1.title')\nExpected substring: \u001b[32m\"First Project\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b[22m\n\u001b[2"
+  },
+  {
+   "file": "sharing/linkShare.spec.ts",
+   "title": "Link shares > Should work when directly viewing a task with share hash present",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "sharing/team.spec.ts",
+   "title": "Team > Creates a new team",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mpage\u001b[39m\u001b[2m).\u001b[22mtoHaveURL\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nExpected pattern: \u001b[32m/\\/edit/\u001b[39m\nReceived string:  \u001b[31m\"http://127.0.0.1:3457/teams/new\"\u001b[39m\nTimeout: 5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveURL\" with timeout 5000ms\u001b[22m\n\u001b[2m    9 \u00d7 unexpe"
+  },
+  {
+   "file": "sharing/team.spec.ts",
+   "title": "Team > Shows all teams",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "sharing/team.spec.ts",
+   "title": "Team > Allows an admin to edit the team",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "sharing/team.spec.ts",
+   "title": "Team > Does not allow a normal user to edit the team",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "sharing/team.spec.ts",
+   "title": "Team > Allows an admin to add members to the team",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/comment-pagination.spec.ts",
+   "title": "Task comment pagination > shows pagination when more comments than configured page size",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/comment-pagination.spec.ts",
+   "title": "Task comment pagination > hides pagination when comments equal or fewer than configured page size",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows relative with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows mm-dd-yyyy with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dd-mm-yyyy with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows yyyy-mm-dd with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows mm/dd/yyyy with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dd/mm/yyyy with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows yyyy/mm/dd with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dayMonthYear with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows weekdayDayMonthYear with 12h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows relative with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows mm-dd-yyyy with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dd-mm-yyyy with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows yyyy-mm-dd with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows mm/dd/yyyy with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dd/mm/yyyy with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows yyyy/mm/dd with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows dayMonthYear with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/date-display.spec.ts",
+   "title": "Date display setting > shows weekdayDayMonthYear with 24h time format",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > From List View > Can drag a task to another project in the sidebar",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > From List View > Does not move task when dropped on the same project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > From Kanban View > Can drag a task to another project in the sidebar",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > From Kanban View > Does not move task when dropped on the same project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > Invalid Drop Targets > Does not move task when dropped on a saved filter",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > Invalid Drop Targets > Does not move task when dropped on a read-only shared project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/drag-to-project.spec.ts",
+   "title": "Drag Task to Project in Sidebar > Invalid Drop Targets > Shows error notification when task move fails",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/mention-in-comment.spec.ts",
+   "title": "Mention in task comment > typing @ in comment editor does not throw TypeError",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/mention-in-comment.spec.ts",
+   "title": "Mention in task comment > can type mention without error notifications appearing",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show tasks with a near due date first on the home page overview",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show overdue tasks first, then show other tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a new task with a very soon due date at the top",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should not show a new task without a date at the bottom when there are > 50 tasks",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).not.\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"showTasks\"]')\nExpected substring: not \u001b[32m\"New Task\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"not toContainText\" with tim"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a new task without a date at the bottom when there are < 50 tasks",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"showTasks\"]')\nExpected substring: \u001b[32m\"New Task\"\u001b[39m\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toContainText\" with timeout 5000ms\u001b"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show a task without a due date added via default project at the bottom",
+   "status": "timedOut",
+   "error": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should show the cta buttons for new project when there are no tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/overview.spec.ts",
+   "title": "Home Page Task Overview > Should not show the cta buttons for new project when there are tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/subtask-duplicates.spec.ts",
+   "title": "Subtask duplicate handling > shows subtask only once in each project list",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Should be created new",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Inserts new tasks at the top of the project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Marks a task as done",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Can add a task to favorites",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Should show a task description icon if the task has a description",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Should not show a task description icon if the task has an empty description",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Should not show a task description icon if the task has a description containing only an empty p tag",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > provides back navigation to the project in the list view",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > provides back navigation to the project in the table view",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > provides back navigation to the project in the kanban view on mobile",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > does not provide back navigation to the project in the kanban view on desktop",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows a 404 page for nonexisting tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows all task details",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows a done label for done tasks",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can mark a task as done",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows a task identifier since the project has one",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can edit the description",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > autosaves the description when leaving the task view",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows an empty editor when the description of a task is empty",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows a preview editor when the description of a task is not empty",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Shows a preview editor when the description of a task contains html",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add a new comment",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can move a task to another project",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can delete a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add an assignee to a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can remove an assignee from a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add a new label to a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add an existing label to a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add a label to a task and it shows up on the kanban board afterwards",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can remove a label from a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a due date for a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a due date to a specific date for a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can change a due date to a specific date for a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can paste an image into the description editor which uploads it as an attachment",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a reminder",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Allows to set a relative reminder when the task already has a due date",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Allows to set a relative reminder when the task already has a start date",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Allows to set a custom relative reminder when the task already has a due date",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Allows to set a fixed reminder when the task already has a due date",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set a priority for a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can set the progress for a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add an attachment to a task",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can add an attachment to a task and see it appearing on kanban",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Can check items off a checklist",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Persists checked checklist items after reload",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Loads old checklist data without task IDs and generates unique IDs (backwards compatibility)",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Should use the editor to render description",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Task Detail View > Should render an image from attachment",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Scroll to bottom button > Shows scroll-to-bottom button when content is long and hides when at bottom",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Scroll to bottom button > Shows scroll-to-bottom button with long comments",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Scroll to bottom button > Does not show scroll-to-bottom button when already at bottom",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Scroll to bottom button > Does not show scroll-to-bottom button on mobile",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Link functionality in description editor > Should show URL input when clicking link button without scroll",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Link functionality in description editor > Should position URL input correctly when page is scrolled (issue #1899)",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/task.spec.ts",
+   "title": "Task > Link functionality in description editor > Should follow scroll when URL input is open",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "task/tiptap-editor-save.spec.ts",
+   "title": "TipTap Editor Save > Should not crash when saving description (issue #1770)",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoBeVisible\u001b[2m(\u001b[22m\u001b[2m)\u001b[22m failed\n\nLocator: locator('[data-cy=\"saveEditor\"]').filter({ hasText: 'Save' })\nExpected: visible\nTimeout: 5000ms\nError: element(s) not found\n\nCall log:\n\u001b[2m  - Expect \"toBeVisible\" with timeout 5000ms\u001b[22m\n\u001b[2m  - wai"
+  },
+  {
+   "file": "task/tiptap-editor-save.spec.ts",
+   "title": "TipTap Editor Save > Should not crash when rapidly toggling edit mode (issue #1770)",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/api-tokens.spec.ts",
+   "title": "API Tokens > Pre-populates title from query parameter",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/api-tokens.spec.ts",
+   "title": "API Tokens > Pre-selects scopes from query parameter",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/api-tokens.spec.ts",
+   "title": "API Tokens > Pre-populates both title and scopes from query parameters",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/api-tokens.spec.ts",
+   "title": "API Tokens > Shows create form without query parameters",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/email-confirmation.spec.ts",
+   "title": "Email Confirmation > Should fail login before email is confirmed",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('div.message.danger')\nExpected substring: \u001b[32m\"Email address of the user not confirmed\"\u001b[39m\nReceived string:    \u001b[31m\"Too Many Requests\"\u001b[39m\nTimeout: 5000ms\n\nCall log:\n\u001b"
+  },
+  {
+   "file": "user/email-confirmation.spec.ts",
+   "title": "Email Confirmation > Should confirm email and allow login",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m429\u001b[39m"
+  },
+  {
+   "file": "user/email-confirmation.spec.ts",
+   "title": "Email Confirmation > Should fail with invalid confirmation token",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('div.message.danger')\nExpected substring: \u001b[32m\"Email address of the user not confirmed\"\u001b[39m\nReceived string:    \u001b[31m\"Too Many Requests\"\u001b[39m\nTimeout: 5000ms\n\nCall log:\n\u001b"
+  },
+  {
+   "file": "user/email-confirmation.spec.ts",
+   "title": "Email Confirmation > Should not allow using the same token twice",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m429\u001b[39m"
+  },
+  {
+   "file": "user/email-confirmation.spec.ts",
+   "title": "Email Confirmation > Should confirm email when clicking link from email (via query parameter)",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mreceived\u001b[39m\u001b[2m).\u001b[22mtoBe\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m) // Object.is equality\u001b[22m\n\nExpected: \u001b[32m200\u001b[39m\nReceived: \u001b[31m429\u001b[39m"
+  },
+  {
+   "file": "user/login.spec.ts",
+   "title": "Login > Should log in with the right credentials",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mpage\u001b[39m\u001b[2m).\u001b[22mtoHaveURL\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nExpected: \u001b[32m\"http://127.0.0.1:3457/\"\u001b[39m\nReceived: \u001b[31m\"http://127.0.0.1:3457/\u001b[7mlogin\u001b[27m\"\u001b[39m\nTimeout:  5000ms\n\nCall log:\n\u001b[2m  - Expect \"toHaveURL\" with timeout 5000ms\u001b[22m\n\u001b[2m    9 \u00d7 "
+  },
+  {
+   "file": "user/login.spec.ts",
+   "title": "Login > Should fail with a bad password",
+   "status": "failed",
+   "error": "Error: \u001b[2mexpect(\u001b[22m\u001b[31mlocator\u001b[39m\u001b[2m).\u001b[22mtoContainText\u001b[2m(\u001b[22m\u001b[32mexpected\u001b[39m\u001b[2m)\u001b[22m failed\n\nLocator: locator('div.message.danger')\nExpected substring: \u001b[32m\"Wrong username or password.\"\u001b[39m\nReceived string:    \u001b[31m\"Too Many Requests\"\u001b[39m\nTimeout: 5000ms\n\nCall log:\n\u001b[2m  - Expec"
+  },
+  {
+   "file": "user/login.spec.ts",
+   "title": "Login > Should fail with a bad username",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/login.spec.ts",
+   "title": "Login > Should redirect to /login when no user is logged in",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/login.spec.ts",
+   "title": "Login > Should redirect to the previous route after logging in",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/logout.spec.ts",
+   "title": "Log out > Logs the user out",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/logout.spec.ts",
+   "title": "Log out > Should clear the project history after logging the user out",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/openid-login.spec.ts",
+   "title": "OpenID Login > logs in via Dex provider",
+   "status": "timedOut",
+   "error": "\u001b[31mTest timeout of 30000ms exceeded.\u001b[39m"
+  },
+  {
+   "file": "user/password-reset.spec.ts",
+   "title": "Password Reset > Should allow a user to reset their password with a valid token",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/password-reset.spec.ts",
+   "title": "Password Reset > Should show an error for an invalid token",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/password-reset.spec.ts",
+   "title": "Password Reset > Should redirect to login if no token is present in query param when visiting /password-reset directly",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/password-reset.spec.ts",
+   "title": "Password Reset > Should redirect to login if userPasswordReset token is not present in query param when visiting root",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/registration.spec.ts",
+   "title": "Registration > Should work without issues",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/registration.spec.ts",
+   "title": "Registration > Should fail",
+   "status": "passed",
+   "error": ""
+  },
+  {
+   "file": "user/settings.spec.ts",
+   "title": "User Settings > Changes the user avatar",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  },
+  {
+   "file": "user/settings.spec.ts",
+   "title": "User Settings > Updates the name",
+   "status": "failed",
+   "error": "Error: Login failed: 429 Too Many Requests"
+  }
+ ]
+}

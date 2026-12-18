@@ -1,0 +1,199 @@
+{
+ "system": "oracle",
+ "uiBase": "http://127.0.0.1:3456",
+ "apiBase": "http://127.0.0.1:3456/api/v1",
+ "started": "2026-12-18T16:35:58.467Z",
+ "flows": {
+  "G01": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "registered user can log in by API",
+     "ok": true
+    },
+    {
+     "name": "after logout the UI asks for a login",
+     "ok": true
+    },
+    {
+     "name": "after login the UI is signed in",
+     "ok": true
+    }
+   ],
+   "ms": 3553
+  },
+  "G02": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "project exists after create",
+     "ok": true
+    },
+    {
+     "name": "project renamed",
+     "ok": true,
+     "detail": "G02 project ca67b7 renamed"
+    },
+    {
+     "name": "project archived",
+     "ok": true
+    },
+    {
+     "name": "project unarchived",
+     "ok": true
+    },
+    {
+     "name": "project deleted",
+     "ok": true
+    }
+   ],
+   "ms": 5775
+  },
+  "G03": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "task created",
+     "ok": true
+    },
+    {
+     "name": "priority 4",
+     "ok": true,
+     "detail": "4"
+    },
+    {
+     "name": "due date set",
+     "ok": true,
+     "detail": "2026-12-19T18:00:00Z"
+    },
+    {
+     "name": "label attached",
+     "ok": true
+    },
+    {
+     "name": "user assigned",
+     "ok": true
+    },
+    {
+     "name": "task done",
+     "ok": true
+    }
+   ],
+   "ms": 4491
+  },
+  "G04": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "first page shows 50 tasks",
+     "ok": true,
+     "detail": "50"
+    },
+    {
+     "name": "second page shows the other 5",
+     "ok": true,
+     "detail": "5"
+    },
+    {
+     "name": "all 55 tasks reachable, none twice",
+     "ok": true,
+     "detail": "55"
+    }
+   ],
+   "ms": 2530
+  },
+  "G05": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "kanban shows at least two buckets",
+     "ok": true,
+     "detail": "To-Do|Doing|Done"
+    },
+    {
+     "name": "task moved into the last bucket (done)",
+     "ok": true,
+     "detail": "{\"done\":true,\"bucket\":0}"
+    }
+   ],
+   "ms": 3792
+  },
+  "G06": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "filter shows only matching tasks",
+     "ok": true,
+     "detail": "G06 high|G06 top"
+    },
+    {
+     "name": "filter kept after reload",
+     "ok": true,
+     "detail": "G06 high|G06 top"
+    }
+   ],
+   "ms": 3680
+  },
+  "G07": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "team created",
+     "ok": true
+    },
+    {
+     "name": "member added",
+     "ok": true
+    },
+    {
+     "name": "project shared with the team",
+     "ok": true
+    },
+    {
+     "name": "member reaches the project",
+     "ok": true
+    }
+   ],
+   "ms": 4965
+  },
+  "G08": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "read-only sharee sees the task",
+     "ok": true,
+     "detail": "G08 task ca67b7"
+    },
+    {
+     "name": "no control to add a task",
+     "ok": true
+    },
+    {
+     "name": "no control to edit the task",
+     "ok": true
+    }
+   ],
+   "ms": 4582
+  },
+  "G09": {
+   "pass": true,
+   "error": null,
+   "checks": [
+    {
+     "name": "comment stored",
+     "ok": true,
+     "detail": "[{\"id\":10,\"comment\":\"<p>G09 comment ca67b7</p>\",\"author\":{\"id\":280,\"name\":\"\",\"username\":\"g09ca67b7\",\"created\":\"2026-12-18T16:36:32Z\",\"updated\":\"2026-12-18T16:36:32Z\"},\"reactions\":null,\"created\":\"2026-"
+    }
+   ],
+   "ms": 2274
+  }
+ }
+}

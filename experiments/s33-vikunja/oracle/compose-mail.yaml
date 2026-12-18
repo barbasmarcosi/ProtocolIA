@@ -1,0 +1,35 @@
+name: s33-oracle-mail
+services:
+  db:
+    image: postgres:16
+    environment: {POSTGRES_USER: vikunja, POSTGRES_PASSWORD: vikunja, POSTGRES_DB: vikunja}
+    tmpfs: [/var/lib/postgresql/data]
+    healthcheck: {test: ["CMD-SHELL","pg_isready -U vikunja"], interval: 2s, retries: 30}
+  vikunja:
+    image: vikunja/vikunja@sha256:096e8d4067483b770f3899e20655d6235b0b4c6c9c6ec5ef39bae5b270e1a92a
+    environment:
+      VIKUNJA_DATABASE_TYPE: postgres
+      VIKUNJA_DATABASE_HOST: db
+      VIKUNJA_DATABASE_USER: vikunja
+      VIKUNJA_DATABASE_PASSWORD: vikunja
+      VIKUNJA_DATABASE_DATABASE: vikunja
+      VIKUNJA_SERVICE_JWTSECRET: s33-synthetic-secret-not-for-production
+      VIKUNJA_SERVICE_PUBLICURL: http://127.0.0.1:3458/
+      VIKUNJA_SERVICE_TIMEZONE: UTC
+      VIKUNJA_SERVICE_ENABLEREGISTRATION: "true"
+      VIKUNJA_MAILER_ENABLED: "true"
+      VIKUNJA_MAILER_HOST: mailpit
+      VIKUNJA_MAILER_PORT: "1025"
+      VIKUNJA_MAILER_AUTHTYPE: plain
+      VIKUNJA_MAILER_SKIPTLSVERIFY: "true"
+      VIKUNJA_MAILER_FORCESSL: "false"
+      VIKUNJA_MAILER_FROMEMAIL: vikunja@example.test
+      VIKUNJA_MAILER_QUEUETIMEOUT: "1"
+      VIKUNJA_SERVICE_TESTINGTOKEN: s33-testing-token
+      VIKUNJA_RATELIMIT_NOAUTHLIMIT: "1000000"
+    tmpfs: ["/app/vikunja/files:uid=1000,gid=1000,mode=0755", "/tmp:mode=1777"]
+    ports: ["127.0.0.1:3458:3456"]
+    depends_on: {db: {condition: service_healthy}, mailpit: {condition: service_started}}
+  mailpit:
+    image: axllent/mailpit@sha256:e22dce5b36f93c77082e204a3942fb6b283b7896e057458400a4c88344c3df68
+    ports: ["127.0.0.1:8025:8025"]

@@ -19,6 +19,7 @@ services:
       VIKUNJA_SERVICE_ENABLEREGISTRATION: "true"
       VIKUNJA_MAILER_ENABLED: "false"
       VIKUNJA_SERVICE_TESTINGTOKEN: s33-testing-token
-    tmpfs: ["/app/vikunja/files:uid=1000,gid=1000,mode=0755"]
+      VIKUNJA_RATELIMIT_NOAUTHLIMIT: "1000000"
+    tmpfs: ["/app/vikunja/files:uid=1000,gid=1000,mode=0755", "/tmp:mode=1777"]
     ports: ["127.0.0.1:3456:3456"]
     depends_on: {db: {condition: service_healthy}}
