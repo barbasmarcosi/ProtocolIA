@@ -1472,6 +1472,13 @@ jobs:
           output="${RUNNER_TEMP}/linked-notes"
           npm run app:build -- examples/vnext/linked-notes --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-linked-notes-http.mjs "$output" ${{ matrix.target }}
+      - name: Check atomic batches that reuse the plan of their single write, against OpenAPI and PostgreSQL
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
+        timeout-minutes: 15
+        run: |
+          output="${RUNNER_TEMP}/errand-board"
+          npm run app:build -- examples/vnext/errand-board --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-errand-board-http.mjs "$output" ${{ matrix.target }}
       - name: Check local account owner FK and contextual public projections
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',local-account-related,') }}
         timeout-minutes: 10

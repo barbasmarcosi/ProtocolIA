@@ -174,9 +174,31 @@ try{
   await call('DELETE','/api/desk-shares/{id}',204,{values:{id:share.id},token:ana});
   readable.cy=[];
   assert.equal((await check('cy',{status:'open,waiting,closed'})).length,0);
+  // F2 batches: each ticket needs the level the single request needs; the
+  // first refusal (also after earlier tickets were written) leaves all unchanged.
+  const state=()=>sql('SELECT id,desk,title,status,urgent,priority FROM ticket ORDER BY id');
+  let snapshot=state();
+  const same=()=>assert.equal(state(),snapshot);
+  const [a1,a2]=[rows[0].id,rows[1].id],[b1,b2]=[rows[6].id,rows[7].id];
+  const readB=await call('POST','/api/desk-shares',201,{body:{desk:deskB.id,agent:who.ana,level:'read'},token:bo});
+  await call('POST','/api/tickets/batch/change',403,{body:{ids:[b1,a1],changes:{status:'closed'}},token:ana});same();
+  await call('POST','/api/tickets/batch/drop',403,{body:{ids:[a2,b2]},token:ana});same();
+  await call('POST','/api/tickets/batch/change',404,{body:{ids:[a1],changes:{status:'closed'}},token:cy});same();
+  for(const body of [{ids:[a1],changes:{desk:deskB.id}},{ids:[a1],changes:{status:'lost'}},{ids:[a1,a1],changes:{urgent:true}},{ids:[],changes:{urgent:true}}])
+    assert.equal((await raw('POST','/api/tickets/batch/change',body,ana)).status,400,JSON.stringify(body));
+  same();
+  await call('DELETE','/api/desk-shares/{id}',204,{values:{id:readB.id},token:bo});
+  await call('POST','/api/tickets/batch/change',404,{body:{ids:[a1,b1],changes:{status:'closed'}},token:ana});same();
+  await call('POST','/api/desk-shares',201,{body:{desk:deskB.id,agent:who.ana,level:'write'},token:bo});
+  const closed=await call('POST','/api/tickets/batch/change',200,{body:{ids:[b1,a1],changes:{status:'closed',priority:1}},token:ana});
+  assert.deepEqual(closed.items.map(t=>[t.id,t.status,t.priority]),[[b1,'closed',1],[a1,'closed',1]]);
+  await call('POST','/api/tickets/batch/drop',204,{body:{ids:[b2,a2]},token:ana});
+  assert.equal(sql('SELECT count(*) FROM ticket WHERE id IN ('+[a2,b2].join(',')+')'),'0');
+  snapshot=state();
   // Restart: the same pages.
   const before=await call('GET','/api/tickets',200,{query:{sort:'-dueAt,title',limit:'50'},token:sue});
   docker('restart','app');await healthy();
+  same();
   const sue2=(await call('POST','/api/agents/session',200,{body:{email:'sue@desk.test',password:'pass-sue-1234'}})).token;
   assert.deepEqual(await call('GET','/api/tickets',200,{query:{sort:'-dueAt,title',limit:'50'},token:sue2}),before);
   console.log('SHARED_TICKETS_OPENAPI_CHECKED '+conformant.n);

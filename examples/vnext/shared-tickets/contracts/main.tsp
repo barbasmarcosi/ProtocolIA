@@ -12,7 +12,8 @@ using ProtocolIA.Domain;
 // lowest priority, and a due date that is either before a moment or unset;
 // all other criteria must hold together. The caller may choose the order
 // among title, priority, due date and status; ties fall back to the ticket
-// number. A supervisor holds admin on every desk.
+// number. A supervisor holds admin on every desk. Several tickets may be
+// changed or removed in one request, all or none.
 @service(#{ title: "Shared Tickets" })
 namespace SharedTickets {
   model Health { status: string; }
@@ -118,6 +119,15 @@ namespace SharedTickets {
   op changeTicket(@path id: int32, @body input: TicketChange): Ticket | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/tickets/{id}") @delete @behavior("delete", "Ticket") @capability("desks.write")
   op dropTicket(@path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
+  // F2: several tickets changed or removed in one request; each ticket needs
+  // the level the single request needs, and one refusal leaves all unchanged.
+  model TicketIds { @minItems(1) @maxItems(25) ids: int32[]; }
+  model TicketBatchChange { @minItems(1) @maxItems(25) ids: int32[]; changes: TicketChange; }
+  model Tickets { items: Ticket[]; }
+  @route("/api/tickets/batch/change") @post @behavior("batch", "Ticket") @batchOf("changeTicket") @capability("desks.write")
+  op changeTickets(@body input: TicketBatchChange): Tickets | Missing | Invalid | Unauthorized | Forbidden | Conflict;
+  @route("/api/tickets/batch/drop") @post @behavior("batch", "Ticket") @batchOf("dropTicket") @capability("desks.write")
+  op dropTickets(@body input: TicketIds): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden | Conflict;
   @route("/api/tickets") @get @behavior("queryPage", "Ticket") @queryOrder("priority", "desc") @capability("desks.read")
   op searchTickets(
     @query @queryFilter("title", "contains", "text") @minLength(1) @maxLength(60) q?: string,

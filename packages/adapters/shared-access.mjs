@@ -126,7 +126,7 @@ export function sharedAccessModel(ir){
     if(!k||!["string","int32"].includes(k.type))fail(e,"identity");
     // Reads go through the filtered get, list and query only.
     for(const o of ops.filter(x=>x.entity===name&&x.behavior?.kind!=="health")){
-      if(!["create","get","listPage","queryPage","patchFields","transition","delete"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
+      if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
       if(!o.capability||o.capability==="public")fail(e,"operation "+o.name+" needs an authenticated grant");
       if(o.wire?.parent!==undefined||o.audit||o.precondition||o.respondWith||o.responseMapping)fail(e,"operation shape "+o.name);
       if(o.behavior.kind==="patchFields"&&(o.behavior.field!==undefined||!Array.isArray(o.editFields)))fail(e,"edits name their fields (@editFields)");

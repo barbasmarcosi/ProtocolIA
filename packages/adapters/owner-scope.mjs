@@ -377,7 +377,9 @@ function composedPlan(ir,entity){
   if((field.ownerScope??"private")==="private"&&(count("listPage")!==1||ops.some(o=>o.capability==="public"||o.behavior.kind==="queryPage"||o.wire?.parent!==undefined)))bad("private reads");
   for(const o of ops){
     const k=o.behavior.kind;
-    if(!["create","get","listPage","queryPage","patchFields","transition","delete"].includes(k))bad("operation kind "+o.name);
+    if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch"].includes(k))bad("operation kind "+o.name);
+    // F2: a batch repeats one guarded write below (batch-write.mjs checks it).
+    if(k==="batch"&&!ops.some(x=>x.name===o.behavior.batch?.of&&["patchFields","transition","delete"].includes(x.behavior.kind)))bad("batch "+o.name);
     if(!o.capability||o.capability==="public"&&!["get","listPage","queryPage"].includes(k))bad("write authority "+o.name);
     if(o.behavior.reserve||o.behavior.release||o.behavior.debitExact||o.behavior.reverseExact||o.behavior.reconcileExact||o.behavior.relatedSum||o.audit||o.precondition||o.respondWith)bad("unsupported behavior "+o.name);
     if(["patchFields","transition","delete"].includes(k)){
@@ -385,7 +387,7 @@ function composedPlan(ir,entity){
       if(![200,401,403,404].every(s=>o.statuses.includes(s))&&!(k==="delete"&&[401,403,404].every(s=>o.statuses.includes(s))))bad("statuses "+o.name);
     }
   }
-  if(ops.filter(o=>["patchFields","transition","delete"].includes(o.behavior.kind)).some(o=>ops.some(r=>["get","listPage","queryPage"].includes(r.behavior.kind)&&r.capability===o.capability)))bad("read and write share a grant");
+  if(ops.filter(o=>["patchFields","transition","delete","batch"].includes(o.behavior.kind)).some(o=>ops.some(r=>["get","listPage","queryPage"].includes(r.behavior.kind)&&r.capability===o.capability)))bad("read and write share a grant");
   for(const f of entity.fields.filter(x=>x.reference&&x!==field))if(!composedReference(ir,entity,f))bad("reference "+f.name);
   const create=ops.find(o=>o.behavior.kind==="create");
   const named=entity.fields.filter(f=>f.reference&&f.name!==create.wire?.parent?.field).map(f=>f.name);
