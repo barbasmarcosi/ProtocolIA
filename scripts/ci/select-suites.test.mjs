@@ -312,6 +312,22 @@ test('structured values add their own witness and replay every owner-composition
  assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-venue-directory-http.mjs')).checks,p.checks);
 });
 
+test('GEN-7 refusal bodies and composed public reads replay every structured-value witness, nothing unrelated',()=>{
+ const paths=['examples/vnext/external-error-format/contracts/main.tsp','examples/vnext/recipe-share/contracts/main.tsp',
+  'packages/adapters/modular/generate.mjs','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/modular/templates/SecurityConfig.java',
+  'packages/adapters/nest/templates/main.ts','packages/adapters/public-read.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'scripts/vnext/probe-error-format-http.mjs','scripts/vnext/probe-recipe-share-http.mjs',
+  'tests/vnext/error-format.test.mjs','tests/vnext/gen5-ownership.test.mjs','tests/vnext/public-read.test.mjs',
+  'scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','docs/vnext/GENERALIZACION_EJECUCION.md'];
+ const p=selectExecution(paths);
+ assert.equal(p.focus,'witness');
+ assert.deepEqual(p.checks,['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values']);
+ assert.deepEqual(Object.entries(p.result).filter(([,v])=>v!=='none'),[['semantic','smoke']]);
+ for(const extra of ['packages/adapters/account-roles.mjs','examples/vnext/credit-foundation/contracts/main.tsp','package-lock.json','unknown.mjs'])assert.notEqual(selectExecution([...paths,extra]).checks.join(),p.checks.join());
+ assert.notDeepEqual(selectExecution(paths.filter(p=>p!=='scripts/vnext/probe-error-format-http.mjs')).checks,p.checks);
+});
+
 test('declared account lifecycle adds the library witness and the local-owner witness, nothing unrelated',()=>{
  const paths=['packages/adapters/account-roles.mjs','packages/adapters/account-roles.d.mts','packages/adapters/key-availability.mjs','packages/adapters/key-availability.d.mts',
   'packages/adapters/account-profile.mjs','packages/adapters/account-ui.mjs','packages/adapters/public-read.mjs','packages/adapters/jhipster/src/index.ts',

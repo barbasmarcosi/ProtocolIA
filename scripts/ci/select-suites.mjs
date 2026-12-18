@@ -331,6 +331,19 @@ const structuredValuePaths=new Set([...ownerCompositionPaths,
  'examples/vnext/venue-directory/contracts/main.tsp','examples/vnext/venue-directory/tspconfig.yaml',
  'scripts/vnext/probe-venue-directory-http.mjs'
 ]);
+// GEN-7: refusal bodies by cause, every independent field issue in a declared
+// issue list, public reads composed with owner writes and restricting
+// references, and a create that states a transition default. It edits the
+// contracts, compiler, public-read guard and both runtimes' validation,
+// refusal and public paths, so it replays every GEN-6 witness, whose list
+// already holds the external-error-format and recipe-share witnesses; the
+// public-read representatives run in Research. No financial, tenant, JWT or
+// provider change.
+const refusalBodyPaths=new Set([...structuredValuePaths,
+ 'packages/adapters/public-read.mjs','packages/adapters/modular/templates/SecurityConfig.java',
+ 'tests/vnext/public-read.test.mjs','tests/vnext/error-format.test.mjs',
+ 'examples/vnext/external-error-format/contracts/main.tsp','examples/vnext/external-error-format/tspconfig.yaml'
+]);
 // Reviewed local-account ownership/projection composition. The new diagnostic
 // executes the original account HTTP assertions plus the owner-FK lifecycle.
 // AccountNotes retains legacy owner coverage; Research retains public-read JWT
@@ -536,6 +549,10 @@ export function selectExecution(paths,{full=false}={}){
  if(!full&&['packages/adapters/account-roles.mjs','packages/adapters/key-availability.mjs','scripts/vnext/probe-library-accounts-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>accountLifecyclePaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','account-lifecycle','local-account-related','library-accounts']};
+ }
+ if(!full&&['packages/adapters/public-read.mjs','scripts/vnext/probe-error-format-http.mjs','scripts/vnext/probe-recipe-share-http.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>refusalBodyPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values']};
  }
  if(!full&&['packages/adapters/structured-values.mjs','scripts/vnext/probe-venue-directory-http.mjs'].every(p=>executable.includes(p))&&
     executable.every(p=>structuredValuePaths.has(p)||routing.has(p))){
