@@ -34,6 +34,13 @@ namespace ProtocolIA.Domain {
   // model of that operation. Every row is checked as the single write checks
   // it; the first refusal or failure leaves every row unchanged.
   extern dec batchOf(target: Operation, operation: valueof string);
+  // F3: a pure typed calculation the language does not offer, computed by an
+  // owner-provided implementation registered for each target under the name
+  // and major.minor version declared here. The generated layer validates the
+  // declared input before the call and the declared output after it; the
+  // implementation sees only that input and never the database. A missing or
+  // incompatible implementation stops the build.
+  extern dec extension(target: Operation, name: valueof string, version: valueof string);
   /** F2: every account a reference list names must hold at least this level (read, write, admin) on the row that owns the list. */
   extern dec principalAccess(target: ModelProperty, level: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);

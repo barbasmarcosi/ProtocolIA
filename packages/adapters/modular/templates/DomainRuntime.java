@@ -750,6 +750,7 @@ public class DomainRuntime {
       var data=new tools.jackson.databind.json.JsonMapper().readValue((String)rows.get(0).get("result"),Map.class);
       return ResponseEntity.ok().header("Cache-Control","no-store").body(data);
     }
+    if(authorized.kind().equals("compute"))return compute(authorized,rawBody,query,user);
     if(authorized.kind().equals("keyAvailable")){
       var k=Manifest.KEY_AVAILABILITY.get(authorized.name());
       if(k==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
@@ -1110,6 +1111,78 @@ public class DomainRuntime {
     }
     if(op!=null&&op.issueToken()!=null)copy.put(op.issueToken(),AccountTokens.sign(subject));
     return copy;
+  }
+  // F3: owner implementations of declared pure calculations, loaded once at
+  // startup from the image's extensions folder and checked against the
+  // declared name and version; a missing or different one stops the app.
+  private final java.util.Map<String,java.lang.reflect.Method> extensions=new java.util.HashMap<>();
+  @jakarta.annotation.PostConstruct
+  void loadExtensions(){
+    if(Manifest.COMPUTE.isEmpty())return;
+    var dir=java.nio.file.Path.of(System.getenv().getOrDefault("PROTOCOLIA_EXTENSIONS_DIR","/app/extensions"));
+    if(!java.nio.file.Files.isDirectory(dir))dir=java.nio.file.Path.of("target","protocolia-extensions");
+    try{
+      var loader=new java.net.URLClassLoader(new java.net.URL[]{dir.toUri().toURL()},DomainRuntime.class.getClassLoader());
+      for(var x:Manifest.COMPUTE.values()){
+        Class<?> type;
+        try{type=Class.forName(x.className(),true,loader);}
+        catch(ClassNotFoundException missing){throw new IllegalStateException("PROTOCOLIA_EXTENSION_MISSING "+x.name()+" "+x.version());}
+        var method=type.getMethod("compute",Map.class);
+        if(!java.lang.reflect.Modifier.isStatic(method.getModifiers())||!x.name().equals(type.getField("NAME").get(null))||!x.version().equals(type.getField("VERSION").get(null)))
+          throw new IllegalStateException("PROTOCOLIA_EXTENSION_INCOMPATIBLE "+x.name()+" "+x.version());
+        extensions.put(x.name(),method);
+      }
+    }catch(IllegalStateException e){throw e;}
+    catch(ReflectiveOperationException|java.net.MalformedURLException e){throw new IllegalStateException("PROTOCOLIA_EXTENSION_INCOMPATIBLE",e);}
+  }
+  private static String computeIssue(List<Manifest.ComputeField> fields,Object value,Map<String,Object> out){
+    if(!(value instanceof Map<?,?> map))return "body";
+    var known=new java.util.HashSet<String>();for(var f:fields)known.add(f.name());
+    for(var k:map.keySet())if(!(k instanceof String key)||!known.contains(key))return String.valueOf(k);
+    for(var f:fields){
+      Object v=map.get(f.name());
+      if(v==null){if(f.required()||map.containsKey(f.name()))return f.name();continue;}
+      switch(f.type()){
+        case "boolean"->{if(!(v instanceof Boolean))return f.name();}
+        case "int32"->{
+          if(!(v instanceof Integer||v instanceof Long||v instanceof Short||v instanceof Byte))return f.name();
+          long n=((Number)v).longValue();
+          if(n<(f.min()==null?Integer.MIN_VALUE:f.min())||n>(f.max()==null?Integer.MAX_VALUE:f.max()))return f.name();
+          v=(int)n;
+        }
+        default->{
+          if(!(v instanceof String text)||text.indexOf(0)>=0)return f.name();
+          int n=text.codePointCount(0,text.length());
+          if((f.minLength()!=null&&n<f.minLength())||(f.maxLength()!=null&&n>f.maxLength())||(f.choices()!=null&&!f.choices().contains(text))||
+             (f.pattern()!=null&&!java.util.regex.Pattern.compile(f.pattern()).matcher(text).matches()))return f.name();
+        }
+      }
+      out.put(f.name(),v);
+    }
+    return null;
+  }
+  private ResponseEntity<Object> compute(Manifest.Op op,Object body,Map<String,String> query,Authentication user){
+    var x=Manifest.COMPUTE.get(op.name());var method=x==null?null:extensions.get(x.name());
+    if(method==null)throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(user==null||user.getAuthorities().stream().noneMatch(a->a.getAuthority().equals(op.capability())))throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    if(!query.isEmpty())throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Unexpected query");
+    var input=new java.util.LinkedHashMap<String,Object>();
+    String issue=computeIssue(x.input(),body,input);
+    if(issue!=null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Invalid "+issue);
+    Object answer;
+    try{answer=method.invoke(null,java.util.Collections.unmodifiableMap(input));}
+    catch(java.lang.reflect.InvocationTargetException e){
+      if(e.getCause() instanceof IllegalArgumentException refusal){
+        String message=refusal.getMessage();
+        throw new ResponseStatusException(HttpStatus.valueOf(422),message!=null&&!message.isEmpty()&&message.length()<=200&&message.indexOf(0)<0?message:"Refused by "+x.name());
+      }
+      System.err.println("PROTOCOLIA_EXTENSION_FAILED "+x.name()+" "+x.version());
+      throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Extension failed");
+    }catch(IllegalAccessException e){throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Extension failed");}
+    var output=new java.util.LinkedHashMap<String,Object>();
+    String bad=computeIssue(x.output(),answer,output);
+    if(bad!=null){System.err.println("PROTOCOLIA_EXTENSION_OUTPUT_REFUSED "+x.name()+" "+x.version()+" "+bad);throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR,"Extension failed");}
+    return ResponseEntity.ok().header("Cache-Control","no-store").header("Vary","Authorization").body(output);
   }
   /** S28: process queued jobs; each step is one PostgreSQL transaction (SKIP LOCKED). */
   @jakarta.annotation.PostConstruct

@@ -1479,6 +1479,14 @@ jobs:
           output="${RUNNER_TEMP}/errand-board"
           npm run app:build -- examples/vnext/errand-board --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-errand-board-http.mjs "$output" ${{ matrix.target }}
+      - name: Check a declared extension computed by the owner's implementation, and its evolution with persisted data
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',extension,') }}
+        timeout-minutes: 30
+        run: |
+          output="${RUNNER_TEMP}/product-labels"
+          npm run app:build -- examples/vnext/product-labels --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-product-labels-http.mjs "$output" ${{ matrix.target }}
+          node scripts/vnext/probe-product-labels-evolution.mjs ${{ matrix.target }}
       - name: Check the S33-R collaborative acceptance (R01-R11), against OpenAPI and PostgreSQL
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
         timeout-minutes: 20
@@ -1608,7 +1616,7 @@ jobs:
           const focus = results.scope.outputs.semantic_focus;
           if (!['default','ui','witness','s31','composition','ranked-composition','ranked-collection','partitioned-pending','managed-identity','managed-administration','managed-contextual-read','managed-contextual-transition','managed-contextual-create','managed-contextual-list','managed-contextual-edit','managed-contextual-reassign','managed-contextual-policy','managed-contextual-value','itrust-uc6','transaction-log','transaction-log-local','managed-password-reset'].includes(focus)) throw Error('Invalid semantic focus: '+focus);
           const checks = (results.scope.outputs.semantic_checks || '').split(',').filter(Boolean);
-          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","account-lifecycle","library-accounts","typed-storage","transport-wire","relational-scope","owner-composition","structured-values","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa","view","assigned-review","declared-binding","reference-authority","shared-access"];
+          const known = ["wolf-composed","coffee-common","related-query","protected-collection","selected-read","aggregate-read","versioned-write","protocol-selection","ranked-collection","deferred-jobs","partitioned-pending","managed-identity","managed-administration","managed-contextual-read","managed-contextual-transition","managed-contextual-create","managed-contextual-list","managed-contextual-edit","managed-contextual-reassign","itrust-uc6","itrust-transaction-log","text-records","account","error-format","realworld-account","account-lifecycle","library-accounts","typed-storage","transport-wire","relational-scope","owner-composition","structured-values","local-account-related","realworld-composed","realworld-original-http","realworld-original-browser","realworld-local-spa","view","assigned-review","declared-binding","reference-authority","shared-access","extension"];
           if (checks.some(c=>!known.includes(c)) || (focus === 'witness' && !checks.length) || (focus === 'ui' && checks.length) || (focus === 'default' && checks.some(c=>c!=='wolf-composed')) || (checks.length && results.scope.outputs.semantic==='none')) throw Error('Invalid witness selection');
           if (focus === 'composition' && (checks.join(',') !== 'coffee-common,wolf-composed' || results.scope.outputs.atomic !== 'smoke'))
             throw Error('Missing required composition witnesses');

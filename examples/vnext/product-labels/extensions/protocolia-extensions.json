@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "extensions": [
+    {
+      "name": "ean13-check",
+      "version": "1.0",
+      "signature": "f375e713b8e557d379aa7371e1c178e14efcce4f2b0d52124cf9872baff873ab"
+    }
+  ]
+}

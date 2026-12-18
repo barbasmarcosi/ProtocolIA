@@ -1763,10 +1763,27 @@ function preflight(out){
   ownedArea(out,meta.target);
   return {target:meta.target,...migrations(out,meta.target)};
 }
+// F3: declared extension implementations are copied by the build from the
+// contract project. Every other file the owner keeps in the application's
+// extensions/ is carried over; a file the build also wrote must be
+// byte-identical, so an owner edit made only in the application is never
+// silently replaced.
+function mergeExtensions(from,to,rel=""){
+  for(const e of readdirSync(join(from,rel),{withFileTypes:true})){
+    if(e.isSymbolicLink()||!(e.isDirectory()||e.isFile()))throw Error("Unsupported entry inside extensions/");
+    const path=rel?join(rel,e.name):e.name,target=join(to,path);
+    if(e.isDirectory()){if(!existsSync(target))mkdirSync(target);mergeExtensions(from,to,path);continue;}
+    if(existsSync(target)){
+      if(!readFileSync(join(from,path)).equals(readFileSync(target)))
+        throw Error("Application extensions/"+path+" differs from the contract project's; copy the owner's change into the project first");
+    }else cpSync(join(from,path),target,{errorOnExist:true,force:false});
+  }
+}
 function copyConsumer(oldDir,newDir){
   for(const path of ["extensions",".env"]){
     const from=join(oldDir,path),to=join(newDir,path);
     if(!existsSync(from))continue;
+    if(path==="extensions"&&existsSync(to)&&existsSync(join(to,"protocolia-extensions.json"))){mergeExtensions(from,to);continue;}
     if(existsSync(to))throw Error("Consumer-owned path conflicts with generator: "+path);
     cpSync(from,to,{recursive:true,errorOnExist:true,force:false});
   }

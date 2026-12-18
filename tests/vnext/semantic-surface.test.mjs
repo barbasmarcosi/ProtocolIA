@@ -10,6 +10,8 @@ const families = {
   projection: ["queryPage", "selectOne", "view", "sumRelated", "sumDetails", "windowedDistinctAggregate"],
   lifecycle: ["reset", "transition", "batch", "reassignReference", "atomicIncrement", "atomicBatchIncrement", "atomicRelatedDecrement", "ownedCollectionDelete", "ownedCollectionReplace", "replaceDetails"],
   operational: ["auditPage", "inboxPage", "ackNotification", "health"],
+  // F3: a declared calculation computed by an owner-provided implementation.
+  extension: ["compute"],
   identity: ["login", "managedProvision", "managedLogout", "managedPasswordChange", "managedPasswordResetRequest", "managedPasswordResetComplete", "managedContextRead", "managedContextTransition", "managedContextCreate", "managedContextList", "managedContextEdit", "managedContextReassign", "managedContextProfile", "managedContextUpsert", "managedCatalogCreate", "managedCatalogView", "managedCatalogList", "managedCatalogEdit", "managedCatalogDelete", "managedRecordCreate", "managedRecordView", "managedRecordList", "managedRecordEdit", "managedRecordDelete", "managedTransactionLog", "managedAdminView", "managedAdminList", "managedAdminUpdate", "managedAdminDelete", "currentAccount", "updateAccount", "keyAvailable", "accountRole", "accountDelete", "accountProfile", "accountRelate", "accountUnrelate", "relate", "unrelate", "resourceRelate", "resourceUnrelate"],
   transport: ["importRecords", "exportRecords"],
   compositionEngine: ["atomicCommand", "atomicHistory", "exactTablePreview", "rankedTransaction", "rankedCollectionTransaction", "partitionedPendingJob"],

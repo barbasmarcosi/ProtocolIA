@@ -24,7 +24,7 @@ import {sharedAccessModel,levelFunction,ACCESS_LEVELS} from "./shared-access.mjs
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,62}$/;
 const CHOICE=/^[a-z][a-z0-9_-]{0,63}$/;
 const DEPTH=3,FIELDS=16,ITEMS=100;
-const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","batch","health"]);
+const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","batch","compute","health"]);
 const snake=s=>{if(typeof s!=="string"||!NAME.test(s))throw Error("Unsafe structured value identifier "+JSON.stringify(s));return s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();};
 const fail=(where,why)=>{throw Error("Invalid structured value "+where+": "+why);};
 const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));

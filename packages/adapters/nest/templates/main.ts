@@ -107,7 +107,7 @@ type GuardedWrite={entity:string;table:string;identity:string;identityType:strin
 type SharedLevel={function:string;override?:string};
 // F2: a hierarchy of shared records: moves serialized per kind, no cycle, bounded depth.
 type SharedTree={field:string;column:string;lock:string;move:string};
-type Operation={guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={compute?:Compute;guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -232,6 +232,36 @@ function databaseUnavailable(error:unknown):boolean{
     if(typeof message==="string"&&/^(Connection terminated|timeout exceeded when trying to connect|Client has encountered a connection error and is not queryable|Client was closed and is not queryable)/.test(message))return true;
   }
   return false;
+}
+// F3: a pure typed calculation by an owner-provided implementation
+// (extensions/nestjs/<name>.mjs). The declared input is checked before the
+// call and the declared output after it; the implementation sees only the
+// input values and holds no database handle. It refuses an input by throwing
+// an error with refusal true (422, its message); any other failure is a 500.
+type ComputeField={name:string;type:"string"|"int32"|"boolean";required:boolean;min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:string[]};
+type Compute={name:string;version:string;file:string;input:ComputeField[];output:ComputeField[]};
+type ComputeImplementation={name:string;version:string;compute:(input:Readonly<Record<string,unknown>>)=>unknown};
+function computeValues(fields:ComputeField[],value:unknown):{values?:Record<string,unknown>;issue?:string}{
+  if(!isRecord(value)||Array.isArray(value))return {issue:"body"};
+  const known=new Set(fields.map(f=>f.name));
+  const unknown=Object.keys(value).find(k=>!known.has(k));
+  if(unknown!==undefined)return {issue:unknown};
+  const out:Record<string,unknown>={};
+  for(const f of fields){
+    const v=value[f.name];
+    if(v===undefined||v===null){if(f.required||v===null)return {issue:f.name};continue;}
+    if(f.type==="boolean"){if(typeof v!=="boolean")return {issue:f.name};}
+    else if(f.type==="int32"){
+      if(typeof v!=="number"||!Number.isInteger(v)||v<(f.min??-2147483648)||v>(f.max??2147483647))return {issue:f.name};
+    }else{
+      if(typeof v!=="string"||v.includes("\u0000"))return {issue:f.name};
+      const n=[...v].length;
+      if((f.minLength!==undefined&&n<f.minLength)||(f.maxLength!==undefined&&n>f.maxLength)||(f.choices&&!f.choices.includes(v))||
+         (f.pattern!==undefined&&new RegExp(f.pattern).exec(v)?.[0]!==v))return {issue:f.name};
+    }
+    out[f.name]=v;
+  }
+  return {values:out};
 }
 function isRecord(value:unknown):value is Record<string,unknown>{
   return !!value&&typeof value==="object"&&!Array.isArray(value);
@@ -470,6 +500,20 @@ function equalSecrets(a:string,b:string):boolean{
 }
 @Injectable()
 class RuntimeService{
+  // F3: owner implementations, loaded once at startup and checked against
+  // the declared name and version; a missing or different one stops the app.
+  readonly extensions=new Map<string,ComputeImplementation>();
+  loadExtensions():void{
+    for(const op of spec.operations.filter(o=>o.kind==="compute")){
+      const x=op.compute!;
+      let mod:Partial<ComputeImplementation>|undefined;
+      try{mod=require(join(__dirname,"..","extensions",x.file));}
+      catch{throw Error("PROTOCOLIA_EXTENSION_MISSING "+x.name+" "+x.version);}
+      if(!mod||mod.name!==x.name||mod.version!==x.version||typeof mod.compute!=="function")
+        throw Error("PROTOCOLIA_EXTENSION_INCOMPATIBLE "+x.name+" "+x.version);
+      this.extensions.set(x.name,mod as ComputeImplementation);
+    }
+  }
   private readonly pool:Pool;
   private readonly tenantSqlContext=new AsyncLocalStorage<Pool>();
   // S24: expected document revision of the current versioned write.
@@ -3644,6 +3688,28 @@ class RuntimeService{
         if(p.status===204)res.status(204).end();else res.status(200).json({...p.acknowledgment});
         return;
       }
+      if(op.kind==="compute"){
+        const x=op.compute,impl=x?this.extensions.get(x.name):undefined;
+        if(!x||!impl)throw new Problem(403,"Invalid computation");
+        const session=await this.login(req);
+        if(!session?.capabilities.includes(op.capability))throw new Problem(403,"Insufficient capability");
+        if(Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");
+        const input=computeValues(x.input,req.body);
+        if(!input.values)throw new Problem(400,"Invalid "+input.issue,[{field:input.issue!,code:"invalid_value"}]);
+        let answer:unknown;
+        try{answer=await impl.compute(Object.freeze({...input.values}));}
+        catch(error){
+          const message=(error as {message?:unknown})?.message;
+          if((error as {refusal?:unknown})?.refusal===true)
+            throw new Problem(422,typeof message==="string"&&message.length>0&&message.length<=200&&!message.includes("\u0000")?message:"Refused by "+x.name);
+          console.error("PROTOCOLIA_EXTENSION_FAILED "+x.name+" "+x.version);
+          throw new Problem(500,"Extension failed");
+        }
+        const output=computeValues(x.output,answer);
+        if(!output.values){console.error("PROTOCOLIA_EXTENSION_OUTPUT_REFUSED "+x.name+" "+x.version+" "+output.issue);throw new Problem(500,"Extension failed");}
+        res.setHeader("Cache-Control","no-store");res.setHeader("Vary","Authorization");
+        res.status(200).json(output.values);return;
+      }
       if(op.kind==="keyAvailable"){
         const k=op.keyAvailability;
         if(!k)throw new Problem(403,"Invalid key availability");
@@ -4098,6 +4164,7 @@ async function bootstrap(){
     app.getHttpAdapter().getInstance().get(path.replace("{key}",":key"),(_req:any,res:any)=>res.sendFile(join(process.cwd(),"dist/static/index.html")));
   }
   const engine=app.get(RuntimeService);
+  engine.loadExtensions();
   if(execution==="runtime")await engine.verifyRuntimeReady();
   else await engine.init();
   if(execution==="runtime")await engine.verifyTenantSqlReady();
