@@ -8,6 +8,7 @@ import {cpSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from "node:fs";
 import {join,resolve} from "node:path";
 import {tmpdir} from "node:os";
 import {compile,NodeHost} from "@typespec/compiler";
+import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {assertComputeOperation,extensionSignature,implementationPath,resolveExtensions} from "../../packages/adapters/extension.mjs";
 import {generate as nest} from "../../packages/adapters/nest/generate.mjs";
@@ -20,14 +21,16 @@ async function build(text){
   try{
     const path=join(root,"main.tsp");writeFileSync(path,text);
     const program=await compile(NodeHost,path,{noEmit:true});
-    return {ir:compileDomain(program),codes:program.diagnostics.filter(d=>d.severity==="error").map(d=>d.code)};
+    const ir=compileDomain(program),codes=program.diagnostics.filter(d=>d.severity==="error").map(d=>d.code);
+    const openapi=ir&&!codes.length?(await getOpenAPI3(program,{"openapi-versions":["3.1.0"]}))[0].document:undefined;
+    return {ir,codes,openapi};
   }finally{rmSync(root,{recursive:true,force:true});}
 }
 const variant=(a,b)=>{assert.ok(source.includes(a),a);return source.replace(a,b);};
 const op=ir=>ir.operations.find(o=>o.name==="checkDigit");
 
 test("a declared calculation compiles to a bounded extension planned on both targets",async()=>{
-  const {ir,codes}=await build(source);
+  const {ir,codes,openapi}=await build(source);
   assert.deepEqual(codes,[]);
   const x=op(ir).behavior.extension;
   assert.deepEqual(x,{name:"ean13-check",version:"1.0",
@@ -39,7 +42,6 @@ test("a declared calculation compiles to a bounded extension planned on both tar
   assert.equal(registry.extensions[0].signature,extensionSignature(x));
   assert.equal(implementationPath("ean13-check","nestjs"),"nestjs/ean13-check.mjs");
   assert.equal(implementationPath("ean13-check","modular-spring"),"modular-spring/Ean13Check.java");
-  const openapi=JSON.parse(readFileSync(fixture+"/tsp-output/@typespec/openapi3/openapi.json","utf8"));
   const dir=mkdtempSync(join(tmpdir(),"pia-f3-"));
   try{
     nest(structuredClone(ir),structuredClone(openapi),join(dir,"n"));
@@ -102,8 +104,7 @@ test("a missing, unused or incompatible implementation stops the build",async()=
 });
 
 test("a tampered extension declaration is refused before anything is emitted",async()=>{
-  const {ir}=await build(source);
-  const openapi=JSON.parse(readFileSync(fixture+"/tsp-output/@typespec/openapi3/openapi.json","utf8"));
+  const {ir,openapi}=await build(source);
   const tamper=[
     x=>{x.input[0].type="object";},x=>{x.output[0].required=false;},x=>{x.input[0].maxLength=undefined;},
     x=>{x.name="../escape";},x=>{x.sql="SELECT 1";},x=>{x.input.push(...Array(8).fill(x.input[0]));},
