@@ -838,6 +838,15 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
  assert.deepEqual(selectExecution(levels).checks,p.checks);
  assert.notDeepEqual(selectExecution(levels.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
+ // F4 derivations, with their witness, select it too.
+ const derivations=['packages/adapters/derivation.mjs','packages/adapters/derivation.d.mts','tests/vnext/f4-derivations.test.mjs',
+  'examples/vnext/print-quotes/contracts/main.tsp','examples/vnext/print-quotes/tspconfig.yaml','scripts/vnext/probe-print-quotes-http.mjs',
+  'packages/adapters/exact-decimal.mjs','packages/adapters/typed-storage.mjs','packages/adapters/structured-values.mjs','packages/adapters/jhipster/src/index.ts',
+  'packages/adapters/shared-access.mjs','packages/adapters/shared-access.d.mts','tests/vnext/semantic-surface.test.mjs','scripts/research/project-passport.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'packages/adapters/nest/templates/main.ts','packages/adapters/modular/templates/DomainRuntime.java','packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
+ assert.deepEqual(selectExecution(derivations).checks,p.checks);
+ assert.notDeepEqual(selectExecution(derivations.filter(x=>!x.startsWith('tests/'))).checks,p.checks);
  // F3: a declared extension adds its own witness, and its own evolution probe covers a regeneration change.
  const extension=['packages/adapters/extension.mjs','packages/adapters/extension.d.mts','tests/vnext/f3-extension.test.mjs',
   'examples/vnext/product-labels/contracts/main.tsp','examples/vnext/product-labels/extensions/nestjs/ean13-check.mjs',

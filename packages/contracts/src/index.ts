@@ -1,5 +1,5 @@
 import { createTypeSpecLibrary, type Program, type Type, type DecoratorContext, type Model,
-  type ModelProperty, type Operation } from "@typespec/compiler";
+  type ModelProperty, type Operation, type Enum } from "@typespec/compiler";
 
 export const $lib = createTypeSpecLibrary({
   name:"@protocolia/domain",
@@ -21,6 +21,9 @@ export const $lib = createTypeSpecLibrary({
     extension: {description:"F3: a pure typed calculation computed by an owner-provided implementation"},
     accessLevel: {description:"F4: the shared level an operation needs on its row"},
     readLevel: {description:"F4: a property answered only to callers holding a shared level"},
+    derive: {description:"F4: stored values derived by the server from a closed typed expression"},
+    require: {description:"F4: conditions a written row must meet"},
+    unitScale: {description:"F4: units of measure grouped in families with their factors"},
     resourceChildren: {description:"Authored dependent text collection with independent server identity"},
     unique: {description:"ProtocolIA unique contract metadata"},
     uniqueTogether: {description:"Required fields unique as a compound business key"},
@@ -190,6 +193,18 @@ function accessLevel(context:DecoratorContext,target:Operation,level:string):voi
 }
 function readLevel(context:DecoratorContext,target:ModelProperty,level:string):void {
   context.program.stateMap($lib.stateKeys.readLevel).set(target,{level});
+}
+// Repeatable: each application is kept, in declaration order.
+function derive(context:DecoratorContext,target:Operation,field:string,expression:string):void {
+  const map=context.program.stateMap($lib.stateKeys.derive),list=(map.get(target)?.list??[]) as unknown[];
+  map.set(target,{list:[{field,expression},...list]});
+}
+function require(context:DecoratorContext,target:Operation,expression:string,message:string,scope?:string):void {
+  const map=context.program.stateMap($lib.stateKeys.require),list=(map.get(target)?.list??[]) as unknown[];
+  map.set(target,{list:[{expression,message,...(scope!==undefined?{scope}:{})},...list]});
+}
+function unitScale(context:DecoratorContext,target:Enum,spec:string):void {
+  context.program.stateMap($lib.stateKeys.unitScale).set(target,{spec});
 }
 function batchOf(context:DecoratorContext,target:Operation,operation:string):void {
   context.program.stateMap($lib.stateKeys.batchOf).set(target,{operation});
@@ -692,6 +707,9 @@ export const $decorators = {
     extension,
     accessLevel,
     readLevel,
+    derive,
+    require,
+    unitScale,
     principalAccess,
     resourceChildren,
     assignedReviewer,

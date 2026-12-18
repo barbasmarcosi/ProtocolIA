@@ -11,6 +11,7 @@ import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../ada
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {sharedAccessModel} from "../../adapters/shared-access.mjs";
+import {derivationModel,unitScale} from "../../adapters/derivation.mjs";
 import {inverseLinkPlans} from "../../adapters/inverse-link.mjs";
 import {stampedFieldPlans} from "../../adapters/stamped-field.mjs";
 import {batchPlans} from "../../adapters/batch-write.mjs";
@@ -45,7 +46,7 @@ const metadata = (p: Program, name: string, target: Type) =>
   readDomainDecorator(p, name, target);
 type Kind = IrOperation["behavior"]["kind"];
 const supported: readonly string[] =
-  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","batch","compute","health"];
+  ["accountRole","accountDelete","keyAvailable","importRecords","exportRecords","relate","unrelate","login","managedProvision","managedLogout","managedPasswordChange","managedPasswordResetRequest","managedPasswordResetComplete","managedContextRead","managedContextTransition","managedContextCreate","managedContextList","managedTransactionLog","managedContextEdit","managedContextReassign","managedContextProfile","managedContextUpsert","managedCatalogCreate","managedCatalogView","managedCatalogList","managedCatalogEdit","managedCatalogDelete","managedRecordCreate","managedRecordView","managedRecordList","managedRecordEdit","managedRecordDelete","managedAdminView","managedAdminList","managedAdminUpdate","managedAdminDelete","currentAccount","updateAccount","accountProfile","accountRelate","accountUnrelate","resourceRelate","resourceUnrelate","resourceChildCreate","resourceChildList","resourceChildDelete","resourceTagList","resourceFeed","reset","view","selectOne","windowedDistinctAggregate","rankedTransaction","rankedCollectionTransaction","partitionedPendingJob","atomicCommand","atomicHistory","exactTablePreview","completedOrderDurationPage","placeGroupedDocument","groupedStockPage","receiveFrozenOrder","commitPricedDocument","lookupExactAdjustment","adjustExact","create","get","listPage","auditPage","inboxPage","ackNotification","queryPage","sumRelated","sumDetails","reconcileExact","replaceDetails","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","transition","reassignReference","delete","batch","compute","recompute","health"];
 // GEN-7: the refusal a runtime raises by default for each declared status.
 const DEFAULT_REFUSAL_CAUSE:Record<number,string>={400:"validation",401:"unauthenticated",403:"forbidden",404:"missing",409:"conflict",422:"validation"};
 const REFUSAL_CAUSES=new Set(["unauthenticated","forbidden","owner","missing","validation","conflict"]);
@@ -171,6 +172,8 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     ...(declaredDefault(prop)!==undefined?{default:declaredDefault(prop)}:{}),
     ...(metadata(p,"writeLock",prop)?{writeLock:true as const}:{}),
     ...(metadata(p,"readLevel",prop)?{readLevel:String(metadata(p,"readLevel",prop)!.level) as "write"|"admin"}:{}),
+    ...(prop.type.kind==="Enum"&&metadata(p,"unitScale",prop.type)?(()=>{try{const scale=unitScale(String(metadata(p,"unitScale",prop.type)!.spec));
+      return JSON.stringify(Object.keys(scale).sort())===JSON.stringify((parsed.choices??[]).map(c=>c.value).sort())?{unitScale:scale}:{};}catch{return {};}})():{}),
     ...(metadata(p,"stampedWhen",prop)?{stampedWhen:String(metadata(p,"stampedWhen",prop)!.field)}:{}),
     ...(metadata(p,"serverTimestamp",prop)?{serverTimestamp:(metadata(p,"serverTimestamp",prop)?.mode==="create"?true:metadata(p,"serverTimestamp",prop)?.mode) as true|"update"}:{}),
     ...(parsed.choices?{choices:parsed.choices}:{}),
@@ -808,8 +811,10 @@ export function compileDomain(p: Program): IrDocument | undefined {
       // F2: the one self-reference allowed is a hierarchy under shared access
       // (@accessVia on the record's own optional parent); shared-access.mjs checks it.
       const tree=target?.name===entity.name&&entity.accessVia?.field===f.name;
+      // F4: a row under shared access may name another record optionally (absent or null), never through its own link.
+      const optional=!!entity.accessVia&&entity.accessVia.field!==f.name&&target?.name!==entity.name&&f.nullable&&!f.required;
       if (!target || !key || (target.name===entity.name&&!tree) || (f.type!=="string"&&!integer) ||
-          (!tree&&(f.nullable || !f.required)) || !["restrict","cascade"].includes(f.reference.onDelete) ||
+          (!tree&&!optional&&(f.nullable || !f.required)) || !["restrict","cascade"].includes(f.reference.onDelete) ||
           (key.type!=="string"&&!integer) ||
           (f.maxLength!==undefined && key.maxLength!==undefined && f.maxLength < key.maxLength)) {
         reject("invalid-reference",entity.name+"."+f.name+
@@ -1738,6 +1743,20 @@ export function compileDomain(p: Program): IrDocument | undefined {
     }
     // F3: a pure typed calculation by an owner-provided implementation.
     if(metadata(p,"extension",op)&&kind!=="compute"){reject("invalid-extension",op.name+" @extension requires compute behavior",op);continue;}
+    // F4: a stored row recomputed from its declared derivations (@derive), under its shared level.
+    if(kind==="recompute"){
+      const [http,diagnostics]=getHttpOperation(p,op);
+      const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
+      const success=modelOfType(http.responses.find(r=>r.statusCodes===200)?.responses[0]?.body?.type);
+      const keyField=entity.fields.find(f=>f.name===entity.publicIdentity);
+      const params=[...op.parameters.properties.values()];
+      if(diagnostics.length||http.verb!=="post"||http.parameters.body||params.length!==1||!http.path.endsWith("}")&&!/\{[A-Za-z][A-Za-z0-9_]*\}\//.test(http.path)||
+         typeOfField(params[0])?.type!==keyField?.type||success!==models.find(m=>m.name===entity.name)||
+         statuses.join(",")!=="200,401,403,404,422"||cap.name==="public"||!metadata(p,"derive",op)){
+        reject("invalid-recompute",op.name+" must POST to one row by its identity with no body, answer the row with 200/401/403/404/422 under a granted capability, and derive its fields (@derive)",op);continue;
+      }
+      operations.push({name:op.name,entity:entity.name,method:"POST",path:http.path,behavior:{kind:"recompute"},capability:cap.name,statuses});continue;
+    }
     if(kind==="compute"){
       const [http,diagnostics]=getHttpOperation(p,op);
       const statuses=http.responses.map(r=>r.statusCodes).filter((x):x is number=>typeof x==="number").sort((a,b)=>a-b);
@@ -2456,7 +2475,43 @@ export function compileDomain(p: Program): IrDocument | undefined {
     let detailConfig:{childEntity:string;parentField:string;rowsField:string;maxRows:number;
       versioned?:boolean;closeField?:string;closeState?:string;
       chargeAmountField?:string;chargeTotalField?:string}|undefined;
-    if(details){
+    if(details&&entity.accessVia){
+      // F4: a document of a row under shared access and its lines, created in
+      // one transaction by a PostgreSQL function (packages/adapters/derivation.mjs).
+      const child=declared.get(String(details.childEntity));
+      const relation=child?.fields.find(x=>x.name===details.parentField);
+      const rowName=String(details.rowsField??"");
+      const dto=modelOfType(declaredInput(p,op));
+      const rowProp=dto?.properties.get(rowName);
+      const item=modelOfType((rowProp?.type as Model|undefined)?.indexer?.value);
+      const targets=((metadata(p,"derive",op)?.list??[]) as {field:string}[]).map(d=>String(d.field));
+      const plainField=(x:IrField,derived:Set<string>)=>!x.serverIdentity&&!x.ownerManaged&&x.serverTimestamp===undefined&&x.stampedWhen===undefined&&
+        !x.computedSum&&!x.computedProduct&&!x.computedRoundedProduct&&!x.computedDiscountedTotal&&x.type!=="list"&&x.type!=="object"&&!derived.has(x.name);
+      const parentInput=entity.fields.filter(x=>plainField(x,new Set(targets.filter(t=>!t.includes(".")))));
+      const childInput=child?.fields.filter(x=>x.name!==details.parentField&&plainField(x,new Set(targets.filter(t=>t.startsWith(rowName+".")).map(t=>t.slice(rowName.length+1)))))??[];
+      const matches=(fields:IrField[],m:Model|undefined,extra:string[])=>!!m&&!m.indexer&&
+        [...m.properties.keys()].every(n=>extra.includes(n)||fields.some(f=>f.name===n))&&
+        fields.every(f=>{const prop=m.properties.get(f.name),actual=prop?field(p,prop):undefined;
+          if(!prop)return !f.required||f.default!==undefined;
+          return !!actual&&actual.type===f.type&&actual.nullable===f.nullable&&(!prop.optional||!f.required||f.default!==undefined)&&actual.min===f.min&&actual.max===f.max&&
+            actual.minLength===f.minLength&&actual.maxLength===f.maxLength&&actual.pattern===f.pattern&&JSON.stringify(actual.decimal)===JSON.stringify(f.decimal)&&
+            JSON.stringify((actual.choices??[]).map(c=>c.value))===JSON.stringify((f.choices??[]).map(c=>c.value));});
+      const maxRows=rowProp?getMaxItems(p,rowProp):undefined;
+      const valid=kind==="create"&&f===undefined&&input===undefined&&!!child&&child!==entity&&!!relation&&
+        child.accessVia?.field===relation.name&&relation.reference?.target===entity.name&&relation.required&&!relation.nullable&&
+        ["cascade","restrict"].includes(relation.reference.onDelete)&&/^[A-Za-z][A-Za-z0-9_]*$/.test(rowName)&&
+        !entity.fields.some(x=>x.name===rowName)&&!!rowProp&&!rowProp.optional&&(getMinItems(p,rowProp)??-1)===1&&
+        maxRows!==undefined&&maxRows>=1&&maxRows<=50&&childInput.length>0&&
+        matches(parentInput,dto,[rowName])&&matches(childInput,item,[])&&
+        !relevant.some(x=>metadata(p,"behavior",x)?.kind==="create"&&metadata(p,"behavior",x)?.entity===child.name)&&
+        !["versionedDetails","moveUnits","moveBatch","reserve","debitExact","reverseExact","reverseBatch","audit"].some(k=>metadata(p,k,op))&&
+        details.chargeAmountField===undefined&&details.chargeTotalField===undefined;
+      if(!valid){
+        reject("invalid-create-details",op.name+" creates a document of a shared row with 1–50 lines reached through it, whose request repeats the stored fields the server does not derive",op);
+        continue;
+      }
+      detailConfig={childEntity:child!.name,parentField:String(details.parentField),rowsField:rowName,maxRows:maxRows!};
+    }else if(details){
       const child=declared.get(String(details.childEntity));
       const relation=child?.fields.find(x=>x.name===details.parentField);
       const rowName=String(details.rowsField??"");
@@ -3600,11 +3655,15 @@ export function compileDomain(p: Program): IrDocument | undefined {
         reject("server-only-request-spoof",op.name+" must omit both server-derived balances from CREATE DTO",op);
         continue;
       }
-      for(const exact of entity.fields.filter(field=>field.type==="decimal"&&!field.computedProduct&&!field.computedRoundedProduct&&!field.computedDiscountedTotal&&!serverOnlyFields.has(field.name))){
+      // F4: a value the server derives (@derive) is never in the request.
+      const derivedHere=new Set(((metadata(p,"derive",op)?.list??[]) as {field:string}[]).map(d=>String(d.field)));
+      for(const exact of entity.fields.filter(field=>field.type==="decimal"&&!field.computedProduct&&!field.computedRoundedProduct&&!field.computedDiscountedTotal&&!serverOnlyFields.has(field.name)&&!derivedHere.has(field.name))){
         const dto=props?.get(exact.name);
         const actual=dto?field(p,dto):undefined;
         const expected=exact.decimal;
         const encoding=dto?getEncode(p,dto):undefined;
+        // F4: an optional value may be left out of the request (it starts empty).
+        if(!dto&&!exact.required)continue;
         if(!dto||!actual||actual.type!=="decimal"||
            dto.optional!==!exact.required||actual.nullable!==exact.nullable||
            JSON.stringify(actual.decimal)!==JSON.stringify(expected)||
@@ -4323,6 +4382,42 @@ export function compileDomain(p: Program): IrDocument | undefined {
     if(!o||!["write","admin"].includes(String(level))){reject("invalid-access-level",name+" @accessLevel names write or admin on an operation of a shared record",source);continue;}
     o.accessLevel=String(level) as "write"|"admin";
   }
+  // F4: derivations and conditions, checked by the derivation model.
+  for(const [name,source] of sourceOperations){
+    const derive=metadata(p,"derive",source)?.list as {field:string;expression:string}[]|undefined;
+    const require=metadata(p,"require",source)?.list as {expression:string;message:string;scope?:string}[]|undefined;
+    if(!derive&&!require)continue;
+    const o=operations.find(x=>x.name===name);
+    if(!o||!["create","recompute"].includes(o.behavior.kind)){reject("invalid-derivation",name+" @derive and @require belong to a create or a recompute",source);continue;}
+    if(derive)o.derive=derive.map(d=>({target:String(d.field),expression:String(d.expression)}));
+    if(require)o.require=require.map(r=>({expression:String(r.expression),message:String(r.message),...(r.scope!==undefined?{scope:String(r.scope)}:{})}));
+    const e=entities.find(x=>x.name===o.entity);
+    if(!e?.accessVia){reject("invalid-derivation",name+" derives on a row reached through a shared record (@accessVia)",source);continue;}
+    if(o.behavior.kind==="recompute"&&(o.derive??[]).some(d=>d.target.includes("."))){reject("invalid-derivation",name+" recomputes fields of its own row",source);continue;}
+    try{derivationModel({entities,operations},o);}
+    catch(error){reject("invalid-derivation",name+": "+String(error),source);continue;}
+    // A derived field is never edited by a client.
+    for(const d of o.derive??[]){
+      const parts=d.target.split("."),details=o.behavior.createDetails;
+      const owner=parts.length===1?e.name:details&&parts[0]===details.rowsField?details.childEntity:e.fields.find(f=>f.name===parts[0])?.reference?.target;
+      const field=parts[parts.length-1];
+      for(const other of operations)if(other.entity===owner&&other.behavior.kind==="patchFields"&&(other.editFields?.includes(field)||other.behavior.field===field))
+        reject("invalid-derivation",name+" derives "+d.target+", which "+other.name+" edits",source);
+    }
+    // The request never carries what the server derives.
+    if(o.behavior.kind==="create"){
+      const dto=modelOfType(declaredInput(p,source)),rows=o.behavior.createDetails?.rowsField;
+      const item=rows?modelOfType((dto?.properties.get(rows)?.type as Model|undefined)?.indexer?.value):undefined;
+      for(const d of o.derive??[]){
+        const [a,b]=d.target.split(".");
+        if(b===undefined&&dto?.properties.has(a)||rows&&a===rows&&item?.properties.has(b))reject("invalid-derivation",name+" request carries the derived "+d.target,source);
+      }
+    }
+  }
+  // F4: a unit declaration names exactly the choices of its enum.
+  for(const m of models)for(const prop of m.properties.values())
+    if(prop.type.kind==="Enum"&&metadata(p,"unitScale",prop.type)&&!entities.find(e=>e.name===m.name)?.fields.find(f=>f.name===prop.name)?.unitScale)
+      reject("invalid-unit-scale",m.name+"."+prop.name+" @unitScale declares each value of its enum once, in families of units with positive factors",prop);
   // F2: per-record access, groups and rows reached through relations.
   if(entities.some(e=>e.accessGrant||e.accessVia)||operations.some(o=>o.accessLevel)||entities.some(e=>e.fields.some(f=>f.readLevel))){
     try{sharedAccessModel({entities,operations});}

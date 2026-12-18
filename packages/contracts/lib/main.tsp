@@ -49,6 +49,19 @@ namespace ProtocolIA.Domain {
   // F4: a property of a shared record (or of a row reached through one) that a
   // caller below this level never receives; filters and orders on it need it too.
   extern dec readLevel(target: ModelProperty, level: valueof string);
+  // F4: a stored value the server derives when the operation runs (a create of
+  // a row under shared access, with its lines, or a recomputation), from a
+  // closed typed expression over the row, the records it references, sums over
+  // the rows that name it and quantities converted between units of one family
+  // (packages/adapters/derivation.mjs). "lines.field" derives each line,
+  // "reference.field" the referenced record. Repeatable; applied in order.
+  extern dec derive(target: Operation, field: valueof string, expression: valueof string);
+  // F4: a condition the written row (or, with scope "lines", each line) must
+  // meet; otherwise nothing is written and the answer is 422 with the message.
+  extern dec require(target: Operation, expression: valueof string, message: valueof string, scope?: valueof string);
+  // F4: units of measure: families separated by "|", each unit with its factor
+  // to the family's base ("g=1,kg=1000|ml=1,l=1000|unit=1").
+  extern dec unitScale(target: Enum, spec: valueof string);
   /** F2: every account a reference list names must hold at least this level (read, write, admin) on the row that owns the list. */
   extern dec principalAccess(target: ModelProperty, level: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);

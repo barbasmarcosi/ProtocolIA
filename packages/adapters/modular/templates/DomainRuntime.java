@@ -880,6 +880,13 @@ public class DomainRuntime {
       if(body.containsKey(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");
     // F2: and, when the reference says so, the authority to write that row.
     if(matched.kind().equals("create")&&body!=null)namedRowAuthority(entity,Manifest.NAMED_ROWS.getOrDefault(entity.name(),List.of()),body,user);
+    // F4: a document locks the records it updates before reading them under a
+    // shared lock, so two documents on one record wait instead of deadlocking.
+    var documentPlan=Manifest.DOCUMENTS.get(matched.name());
+    if(documentPlan!=null&&body!=null)for(var lock:documentPlan.locks()){
+      Object value=body.get(lock.get(0));
+      if(value instanceof Integer||value instanceof String)jdbc.queryForList(lock.get(1),new MapSqlParameterSource().addValue("value",value));
+    }
     // F2: and, under shared access, the level the reference states on the named record.
     var shared=Manifest.SHARED_ACCESS.get(entity.name());
     if(matched.kind().equals("create")&&body!=null&&shared!=null){
@@ -887,6 +894,14 @@ public class DomainRuntime {
       var own=Manifest.ACCESS_LEVELS.get(matched.name());
       sharedNamedAuthority(entity,shared.named().stream().map(r->own!=null&&r.field().equals(own.field())?new Manifest.SharedNamed(r.field(),r.lock(),r.override(),Math.max(r.need(),own.level())):r).toList(),body,user);
       if(shared.tree()!=null&&body.get(shared.tree().field())!=null)treeMove(shared.tree(),body.get(shared.tree().field()),null);
+    }
+    // F4: a document (a row and its lines) with its derivations, or a
+    // recomputation, run by its PostgreSQL function in one transaction.
+    var document=Manifest.DOCUMENTS.get(matched.name());
+    String recompute=Manifest.RECOMPUTES.get(matched.name());
+    if(document!=null||recompute!=null){
+      Object out=document!=null?createDocument(entity,document,body,user):recompute(entity,recompute,publicKey,user);
+      return ResponseEntity.status(document!=null?201:200).header("Cache-Control","no-store").body(withCallerLevel(entity,shared,out,user));
     }
     var guarded=Manifest.GUARDED_WRITES.get(matched.name());
     Object result;
@@ -3328,6 +3343,85 @@ public class DomainRuntime {
     int c=found.size()==1?((Number)found.get(0).get("c")).intValue():1;
     if(c==1)throw new InvalidInputField(tree.field(),"cycle");
     if(c!=0)throw new InvalidInputField(tree.field(),"depth");
+  }
+  // F4: the request of a document: the row and its lines checked as a create
+  // checks them, without what the server derives; then its function writes it all.
+  private Map<String,Object> createDocument(Manifest.Entity e,Manifest.Document d,Map<String,Object> body,Authentication user){
+    if(body==null)throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Expected JSON object");
+    if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    var own=new java.util.HashSet<String>();var lineDerived=new java.util.HashSet<String>();
+    for(String x:d.derived()){
+      if(!x.contains("."))own.add(x);
+      else if(d.rowsField()!=null&&x.startsWith(d.rowsField()+"."))lineDerived.add(x.substring(d.rowsField().length()+1));
+    }
+    for(String n:own)if(body.containsKey(n))throw new InvalidInputField(n,"server_managed");
+    var parent=new LinkedHashMap<String,Object>(body);
+    var lines=new ArrayList<Map<String,Object>>();
+    if(d.rowsField()!=null){
+      Object raw=parent.remove(d.rowsField());
+      if(!(raw instanceof List<?> list)||list.isEmpty()||list.size()>d.maxRows())throw new InvalidInputField(d.rowsField(),"size");
+      var child=Manifest.ENTITIES.stream().filter(x->x.name().equals(d.childEntity())).findFirst().orElseThrow();
+      var link=child.fields().stream().filter(f->e.name().equals(f.referenceTarget())).findFirst().orElseThrow();
+      var allowed=new java.util.HashSet<String>();
+      for(var f:child.fields())if(documentInput(child,f)&&!f.name().equals(link.name())&&!lineDerived.contains(f.name()))allowed.add(f.name());
+      for(Object item:list){
+        if(!(item instanceof Map<?,?> m))throw new InvalidInputField(d.rowsField(),"invalid_type");
+        var line=new LinkedHashMap<String,Object>();
+        m.forEach((k,v)->line.put(String.valueOf(k),v));
+        for(String n:lineDerived)if(line.containsKey(n))throw new InvalidInputField(d.rowsField()+"."+n,"server_managed");
+        var joined=new LinkedHashMap<String,Object>(line);
+        joined.put(link.name(),"int32".equals(link.type())?(Object)Integer.valueOf(1):"x");
+        var writable=new java.util.HashSet<String>(allowed);writable.add(link.name());
+        validate(child,joined,true,writable);
+        lines.add(line);
+      }
+    }
+    var allowedParent=new java.util.HashSet<String>();
+    for(var f:e.fields())if(documentInput(e,f)&&!own.contains(f.name()))allowedParent.add(f.name());
+    validate(e,parent,true,allowedParent);
+    var plan=Manifest.SHARED_ACCESS.get(e.name());
+    if(!d.function().matches("protocolia_doc_[a-z0-9_]{1,60}"))throw new IllegalStateException("Document plan mismatch");
+    Object key;
+    try{
+      var mapper=new tools.jackson.databind.json.JsonMapper();
+      key=jdbc.queryForList("SELECT "+d.function()+"(:subject,:bypass,CAST(:parent AS jsonb),CAST(:lines AS jsonb)) AS k",
+        new MapSqlParameterSource().addValue("subject",user.getName()).addValue("bypass",plan.override()!=null&&granted(user,plan.override()))
+          .addValue("parent",mapper.writeValueAsString(parent)).addValue("lines",mapper.writeValueAsString(lines))).get(0).get("k");
+    }catch(DataAccessException ex){throw derivationFailure(ex);}
+    return row(e,String.valueOf(key),null,false,user);
+  }
+  private boolean documentInput(Manifest.Entity e,Manifest.Field f){
+    return !f.computed()&&!serverTimestamp(e,f)&&!(Manifest.SERVER_IDENTITIES.contains(e.name())&&f.name().equals(e.identity()))&&
+      !f.name().equals(e.ownerField())&&!"list".equals(f.type())&&!"object".equals(f.type());
+  }
+  // F4: a row recomputed from its declared derivations, under the caller's level.
+  private Map<String,Object> recompute(Manifest.Entity e,String function,String key,Authentication user){
+    if(user==null||!user.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
+    if(!function.matches("protocolia_recompute_[a-z0-9_]{1,60}"))throw new IllegalStateException("Recompute plan mismatch");
+    var plan=Manifest.SHARED_ACCESS.get(e.name());
+    Object k;
+    try{k=keyValue(e,key);}catch(RuntimeException ex){throw new ResponseStatusException(HttpStatus.NOT_FOUND);}
+    try{
+      jdbc.queryForList("SELECT "+function+"(:subject,:bypass,:key) AS k",new MapSqlParameterSource().addValue("subject",user.getName())
+        .addValue("bypass",plan.override()!=null&&granted(user,plan.override())).addValue("key",k));
+    }catch(DataAccessException ex){throw derivationFailure(ex);}
+    return row(e,key,null,false,user);
+  }
+  // F4: what a document or recomputation refused, as an answer.
+  private RuntimeException derivationFailure(DataAccessException ex){
+    String message=null;
+    for(Throwable cause=ex;cause!=null;cause=cause.getCause())
+      if(cause instanceof org.postgresql.util.PSQLException p&&p.getServerErrorMessage()!=null)message=p.getServerErrorMessage().getMessage();
+    if(constraintSqlState(ex,"PZ422"))return new ResponseStatusException(HttpStatus.valueOf(422),message==null?"Unprocessable":message);
+    if(constraintSqlState(ex,"PZ404"))return new ResponseStatusException(HttpStatus.NOT_FOUND);
+    if(constraintSqlState(ex,"PZ403"))return new ResponseStatusException(HttpStatus.FORBIDDEN,message==null?"Forbidden":message);
+    if(constraintSqlState(ex,"PZ400")){
+      var m=message==null?null:java.util.regex.Pattern.compile("^reference:([A-Za-z][A-Za-z0-9_]*)$").matcher(message);
+      return m!=null&&m.matches()?new InvalidInputField(m.group(1),"reference"):new InvalidInputField("lines","size");
+    }
+    for(String state:List.of("23503","23514","23502","22003","22P02"))if(constraintSqlState(ex,state))return new ResponseStatusException(HttpStatus.BAD_REQUEST,"Validation failed");
+    if(constraintSqlState(ex,"23505"))return new ResponseStatusException(HttpStatus.CONFLICT);
+    return ex;
   }
   /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
   private Object withCallerLevel(Manifest.Entity e,Manifest.SharedAccess plan,Object data,Authentication user){

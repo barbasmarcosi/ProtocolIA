@@ -155,12 +155,14 @@ export function sharedAccessModel(ir){
     if(!k||!["string","int32"].includes(k.type))fail(e,"identity");
     // Reads go through the filtered get, list and query only.
     for(const o of ops.filter(x=>x.entity===name&&x.behavior?.kind!=="health")){
-      if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
+      if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch","recompute"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
       if(!o.capability||o.capability==="public")fail(e,"operation "+o.name+" needs an authenticated grant");
       if(o.wire?.parent!==undefined||o.audit||o.precondition||o.respondWith||o.responseMapping)fail(e,"operation shape "+o.name);
       if(o.behavior.kind==="patchFields"&&(o.behavior.field!==undefined||!Array.isArray(o.editFields)))fail(e,"edits name their fields (@editFields)");
     }
-    if(ops.filter(o=>o.entity===name&&o.behavior?.kind==="create").length!==1||ops.filter(o=>o.entity===name&&o.behavior?.kind==="get").length!==1)fail(e,"one create and one get");
+    // F4: lines of a document are created by the document's create alone (@createDetails).
+    const creates=ops.filter(o=>o.entity===name&&o.behavior?.kind==="create"||o.behavior?.createDetails?.childEntity===name&&byName.get(o.entity)?.accessVia);
+    if(creates.length!==1||ops.filter(o=>o.entity===name&&o.behavior?.kind==="get").length!==1)fail(e,"one create and one get");
   }
   // A grant's resource and principal, and a reached row's link, never move unless the new record is named with authority.
   for(const g of grants.values())for(const o of ops.filter(x=>x.entity===g.entity&&x.behavior?.kind==="patchFields"))
@@ -179,7 +181,7 @@ export function sharedAccessModel(ir){
   for(const o of ops.filter(x=>x.accessLevel!==undefined)){
     const e=byName.get(o.entity),need=ACCESS_LEVELS[o.accessLevel];
     if(!e||!rootOf.has(e.name)||e.account)fail(e,"@accessLevel ("+o.name+") belongs to an operation of a shared record or a row reached through one");
-    if(!["create","get","listPage","queryPage","patchFields","transition","delete"].includes(o.behavior?.kind)||!need||need<2)fail(e,"@accessLevel ("+o.name+") raises a read, a create, an edit, a transition or a removal to write or admin");
+    if(!["create","get","listPage","queryPage","patchFields","transition","delete","recompute"].includes(o.behavior?.kind)||!need||need<2)fail(e,"@accessLevel ("+o.name+") raises a read, a create, an edit, a transition, a recomputation or a removal to write or admin");
     const base=defaultNeed(e.name,o.behavior.kind);
     if(base===undefined||need<=base)fail(e,"@accessLevel ("+o.name+") must raise the level the operation already needs");
   }
@@ -344,6 +346,13 @@ export function cascadeReferences(ir){
   for(const e of ir.entities??[])if(m.rootOf.has(e.name))for(const f of e.fields)if(f.reference?.onDelete==="cascade")out.add(e.name+"."+f.name);
   for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&!out.has(e.name+"."+f.name))
     throw Error("Unsupported FK "+e.name+"."+f.name+": onDelete=cascade only between rows under shared access");
+  return out;
+}
+/** F4: optional references of rows under shared access (absent or null): "Entity.field". */
+export function optionalReferences(ir){
+  const m=sharedAccessModel(ir),out=new Set();
+  for(const e of ir.entities??[])if(m.vias.has(e.name))for(const f of e.fields)
+    if(f.reference&&!f.required&&f.nullable&&f.name!==e.accessVia?.field&&f.reference.target!==e.name)out.add(e.name+"."+f.name);
   return out;
 }
 /** Hierarchy references (a record's own optional parent, checked by the model): "Entity.field". */

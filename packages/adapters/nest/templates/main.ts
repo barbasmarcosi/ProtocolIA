@@ -107,7 +107,7 @@ type GuardedWrite={entity:string;table:string;identity:string;identityType:strin
 type SharedLevel={function:string;override?:string};
 // F2: a hierarchy of shared records: moves serialized per kind, no cycle, bounded depth.
 type SharedTree={field:string;column:string;lock:string;move:string};
-type Operation={compute?:Compute;accessLevel?:{level:number;field?:string};guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
+type Operation={compute?:Compute;accessLevel?:{level:number;field?:string};document?:{function:string;rowsField?:string;childEntity?:string;maxRows?:number;derived:string[]};recompute?:{function:string};guardedWrite?:GuardedWrite;batch?:{of:string;mode:"edit"|"transition"|"delete";ids:string;changes?:string;max:number;identityType:"string"|"int32"};parentScope?:ParentScope;integerPath?:string[];pathIdentity?:{parameter:string;key:string};wirePage?:WirePage;wireAcknowledgment?:Record<string,string|number|boolean>;rankedTransaction?:{functionName:string;requiredCapabilities:string[]};accountProjection?:{table:string;accountTable:string;keyColumn:string;lookupColumn:string;lookup:string;membership:string;envelope:string;select:string};textRecords?:{fields:{name:string;codec?:"hhmm"|"hhmmInclusiveEnd"}[];tailWhen?:{field:string;equals:string};identityFrom?:string[];list:string;skipped:string;request:string};textExport?:{table:string;referenceColumn:string;identityColumn:string;requiredReads:string[];columns:{path:string;codec?:"hhmm"|"hhmmInclusiveEnd";column:string;join?:{table:string;alias:string;on:string;key:string}}[]}[];respondWith?:string;resourceChildren?:{table:string;resourceTable:string;resourceKey:string;alias:string;identity:string;single:string;body:string;maxLength:number;createStatus:number};resourceMembership?:{table:string;resourceTable:string;resourceKey:string;alias:string};projectedMutation?:boolean;editFields?:string[];password?:string;passwordBounds?:{min:number;max:number};signUpShape?:{fields:string[];required:string[];emptyToNull?:string[]};issueToken?:string;accountReply?:{fields?:string[];acknowledgment?:Record<string,string|number|boolean>};keyAvailability?:{parameter:string;response:string;minLength:number;maxLength:number;sql:string};accountAdmin?:{kind:"accountRole"|"accountDelete";keyParameter:string;status:200|204;acknowledgment?:Record<string,string|number|boolean>;value?:string;input?:string;roles?:string[];sql:Record<string,{text:string;params:string[]}>};accountLoginWire?:{loginInput?:string;loginColumns?:string[];tokenOnly?:boolean;schemeField?:string};requestEnvelope?:string;responseEnvelope?:string;reset?:{functionName:string;requiredWrites:string[]};precondition?:"ifMatch";selectedRead?:{alternatives:{sql:string;parameters:SelectedParameter[];position:"first"|"last"|"lowerMedian"|"only"|"windowed"}[];source:"query"|"body";requiredReads:string[]};principalIssuer?:string;relatedReadSql?:string;relatedReadCapabilities?:string[];relatedReadFilters?:{parameter:string;minLength:number;maxLength:number}[];responseMapping?:{envelope:string;fields:string[];count?:string};createIntegerBounds?:{field:string;min:number;max:number}[];ownedCollection?:{functionName:string;authorities:string[];input?:string};relatedDecrement?:{functionName:string;input:string;requiredRead:string[];difference?:{suppliedField:string;resultField:string}};batchIncrement?:{functionName:string};atomicHistory?:{sql:string;requiredRead:string[]};exactTable?:ExactTable;durationReport?:GroupedStock;groupedPlacement?:GroupedPlacement;groupedStock?:GroupedStock;frozenReceipt?:FrozenReceipt;pricedDocument?:PricedDocument;query?:QuerySpec;relatedSum?:RelatedSum;detailSum?:RelatedSum;exactReconciliation?:ExactReconciliation;name:string;method:string;wireMethod?:string;createdStatus?:200;path:string;entity:string;kind:string;capability:string;audit?:string[];reserve?:Reserve;moveUnits?:MoveUnits;moveBatch?:MoveBatch;createDetails?:CreateDetails;reverseBatch?:MoveBatch;reverseUnits?:ReverseUnits;release?:Release;exactDebit?:ExactDebit;exactReverse?:ExactReverse;field?:string;input?:string;from?:string;to?:string;inputMin?:number;inputMax?:number;limitDefault?:number;limitMin?:number;limitMax?:number;offsetDefault?:number;offsetMax?:number;errorBodies?:DeclaredErrorBody[]};
 type AtomicCommand={name:string;functionName:string;parameters:{name:string;type:string}[];scopeColumns:Record<string,string>;requiredRead:string[]};
 type Manifest={managedTransactionLogs?:Record<string,string>;managedContextEdits?:Record<string,string>;managedContextReassigns?:Record<string,string>;managedContextProfiles?:Record<string,string>;managedContextUpserts?:Record<string,string>;managedCatalogs?:Record<string,string>;managedRecords?:Record<string,string>;managedContextLists?:Record<string,string>;managedContextCreates?:Record<string,string>;managedContextTransitions?:Record<string,string>;managedContextReads?:Record<string,string>;managedIdentity?:{passwordMin:number;passwordMax:number;roleField:string;enabledField:string;administration:string;reset?:{secretLength:number;login:{field:string;min:number;max:number;pattern?:string}}};uiPagePaths?:string[];deferred?:{entity:string;functionName:string;requiredWrites:string[];clientDenied:string[];isolation?:"serializable"}[];account?:{entity:string;login:string;table:string;identityColumn:string;loginColumn:string;capabilities:string[];scheme:"Bearer"|"Token";identityMode?:"generated";roles?:{field:string;column:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}};contextualReads?:Record<string,string>;atomicCommand?:AtomicCommand;atomicCommands?:AtomicCommand[];entities:Entity[];operations:Operation[];readCapabilities:string[];writeCapabilities:string[];auditCapabilities:string[];assignmentCapabilities:string[];fieldReadCapabilities?:string[];hasOverdueRules?:boolean;providerInboxEnabled?:boolean};
 const spec=contract as Manifest;
@@ -2469,6 +2469,65 @@ class RuntimeService{
     const found=await db.query("SELECT "+safeIdentifier(plan.function)+"($1,$2,$3) AS l",[session.username,!!plan.override&&session.capabilities.includes(plan.override),key]);
     return Number(found.rows[0]?.l??0);
   }
+  /** F4: the request of a document: the row and its lines checked as a create checks them,
+   * without what the server derives; then the document's function writes everything. */
+  private async createDocument(e:Entity,op:Operation,body:unknown,session:{username:string;capabilities:string[]}):Promise<Record<string,unknown>>{
+    const d=op.document!;
+    if(!isRecord(body))throw new Problem(400,"Expected JSON object");
+    const own=d.derived.filter(x=>!x.includes(".")),lineDerived=d.rowsField?d.derived.filter(x=>x.startsWith(d.rowsField+".")).map(x=>x.slice(d.rowsField!.length+1)):[];
+    for(const name of own)if(Object.hasOwn(body,name))throw new Problem(400,"Validation failed",[{field:name,code:"server_managed"}]);
+    const plain=(f:Field)=>!f.serverIdentity&&!f.serverTimestamp&&!f.ownerManaged&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!f.link;
+    const parent={...body};
+    let lines:unknown[]=[];
+    if(d.rowsField){
+      const raw=body[d.rowsField];
+      if(!Array.isArray(raw)||raw.length<1||raw.length>(d.maxRows??1))throw new Problem(400,"Validation failed",[{field:d.rowsField,code:"size"}]);
+      delete parent[d.rowsField];
+      const child=spec.entities.find(x=>x.name===d.childEntity);
+      if(!child)throw new Error("Document plan mismatch");
+      const linkField=child.fields.find(f=>f.reference?.target===e.name)!;
+      const allowed=child.fields.filter(f=>plain(f)&&f.name!==linkField.name&&!lineDerived.includes(f.name)).map(f=>f.name);
+      lines=raw.map(line=>{
+        if(!isRecord(line))throw new Problem(400,"Validation failed",[{field:d.rowsField!,code:"invalid_type"}]);
+        for(const name of lineDerived)if(Object.hasOwn(line,name))throw new Problem(400,"Validation failed",[{field:d.rowsField+"."+name,code:"server_managed"}]);
+        const placeholder=linkField.type==="int32"?1:"x";
+        const checked=validateInput(child,{...line,[linkField.name]:placeholder},[...allowed,linkField.name],true);
+        delete checked[linkField.name];
+        for(const f of child.fields)if(f.default!==undefined&&!Object.hasOwn(checked,f.name)&&allowed.includes(f.name))checked[f.name]=f.default;
+        return checked;
+      });
+    }
+    const allowedParent=e.fields.filter(f=>plain(f)&&!own.includes(f.name)).map(f=>f.name);
+    const input={...validateInput(e,parent,allowedParent,true)};
+    for(const f of e.fields)if(f.default!==undefined&&!Object.hasOwn(input,f.name)&&allowedParent.includes(f.name))input[f.name]=f.default;
+    const plan=e.sharedAccess!;
+    try{
+      const found=await this.sqlPool().query("SELECT "+safeIdentifier(d.function)+"($1,$2,$3::jsonb,$4::jsonb) AS k",
+        [session.username,!!plan.override&&session.capabilities.includes(plan.override),JSON.stringify(input),JSON.stringify(lines)]);
+      return await this.row(e,String(found.rows[0].k),session.username,undefined,false,session);
+    }catch(error){throw this.derivationFailure(error);}
+  }
+  /** F4: a row recomputed from its declared derivations, under the caller's level. */
+  private async recompute(e:Entity,op:Operation,key:string,session:{username:string;capabilities:string[]}):Promise<Record<string,unknown>>{
+    const plan=e.sharedAccess!,id=e.fields.find(f=>f.name===e.publicIdentity)!;
+    if(id.type==="int32"&&!/^(0|-?[1-9][0-9]{0,9})$/.test(key))throw new Problem(404,"Not found");
+    try{
+      await this.sqlPool().query("SELECT "+safeIdentifier(op.recompute!.function)+"($1,$2,$3) AS k",
+        [session.username,!!plan.override&&session.capabilities.includes(plan.override),id.type==="int32"?Number(key):key]);
+    }catch(error){throw this.derivationFailure(error);}
+    return await this.row(e,key,session.username,undefined,false,session);
+  }
+  /** F4: what a document or recomputation refused, as an answer. */
+  private derivationFailure(error:unknown):unknown{
+    const pg=error as {code?:string;message?:string};
+    if(pg?.code==="PZ422")return new Problem(422,String(pg.message??"Unprocessable"));
+    if(pg?.code==="PZ404")return new Problem(404,"Not found");
+    if(pg?.code==="PZ403")return new Problem(403,String(pg.message??"Forbidden"));
+    if(pg?.code==="PZ400"){const m=/^reference:([A-Za-z][A-Za-z0-9_]*)$/.exec(String(pg.message??""));return new Problem(400,"Validation failed",[{field:m?m[1]:"lines",code:m?"reference":"size"}]);}
+    if(["23503","23514","23502","22003","22P02"].includes(pg?.code??""))return new Problem(400,"Validation failed");
+    if(pg?.code==="23505")return new Problem(409,"Conflict");
+    return error;
+  }
   /** F2: the caller's effective level on each answered record (@callerLevel), from the level function. */
   private async withCallerLevel(e:Entity,data:unknown,session:{username:string;capabilities:string[]}):Promise<unknown>{
     const plan=e.sharedAccess,name=plan?.callerLevel,hidden=Object.entries(plan?.hidden??{});
@@ -4001,6 +4060,12 @@ class RuntimeService{
         const items=await this.batchWrite(entity,op,req.body,session);
         if(op.batch.mode==="delete"){res.status(204).send();return;}
         respond(200,await this.withCallerLevel(entity,{items},session));return;
+      }
+      // F4: a document (a row and its lines) with its derivations, or a
+      // recomputation, run by its PostgreSQL function in one transaction.
+      if(op.document||op.recompute){
+        const out=op.document?await this.createDocument(entity,op,req.body,session):await this.recompute(entity,op,identity,session);
+        respond(op.document?op.createdStatus??201:200,await this.withCallerLevel(entity,out,session));return;
       }
       if(op.guardedWrite){
         const parent=op.parentScope?pathKey(req.params?.[op.parentScope.parameter],op.parentScope,op.parentScope.parameter):undefined;
