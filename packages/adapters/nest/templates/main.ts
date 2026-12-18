@@ -128,6 +128,9 @@ function managedPool(config:ConstructorParameters<typeof Pool>[0]):Pool{
 type FieldIssue={field:string;code:string;wireCode?:string};
 type RefusalCause="unauthenticated"|"forbidden"|"owner"|"missing"|"validation"|"conflict";
 class Problem extends Error{
+  // GEN-7: every independent field issue of one input, for a declared body
+  // that lists issues; the other renderings keep the first issue only.
+  allIssues?:FieldIssue[];
   constructor(public readonly status:number,message:string,public readonly issues?:FieldIssue[],public readonly refund?:number,public readonly refusal?:RefusalCause){super(message);}
 }
 // GEN-7: a refusal because the actor does not own the row.
@@ -160,7 +163,7 @@ function sendShaped(res:any,body:DeclaredErrorBody,error:Problem):void{
     else if(f.role==="message")out[f.name]=body.messages?.find(m=>m.key===f.name&&m.code===body.cause)?.message??error.message;
     else if(f.role==="path")out[f.name]=String(res.req?.originalUrl??res.req?.url??"").split("?")[0];
     else if(f.role==="timestamp")out[f.name]=new Date().toISOString();
-    else out[f.name]=error.issues?.length?error.issues.map(i=>shapedIssue(body,i)):[error.message];
+    else{const all=error.allIssues??error.issues;out[f.name]=all?.length?all.map(i=>shapedIssue(body,i)):[error.message];}
   }
   res.status(body.status).json(out);
 }
@@ -387,24 +390,29 @@ function parsePortableTimestamp(value:unknown):string{
 function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):Record<string,unknown>{
   if(!isRecord(body))throw new Problem(400,"Expected JSON object");
   if(Object.keys(body).some(key=>!writable.includes(key)))throw new Problem(400,"Unknown field");
+  // GEN-7: field checks that do not depend on each other are collected, so a
+  // declared issue list can name all of them; cross-field rules run after.
+  const collected:Problem[]=[];
+  const settle=()=>{if(collected.length){const first=collected[0];first.allIssues=collected.flatMap(p=>p.issues!);throw first;}};
+  const note=(fn:()=>void)=>{try{fn();}catch(error){if(error instanceof Problem&&error.issues?.length)collected.push(error);else{settle();throw error;}}};
   if(create)for(const f of e.fields)
     if(f.required&&!f.serverIdentity&&!f.serverTimestamp&&f.initial===undefined&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!Object.hasOwn(body,f.name))
-      throw invalidField(f,"required");
+      collected.push(invalidField(f,"required"));
   if(create)for(const f of e.fields){
     if(!f.requiredWhen||body[f.requiredWhen.field]!==f.requiredWhen.equals)continue;
     const candidate=body[f.name];
-    if(typeof candidate!=="string"||!candidate.trim())throw invalidField(f,"required");
+    if(typeof candidate!=="string"||!candidate.trim())collected.push(invalidField(f,"required"));
   }
   if(create)for(const f of e.fields){
     if(f.forbidWhen&&body[f.forbidWhen.field]===f.forbidWhen.equals&&Object.hasOwn(body,f.name))
-      throw invalidField(f,"invalid_combination");
+      collected.push(invalidField(f,"invalid_combination"));
   }
-  for(const [key,value] of Object.entries(body)){
+  for(const [key,value] of Object.entries(body))note(()=>{
     const f=e.fields.find(x=>x.name===key);
     if(!f)throw new Problem(400,"Unknown field");
     if(create&&f.initial!==undefined&&value!==f.initial)throw invalidField(f,"invalid_initial");
-    if(value===null){if(!f.nullable)throw invalidField(f,"required");continue;}
-    if(f.value){const issue=structuredIssue(f,value);if(issue)throw new Problem(400,"Validation failed",[issue]);continue;}
+    if(value===null){if(!f.nullable)throw invalidField(f,"required");return;}
+    if(f.value){const issue=structuredIssue(f,value);if(issue)throw new Problem(400,"Validation failed",[issue]);return;}
     if(f.type==="boolean"&&typeof value!=="boolean")throw invalidField(f,"invalid_type");
     if(f.type==="string"&&!checkString(value,f))throw invalidField(f,typeof value==="string"?"invalid_format":"invalid_type",typeof value==="string"&&!value.trim()?"blank":undefined);
     if(f.type==="string"&&f.choices?.length&&!f.choices.some(c=>c.value===value))
@@ -418,7 +426,8 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
     if(f.type==="utcDateTime"){
       try{if(f.portableTimestamp)parsePortableTimestamp(value);else parseTimestamp(value);}catch{throw invalidField(f,"invalid_format");}
     }
-  }
+  });
+  settle();
   if(create)for(const f of e.fields){
     if(!f.afterField)continue;
     const strict=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/;

@@ -65,6 +65,10 @@ try{
   // The same envelope applies to a missing required field of the model.
   const missing=await call('POST','/api/articles',422,{article:{slug:'hello',title:'Hola'}});
   assert.deepEqual(Object.keys(envelope(missing.json())).sort(),['body']);
+  // A field map keeps naming the first field issue only (GEN-7 collects the
+  // rest only for a declared issue list).
+  const two=await call('POST','/api/articles',422,{article:{slug:'',title:'x'.repeat(121),body:'texto'}});
+  assert.deepEqual(Object.keys(envelope(two.json())).sort(),['slug']);
   // A valid create keeps the external success envelope.
   const created=await call('POST','/api/articles',201,{article:{slug:'hello',title:'Hola',body:'primer texto'}});
   assert.deepEqual(created.json(),{article:{slug:'hello',title:'Hola',body:'primer texto'}});
@@ -111,6 +115,12 @@ try{
   assert.equal((await call('DELETE','/api/bookmarks/9999',404)).text,'');
   assert.deepEqual((await call('POST','/api/bookmarks',400,{url:'https://example.org/c',label:'x'.repeat(81)})).json(),
     {type:'about:blank',title:'Bad Request',status:400,errors:['label must have 1 to 80 characters']});
+  // A declared issue list names every independent field issue of the input,
+  // a missing required field included, in input order.
+  assert.deepEqual((await call('POST','/api/bookmarks',400,{url:'x',label:''})).json(),
+    {type:'about:blank',title:'Bad Request',status:400,errors:['url - invalid_format','label must have 1 to 80 characters']});
+  assert.deepEqual((await call('POST','/api/bookmarks',400,{label:'x'.repeat(81)})).json().errors,
+    ['url - required','label must have 1 to 80 characters']);
   const page=(await call('GET','/api/bookmarks?limit=999',400,undefined,'READER')).json();
   assert.deepEqual(Object.keys(page),['type','title','status','errors']);assert.equal(page.errors.length,1);
   // No refusal changed the row; its owner still renames and removes it.

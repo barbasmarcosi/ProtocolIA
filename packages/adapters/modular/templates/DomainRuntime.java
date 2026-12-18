@@ -150,6 +150,9 @@ public class DomainRuntime {
     final String field;
     final String code;
     final String wireCode;
+    // GEN-7: every independent field issue of one input, for a declared body
+    // that lists issues; the other renderings keep this first issue only.
+    List<String[]> all;
     InvalidInputField(String field,String code) {this(HttpStatus.BAD_REQUEST,field,code,code);}
     InvalidInputField(String field,String code,String wireCode) {this(HttpStatus.BAD_REQUEST,field,code,wireCode);}
     InvalidInputField(HttpStatus status,String field,String code,String wireCode) {
@@ -294,7 +297,7 @@ public class DomainRuntime {
   @ExceptionHandler(InvalidInputField.class)
   public ResponseEntity<Map<String,Object>> handleInvalidInputField(InvalidInputField error,HttpServletRequest request) {
     var shaped=shapedErrorBody(errorOperation(request),defaultRefusal(error.getStatusCode().value()));
-    if(shaped!=null)return shapedResponse(shaped,request.getRequestURI(),"Validation failed",List.<String[]>of(new String[]{error.field,error.code,error.wireCode}));
+    if(shaped!=null)return shapedResponse(shaped,request.getRequestURI(),"Validation failed",error.all!=null?error.all:List.<String[]>of(new String[]{error.field,error.code,error.wireCode}));
     var declared=declaredErrorBody(request,error.getStatusCode().value());
     if(declared!=null){
       var exact=declared.messages().stream().filter(m->error.wireCode.equals(m.code())&&error.field.equals(m.key())).findFirst();
@@ -2011,24 +2014,33 @@ public class DomainRuntime {
   private static String portableInstant(java.time.Instant value){
     return new java.time.format.DateTimeFormatterBuilder().appendInstant(3).toFormatter().format(value);
   }
+  private static void settleIssues(List<InvalidInputField> collected){
+    if(collected.isEmpty())return;
+    var first=collected.get(0);
+    first.all=collected.stream().map(x->new String[]{x.field,x.code,x.wireCode}).toList();
+    throw first;
+  }
   private void validate(Manifest.Entity e, Map<String,Object> body, boolean create, Set<String> writable) {
     if (body == null || !writable.containsAll(body.keySet())) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown input property");
+    // GEN-7: field checks that do not depend on each other are collected, so a
+    // declared issue list can name all of them; cross-field rules run after.
+    List<InvalidInputField> collected=new ArrayList<>();
     if (create) {
       for (var f : e.fields()) if (f.required() && !serverTimestamp(e,f) && !f.computed() && !body.containsKey(f.name()) && f.initial()==null &&
           !(Manifest.SERVER_IDENTITIES.contains(e.name())&&f.name().equals(e.identity())))
-        throw new InvalidInputField(f.name(),"required");
+        collected.add(new InvalidInputField(f.name(),"required"));
     }
     if (create) for (var f : e.fields()) {
       if (f.requiredSource() == null || !f.requiredValue().equals(body.get(f.requiredSource()))) continue;
       Object candidate=body.get(f.name());
       if (!(candidate instanceof String text) || text.isBlank())
-        throw new InvalidInputField(f.name(),"required");
+        collected.add(new InvalidInputField(f.name(),"required"));
     }
     if(create)for(var f:e.fields()){
       if(f.forbidSource()!=null&&f.forbidValue().equals(body.get(f.forbidSource()))&&body.containsKey(f.name()))
-        throw new InvalidInputField(f.name(),"invalid_combination");
+        collected.add(new InvalidInputField(f.name(),"invalid_combination"));
     }
-    for (var input : body.entrySet()) {
+    for (var input : body.entrySet()) try {
       var f = e.fields().stream().filter(x -> x.name().equals(input.getKey())).findFirst()
           .orElseThrow(() -> new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unknown field"));
       Object v = input.getValue();
@@ -2078,7 +2090,8 @@ public class DomainRuntime {
       } else {
         throw new IllegalStateException("Unsupported field type");
       }
-    }
+    } catch(InvalidInputField issue){collected.add(issue);} catch(RuntimeException refusal){settleIssues(collected);throw refusal;}
+    settleIssues(collected);
     if(create)for(var field : e.fields()){
       if(field.afterField()==null)continue;
       String startValue=(String)body.get(field.afterField());
