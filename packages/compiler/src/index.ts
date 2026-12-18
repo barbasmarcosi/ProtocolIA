@@ -5,6 +5,8 @@ import {
   type Program,
 } from "@typespec/compiler";
 import { getHttpOperation } from "@typespec/http";
+import { getOpenAPI3 } from "@typespec/openapi3";
+import {checkTarget} from "../../adapters/capability-check.mjs";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
@@ -4521,9 +4523,37 @@ export function compileDomain(p: Program): IrDocument | undefined {
   };
 }
 
+// F1: one capability check per target before anything is emitted. The
+// compiled IR and the contract's OpenAPI go through each target's generator
+// into a disposable directory; any refusal becomes a compile error on the
+// refused operation (or the namespace), so a contract the compiler accepts is
+// a contract both targets generate. An explicit "analysis-only" emitter option
+// keeps the IR for research and writes the refusals to
+// target-capability-report.json; the CLI never builds such a project.
+const CHECKED_TARGETS=["nestjs","modular-spring"] as const;
+async function targetCapabilities(context: EmitContext, ir: IrDocument){
+  const [api]=await getOpenAPI3(context.program,{"openapi-versions":["3.1.0"]});
+  const document=JSON.parse(JSON.stringify((api as {document?:unknown})?.document??{}));
+  return CHECKED_TARGETS.map(target=>checkTarget(target,ir,document) as {target:string;ok:boolean;diagnostics:{operation?:string;entity?:string;message:string}[]});
+}
 export async function $onEmit(context: EmitContext): Promise<void> {
   const ir = compileDomain(context.program);
   if (!ir || context.program.compilerOptions.noEmit) return;
+  const analysisOnly=(context.options as Record<string,unknown>|undefined)?.["analysis-only"]===true;
+  const capabilities=await targetCapabilities(context,ir);
+  const refusals=capabilities.filter(c=>!c.ok);
+  if(refusals.length){
+    const ops=new Map<string,Operation>();const models=new Map<string,Model>();
+    navigateProgram(context.program,{operation(o){ops.set(o.name,o);},model(m){if(metadata(context.program,"entity",m))models.set(m.name,m);}});
+    for(const r of refusals)for(const d of r.diagnostics){
+      const target=(d.operation&&ops.get(d.operation))||(d.entity&&models.get(d.entity))||models.values().next().value||context.program.getGlobalNamespaceType();
+      context.program.reportDiagnostic({code:"protocolia-target-capability",severity:analysisOnly?"warning":"error",
+        message:"Target "+r.target+" refuses this contract"+(d.operation?" at operation "+d.operation:d.entity?" at entity "+d.entity:"")+": "+d.message,target});
+    }
+    if(!analysisOnly)return;
+  }
+  if(analysisOnly)await emitFile(context.program,{path:resolvePath(context.emitterOutputDir,"target-capability-report.json"),
+    content:JSON.stringify({analysisOnly:true,note:"Analysis only: this IR is not a buildable application contract",targets:capabilities},null,2)+"\n"});
   const plan = planJhipster(ir);
   const out = context.emitterOutputDir;
   // Fail-closed for IR semantic defects. JDL is an explicitly partial projection.

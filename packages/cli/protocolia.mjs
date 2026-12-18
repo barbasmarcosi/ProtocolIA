@@ -73,6 +73,8 @@ function main(){
   }
   if(Number(process.versions.node.split(".")[0])<24)
     throw Error("Node.js 24 is required by the pinned React/Vite toolchain");
+  if(/["']?analysis-only["']?\s*:\s*true/.test(readFileSync(join(project,"tspconfig.yaml"),"utf8")))
+    throw Error("Project is declared analysis-only; it is not a buildable application contract");
   const contractSha256=projectDigest(project);
   run("npm",["run","build:vnext"]);
   run(join(repoRoot,"node_modules/.bin/tsp"),["compile",project]);
@@ -140,7 +142,12 @@ function main(){
   console.log("PROTOCOLIA_APP_BUILD_SUCCESS "+JSON.stringify({output:out,...metadata}));
 }
 try {
-  if(process.argv[2]==="doctor"){
+  if(process.argv[2]==="check"){
+    // F1: per-target capability report (explicit partial analysis, never emits an app).
+    if(process.argv.length!==4)throw Error("Usage: protocolia check <TypeSpec-project>");
+    const {checkProject}=await import("./capability-report.mjs");
+    process.exitCode=await checkProject(resolve(process.argv[3]))?0:1;
+  }else if(process.argv[2]==="doctor"){
     const {doctor}=await import("./doctor.mjs");
     doctor(process.argv.slice(3));
   }else if(process.argv[2]==="evolve:verified"){
