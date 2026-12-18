@@ -1487,13 +1487,15 @@ jobs:
           npm run app:build -- examples/vnext/product-labels --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-product-labels-http.mjs "$output" ${{ matrix.target }}
           node scripts/vnext/probe-product-labels-evolution.mjs ${{ matrix.target }}
-      - name: Check the S33-R collaborative acceptance (R01-R11), against OpenAPI and PostgreSQL
+      - name: Check the S33-R collaborative acceptance (R01-R11), against OpenAPI, PostgreSQL and the generated screens
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
-        timeout-minutes: 20
+        timeout-minutes: 40
         run: |
           output="${RUNNER_TEMP}/team-projects"
           npm run app:build -- examples/vnext/team-projects --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-team-projects-http.mjs "$output" ${{ matrix.target }}
+          node scripts/vnext/probe-team-projects-browser.mjs "$output" ${{ matrix.target }}
+          node scripts/vnext/probe-regeneration-determinism.mjs examples/vnext/team-projects "$output" ${{ matrix.target }}
       - name: Check local account owner FK and contextual public projections
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',local-account-related,') }}
         timeout-minutes: 10

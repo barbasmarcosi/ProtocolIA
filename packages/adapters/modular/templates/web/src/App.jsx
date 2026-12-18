@@ -1669,7 +1669,11 @@ export default function App(){
   // GEN-5: rows shared for reading are changed only by their owner or a holder of the override grant;
   // the server decides, the screen only hides what it would refuse.
   const sharedOwner=ownerField&&ownerField.ownerScope==="writes"&&!ownerField.ownerReference?ownerField:null;
-  const mayChange=(row,removing=false)=>!sharedOwner||!row||row[sharedOwner.name]===subject||
+  // F2/R10: a shared row answers the caller's own level; a reader gets no
+  // edit, transition or removal controls (the server refuses them anyway).
+  const callerLevel=active?.entity?.callerLevel;
+  const mayChange=(row,removing=false)=>callerLevel&&row&&typeof row[callerLevel]==="string"?row[callerLevel]!=="read":
+    !sharedOwner||!row||row[sharedOwner.name]===subject||
     Boolean(sharedOwner.ownerOverride&&capabilities.includes(sharedOwner.ownerOverride.capability))||
     (removing&&sharedOwner.ownerOverride?.parentOwner==="delete");
   const can=(kind)=>Boolean(operations[kind]&&capabilities.includes(operations[kind].capability)&&

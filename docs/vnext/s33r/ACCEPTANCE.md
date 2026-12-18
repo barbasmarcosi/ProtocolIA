@@ -52,8 +52,12 @@ saved filters, date math, attachments, notifications, CalDAV, TOTP, mail.
 HTTP probe `scripts/vnext/probe-team-projects-http.mjs`, run on NestJS and on
 Spring modular with PostgreSQL and OpenAPI 3.1 conformance (170 checked
 responses per target): cases 1–26 and the HTTP part of case 28 pass on both
-targets. Cases 27 (browser) and the regeneration part of case 28 are still
-open and are tracked in the roadmap status.
+targets. Case 27 is walked on the generated screens by
+`scripts/vnext/probe-team-projects-browser.mjs` and the regeneration part of
+case 28 by `scripts/vnext/probe-regeneration-determinism.mjs` (a fresh build
+of the same contract gives byte-identical managed files, 108 on NestJS and 167
+on Spring locally, and both seals verify); their results on both targets are
+recorded in the roadmap status from CI.
 
 Case 26 as observed, with no change to the case: the batch here edits plain
 fields, so two batches over the same tasks in opposite orders do not

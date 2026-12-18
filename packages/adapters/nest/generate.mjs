@@ -1,3 +1,4 @@
+import {serverAnswered} from "../ui-create.mjs";
 import {accountUiManifest,uiTaskManifest} from "../account-ui.mjs";
 import {publicationUiManifest,publicationPagePaths} from "../publication-ui.mjs";
 import {selfOnlyAccount,accountSignUpShape,assertAccountResponse} from "../account-profile.mjs";
@@ -834,6 +835,7 @@ export function generate(ir,spec,out){
         ...(chargeCreator?[chargeCreator.behavior.createDetails.chargeTotalField]:[])]:[]);
     for(const name of derivedReferences.get(entity.name)?.fields??[])internal.add(name);
     for(const field of entity.fields)if(field.serverIdentity)internal.add(field.name);
+    for(const name of serverAnswered(ir,spec,entity))internal.add(name);
     // GEN-5: a state flipped by a transition starts at its default.
     for(const name of transitionStates(ir,entity))internal.add(name);
     return {entity:{...entity,fields:entity.fields.map(field=>({
