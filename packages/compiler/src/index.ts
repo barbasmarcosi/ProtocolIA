@@ -10,6 +10,7 @@ import {checkTarget} from "../../adapters/capability-check.mjs";
 import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../adapters/exact-table.mjs";
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
+import {sharedAccessModel} from "../../adapters/shared-access.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import {accountLoginWire} from "../../adapters/account-login-wire.mjs";
@@ -194,8 +195,8 @@ function field(p: Program, prop: ModelProperty): IrField | null {
     }} : {}),
     ...(metadata(p,"reference",prop) ? {reference:{
       target:String(metadata(p,"reference",prop)?.entity),
-      onDelete:String(metadata(p,"reference",prop)?.onDelete) as "restrict",
-      ...(metadata(p,"reference",prop)?.authority!==undefined?{authority:String(metadata(p,"reference",prop)?.authority) as "write"}:{})
+      onDelete:String(metadata(p,"reference",prop)?.onDelete) as "restrict"|"cascade",
+      ...(metadata(p,"reference",prop)?.authority!==undefined?{authority:String(metadata(p,"reference",prop)?.authority) as "read"|"write"|"admin"}:{})
     }} : {}),
     ...(getMinLength(p,prop) !== undefined ? {minLength:getMinLength(p,prop)} : {}),
     ...(getMaxLength(p,prop) !== undefined ? {maxLength:getMaxLength(p,prop)} : {}),
@@ -725,6 +726,8 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(aliasMeta?{resourceAlias:{field:String(aliasMeta.field),source:String(aliasMeta.source),...(aliasMeta.mode==="digestSuffix"?{mode:"digestSuffix" as const}:{}),...(aliasMeta.ownerDenial==="forbidden"?{ownerDenial:"forbidden" as const}:{})}}:{}),
       ...(metadata(p,"resourceTags",m)?{resourceTags:{name:String(metadata(p,"resourceTags",m)!.name),maximum:Number(metadata(p,"resourceTags",m)!.maximum),maxLength:Number(metadata(p,"resourceTags",m)!.maxLength)}}:{}),
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
+      ...(metadata(p,"accessGrant",m)?{accessGrant:{resource:String(metadata(p,"accessGrant",m)!.resource),principal:String(metadata(p,"accessGrant",m)!.principal),level:String(metadata(p,"accessGrant",m)!.level)}}:{}),
+      ...(metadata(p,"accessVia",m)?{accessVia:{field:String(metadata(p,"accessVia",m)!.field)}}:{}),
       ...(metadata(p,"resourceChildren",m)?{resourceChildren:{relation:String(metadata(p,"resourceChildren",m)!.relation),single:String(metadata(p,"resourceChildren",m)!.single),many:String(metadata(p,"resourceChildren",m)!.many),identity:String(metadata(p,"resourceChildren",m)!.identity),body:String(metadata(p,"resourceChildren",m)!.body),maxLength:Number(metadata(p,"resourceChildren",m)!.maxLength),created:String(metadata(p,"resourceChildren",m)!.created),updated:String(metadata(p,"resourceChildren",m)!.updated),author:String(metadata(p,"resourceChildren",m)!.author)}}:{}),
       ...(versionedMeta?{versioned:true as const}:{}),
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
@@ -757,20 +760,23 @@ export function compileDomain(p: Program): IrDocument | undefined {
       // GEN-2: a typed reference carries the target identity's own type (string, or int32 with no extra bounds).
       const integer=f.type==="int32"&&key?.type==="int32"&&f.min===undefined&&f.max===undefined&&!f.serverIdentity&&f.default===undefined;
       if (!target || !key || target.name===entity.name || (f.type!=="string"&&!integer) ||
-          f.nullable || !f.required || f.reference.onDelete!=="restrict" ||
+          f.nullable || !f.required || !["restrict","cascade"].includes(f.reference.onDelete) ||
           (key.type!=="string"&&!integer) ||
           (f.maxLength!==undefined && key.maxLength!==undefined && f.maxLength < key.maxLength)) {
         reject("invalid-reference",entity.name+"."+f.name+
-          " must reference another entity's public string or int32 identity, with its type, onDelete=restrict and sufficient length",
+          " must reference another entity's public string or int32 identity, with its type, onDelete restrict or cascade and sufficient length",
           models.find(m=>m.name===entity.name)!);
       }
       // F2: write authority over the named row is decided by the target's own
       // write policy, so the target must have one (a row owner that writes it).
       const targetOwner=target?.fields.find(x=>x.ownerManaged);
-      if(f.reference.authority!==undefined&&(f.reference.authority!=="write"||!targetOwner||targetOwner.ownerScope!=="writes"||
+      // F2: towards a record under shared access the level is decided by its grants.
+      const sharedTarget=!!target&&(entities.some(x=>x.accessGrant?.resource!==undefined&&x.fields.find(g=>g.name===x.accessGrant!.resource)?.reference?.target===target.name)||!!target.accessVia);
+      if(f.reference.authority!==undefined&&!(sharedTarget&&["read","write","admin"].includes(f.reference.authority))&&(f.reference.authority!=="write"||!targetOwner||targetOwner.ownerScope!=="writes"||
          !entity.fields.some(x=>x.ownerManaged))){
         reject("invalid-reference-authority",entity.name+"."+f.name+
-          " reference authority must be \"write\", between rows each written by their owner (@ownerIdentity(\"writes\"))",
+          " reference authority must be \"write\" between rows each written by their owner (@ownerIdentity(\"writes\")),"+
+          " or \"read\", \"write\" or \"admin\" towards a record under shared access (@accessGrant, @accessVia)",
           models.find(m=>m.name===entity.name)!);
       }
     }
@@ -785,6 +791,9 @@ export function compileDomain(p: Program): IrDocument | undefined {
     for(const prop of op.parameters.properties.values()){const m=metadata(p,"parentPath",prop);if(b&&m)parentPathFields.add(String(b.entity)+"."+String(m.field??""));}
   }
   for(const entity of entities){
+    // F2: references of grants and of rows reached through a relation are
+    // decided by the shared access model, checked as a whole below.
+    if(entity.accessGrant||entity.accessVia)continue;
     const refs=entity.fields.filter(f=>f.reference);
     for(const f of refs){
       const target=entities.find(x=>x.name===f.reference?.target);
@@ -4125,6 +4134,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{validateAtomicCommandBindings({entities,operations});}
   catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
+  // F2: per-record access, groups and rows reached through relations.
+  if(entities.some(e=>e.accessGrant||e.accessVia)){
+    try{sharedAccessModel({entities,operations});}
+    catch(e){reject("invalid-shared-access",String(e),models[0]);}
+  }
   try{intervalExclusionSql({entities,operations});}
   catch(e){reject("invalid-non-overlapping",String(e),models[0]);}
   try{compoundReferenceSql({entities,operations});}
@@ -4379,7 +4393,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
     // A child's parent comes from the path on create and never moves (GEN-4).
     const parentFields=new Set(operations.filter(x=>x.entity===e.name&&x.wire?.parent).map(x=>x.wire!.parent!.field));
     const bad=o.behavior.kind!=="patchFields"||!["PATCH","PUT"].includes(o.method)||!names.length||names.length>16||new Set(names).size!==names.length||
-      e.account||e.managedIdentity||e.versioned||e.versionedBy||e.resourceTags||e.resourceMembership||e.resourceChildren||e.uniqueTogether||e.uniqueWhen||e.nonOverlapping||e.referenceTogether||e.deferred||
+      e.account||e.managedIdentity||e.versioned||e.versionedBy||e.resourceTags||e.resourceMembership||e.resourceChildren||(e.uniqueTogether&&names.some(n=>e.uniqueTogether!.includes(n)))||e.uniqueWhen||e.nonOverlapping||e.referenceTogether||e.deferred||
       o.behavior.audit||o.behavior.input!==undefined||o.respondWith||o.precondition||o.capability==="public"||
       ![200,400,404].every(c=>o.statuses.includes(c))||!dto||dto.properties.size!==names.length||
       names.some(n=>{

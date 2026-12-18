@@ -13,6 +13,10 @@ namespace ProtocolIA.Domain {
   extern dec resourceAlias(target: Model, field: valueof string, source: valueof string, mode?: valueof string, ownerDenial?: valueof string);
   extern dec resourceTags(target: Model, name: valueof string, maximum: valueof int32, maxLength: valueof int32);
   extern dec resourceMembership(target: Model, relation: valueof string, member: valueof string, count: valueof string);
+  // F2: a grant row gives a principal (an account, or the holders of a group record) a level (read, write, admin) on a record.
+  extern dec accessGrant(target: Model, resource: valueof string, principal: valueof string, level: valueof string);
+  // F2: a row reached, and protected, through the record its field references.
+  extern dec accessVia(target: Model, field: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);
   // Server-derived authenticated owner of an isolated entity (S1a).
   // Owner of the row, set from the signed-in subject. By default the row is

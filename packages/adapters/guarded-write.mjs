@@ -13,7 +13,11 @@
 //   delete with parentOwner "delete" the owner of the row's parent. A refusal
 //   answers 403 for scope writes and 404 for private, with no effect.
 //
+// F2: rows under shared access (shared-access.mjs) take the same guarded
+// write, with their access level checked after the lock instead of the owner.
+//
 // All SQL identifiers come from the IR and are checked; values are bound.
+import {sharedAccessPlan} from "./shared-access.mjs";
 const NAME=/^[A-Za-z][A-Za-z0-9_]{0,63}$/;
 const CAP=/^[a-z][a-z0-9]*(?:[._:-][a-z0-9]+)*$/;
 const safe=v=>{if(typeof v!=="string"||!NAME.test(v))throw Error("Unsafe guarded write identifier "+JSON.stringify(v));return v;};
@@ -37,6 +41,10 @@ export function transitionStates(ir,e){
 export function ownedBy(e){
   const f=e?.fields.find(x=>x.ownerManaged);
   return f&&!f.ownerReference&&["writes","private"].includes(f.ownerScope??"private")?f:undefined;
+}
+/** F2: a grant, a record named by a grant, or a row reached through one. */
+export function sharedEntity(ir,e){
+  return !!e&&(!!e.accessGrant||!!e.accessVia||(ir.entities??[]).some(g=>g.accessGrant&&g.fields.find(f=>f.name===g.accessGrant.resource)?.reference?.target===e.name));
 }
 /** A required restrict reference of a "writes"-owned row that GEN-5 admits:
  * to an unowned row, or under its @parentPath to a row of another "writes" owner. */
@@ -67,6 +75,7 @@ export function privateComposed(ir,e){
 }
 /** An entity whose writes follow GEN-5 (guarded by owner, override and parent owner). */
 export function composedEntity(ir,e){
+  if(sharedEntity(ir,e))return false;
   if(privateComposed(ir,e))return true;
   const owner=ownedBy(e);
   if(!owner||(owner.ownerScope??"private")!=="writes"||e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||
@@ -95,6 +104,8 @@ export function referenceReads(ir,e,names){
  * a GEN-5 entity, so no path writes it without the check. */
 export function namedRowPlans(ir,e){
   const out=[];
+  // F2: a row under shared access names records by level (sharedAccessPlan).
+  if(sharedEntity(ir,e))return out;
   for(const f of e?.fields??[]){
     if(f.reference?.authority===undefined)continue;
     const why=w=>{throw Error("Invalid reference authority "+e.name+"."+f.name+": "+w);};
@@ -129,7 +140,8 @@ export function guardedWritePlan(ir,op){
   const e=ir.entities.find(x=>x.name===op.entity),kind=op.behavior?.kind,owner=ownedBy(e);
   const generic=isGenericEdit(ir,op),bool=isBooleanTransition(ir,op);
   const ownedKind=!!owner&&!e.resourceAlias&&!e.account&&(kind==="transition"&&!e.assignedReviewer||kind==="delete"||kind==="patchFields");
-  const routed=generic||bool||ownedKind&&composedEntity(ir,e);
+  const shared=sharedEntity(ir,e)?sharedAccessPlan(ir,e.name):undefined;
+  const routed=generic||bool||ownedKind&&composedEntity(ir,e)||!!shared&&["transition","delete","patchFields"].includes(kind);
   if(!routed)return undefined;
   if(!e||e.account||e.resourceAlias||op.audit||op.precondition||op.respondWith||op.capability==="public")fail(op,"unsupported shape");
   const id=e.fields.find(x=>x.name===e.publicIdentity);
@@ -142,7 +154,7 @@ export function guardedWritePlan(ir,op){
       ...(f.reference?{reference:{target:f.reference.target}}:{})};});
     plan.replace=generic&&op.method==="PUT";
     plan.referenceReads=referenceReads(ir,e,names);
-    const named=namedRowPlans(ir,e).filter(r=>names.includes(r.field));
+    const named=(shared?shared.named:namedRowPlans(ir,e)).filter(r=>names.includes(r.field));
     if(named.length)plan.namedRows=named;
   }else if(plan.mode==="transition"){
     const f=e.fields.find(x=>x.name===op.behavior.field);
@@ -152,7 +164,12 @@ export function guardedWritePlan(ir,op){
     plan.from=parse(op.behavior.from);plan.to=parse(op.behavior.to);
     if(plan.from===plan.to)fail(op,"transition values");
   }
-  if(owner){
+  if(shared){
+    // The level on the row decides; a reached row with an author is changed
+    // and removed by its author only (who must still read it).
+    plan.access={function:shared.function,need:plan.mode==="delete"?shared.remove:shared.write,...(shared.override?{override:shared.override}:{})};
+    if(shared.author)plan.owner={column:shared.author,denial:403};
+  }else if(owner){
     const ov=owner.ownerOverride;
     if(ov!==undefined&&(typeof ov!=="object"||Object.keys(ov).some(k=>!["capability","parentOwner"].includes(k))||!CAP.test(ov.capability??"")||ov.capability.length>128||
        ov.parentOwner!==undefined&&ov.parentOwner!=="delete"||(owner.ownerScope??"private")!=="writes"))fail(op,"owner override");
@@ -167,7 +184,7 @@ export function guardedWritePlan(ir,op){
   }
   const scope=op.wire?.parent;
   const parentCol=scope?snake(scope.field):undefined;
-  plan.lock="SELECT "+(owner?"t."+col(owner.name):"1")+' AS "o"'+(plan.owner?.parent?", "+plan.owner.parent.sql+' AS "po"':"")+
+  plan.lock="SELECT "+(plan.owner?"t."+col(owner.name):"1")+' AS "o"'+(plan.owner?.parent?", "+plan.owner.parent.sql+' AS "po"':"")+
     " FROM "+table(e.name)+" t WHERE t."+col(id.name)+" = :id"+(parentCol?' AND t."'+parentCol+'" = :parent':"")+" FOR UPDATE";
   if(plan.mode==="transition")plan.write="UPDATE "+table(e.name)+" SET "+col(op.behavior.field)+" = :to WHERE "+col(id.name)+" = :id AND "+col(op.behavior.field)+" = :from";
   else if(plan.mode==="delete")plan.write="DELETE FROM "+table(e.name)+" WHERE "+col(id.name)+" = :id";

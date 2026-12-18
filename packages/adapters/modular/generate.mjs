@@ -45,6 +45,7 @@ import { createHash } from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
+import {cascadeReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -223,12 +224,14 @@ export function generate(ir, openapi, outDir) {
       }
     }
   }
+  // F2: a reference deletes with its record only under shared access.
+  const cascades=cascadeReferences(ir);
   for(const e of entities)for(const f of e.fields){
     if(!f.reference)continue;
     const parent=entityMap.get(f.reference.target);
     const pk=parent?.fields.find(x=>x.name===parent.publicIdentity);
     const typed=pk?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
-    if(!parent||parent===e||f.reference.onDelete!=="restrict"||
+    if(!parent||parent===e||!(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||
        (!typed&&(f.type!=="string"||!pk||pk.type!=="string"))||!f.required||f.nullable||!pk||
        (!typed&&(f.maxLength??255)<(pk.maxLength??255)))
       throw Error("Unsupported FK "+e.name+"."+f.name+": reference another entity's public identity with onDelete=restrict");
@@ -253,6 +256,8 @@ export function generate(ir, openapi, outDir) {
   assertTransportWire(ir);
   // GEN-5: guarded writes (owner, override, parent owner; generic edits and boolean transitions).
   const guardedWrites=assertGuardedWrites(ir);
+  const sharedPlans=sharedAccessPlans(ir);
+  const sharedNamed=r=>"new SharedNamed("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+","+r.need+")";
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const routes = new Set();
   for(const op of ops){
@@ -555,7 +560,14 @@ export function generate(ir, openapi, outDir) {
     "  public record GuardedWrite(String entity,String table,String identity,String mode,List<GuardedField> fields,boolean replace,List<ReferenceRead> referenceReads,String fieldType,Object from,Object to,String ownerColumn,int denial,String override,boolean parentOwner,String lock,String write) {}",
     "  public static final java.util.Map<String,GuardedWrite> GUARDED_WRITES=java.util.Map.ofEntries("+[...guardedWrites].map(([name,g])=>{const q=v=>v==null?"null":j(v),o=v=>v===undefined?"null":typeof v==="boolean"?(v?"Boolean.TRUE":"Boolean.FALSE"):j(v);return "java.util.Map.entry("+j(name)+",new GuardedWrite("+[j(g.entity),j(g.table),j(g.identity),j(g.mode),"List.of("+(g.fields??[]).map(f=>"new GuardedField("+[f.name,f.column,f.type].map(j).join(",")+")").join(",")+")",String(Boolean(g.replace)),"List.of("+(g.referenceReads??[]).map(r=>"new ReferenceRead("+j(r.field)+","+j(r.capability)+")").join(",")+")",q(g.fieldType),o(g.from),o(g.to),q(g.owner?.column),String(g.owner?.denial??403),q(g.owner?.override),String(Boolean(g.owner?.parent)),j(g.lock),q(g.write)].join(",")+"))";}).join(",")+");",
     // F2: rows an edit names, checked under the edit's owner lock.
-    "  public static final java.util.Map<String,List<NamedRow>> EDIT_NAMED_ROWS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.length).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.map(r=>"new NamedRow("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+")").join(",")+"))").join(",")+");",
+    "  public static final java.util.Map<String,List<NamedRow>> EDIT_NAMED_ROWS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need===undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need===undefined).map(r=>"new NamedRow("+j(r.field)+","+j(r.lock)+","+(r.override?j(r.override):"null")+")").join(",")+"))").join(",")+");",
+    // F2: rows under shared access: the level function, the named records and the level each write needs.
+    "  public record SharedNamed(String field,String lock,String override,int need) {}",
+    "  public record SharedAccess(String function,String override,List<SharedNamed> named) {}",
+    "  public record AccessCheck(String function,String override,int need) {}",
+    "  public static final java.util.Map<String,SharedAccess> SHARED_ACCESS=java.util.Map.ofEntries("+[...sharedPlans].map(([name,p])=>"java.util.Map.entry("+j(name)+",new SharedAccess("+j(p.function)+","+(p.override?j(p.override):"null")+",List.of("+p.named.map(sharedNamed).join(",")+")))").join(",")+");",
+    "  public static final java.util.Map<String,AccessCheck> ACCESS_CHECKS=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.access).map(([name,g])=>"java.util.Map.entry("+j(name)+",new AccessCheck("+j(g.access.function)+","+(g.access.override?j(g.access.override):"null")+","+g.access.need+"))").join(",")+");",
+    "  public static final java.util.Map<String,List<SharedNamed>> SHARED_EDIT_NAMED=java.util.Map.ofEntries("+[...guardedWrites].filter(([,g])=>g.namedRows?.some(r=>r.need!==undefined)).map(([name,g])=>"java.util.Map.entry("+j(name)+",List.of("+g.namedRows.filter(r=>r.need!==undefined).map(sharedNamed).join(",")+"))").join(",")+");",
     "  public static final java.util.Map<String,List<ReferenceRead>> CREATE_READS=java.util.Map.ofEntries("+[...ownerScopes].filter(([,s])=>s.composed?.createReads?.length).map(([name,s])=>"java.util.Map.entry("+j(name)+",List.of("+s.composed.createReads.map(r=>"new ReferenceRead("+j(r.field)+","+j(r.capability)+")").join(",")+"))").join(",")+");",
     "  public static final java.util.Map<String,List<String>> TRANSITION_STATES=java.util.Map.ofEntries("+entities.filter(e=>transitionStates(ir,e).length).map(e=>"java.util.Map.entry("+j(e.name)+",List.of("+transitionStates(ir,e).map(j).join(",")+"))").join(",")+");",
     // GEN-7: the declared default of each transition state, which a create may state.
@@ -1018,8 +1030,10 @@ export function generate(ir, openapi, outDir) {
     const parent=entityMap.get(f.reference.target);
     sql.push("ALTER TABLE "+snake(e.name)+" ADD CONSTRAINT fk_"+snake(e.name)+"_"+
       snake(f.name)+" FOREIGN KEY ("+snake(f.name)+") REFERENCES "+
-      snake(parent.name)+" ("+snake(parent.publicIdentity)+") ON DELETE RESTRICT;");
+      snake(parent.name)+" ("+snake(parent.publicIdentity)+") ON DELETE "+(cascades.has(e.name+"."+f.name)?"CASCADE":"RESTRICT")+";");
   }
+  // F2: one access-level function per record kind under shared access.
+  sql.push(...sharedAccessSchema(ir));
   if(placement||priced?.receipt||ops.some(op=>op.behavior.audit))sql.push(
     "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY, "+
     "actor VARCHAR(255) NOT NULL, entity_name VARCHAR(128) NOT NULL, "+
