@@ -821,8 +821,12 @@ public class DomainRuntime {
         if(principalIssuer!=null)response.header("Vary","Authorization");
         return response.body(data);
       }
-      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,query,authorized,null,false);
-      return ResponseEntity.ok().header("Cache-Control","no-store").body(readResponse(authorized,data));
+      Object data=authorized.kind().equals("get")?row(entity,publicKey):page(entity,wireQuery(authorized,query),authorized,null,false);
+      // GEN-7: a declared page wire applies to an anonymous page as to any other.
+      Object payload=readResponse(authorized,data);
+      var wirePage=Manifest.WIRE_PAGES.get(authorized.name());
+      if(wirePage!=null)payload=wirePageBody(wirePage,payload);
+      return ResponseEntity.ok().header("Cache-Control","no-store").body(payload);
     }
     if(tenantEntity(entity))request.setAttribute("protocolia.verifiedTenant",verifiedTenant(user));
     if(Manifest.RESOURCE_MEMBERSHIPS.containsKey(authorized.name())){
@@ -854,9 +858,12 @@ public class DomainRuntime {
         if(body!=null){createBody=new LinkedHashMap<>(body);createBody.put(parentScope.field(),found.get(0).get("k"));}
       }
     }
-    // GEN-5: a state flipped by a transition starts at its default.
-    if(matched.kind().equals("create")&&body!=null)for(String name:Manifest.TRANSITION_STATES.getOrDefault(entity.name(),List.of()))
-      if(body.containsKey(name))throw new InvalidInputField(name,"server_managed");
+    // GEN-5: a state flipped by a transition starts at its default. GEN-7: a
+    // client that states that very default is not choosing another state.
+    if(matched.kind().equals("create")&&body!=null)for(String name:Manifest.TRANSITION_STATES.getOrDefault(entity.name(),List.of())){
+      Object stated=Manifest.TRANSITION_DEFAULTS.get(entity.name()+"."+name);
+      if(body.containsKey(name)&&(stated==null||!stated.equals(body.get(name))))throw new InvalidInputField(name,"server_managed");
+    }
     // GEN-5: naming a row through a reference needs that row's read grant.
     if(matched.kind().equals("create")&&body!=null)for(var r:Manifest.CREATE_READS.getOrDefault(entity.name(),List.of()))
       if(body.containsKey(r.field())&&!granted(user,r.capability()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Missing reference read authority");

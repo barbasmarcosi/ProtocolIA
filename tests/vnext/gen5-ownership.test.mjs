@@ -20,6 +20,9 @@ import {assertGuardedWrites,guardedWritePlan} from "../../packages/adapters/guar
 import {compileOwnerScopes} from "../../packages/adapters/owner-scope.mjs";
 
 const recipes=readFileSync(resolve("examples/vnext/recipe-share/contracts/main.tsp"),"utf8");
+// GEN-7 made the cuisine catalog of the witness public; the signed-in catalog
+// keeps the GEN-5 reference-read guarantee under test.
+const signedInCatalog=recipes.replaceAll('@behavior("get", "Cuisine") @capability("public")','@behavior("get", "Cuisine") @capability("catalog.read")').replaceAll('@behavior("listPage", "Cuisine") @capability("public")','@behavior("listPage", "Cuisine") @capability("catalog.read")');
 const workshop=`import "@typespec/http";
 import "@protocolia/domain";
 using TypeSpec.Http;
@@ -122,7 +125,8 @@ async function refused(source,pattern){
 }
 
 test("recipes: owner, override and parent owner reach the IR, both targets and the screen",async()=>{
- const r=await build(recipes);
+ assert.notEqual(signedInCatalog,recipes);
+ const r=await build(signedInCatalog);
  assert.deepEqual(r.errors,{});
  const field=(e,f)=>r.ir.entities.find(x=>x.name===e).fields.find(x=>x.name===f);
  assert.deepEqual(field("Recipe","author").ownerOverride,{capability:"recipes.moderate"});
@@ -176,6 +180,15 @@ test("recipes: owner, override and parent owner reach the IR, both targets and t
   assert.deepEqual(recipeUi.transitions.map(o=>[o.name,o.method]).sort(),[["publishRecipe","PUT"],["unpublishRecipe","PUT"]]);
   assert.deepEqual(res("Review").operations.delete.parent,{parameter:"recipe",field:"recipe",entity:"Recipe",child:"Review"});
  }
+});
+
+test("GEN-7: a public catalog needs no reference read; a stated transition default is accepted on create",async()=>{
+ const r=await build(recipes);
+ assert.deepEqual(r.errors,{});
+ const plans=assertGuardedWrites(r.ir);
+ assert.deepEqual(plans.get("replaceRecipe").referenceReads,[]);
+ assert.equal(r.ir.entities.find(e=>e.name==="Recipe").fields.find(f=>f.name==="published").default,false);
+ assert.match(r.spring.manifest,/TRANSITION_DEFAULTS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe\.published",false\),java\.util\.Map\.entry\("Tip\.pinned",false\)\);/);
 });
 
 test("workshop: a second domain composes the same ownership rules",async()=>{

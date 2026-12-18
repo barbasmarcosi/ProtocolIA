@@ -12,7 +12,9 @@ using ProtocolIA.Domain;
 // any review, and the author of the recipe may remove reviews of their own
 // recipe. A recipe names a cuisine of the catalog, which must exist; editing
 // replaces several fields at once, publishing flips a boolean, and every
-// refusal leaves the rows as they were.
+// refusal leaves the rows as they were. GEN-7: anyone, signed in or not,
+// browses the cuisine catalog, while recipes keep their signed-in reads; a
+// cook may state that a new recipe starts unpublished.
 @service(#{ title: "Recipe Share" })
 namespace RecipeShare {
   model Health { status: string; }
@@ -52,9 +54,9 @@ namespace RecipeShare {
   model CuisinePage { items: Cuisine[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
   @route("/api/cuisines") @post @behavior("create", "Cuisine") @capability("cuisines.write")
   op addCuisine(@body input: Cuisine): { @statusCode _: 201; @body cuisine: Cuisine; } | Invalid | Conflict | Unauthorized | Forbidden;
-  @route("/api/cuisines/{code}") @get @behavior("get", "Cuisine") @capability("catalog.read")
+  @route("/api/cuisines/{code}") @get @behavior("get", "Cuisine") @capability("public")
   op getCuisine(@path code: string): Cuisine | Missing | Unauthorized | Forbidden;
-  @route("/api/cuisines") @get @behavior("listPage", "Cuisine") @capability("catalog.read")
+  @route("/api/cuisines") @get @behavior("listPage", "Cuisine") @capability("public")
   op listCuisines(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): CuisinePage | Invalid | Unauthorized | Forbidden;
   @route("/api/cuisines/{code}") @delete @behavior("delete", "Cuisine") @capability("cuisines.write")
   op removeCuisine(@path code: string): { @statusCode _: 204; } | Missing | Conflict | Unauthorized | Forbidden;
@@ -75,6 +77,7 @@ namespace RecipeShare {
     @minLength(2) @maxLength(20) cuisine: string;
     @minValue(1) @maxValue(50) servings: int32;
     vegetarian?: boolean;
+    published?: boolean;
   }
   model RecipeReplacement {
     @minLength(1) @maxLength(80) title: string;

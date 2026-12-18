@@ -3520,9 +3520,12 @@ class RuntimeService{
           res.setHeader("Cache-Control","no-store");
           res.status(200).json(JSON.parse(result.rows[0].result));return;
         }
-        const data=op.kind==="get"?await this.row(e,req.params?.[e.publicIdentity]):await this.page(e,op,req.query??{});
+        const data=op.kind==="get"?await this.row(e,req.params?.[e.publicIdentity]):await this.page(e,op,op.wirePage?wirePageQuery(op.wirePage,req.query??{}):req.query??{});
         res.setHeader("Cache-Control","no-store");
-        res.status(200).json(this.readResponse(op,data));return;
+        // GEN-7: a declared page wire applies to an anonymous page as to any other.
+        let payload:unknown=this.readResponse(op,data);
+        if(op.wirePage)payload=wirePageBody(op.wirePage,payload);
+        res.status(200).json(payload);return;
       }
       const session=await this.login(req);
       if(this.entities.get(op.entity)?.localAccountOwner&&!session.localAccount)throw new Problem(401,"Account token required for resource ownership");
@@ -3717,9 +3720,12 @@ class RuntimeService{
           if(isRecord(req.body))req.body={...req.body,[scope.field]:found.rows[0].k};
         }
       }
-      // GEN-5: a state flipped by a transition starts at its default.
-      if(op.kind==="create"&&isRecord(req.body))for(const name of entity.transitionStates??[])
-        if(Object.hasOwn(req.body,name))throw new Problem(400,"Validation failed",[{field:name,code:"server_managed"}]);
+      // GEN-5: a state flipped by a transition starts at its default. GEN-7: a
+      // client that states that very default is not choosing another state.
+      if(op.kind==="create"&&isRecord(req.body))for(const name of entity.transitionStates??[]){
+        const state=entity.fields.find(f=>f.name===name);
+        if(Object.hasOwn(req.body,name)&&(state?.default===undefined||req.body[name]!==state.default))throw new Problem(400,"Validation failed",[{field:name,code:"server_managed"}]);
+      }
       // GEN-5: naming a row through a reference needs that row's read grant.
       if(op.kind==="create"&&entity.ownerComposition&&isRecord(req.body))
         for(const r of entity.ownerComposition.createReads)

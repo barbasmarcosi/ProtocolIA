@@ -80,6 +80,14 @@ try{
   await call('POST','/api/cuisines',403,{body:{code:'french',name:'French'},token:ana});
   await call('POST','/api/cuisines',401,{body:{code:'french',name:'French'}});
   assert.equal(count('cuisine'),3);
+  // GEN-7: anyone, signed in or not, browses the cuisine catalog: the same
+  // rows and page as a signed-in cook; a missing cuisine is still missing.
+  assert.deepEqual(await call('GET','/api/cuisines/{code}',200,{values:{code:'italian'}}),{code:'italian',name:'Italian'});
+  const catalog=await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'}});
+  assert.deepEqual(catalog,await call('GET','/api/cuisines',200,{query:{limit:'2',offset:'1'},token:cy}));
+  assert.equal(catalog.total,3);assert.equal(catalog.items.length,2);
+  await call('GET','/api/cuisines/{code}',404,{values:{code:'french'}});
+  await call('GET','/api/cuisines',400,{query:{limit:'999'},checkRequest:false});
 
   // Create: the author comes from the session, never from the body; the
   // cuisine must exist; booleans take their declared defaults.
@@ -88,7 +96,11 @@ try{
   const tacos=await call('POST',R,201,{body:{title:'Tacos',cuisine:'mexican',servings:4,vegetarian:true},token:ana});
   const soup=await call('POST',R,201,{body:{title:'Soup',cuisine:'italian',servings:3},token:ben});
   await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,author:cooks.ben.id},token:ana,checkRequest:false});
-  await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,published:true},token:ana,checkRequest:false});
+  await call('POST',R,400,{body:{title:'Smuggled',cuisine:'italian',servings:2,published:true},token:ana});
+  // GEN-7: stating the default state is not choosing another one.
+  const draft=await call('POST',R,201,{body:{title:'Draft',cuisine:'mexican',servings:1,published:false},token:cy});
+  assert.equal(draft.published,false);
+  await call('DELETE',ONE,204,{values:{id:draft.id},token:cy});
   await call('POST',R,400,{body:{title:'Nowhere',cuisine:'nowhere',servings:2},token:ana});
   await call('POST',R,401,{body:{title:'Anonymous',cuisine:'italian',servings:2}});
   assert.equal(count('recipe'),3);assert.equal(count('recipe',"title IN ('Smuggled','Nowhere','Anonymous')"),0);
