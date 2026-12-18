@@ -23,6 +23,13 @@ namespace ProtocolIA.Domain {
    * remove rows of other owners; with parentOwner "delete", the owner of the
    * row's parent (through its parent path reference) may remove it too. */
   extern dec ownerOverride(target: ModelProperty, capability: valueof string, parentOwner?: valueof string);
+  /** GEN-6: a list value refuses a repeated item (400) instead of storing it twice. */
+  extern dec distinctItems(target: ModelProperty);
+  /** GEN-6: the items of a string or int32 list name rows of `entity` by its unique
+   * field `key`, in order. They are kept as relations (a link table), not copied
+   * values: mode "existing" refuses a name that has no row; "create" also inserts
+   * the missing rows in the same transaction as the write. */
+  extern dec referenceList(target: ModelProperty, entity: valueof string, key: valueof string, mode: valueof string);
   // S26: the entity is a local account. `login` is a unique string field used
   // to sign in; every authenticated account holds `capabilities` (comma list);
   // requests carry the issued token with the `scheme` ("Bearer" or "Token").

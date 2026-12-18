@@ -73,7 +73,7 @@ function editableField(ir,e,name,op){
   if(!f)fail(op,"unknown field "+name);
   // A child's parent comes from the path on create and never moves (GEN-4).
   if((ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===name)||f.name===e.publicIdentity||f.ownerManaged||f.serverIdentity||f.serverTimestamp||f.computed||f.readCapability||
-     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean"].includes(f.type))fail(op,"field "+name+" is not editable");
+     f.initial!==undefined||f.fixedInitial!==undefined||!["string","int32","boolean","object","list"].includes(f.type))fail(op,"field "+name+" is not editable");
   return f;
 }
 /** Runtime plan of a guarded write, or undefined when the operation keeps its existing path. */

@@ -8,7 +8,22 @@ export interface IrField {
   ownerOverride?: {capability:string;parentOwner?:"delete"};
   assignedReviewer?: true;
   readCapability?: string;
-  type: "string" | "int32" | "utcDateTime" | "decimal" | "boolean";
+  type: "string" | "int32" | "utcDateTime" | "decimal" | "boolean" | "object" | "list";
+  /** GEN-6: an embedded value (a plain model, not an entity): its properties in declared order.
+   * Each property reuses this field shape restricted to string, int32, boolean or a nested object
+   * (at most three levels deep, no defaults, no decorators). */
+  shape?: Array<Omit<IrField, "unique">>;
+  /** GEN-6: a list value: the item, its bounds and whether a repeated item is refused. */
+  items?: {
+    type: "string" | "int32";
+    minLength?: number; maxLength?: number; pattern?: string; min?: number; max?: number;
+    choices?: Array<{value:string;label:string}>;
+  };
+  minItems?: number;
+  maxItems?: number;
+  distinctItems?: true;
+  /** GEN-6: list items name rows of `target` by its unique `key`; kept in a link table, never copied. */
+  referenceList?: {target:string;key:string;mode:"existing"|"create"};
   /** GEN-2: the @publicIdentity int32 is assigned by the database (identity column); never accepted from a client. */
   serverIdentity?: true;
   /** GEN-2: literal stored when a create omits the property (absence); explicit null is a different value. */

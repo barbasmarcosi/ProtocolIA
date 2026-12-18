@@ -100,6 +100,81 @@ function visibleColumns(entity){
 // GEN-2: a persisted boolean is shown and chosen as Sí/No; the wire value stays a JSON boolean.
 const BOOLEAN_CHOICES=[{value:"true",label:"Sí"},{value:"false",label:"No"}];
 const withBooleanChoices=field=>field.type==="boolean"?{...field,choices:BOOLEAN_CHOICES}:field;
+// GEN-6: an embedded value is edited as a fieldset and a bounded list as
+// comma-separated text; the wire value stays typed JSON in declared order.
+const isStructuredField=field=>field?.type==="object"||field?.type==="list";
+function itemText(item,value){
+  if(item?.type==="boolean")return value?"Sí":"No";
+  const choice=item?.choices?.find(option=>option.value===value);
+  return choice?choice.label:String(value);
+}
+function structuredText(field,value){
+  if(value===null||value===undefined||value==="")return "Sin dato";
+  if(field.type==="list")return Array.isArray(value)?(value.length?value.map(v=>itemText(field.items,v)).join(", "):"Sin elementos"):String(value);
+  const parts=(shape,record)=>shape.filter(s=>record?.[s.name]!==undefined&&record?.[s.name]!==null)
+    .map(s=>label(s)+": "+(s.type==="object"?"{"+parts(s.shape,record[s.name])+"}":itemText(s,record[s.name]))).join("; ");
+  return typeof value==="object"?parts(field.shape,value):String(value);
+}
+function emptyShape(shape){
+  return Object.fromEntries(shape.filter(s=>s.required&&!s.nullable||s.type!=="object"&&s.required)
+    .map(s=>[s.name,s.type==="object"?emptyShape(s.shape):s.type==="boolean"?false:""]));
+}
+function structuredEmpty(field){
+  if(field.type==="list")return "";
+  return field.required&&!field.nullable?emptyShape(field.shape):null;
+}
+function structuredWire(field,value){
+  if(field.type==="list"){
+    const parts=Array.isArray(value)?value:String(value??"").split(",").map(part=>part.trim()).filter(Boolean);
+    return parts.map(part=>field.items.type==="int32"&&/^[-+]?\d+$/.test(String(part).trim())?Number(String(part).trim()):part);
+  }
+  if(value===null||value===undefined||value==="")return null;
+  const record=(shape,current)=>{
+    const out={};
+    for(const s of shape){
+      const x=current?.[s.name];
+      if(s.type==="object"){
+        if(x&&typeof x==="object")out[s.name]=record(s.shape,x);
+        else if(x===null&&s.nullable)out[s.name]=null;
+        continue;
+      }
+      if(s.type==="boolean"){if(typeof x==="boolean")out[s.name]=x;continue;}
+      if(x===undefined||x===null||String(x).trim()==="")continue;
+      out[s.name]=s.type==="int32"&&/^[-+]?\d+$/.test(String(x).trim())?Number(String(x).trim()):x;
+    }
+    return out;
+  };
+  return typeof value==="object"?record(field.shape,value):value;
+}
+function structuredIssue(field,value,required){
+  const wire=structuredWire(field,value);
+  if(field.type==="list"){
+    if(field.items.type==="int32"&&wire.some(x=>!Number.isInteger(x)))return "Ingresá números enteros separados por comas.";
+    if(field.items.choices&&wire.some(x=>!field.items.choices.some(choice=>choice.value===x)))
+      return "Elegí opciones válidas: "+field.items.choices.map(choice=>choice.label).join(", ")+".";
+    if(field.minItems!==undefined&&wire.length<field.minItems)return "Ingresá al menos "+field.minItems+(field.minItems===1?" elemento.":" elementos.");
+    if(field.maxItems!==undefined&&wire.length>field.maxItems)return "Se permiten como máximo "+field.maxItems+" elementos.";
+    if(field.distinctItems&&new Set(wire.map(String)).size!==wire.length)return "No repitas elementos.";
+    return null;
+  }
+  if(wire===null)return required&&!field.nullable?"Este campo es obligatorio.":null;
+  const missing=(shape,current,prefix)=>{
+    for(const s of shape){
+      const x=current?.[s.name],name=prefix+label(s);
+      if(s.type==="object"){
+        if(x&&typeof x==="object"){const inner=missing(s.shape,x,name+" › ");if(inner)return inner;}
+        else if(s.required&&!s.nullable)return name;
+        continue;
+      }
+      if(x===undefined&&s.required)return name;
+      if(s.type==="int32"&&x!==undefined&&!Number.isInteger(x))return name;
+    }
+    return null;
+  };
+  const problem=missing(field.shape,wire,"");
+  return problem?"Revisá "+problem+".":null;
+}
+const sameValue=(a,b)=>a===b||(a!==null&&b!==null&&typeof a==="object"&&typeof b==="object"&&JSON.stringify(a)===JSON.stringify(b));
 function cellText(value){
   if(value===null||value===undefined||value==="")return "Sin dato";
   const states={draft:"Borrador",closed:"Cerrado",active:"Activo",cancelled:"Cancelado"};
@@ -132,6 +207,7 @@ function relationshipName(field,value,referenceOptions){
   return ref?.displayName??cellText(value);
 }
 function displayCell(field,value,referenceOptions){
+  if(isStructuredField(field))return structuredText(field,value);
   if(field.type==="boolean")return typeof value==="boolean"?(value?"Sí":"No"):cellText(value);
   if(!field.reference){
     const choice=field.choices?.find(option=>option.value===value);
@@ -194,6 +270,11 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
   for(const field of fields){
     if(field.ownerManaged||field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal||field.initial!==undefined)continue;
     const value=values[field.name];
+    if(isStructuredField(field)){
+      const problem=structuredIssue(field,value,isRequiredInForm(field,values));
+      if(problem)errors[field.name]=problem;
+      continue;
+    }
     const text=String(value??"").trim();
     if(isRequiredInForm(field,values)&&!text){errors[field.name]="Este campo es obligatorio.";continue;}
     if(!text)continue;
@@ -293,13 +374,19 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
 }
 function createEmpty(fields){
   return Object.fromEntries(fields.filter(f=>!f.ownerManaged&&!f.serverDerived&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal).map(field=>[field.name,
-    field.initial??(field.type==="boolean"?(field.default===undefined?"":String(field.default)):field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
+    isStructuredField(field)?structuredEmpty(field):field.initial??(field.type==="boolean"?(field.default===undefined?"":String(field.default)):field.type==="int32"&&field.required&&!isClockControl(field.uiControl)?0:"")]));
 }
 function normalizePayload(fields,values){
   const result={};
   for(const field of fields){
     if(field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal)continue;
     const value=values[field.name];
+    if(isStructuredField(field)){
+      const wire=structuredWire(field,value);
+      if(wire!==null)result[field.name]=wire;
+      else if(field.nullable)result[field.name]=null;
+      continue;
+    }
     if(field.type==="boolean"){
       // Absence lets the server store the declared default (or null when nullable).
       if(value===undefined||value===null||value==="")continue;
@@ -1102,11 +1189,63 @@ function LedgerReconciliationPanel({operation,identity,auth,child,revision=0,adj
       </div>}
   </section>;
 }
+function ShapeInputs({shape,value,path,onChange}){
+  const put=(name,next)=>onChange({...(value??{}),[name]:next});
+  return <div className="fields structured-fields">{shape.map(s=>{
+    const id=path+"."+s.name,current=value?.[s.name],fixed=s.required&&!s.nullable;
+    if(s.type==="object"){
+      const included=current!==null&&current!==undefined;
+      return <fieldset key={s.name} className="field structured-field" data-testid={"create-"+id} tabIndex={-1}>
+        <legend>{label(s)}{fixed?" *":""}</legend>
+        {!fixed&&<label className="structured-include"><input type="checkbox" data-testid={"include-"+id} checked={included}
+          onChange={event=>put(s.name,event.target.checked?emptyShape(s.shape):s.nullable?null:undefined)}/>Incluir {label(s).toLowerCase()}</label>}
+        {(included||fixed)&&<ShapeInputs shape={s.shape} value={current??{}} path={id} onChange={next=>put(s.name,next)}/>}
+      </fieldset>;
+    }
+    if(s.type==="boolean")return <label key={s.name} className="field structured-include">
+      <input type="checkbox" data-testid={"create-"+id} checked={current===true} onChange={event=>put(s.name,event.target.checked)}/>{label(s)}</label>;
+    if(s.choices?.length)return <label key={s.name} className="field"><span>{label(s)}{s.required?" *":""}</span>
+      <select data-testid={"create-"+id} value={current??""} onChange={event=>put(s.name,event.target.value)}>
+        <option value="">Seleccionar</option>
+        {s.choices.map(choice=><option key={choice.value} value={choice.value}>{choice.label}</option>)}
+      </select></label>;
+    return <label key={s.name} className="field"><span>{label(s)}{s.required?" *":""}</span>
+      <input data-testid={"create-"+id} type={s.type==="int32"?"number":"text"} maxLength={s.maxLength??undefined}
+        min={s.min??undefined} max={s.max??undefined} value={current??""} onChange={event=>put(s.name,event.target.value)}/></label>;
+  })}</div>;
+}
+function StructuredInput({field,value,onChange,required,validationError,fieldId,descriptionIds}){
+  const errorNode=validationError&&<span id={fieldId+"-error"} className="field-hint error" role="alert">{validationError}</span>;
+  const help=field.uiHelp&&<span id={fieldId+"-hint"} className="field-hint field-help-copy">{field.uiHelp}</span>;
+  if(field.type==="list"){
+    const hint=(field.items.choices?.length?"Opciones: "+field.items.choices.map(choice=>choice.label).join(", ")+". ":"")+
+      "Separá los elementos con comas"+(field.maxItems!==undefined?" (máximo "+field.maxItems+")":"")+".";
+    return <label className="field">
+      <span id={fieldId}>{fieldLabel(field)}{required?" *":""}</span>
+      <input data-testid={"create-"+field.name} type="text" aria-labelledby={fieldId} aria-invalid={Boolean(validationError)}
+        aria-describedby={[fieldId+"-items",descriptionIds].filter(Boolean).join(" ")}
+        value={Array.isArray(value)?value.join(", "):value??""} onChange={event=>onChange(field.name,event.target.value)}/>
+      <span id={fieldId+"-items"} className="field-hint field-help-copy">{hint}</span>
+      {help}{errorNode}
+    </label>;
+  }
+  const fixed=required&&!field.nullable,included=value!==null&&value!==undefined&&value!=="";
+  return <fieldset className="field structured-field" data-testid={"create-"+field.name} tabIndex={-1}
+    aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}>
+    <legend>{fieldLabel(field)}{fixed?" *":""}</legend>
+    {!fixed&&<label className="structured-include"><input type="checkbox" data-testid={"include-"+field.name} checked={included}
+      onChange={event=>onChange(field.name,event.target.checked?emptyShape(field.shape):field.nullable?null:"")}/>Incluir {fieldLabel(field).toLowerCase()}</label>}
+    {(included||fixed)&&<ShapeInputs shape={field.shape} value={included?value:{}} path={field.name} onChange={next=>onChange(field.name,next)}/>}
+    {help}{errorNode}
+  </fieldset>;
+}
 function FormField({field:declaredField,value:rawValue,onChange,choices,referenceState,pickerOpen=false,onPickerOpenChange,validationError,auth,onReferenceResolve,required=declaredField.required,conditionallyRequired=false}){
   const field=withBooleanChoices(declaredField);
   const value=declaredField.type==="boolean"&&typeof rawValue==="boolean"?String(rawValue):rawValue;
   const fieldId=React.useId();
   const descriptionIds=[field.uiHelp?fieldId+"-hint":null,validationError?fieldId+"-error":null].filter(Boolean).join(" ")||undefined;
+  if(isStructuredField(declaredField))return <StructuredInput field={declaredField} value={rawValue} onChange={onChange} required={required}
+    validationError={validationError} fieldId={fieldId} descriptionIds={descriptionIds}/>;
   if(field.reference){
     const state=referenceState?.state??"loading";
     const blocked=state!=="ready"&&state!=="paged";
@@ -1732,6 +1871,7 @@ export default function App(){
     active?.entity?.fields.some(field=>{
     if(field.ownerManaged||field.serverDerived||field.computedSum||field.computedProduct||field.computedRoundedProduct||field.computedDiscountedTotal||field.initial!==undefined)return false;
     // The same starting value createEmpty gives: a declared boolean default is not a change.
+    if(isStructuredField(field))return JSON.stringify(form[field.name]??"")!==JSON.stringify(structuredEmpty(field)??"");
     const initial=field.type==="boolean"&&field.default!==undefined?String(field.default):field.type==="int32"&&field.required?0:"";
     return String(form[field.name]??"")!==String(initial);
   })));
@@ -1997,9 +2137,13 @@ export default function App(){
       if(response.status===400&&Array.isArray(data.issues)){
         // Fail closed: never render arbitrary server-provided properties as field names or messages.
         const fields=new Set(active.entity.fields.map(field=>field.name));
-        const allowed=new Set(["required","invalid_initial","invalid_format","invalid_choice","invalid_type","out_of_range","invalid_order","invalid_comparison"]);
+        const allowed=new Set(["required","invalid_initial","invalid_format","invalid_choice","invalid_type","out_of_range","invalid_order","invalid_comparison","duplicate_item","reference","unknown_field"]);
+        // A structured value's issue names a path under a declared structured field.
+        const structured=new Set(active.entity.fields.filter(isStructuredField).map(field=>field.name));
+        const declared=path=>typeof path==="string"&&(fields.has(path)||path.length<=200&&
+          /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*|\[\d{1,3}\])+$/.test(path)&&structured.has(path.split(/[.[]/)[0]));
         failure.issues=data.issues.filter(issue=>issue&&typeof issue==="object"&&
-          fields.has(issue.field)&&allowed.has(issue.code)).map(issue=>({
+          declared(issue.field)&&allowed.has(issue.code)).map(issue=>({
           field:issue.field,code:issue.code
         }));
       }
@@ -2275,12 +2419,19 @@ export default function App(){
           invalid_type:"El tipo de dato ingresado no es válido.",
           out_of_range:"El valor está fuera de los límites permitidos.",
           invalid_order:"La fecha no respeta el orden temporal requerido.",
-          invalid_comparison:"El valor debe ser mayor que el campo de referencia."
+          invalid_comparison:"El valor debe ser mayor que el campo de referencia.",
+          duplicate_item:"No repitas elementos.",
+          reference:"El elemento indicado no existe.",
+          unknown_field:"El dato no forma parte del formulario."
         };
-        const errors=Object.fromEntries(e.issues.map(issue=>[issue.field,messages[issue.code]]));
+        // A structured value reports a path (contact.address.city, tags[2]); it is shown on its field.
+        const root=path=>String(path).split(/[.[]/)[0];
+        const errors=Object.fromEntries(e.issues.map(issue=>[root(issue.field),(messages[issue.code]??"El valor no es válido.")+
+          (root(issue.field)!==issue.field?" ("+issue.field+")":"")]));
         setFieldErrors(errors);
         requestAnimationFrame(()=>{
-          const field=document.querySelector('[data-testid="create-'+e.issues[0].field+'"]');
+          const field=document.querySelector('[data-testid="create-'+e.issues[0].field+'"]')??
+            document.querySelector('[data-testid="create-'+root(e.issues[0].field)+'"]');
           field?.focus();
         });
       }
@@ -2692,7 +2843,7 @@ export default function App(){
             const replace=op.method==="PUT";
             return <form key={op.name} data-testid={"generic-edit-"+op.name} onSubmit={e=>{e.preventDefault();
               const next=normalizePayload(fields,Object.fromEntries(fields.map(f=>[f.name,value(f)])));
-              const body=replace?next:Object.fromEntries(Object.entries(next).filter(([k,v])=>v!==selected[k]));
+              const body=replace?next:Object.fromEntries(Object.entries(next).filter(([k,v])=>!sameValue(v,selected[k])));
               if(!Object.keys(body).length){setNotice("No hay cambios para guardar.");return;}
               act(op.name,{code:selected[active.entity.publicIdentity],body}).then(data=>{if(data)setGenericEdit(prev=>({...prev,[op.name]:undefined}));});}}>
               <div className="detail-action-block">

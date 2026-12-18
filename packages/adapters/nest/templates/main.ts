@@ -60,7 +60,13 @@ function accountPassword(value:unknown,field?:string,bounds:{min:number;max:numb
   return value;
 }
 
-type Field={name:string;column:string;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
+// GEN-6: structured values (embedded objects, lists, reference lists).
+type ValueScalar={type:string;minLength?:number;maxLength?:number;pattern?:string;min?:number;max?:number;choices?:{value:string}[]};
+type ValueProp=ValueScalar&{name:string;required:boolean;nullable:boolean;shape?:ValueProp[]};
+type ValueSpec={kind:"object";shape:ValueProp[]}|{kind:"list";items:ValueScalar;maxItems:number;minItems?:number;distinct?:true};
+type LinkPlan={field:string;read:string;mode:"existing"|"create";keyType:string;table:string;ownerColumn:string;targetColumn:string;positionColumn:string;
+  ownerTable:string;ownerIdentity:string;targetTable:string;targetIdentity:string;targetType:string;targetKey:string;readCapability?:string;createCapability?:string};
+type Field={name:string;column:string;value?:ValueSpec;link?:LinkPlan;serverIdentity?:true;default?:boolean|number|string;portableTimestamp?:boolean;serverTimestamp?:true|"update";allowEmptyText?:boolean;ownerManaged?:boolean;ownerScope?:"writes";readCapability?:string;type:string;required:boolean;nullable:boolean;unique:boolean;computedSum?:string[];computedProduct?:[string,string];computedRoundedProduct?:{left:string;right:string;mode:"half_up"};computedDiscountedTotal?:{price:string;quantity:string;discount:string;mode:"half_up"};min?:number;max?:number;minLength?:number;maxLength?:number;pattern?:string;choices?:Array<{value:string;label:string}>;reference?:{target:string;onDelete:string};initial?:string;fixedInitial?:boolean;requiredWhen?:{field:string;equals:string};forbidWhen?:{field:string;equals:string};decimal?:{precision:number;scale:number;min?:string;max?:string};afterField?:string;greaterThanField?:string};
 type Entity={name:string;table:string;publicIdentity:string;identityColumn:string;fields:Field[];ownerComposition?:{createReads:{field:string;capability:string}[];override?:string};transitionStates?:string[];versioned?:boolean;localAccountOwner?:boolean;resourceAlias?:{field:string;column:string;source:string;digestPrefixMax?:number;ownerDenial?:"forbidden"};resourceTags?:{name:string;maximum:number;maxLength:number;catalog:string;link:string};
  derivedReference?:{key:string;table:string;identity:string;readCapability:string;fields:string[];columns:string[]};
  review?:{column:string;read:string;decide:string};
@@ -221,6 +227,56 @@ function safeIdentifier(value:string):string{
   if(!/^[A-Za-z][A-Za-z0-9_]*$/.test(value))throw Error("Unsafe SQL identifier: "+value);
   return value;
 }
+// GEN-6: a structured value is checked whole before any SQL; the first issue
+// names its path (contact.address.city, tags[2]) and nothing is written.
+function valueScalarIssue(v:ValueScalar,value:unknown):string|null{
+  if(v.type==="boolean")return typeof value==="boolean"?null:"invalid_type";
+  if(v.type==="int32"){
+    if(!Number.isInteger(value))return "invalid_type";
+    const n=value as number;
+    return n<-2147483648||n>2147483647||(v.min!==undefined&&n<v.min)||(v.max!==undefined&&n>v.max)?"out_of_range":null;
+  }
+  if(typeof value!=="string")return "invalid_type";
+  if(v.choices?.length)return v.choices.some(c=>c.value===value)?null:"invalid_choice";
+  return value.trim().length>0&&value.length>=(v.minLength??0)&&value.length<=(v.maxLength??255)&&
+    (v.pattern===undefined||new RegExp(v.pattern).exec(value)?.[0]===value)?null:"invalid_format";
+}
+function valueShapeIssue(shape:ValueProp[],value:unknown,path:string):FieldIssue|null{
+  if(!isRecord(value))return {field:path,code:"invalid_type"};
+  for(const key of Object.keys(value))if(!shape.some(p=>p.name===key))return {field:path+"."+key,code:"unknown_field"};
+  for(const p of shape){
+    const where=path+"."+p.name;
+    if(!Object.hasOwn(value,p.name)){if(p.required)return {field:where,code:"required"};continue;}
+    const v=value[p.name];
+    if(v===null){if(!p.nullable)return {field:where,code:"required"};continue;}
+    if(p.type==="object"){const issue=valueShapeIssue(p.shape!,v,where);if(issue)return issue;continue;}
+    const code=valueScalarIssue(p,v);if(code)return {field:where,code};
+  }
+  return null;
+}
+function structuredIssue(f:Field,value:unknown):FieldIssue|null{
+  const v=f.value!;
+  if(v.kind==="object")return valueShapeIssue(v.shape,value,f.name);
+  if(!Array.isArray(value))return {field:f.name,code:"invalid_type"};
+  if(value.length>v.maxItems||value.length<(v.minItems??0))return {field:f.name,code:"out_of_range"};
+  for(let i=0;i<value.length;i++){const code=valueScalarIssue(v.items,value[i]);if(code)return {field:f.name+"["+i+"]",code};}
+  if(v.distinct&&new Set(value).size!==value.length)return {field:f.name,code:"duplicate_item"};
+  return null;
+}
+// Stored in declared order (JSON keeps it), so both targets read the same order.
+function canonicalValue(shape:ValueProp[],value:Record<string,unknown>):Record<string,unknown>{
+  const out:Record<string,unknown>={};
+  for(const p of shape)if(Object.hasOwn(value,p.name)){
+    const v=value[p.name];
+    out[p.name]=p.type==="object"&&v!==null?canonicalValue(p.shape!,v as Record<string,unknown>):v;
+  }
+  return out;
+}
+function valueParam(f:Field,value:unknown):unknown{
+  if(!f.value||f.link)return value;
+  if(value===null||value===undefined)return null;
+  return JSON.stringify(f.value.kind==="object"?canonicalValue(f.value.shape,value as Record<string,unknown>):value);
+}
 function checkString(value:unknown,f:Field):boolean{
   return typeof value==="string"&&(value.trim().length>0||(f.allowEmptyText===true&&value===""))&&
     value.length>=(f.minLength??0)&&value.length<=(f.maxLength??255)&&
@@ -313,6 +369,7 @@ function validateInput(e:Entity,body:unknown,writable:string[],create:boolean):R
     if(!f)throw new Problem(400,"Unknown field");
     if(create&&f.initial!==undefined&&value!==f.initial)throw invalidField(f,"invalid_initial");
     if(value===null){if(!f.nullable)throw invalidField(f,"required");continue;}
+    if(f.value){const issue=structuredIssue(f,value);if(issue)throw new Problem(400,"Validation failed",[issue]);continue;}
     if(f.type==="boolean"&&typeof value!=="boolean")throw invalidField(f,"invalid_type");
     if(f.type==="string"&&!checkString(value,f))throw invalidField(f,typeof value==="string"?"invalid_format":"invalid_type",typeof value==="string"&&!value.trim()?"blank":undefined);
     if(f.type==="string"&&f.choices?.length&&!f.choices.some(c=>c.value===value))
@@ -713,7 +770,7 @@ class RuntimeService{
           [entity.table]);
         const columns=new Set(result.rows.map((row:{column_name:string})=>row.column_name));
         for(const field of entity.fields)
-          if(!columns.has(field.column))
+          if(!field.link&&!columns.has(field.column))
             throw Error("Runtime schema is not migrated for "+entity.table+"."+field.column);
       }
       console.log("PROTOCOLIA_NEST_RUNTIME_SCHEMA_READY");
@@ -1161,7 +1218,8 @@ class RuntimeService{
     }
   }
   private columns(e:Entity):string{
-    return e.fields.map(f=>f.column+' AS "'+f.name+'"').join(",");
+    // GEN-6: a reference list reads as an ordered JSON array from its link table.
+    return e.fields.map(f=>(f.link?f.link.read:f.column)+' AS "'+f.name+'"').join(",");
   }
   private select(e:Entity):string{
     const versioned=e.versioned===true||spec.operations.some(op=>op.entity===e.name&&op.createDetails?.versioned);
@@ -1849,10 +1907,11 @@ class RuntimeService{
         input[reconciled.availableField]=value;
       }
     }
-    const persisted=e.fields.filter(f=>!f.serverIdentity&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
+    const persisted=e.fields.filter(f=>!f.link&&!f.serverIdentity&&!f.serverTimestamp&&!f.computedSum&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal);
+    const links=e.fields.filter(f=>f.link&&Object.hasOwn(input,f.name));
     const cols=persisted.map(f=>f.column);
     const params=persisted.map(f=>f.type==="utcDateTime"&&input[f.name]!=null?
-      parseTimestamp(input[f.name]):input[f.name]??null);
+      parseTimestamp(input[f.name]):valueParam(f,input[f.name]??null));
     if(this.tenantEntity(e)){
       tenant=this.trustedTenant(tenant);
       // Hidden server-managed column: neither input validation nor TypeSpec
@@ -2029,6 +2088,18 @@ class RuntimeService{
         await client.query("INSERT INTO protocolia_account_credential (account_id,password_hash) VALUES ($1,$2)",[String(input[e.publicIdentity]),credential]);
         await client.query("COMMIT");
       }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
+    }else if(links.length){
+      // GEN-6: the row and its reference-list links (and any created targets) commit together.
+      this.linkAuthority(links,capabilities);
+      const client=await this.sqlPool().connect();
+      try{
+        await client.query("BEGIN");
+        const created=await client.query(insert,insertParams);
+        if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
+        if(assigned)assignedId=created.rows[0]?.[e.identityColumn];
+        await this.writeLinks(client,links,assigned?assignedId:input[e.publicIdentity],input,false,capabilities);
+        await client.query("COMMIT");
+      }catch(error){await client.query("ROLLBACK");throw error;}finally{client.release();}
     }else {
       const created=await this.sqlPool().query(insert,insertParams);
       if(relation&&!created.rowCount)throw new Problem(400,"Referenced resource unavailable");
@@ -2181,6 +2252,34 @@ class RuntimeService{
 
   // GEN-5: lock the row, check owner/override/parent owner, then write; any
   // refusal or failure rolls back the whole operation (no partial effect).
+  // GEN-6: naming targets needs their read grant (403 before any write).
+  private linkAuthority(links:Field[],capabilities:string[]):void{
+    for(const f of links){
+      const p=f.link!;
+      if(p.readCapability&&!capabilities.includes(p.readCapability))throw new Problem(403,"Missing reference read authority");
+    }
+  }
+  // GEN-6: replace the links of one owner row, in list order, inside the caller's transaction.
+  // Creating a missing target needs its create grant: without it, a missing name is a 403 and the transaction rolls back.
+  private async writeLinks(client:PoolClient,links:Field[],owner:unknown,input:Record<string,unknown>,replace:boolean,capabilities:string[]):Promise<void>{
+    for(const f of links){
+      const p=f.link!,keys=(input[f.name]??[]) as Array<string|number>;
+      const t=safeIdentifier(p.table),arr=p.keyType==="int32"?"integer[]":"text[]",ids=p.targetType==="int32"?"integer[]":"text[]";
+      if(replace)await client.query("DELETE FROM "+t+" WHERE "+safeIdentifier(p.ownerColumn)+"=$1",[owner]);
+      if(!keys.length)continue;
+      const creates=p.mode==="create"&&(!p.createCapability||capabilities.includes(p.createCapability));
+      if(creates)
+        await client.query("INSERT INTO "+safeIdentifier(p.targetTable)+" ("+safeIdentifier(p.targetKey)+") SELECT DISTINCT k FROM unnest($1::"+arr+") AS k ON CONFLICT ("+safeIdentifier(p.targetKey)+") DO NOTHING",[keys]);
+      const found=await client.query("SELECT "+safeIdentifier(p.targetIdentity)+' AS "id",'+safeIdentifier(p.targetKey)+' AS "k" FROM '+safeIdentifier(p.targetTable)+
+        " WHERE "+safeIdentifier(p.targetKey)+"=ANY($1::"+arr+") FOR KEY SHARE",[keys]);
+      const byKey=new Map(found.rows.map(r=>[r.k,r.id]));
+      const missing=keys.findIndex(k=>!byKey.has(k));
+      if(missing>=0&&p.mode==="create"&&!creates)throw new Problem(403,"Missing reference create authority");
+      if(missing>=0)throw new Problem(400,"Validation failed",[{field:f.name+"["+missing+"]",code:"reference"}]);
+      await client.query("INSERT INTO "+t+" ("+safeIdentifier(p.ownerColumn)+","+safeIdentifier(p.targetColumn)+","+safeIdentifier(p.positionColumn)+
+        ") SELECT $1, x.id, (x.n - 1)::integer FROM unnest($2::"+ids+") WITH ORDINALITY AS x(id,n)",[owner,keys.map(k=>byKey.get(k))]);
+    }
+  }
   private async guardedWrite(e:Entity,op:Operation,key:string,parent:unknown,body:unknown,
     session:{username:string;capabilities:string[]}):Promise<Record<string,unknown>|undefined>{
     const g=op.guardedWrite!;
@@ -2199,6 +2298,7 @@ class RuntimeService{
       if(!names.length)throw new Problem(400,"Expected at least one field");
       if(g.replace){const missing=allowed.find(n=>!names.includes(n));if(missing)throw invalidField(e.fields.find(f=>f.name===missing)!,"required");}
       input=validateInput(e,body,allowed,false);
+      this.linkAuthority(e.fields.filter(f=>f.link&&names.includes(f.name)),session.capabilities);
       for(const r of g.referenceReads??[])
         if(names.includes(r.field)&&!session.capabilities.includes(r.capability))throw new Problem(403,"Missing reference read authority");
     }else if(body!=null&&(!isRecord(body)||Object.keys(body).length!==0))throw new Problem(400,"Unexpected request body");
@@ -2216,9 +2316,13 @@ class RuntimeService{
       }
       let out:Record<string,unknown>|undefined;
       if(g.mode==="edit"){
-        const fields=(g.fields??[]).filter(f=>names.includes(f.name));
-        const changed=await client.query("UPDATE "+safeIdentifier(g.table)+" SET "+fields.map((f,i)=>safeIdentifier(f.column)+"=$"+(i+1)).join(",")+
-          " WHERE "+safeIdentifier(g.identity)+"=$"+(fields.length+1)+" RETURNING "+this.columns(e),[...fields.map(f=>input[f.name]),key]);
+        const declared=e.fields.filter(f=>names.includes(f.name));
+        const links=declared.filter(f=>f.link);
+        await this.writeLinks(client,links,key,input,true,session.capabilities);
+        const fields=(g.fields??[]).filter(f=>names.includes(f.name)&&!declared.find(x=>x.name===f.name)?.link);
+        const changed=fields.length?await client.query("UPDATE "+safeIdentifier(g.table)+" SET "+fields.map((f,i)=>safeIdentifier(f.column)+"=$"+(i+1)).join(",")+
+          " WHERE "+safeIdentifier(g.identity)+"=$"+(fields.length+1)+" RETURNING "+this.columns(e),[...fields.map(f=>valueParam(e.fields.find(x=>x.name===f.name)!,input[f.name])),key]):
+          await client.query(this.select(e)+" WHERE "+safeIdentifier(g.identity)+"=$1",[key]);
         if(changed.rowCount!==1)throw new Problem(404,"Not found");
         out=changed.rows[0];
       }else if(g.mode==="transition"){

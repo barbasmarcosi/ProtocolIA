@@ -25,10 +25,12 @@ function fieldToJdl(field: IrField): string {
   if (field.nullable && field.required) {
     throw new Error("JDL cannot express a required-but-nullable field: " + field.name);
   }
-  const kind: Record<IrField["type"], string> = {
+  const kind: Partial<Record<IrField["type"], string>> = {
     string: "String", int32: "Integer", utcDateTime: "Instant", decimal: "BigDecimal", boolean: "Boolean",
   };
-  const parts = [identifier(field.name), kind[field.type]];
+  const type = kind[field.type];
+  if (type === undefined) throw new Error("JDL cannot express a structured value: " + field.name);
+  const parts = [identifier(field.name), type];
   if (field.required) parts.push("required");
   if (field.unique) parts.push("unique");
   if (field.minLength !== undefined) parts.push("minlength(" + field.minLength + ")");
@@ -65,6 +67,7 @@ export function planJhipster(ir: IrDocument): AdapterDecision {
     for(const field of entity.fields.filter(f=>f.default!==undefined))blockers.push({code:"DECLARED_DEFAULT_UNSUPPORTED",detail:entity.name+"."+field.name+" requires a stored default for an omitted property"});
     for(const field of entity.fields.filter(f=>f.serverIdentity))blockers.push({code:"SERVER_IDENTITY_UNSUPPORTED",detail:entity.name+"."+field.name+" requires a database-assigned public integer identity"});
     for(const field of entity.fields.filter(f=>f.required&&f.nullable))blockers.push({code:"REQUIRED_NULLABLE_FIELD_UNSUPPORTED",detail:entity.name+"."+field.name+" cannot be represented faithfully in JDL"});
+    for(const field of entity.fields.filter(f=>f.type==="object"||f.type==="list"))blockers.push({code:"STRUCTURED_VALUE_UNSUPPORTED",detail:entity.name+"."+field.name+" requires an embedded value, ordered list or reference list runtime"});
     if(entity.referenceTogether) blockers.push({code:"COMPOUND_REFERENCE_UNSUPPORTED",detail:entity.name+" requires a compound referential invariant"});
     if(entity.maxCardinality!==undefined) blockers.push({code:"CARDINALITY_UNSUPPORTED",detail:entity.name+" requires a transactional cardinality invariant"});
     if(entity.nonOverlapping) blockers.push({code:"INTERVAL_INVARIANT_UNSUPPORTED",detail:entity.name+" requires a transactional interval exclusion constraint"});
