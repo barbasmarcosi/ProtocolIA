@@ -363,6 +363,8 @@ function composedPlan(ir,entity){
   if(owners.length!==1||!ident(entity.name)||!ident(entity.publicIdentity)||!ident(field.name)||!field.required||field.nullable||field.unique||
      field.type!=="string"||field.reference||field.choices||field.initial!==undefined||(field.minLength??0)>1||(field.maxLength??255)<128)bad("owner field");
   if(count("create")!==1||count("get")!==1)bad("create and get");
+  // GEN-7: a private row is read only through the owner-filtered get and list.
+  if((field.ownerScope??"private")==="private"&&(count("listPage")!==1||ops.some(o=>o.capability==="public"||o.behavior.kind==="queryPage"||o.wire?.parent!==undefined)))bad("private reads");
   for(const o of ops){
     const k=o.behavior.kind;
     if(!["create","get","listPage","queryPage","patchFields","transition","delete"].includes(k))bad("operation kind "+o.name);

@@ -16,7 +16,7 @@ import {getOpenAPI3} from "@typespec/openapi3";
 import {compileDomain} from "../../packages/compiler/dist/index.js";
 import {generate as nest} from "../../packages/adapters/nest/generate.mjs";
 import {generate as spring} from "../../packages/adapters/modular/generate.mjs";
-import {assertGuardedWrites,composedReference,guardedWritePlan} from "../../packages/adapters/guarded-write.mjs";
+import {assertGuardedWrites,composedEntity,composedReference,guardedWritePlan,privateComposed} from "../../packages/adapters/guarded-write.mjs";
 import {compileOwnerScopes} from "../../packages/adapters/owner-scope.mjs";
 
 const recipes=readFileSync(resolve("examples/vnext/recipe-share/contracts/main.tsp"),"utf8");
@@ -133,7 +133,7 @@ test("recipes: owner, override and parent owner reach the IR, both targets and t
  assert.deepEqual(field("Recipe","author").ownerOverride,{capability:"recipes.moderate"});
  assert.deepEqual(field("Review","reviewer").ownerOverride,{capability:"recipes.moderate",parentOwner:"delete"});
  const plans=assertGuardedWrites(r.ir);
- assert.deepEqual([...plans.keys()].sort(),["changeRecipe","changeReview","pinTip","publishRecipe","removeRecipe","removeReview","removeTip","replaceRecipe","replaceTip","unpublishRecipe"]);
+ assert.deepEqual([...plans.keys()].sort(),["changeRecipe","changeReview","markBought","pinTip","publishRecipe","removeRecipe","removeReview","removeShoppingItem","removeTip","replaceRecipe","replaceShoppingItem","replaceTip","unpublishRecipe"]);
  const replace=plans.get("replaceRecipe");
  assert.equal(replace.mode,"edit");assert.equal(replace.replace,true);
  assert.deepEqual(replace.fields.map(f=>f.name),["title","cuisine","servings","vegetarian"]);
@@ -170,7 +170,7 @@ test("recipes: owner, override and parent owner reach the IR, both targets and t
  assert.deepEqual([plans.get("replaceTip").replace,plans.get("replaceTip").fields.map(f=>f.name)],[true,["text"]]);
  assert.equal(plans.get("removeTip").mode,"delete");
  assert.match(r.spring.manifest,/CREATE_READS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe",List\.of\(new ReferenceRead\("cuisine","catalog\.read"\)\)\)\);/);
- assert.match(r.spring.manifest,/TRANSITION_STATES=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe",List\.of\("published"\)\),java\.util\.Map\.entry\("Tip",List\.of\("pinned"\)\)\);/);
+ assert.match(r.spring.manifest,/TRANSITION_STATES=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe",List\.of\("published"\)\),java\.util\.Map\.entry\("ShoppingItem",List\.of\("bought"\)\),java\.util\.Map\.entry\("Tip",List\.of\("pinned"\)\)\);/);
  for(const target of ["nest","spring"]){
   const res=n=>r[target].ui.resources.find(x=>x.entity.name===n);
   const recipeUi=res("Recipe");
@@ -197,7 +197,40 @@ test("GEN-7: a public catalog needs no reference read; a stated transition defau
  assert.equal(composedReference(hidden,hidden.entities.find(e=>e.name==="Recipe"),cuisineRef),false);
  const cascading=structuredClone(r.ir),cf=cascading.entities.find(e=>e.name==="Recipe").fields.find(f=>f.name==="cuisine");cf.reference.onDelete="cascade";
  assert.equal(composedReference(cascading,cascading.entities.find(e=>e.name==="Recipe"),cf),false);
- assert.match(r.spring.manifest,/TRANSITION_DEFAULTS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe\.published",false\),java\.util\.Map\.entry\("Tip\.pinned",false\)\);/);
+ assert.match(r.spring.manifest,/TRANSITION_DEFAULTS=java\.util\.Map\.ofEntries\(java\.util\.Map\.entry\("Recipe\.published",false\),java\.util\.Map\.entry\("ShoppingItem\.bought",false\),java\.util\.Map\.entry\("Tip\.pinned",false\)\);/);
+});
+
+test("GEN-7: a private row keeps owner-only reads while its owner edits, ticks off and removes it",async()=>{
+ const r=await build(recipes);
+ assert.deepEqual(r.errors,{});
+ const item=r.ir.entities.find(e=>e.name==="ShoppingItem");
+ assert.equal(item.fields.find(f=>f.name==="shopper").ownerScope??"private","private");
+ assert.equal(privateComposed(r.ir,item),true);assert.equal(composedEntity(r.ir,item),true);
+ // The "writes" rows of the witness stay what they were.
+ assert.equal(privateComposed(r.ir,r.ir.entities.find(e=>e.name==="Recipe")),false);
+ const plans=assertGuardedWrites(r.ir);
+ for(const name of ["replaceShoppingItem","markBought","removeShoppingItem"])
+  assert.deepEqual(plans.get(name).owner,{column:"shopper",denial:404},name);
+ assert.equal(plans.get("replaceShoppingItem").replace,true);
+ assert.deepEqual(plans.get("replaceShoppingItem").fields.map(f=>f.name),["item","quantity"]);
+ assert.deepEqual([plans.get("markBought").from,plans.get("markBought").to],[false,true]);
+ assert.deepEqual(compileOwnerScopes(r.ir).get("ShoppingItem"),{field:"shopper",column:"shopper",composed:{createReads:[]}});
+ // A private row is read only through its owner's get and list, with no override,
+ // reference, parent path, query or public read.
+ const S='@behavior("get", "ShoppingItem") @capability("pantry.read")';
+ for(const [bad,why] of [
+  [[S,'@behavior("get", "ShoppingItem") @capability("public")'],/private reads|Unsupported public read|Invalid|owner/],
+  [['@ownerIdentity @minLength(1) @maxLength(128) shopper','@ownerIdentity @ownerOverride("recipes.moderate") @minLength(1) @maxLength(128) shopper'],/invalid-owner-override|Invalid|owner/],
+  [['@minValue(1) @maxValue(99) quantity: int32;\n    bought','@minValue(1) @maxValue(99) quantity: int32;\n    @reference("Cuisine", "restrict") @minLength(2) @maxLength(20) cuisine: string;\n    bought'],/Invalid|owner|reference/]]){
+  const v=await build(variant(recipes,...[bad]));
+  assert.ok(v.codes.some(c=>why.test(c))||["nest","spring"].every(k=>why.test(v.errors?.[k]??"")),JSON.stringify([v.codes,v.errors]));
+ }
+ // Tampered IR: a private composed row with a query or a public read is refused by both generators.
+ for(const f of [ir=>{ir.operations.find(o=>o.name==="listShopping").behavior.kind="queryPage";},ir=>{ir.operations.find(o=>o.name==="getShoppingItem").capability="public";}]){
+  const ir=structuredClone(r.ir);f(ir);
+  assert.throws(()=>compileOwnerScopes(ir),/private reads/);
+  for(const generate of [nest,spring])assert.throws(()=>generate(structuredClone(ir),structuredClone(r.openapi??{}),resolve("tests/vnext/.gen5-unused")),/owner|Owner|Invalid|private|query|Unsupported/);
+ }
 });
 
 test("workshop: a second domain composes the same ownership rules",async()=>{

@@ -16,7 +16,9 @@ using ProtocolIA.Domain;
 // browses the cuisine catalog, while recipes keep their signed-in reads; each
 // cuisine is kept by the moderator who added it, yet any cook may name it,
 // since anyone may read it; a cook may state that a new recipe starts
-// unpublished.
+// unpublished; each cook keeps a private shopping list that nobody else, not
+// even a moderator, may read or change: an item of another cook is answered
+// as missing, and a cook edits, ticks off or removes only their own items.
 @service(#{ title: "Recipe Share" })
 namespace RecipeShare {
   model Health { status: string; }
@@ -27,8 +29,8 @@ namespace RecipeShare {
   @error model Forbidden { @statusCode _: 403; message: string; }
 
   enum CookRole { cook: "cook", moderator: "moderator" }
-  @entity @account("email", "cooks.self,catalog.read,recipes.write,reviews.read,reviews.write,recipes.moderate,cuisines.write", "Bearer", "generated")
-  @accountRoles("role", "cook", "cook=cooks.self,catalog.read,recipes.write,reviews.read,reviews.write;moderator=cooks.self,catalog.read,recipes.write,reviews.read,reviews.write,recipes.moderate,cuisines.write", "moderator")
+  @entity @account("email", "cooks.self,catalog.read,recipes.write,reviews.read,reviews.write,recipes.moderate,cuisines.write,pantry.read,pantry.write", "Bearer", "generated")
+  @accountRoles("role", "cook", "cook=cooks.self,catalog.read,recipes.write,reviews.read,reviews.write,pantry.read,pantry.write;moderator=cooks.self,catalog.read,recipes.write,reviews.read,reviews.write,recipes.moderate,cuisines.write,pantry.read,pantry.write", "moderator")
   model Cook {
     @publicIdentity @unique @minLength(36) @maxLength(36) id: string;
     @unique @minLength(5) @maxLength(120) email: string;
@@ -141,6 +143,32 @@ namespace RecipeShare {
   op changeReview(@path @parentPath("recipe") recipe: int32, @path id: int32, @body input: ReviewChange): Review | Missing | Invalid | Unauthorized | Forbidden;
   @route("/api/recipes/{recipe}/reviews/{id}") @delete @behavior("delete", "Review") @capability("reviews.write")
   op removeReview(@path @parentPath("recipe") recipe: int32, @path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
+
+  // GEN-7: a private shopping list. Only the cook who added an item reads or
+  // changes it; another cook's item is answered as missing, for reads and writes.
+  @entity
+  @view("Compras")
+  model ShoppingItem {
+    @publicIdentity @unique @serverIdentity id: int32;
+    @ownerIdentity @minLength(1) @maxLength(128) shopper: string;
+    @minLength(1) @maxLength(80) item: string;
+    @minValue(1) @maxValue(99) quantity: int32;
+    bought?: boolean = false;
+  }
+  model ShoppingInput { @minLength(1) @maxLength(80) item: string; @minValue(1) @maxValue(99) quantity: int32; }
+  model ShoppingPage { items: ShoppingItem[]; @minValue(1) @maxValue(50) limit: int32; @minValue(0) offset: int32; @minValue(0) total: int32; }
+  @route("/api/shopping") @post @behavior("create", "ShoppingItem") @capability("pantry.write")
+  op addShoppingItem(@body input: ShoppingInput): { @statusCode _: 201; @body item: ShoppingItem; } | Invalid | Unauthorized | Forbidden;
+  @route("/api/shopping/{id}") @get @behavior("get", "ShoppingItem") @capability("pantry.read")
+  op getShoppingItem(@path id: int32): ShoppingItem | Missing | Invalid | Unauthorized | Forbidden;
+  @route("/api/shopping") @get @behavior("listPage", "ShoppingItem") @capability("pantry.read")
+  op listShopping(@query @minValue(1) @maxValue(50) limit?: int32 = 20, @query @minValue(0) @maxValue(1000) offset?: int32 = 0): ShoppingPage | Invalid | Unauthorized | Forbidden;
+  @route("/api/shopping/{id}") @put @behavior("patchFields", "ShoppingItem") @editFields("item,quantity") @capability("pantry.write")
+  op replaceShoppingItem(@path id: int32, @body input: ShoppingInput): ShoppingItem | Missing | Invalid | Unauthorized | Forbidden;
+  @route("/api/shopping/{id}/bought") @put @behavior("transition", "ShoppingItem", "bought") @transition("false", "true") @capability("pantry.write")
+  op markBought(@path id: int32): ShoppingItem | Missing | Conflict | Invalid | Unauthorized | Forbidden;
+  @route("/api/shopping/{id}") @delete @behavior("delete", "ShoppingItem") @capability("pantry.write")
+  op removeShoppingItem(@path id: int32): { @statusCode _: 204; } | Missing | Invalid | Unauthorized | Forbidden;
 
   // Kitchen tips: the same ownership composed with declared responses (body
   // envelopes, projections and a delete acknowledgment); a projected entity

@@ -53,8 +53,19 @@ export function composedReference(ir,e,f){
   if(gets.length===1&&gets[0].capability==="public")return true;
   return (ir.operations??[]).some(o=>o.entity===e.name&&o.wire?.parent?.field===f.name);
 }
+/** GEN-7: a row only its owner reads (private scope) whose edits, boolean
+ * transitions or deletes take the GEN-5 guarded write; a row of another owner
+ * is answered as missing. Kept to plain scalar fields with no reference,
+ * parent path, query or override, so every read stays the owner-filtered one. */
+export function privateComposed(ir,e){
+  const owner=ownedBy(e);
+  if(!owner||(owner.ownerScope??"private")!=="private"||owner.ownerOverride!==undefined||e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||
+     e.resourceChildren||e.assignedReviewer||e.fields.some(f=>f.readCapability||f.reference||!["string","int32","boolean"].includes(f.type)))return false;
+  return (ir.operations??[]).some(o=>o.entity===e.name&&(isGenericEdit(ir,o)||isBooleanTransition(ir,o)||o.behavior?.kind==="delete"));
+}
 /** An entity whose writes follow GEN-5 (guarded by owner, override and parent owner). */
 export function composedEntity(ir,e){
+  if(privateComposed(ir,e))return true;
   const owner=ownedBy(e);
   if(!owner||(owner.ownerScope??"private")!=="writes"||e.account||e.resourceAlias||e.resourceTags||e.resourceMembership||e.resourceChildren||
      e.assignedReviewer||e.fields.some(f=>f.readCapability))return false;
