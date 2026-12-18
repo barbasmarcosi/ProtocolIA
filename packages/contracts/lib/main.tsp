@@ -17,6 +17,12 @@ namespace ProtocolIA.Domain {
   extern dec accessGrant(target: Model, resource: valueof string, principal: valueof string, level: valueof string);
   // F2: a row reached, and protected, through the record its field references.
   extern dec accessVia(target: Model, field: valueof string);
+  // F2: a directed link between two rows of one kind (source and target
+  // reference the same record kind), stored together with its inverse: kind
+  // pairs "a:b,c:c" name each kind's inverse (a kind paired with itself is
+  // symmetric). Adding or removing one row adds or removes the other in the
+  // same statement; a row never links to itself and each link is unique.
+  extern dec inverseLink(target: Model, source: valueof string, targetField: valueof string, kind: valueof string, pairs: valueof string);
   extern dec resourceChildren(target: Model, relation: valueof string, single: valueof string, many: valueof string, identity: valueof string, body: valueof string, maxLength: valueof int32, created: valueof string, updated: valueof string, author: valueof string);
   // Server-derived authenticated owner of an isolated entity (S1a).
   // Owner of the row, set from the signed-in subject. By default the row is

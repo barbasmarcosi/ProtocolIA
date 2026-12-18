@@ -805,4 +805,11 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'tests/vnext/f2-queries.test.mjs','packages/adapters/shared-access.mjs','packages/compiler/src/index.ts','packages/adapters/modular/templates/web/src/App.jsx'];
  assert.deepEqual(selectExecution(tickets).checks,p.checks);
  assert.deepEqual(selectExecution([...tickets,'packages/adapters/query-plan.mjs','scripts/vnext/openapi-conformance.mjs']).checks,p.checks);
+ // Links kept with their inverse select it too.
+ const links=['packages/adapters/inverse-link.mjs','packages/adapters/inverse-link.d.mts','tests/vnext/f2-inverse-link.test.mjs',
+  'examples/vnext/linked-notes/contracts/main.tsp','examples/vnext/linked-notes/tspconfig.yaml','scripts/vnext/probe-linked-notes-http.mjs',
+  'packages/compiler/src/index.ts','packages/contracts/lib/main.tsp','packages/contracts/src/index.ts','packages/contracts/src/ir.ts',
+  'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs'];
+ assert.deepEqual(selectExecution(links).checks,p.checks);
+ assert.notDeepEqual(selectExecution(links.filter(x=>x!=='tests/vnext/f2-inverse-link.test.mjs')).checks,p.checks);
 });

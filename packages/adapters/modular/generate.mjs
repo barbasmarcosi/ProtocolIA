@@ -46,6 +46,7 @@ import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
 import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
+import {inverseLinkSchema} from "../inverse-link.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -1041,6 +1042,8 @@ export function generate(ir, openapi, outDir) {
   }
   // F2: one access-level function per record kind under shared access.
   sql.push(...sharedAccessSchema(ir));
+  // F2: a directed link kept together with its declared inverse.
+  sql.push(...inverseLinkSchema(ir));
   if(placement||priced?.receipt||ops.some(op=>op.behavior.audit))sql.push(
     "CREATE TABLE protocolia_audit_event (id BIGSERIAL PRIMARY KEY, "+
     "actor VARCHAR(255) NOT NULL, entity_name VARCHAR(128) NOT NULL, "+

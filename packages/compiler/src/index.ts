@@ -11,6 +11,7 @@ import {compileExactTable,INTEGER_WIRE_PATTERN,INTEGER_WIRE_MAX} from "../../ada
 import {bindAtomicCommand,validateAtomicCommandBindings,COMMAND_ID_PATTERN,COMMAND_INTEGER_PATTERN} from "../../adapters/atomic-command.mjs";
 import {compileOwnerScopes} from "../../adapters/owner-scope.mjs";
 import {sharedAccessModel} from "../../adapters/shared-access.mjs";
+import {inverseLinkPlans} from "../../adapters/inverse-link.mjs";
 import {publicationUiManifest} from "../../adapters/publication-ui.mjs";
 import {accountRelationshipPlans} from "../../adapters/account-relationships.mjs";
 import {accountLoginWire} from "../../adapters/account-login-wire.mjs";
@@ -87,6 +88,16 @@ const declaredInput=(p:Program,o:Operation):Type|undefined=>{
 };
 // GEN-1: "role=grant,grant;role=grant" is parsed here and validated by the
 // account role plan; a malformed list yields an empty grant set (rejected).
+// F2: "a:b,c:c" names each kind's inverse; inverse-link.mjs checks the whole.
+function inverseLinkOf(meta: Record<string,unknown>):{source:string;target:string;kind:string;pairs:Record<string,string>}{
+  const pairs:Record<string,string>={};
+  for(const part of String(meta.pairs??"").split(",")){
+    const [a,b,...rest]=part.split(":").map(x=>x.trim());
+    if(!a||!b||rest.length||(Object.hasOwn(pairs,a)&&pairs[a]!==b)||(Object.hasOwn(pairs,b)&&pairs[b]!==a))return {source:String(meta.source),target:String(meta.target),kind:String(meta.kind),pairs:{}};
+    pairs[a]=b;pairs[b]=a;
+  }
+  return {source:String(meta.source),target:String(meta.target),kind:String(meta.kind),pairs};
+}
 function accountRolesOf(meta: Record<string,unknown>):{field:string;initial:string;grants:Record<string,string[]>;bootstrap?:string}{
   const grants:Record<string,string[]>=Object.create(null);
   for(const part of String(meta.grants).split(";")){
@@ -728,6 +739,7 @@ export function compileDomain(p: Program): IrDocument | undefined {
       ...(metadata(p,"resourceMembership",m)?{resourceMembership:{relation:String(metadata(p,"resourceMembership",m)!.relation),member:String(metadata(p,"resourceMembership",m)!.member),count:String(metadata(p,"resourceMembership",m)!.count)}}:{}),
       ...(metadata(p,"accessGrant",m)?{accessGrant:{resource:String(metadata(p,"accessGrant",m)!.resource),principal:String(metadata(p,"accessGrant",m)!.principal),level:String(metadata(p,"accessGrant",m)!.level)}}:{}),
       ...(metadata(p,"accessVia",m)?{accessVia:{field:String(metadata(p,"accessVia",m)!.field)}}:{}),
+      ...(metadata(p,"inverseLink",m)?{inverseLink:inverseLinkOf(metadata(p,"inverseLink",m)!)}:{}),
       ...(metadata(p,"resourceChildren",m)?{resourceChildren:{relation:String(metadata(p,"resourceChildren",m)!.relation),single:String(metadata(p,"resourceChildren",m)!.single),many:String(metadata(p,"resourceChildren",m)!.many),identity:String(metadata(p,"resourceChildren",m)!.identity),body:String(metadata(p,"resourceChildren",m)!.body),maxLength:Number(metadata(p,"resourceChildren",m)!.maxLength),created:String(metadata(p,"resourceChildren",m)!.created),updated:String(metadata(p,"resourceChildren",m)!.updated),author:String(metadata(p,"resourceChildren",m)!.author)}}:{}),
       ...(versionedMeta?{versioned:true as const}:{}),
       ...(versionedByMeta?{versionedBy:String(versionedByMeta.reference)}:{}),
@@ -4168,6 +4180,11 @@ export function compileDomain(p: Program): IrDocument | undefined {
   }
   try{validateAtomicCommandBindings({entities,operations});}
   catch(e){reject("invalid-atomic-composition",String(e),models[0]);}
+  // F2: a directed link kept together with its declared inverse.
+  if(entities.some(e=>e.inverseLink)){
+    try{inverseLinkPlans({entities,operations});}
+    catch(e){reject("invalid-inverse-link",String(e),models[0]);}
+  }
   // F2: per-record access, groups and rows reached through relations.
   if(entities.some(e=>e.accessGrant||e.accessVia)){
     try{sharedAccessModel({entities,operations});}

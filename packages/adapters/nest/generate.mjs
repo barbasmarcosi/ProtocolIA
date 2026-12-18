@@ -44,6 +44,7 @@ import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
 import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
 import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema} from "../shared-access.mjs";
+import {inverseLinkSchema} from "../inverse-link.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
 import {assertDecimalField,assertComputedProduct,assertComputedRoundedProduct,assertComputedDiscountedTotal,decimalSql,assertDecimalWireSchema} from "../exact-decimal.mjs";
 import {compileRelatedSums} from "../related-sum.mjs";
@@ -714,6 +715,8 @@ export function generate(ir,spec,out){
   // F2: one access-level function per record kind under shared access.
   const sharedPlans=sharedAccessPlans(ir);
   schema.push(...sharedAccessSchema(ir));
+  // F2: a directed link kept together with its declared inverse.
+  schema.push(...inverseLinkSchema(ir));
   const queryIndexDdl=new Set();
   for(const op of ir.operations.filter(op=>op.behavior.kind==="queryPage"))
     for(const ddl of buildQueryPlan(ir,op).ddl)queryIndexDdl.add(ddl);
