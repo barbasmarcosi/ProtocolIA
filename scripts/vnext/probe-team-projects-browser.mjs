@@ -35,7 +35,7 @@ try{
   const base='http://127.0.0.1:'+env.PROTOCOLIA_HOST_PORT;
   for(let i=0;;i++){try{if((await fetch(base+'/health')).status===200)break;}catch{}if(i>240)throw Error('not healthy');await new Promise(r=>setTimeout(r,1000));}
   const api=async(method,path,body,token)=>{
-    const r=await fetch(base+path,{method,headers:{...(token?{Authorization:'Bearer '+token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
+    const r=await fetch(base+path,{method,headers:{...(token?{Authorization:token}:{}),...(body!==undefined?{'Content-Type':'application/json'}:{})},...(body!==undefined?{body:JSON.stringify(body)}:{})});
     const text=await r.text();return {status:r.status,data:text?JSON.parse(text):null};
   };
   browser=await chromium.launch();
@@ -43,7 +43,7 @@ try{
   const open=async()=>{
     const page=await browser.newPage({viewport:{width:1280,height:900},locale:'es-AR'});
     page.setDefaultTimeout(20000);page.on('pageerror',e=>errors.push(e.message));page.on('dialog',d=>d.accept());
-    page.token=null;page.on('request',r=>{const v=r.headers().authorization;if(typeof v==='string'&&v.startsWith('Bearer '))page.token=v.slice(7);});
+    page.token=null;page.on('request',r=>{const v=r.headers().authorization;if(typeof v==='string'&&/^(Bearer|Token) \S+$/.test(v))page.token=v;});
     await page.goto(base+'/',{waitUntil:'networkidle'});
     await page.getByTestId('account-login').waitFor();
     return page;
@@ -67,7 +67,7 @@ try{
     await page.getByTestId('signup-email').fill(name+'@teams.test');
     await page.getByTestId('signup-password').fill('pass-'+name+'-1234');
     await page.getByTestId('signup-submit').click();
-    await page.getByTestId('task-home').waitFor();
+    await page.getByRole('button',{name:'Cerrar sesión'}).waitFor();
     assert.ok(page.token,'the screen keeps the account token');
   };
   // Sign-up of two people from the screens.
@@ -133,7 +133,7 @@ try{
   await ben.getByTestId('username').fill('ben');
   await ben.getByTestId('password').fill('pass-ben-1234');
   await ben.getByTestId('login-submit').click();
-  await ben.getByTestId('task-home').waitFor();
+  await ben.getByRole('button',{name:'Cerrar sesión'}).waitFor();
   await section(ben,'Proyectos');
   await ben.getByTestId('open-detail-'+launch.id).click();
   await ben.getByTestId('detail-dialog').waitFor();
@@ -154,7 +154,7 @@ try{
   await ana.getByTestId('username').fill('ana');
   await ana.getByTestId('password').fill('pass-ana-1234');
   await ana.getByTestId('login-submit').click();
-  await ana.getByTestId('task-home').waitFor();
+  await ana.getByRole('button',{name:'Cerrar sesión'}).waitFor();
   assert.deepEqual(errors,[]);
   console.log('TEAM_PROJECTS_BROWSER_PASS '+target);
 }catch(error){
