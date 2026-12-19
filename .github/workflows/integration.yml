@@ -1486,13 +1486,14 @@ jobs:
           output="${RUNNER_TEMP}/studio-bookings"
           npm run app:build -- examples/vnext/studio-bookings --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-studio-bookings-http.mjs "$output" ${{ matrix.target }}
-      - name: Check documents with lines, derivations, conditions and recomputation on shared records, against OpenAPI and PostgreSQL
-        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
-        timeout-minutes: 15
+      - name: Check documents with lines, derivations, conditions and recomputation on shared records, against OpenAPI, PostgreSQL and the generated screens
+        if: ${{ needs.scope.outputs.security == 'full' || needs.scope.outputs.semantic_focus == 'ui' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
+        timeout-minutes: 20
         run: |
           output="${RUNNER_TEMP}/print-quotes"
           npm run app:build -- examples/vnext/print-quotes --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-print-quotes-http.mjs "$output" ${{ matrix.target }}
+          node scripts/vnext/probe-print-quotes-browser.mjs "$output" ${{ matrix.target }}
       - name: Check a declared extension computed by the owner's implementation, and its evolution with persisted data
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',extension,') }}
         timeout-minutes: 30

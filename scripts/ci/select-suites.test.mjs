@@ -872,3 +872,15 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs']);
  assert.equal(screens.focus,'ui');assert.deepEqual(screens.checks,[]);assert.equal(screens.result.credit,'none');
 });
+test('the create-form module with its unit test and the generated screens select the UI focus',()=>{
+ const paths=['packages/adapters/ui-create.mjs','tests/vnext/ui-create.test.mjs','packages/adapters/modular/templates/web/src/App.jsx'];
+ const r=selectExecution(paths);
+ assert.equal(r.focus,'ui');
+ assert.deepEqual(r.checks,[]);
+ assert.equal(assertExecutablePrScope(r),undefined);
+ assert.equal(selectExecution(['tests/vnext/ui-create.test.mjs']).focus,'ui');
+ const withWitness=[...paths,'scripts/vnext/probe-print-quotes-browser.mjs','.github/workflows/integration.yml'];
+ assert.equal(selectExecution(withWitness).focus,'ui');
+ assert.equal(assertExecutablePrScope(selectExecution(withWitness)),undefined);
+ assert.equal(select([...paths,'unknown.mjs']).credit,'full');
+});
