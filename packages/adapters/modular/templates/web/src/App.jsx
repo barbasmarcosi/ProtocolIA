@@ -175,6 +175,15 @@ function structuredIssue(field,value,required){
   return problem?"Revisá "+problem+".":null;
 }
 const sameValue=(a,b)=>a===b||(a!==null&&b!==null&&typeof a==="object"&&typeof b==="object"&&JSON.stringify(a)===JSON.stringify(b));
+// F4.B: a moment typed as local date and time ("2026-12-19 10:30") is sent as
+// an exact UTC instant; a full RFC 3339 instant is sent as typed.
+function momentValue(value){
+  const text=String(value??"").trim();
+  const m=/^(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?$/.exec(text);
+  if(!m)return text;
+  const local=new Date(m[1]+"T"+m[2]+(m[3]??":00"));
+  return Number.isNaN(local.getTime())?text:local.toISOString();
+}
 function cellText(value){
   if(value===null||value===undefined||value==="")return "Sin dato";
   const states={draft:"Borrador",closed:"Cerrado",active:"Activo",cancelled:"Cancelado"};
@@ -211,6 +220,9 @@ function displayCell(field,value,referenceOptions){
   if(field.type==="boolean")return typeof value==="boolean"?(value?"Sí":"No"):cellText(value);
   if(!field.reference){
     const choice=field.choices?.find(option=>option.value===value);
+    if(!choice&&field.type==="utcDateTime"&&typeof value==="string"&&!Number.isNaN(Date.parse(value)))
+      // Shown in the reader's own time zone; the stored moment stays UTC.
+      return <time dateTime={value}>{new Date(value).toLocaleString("es-AR",{dateStyle:"short",timeStyle:"short"})}</time>;
     return choice?choice.label:(clockDisplay(field.uiControl,value)??cellText(value));
   }
   const name=relationshipName(field,value,referenceOptions);
@@ -275,7 +287,7 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
       if(problem)errors[field.name]=problem;
       continue;
     }
-    const text=String(value??"").trim();
+    let text=String(value??"").trim();
     if(isRequiredInForm(field,values)&&!text){errors[field.name]="Este campo es obligatorio.";continue;}
     if(!text)continue;
     if(withBooleanChoices(field).choices?.length&&!withBooleanChoices(field).choices.some(choice=>choice.value===text)){
@@ -283,12 +295,13 @@ function validateCreate(fields,values,reconciliation,moveUnits,moveBatch){
     }
     if(field.type==="utcDateTime"&&
        (field.afterField||fields.some(other=>other.afterField===field.name))){
+      text=momentValue(text);
       if(!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(text)||
          !Number.isFinite(Date.parse(text))){
         errors[field.name]="Ingresá una fecha y hora ISO válida.";continue;
       }
       if(field.afterField&&values[field.afterField]){
-        const previous=Date.parse(String(values[field.afterField]));
+        const previous=Date.parse(momentValue(values[field.afterField]));
         if(Number.isFinite(previous)&&Date.parse(text)<=previous){
           errors[field.name]="La fecha debe ser posterior a "+fieldLabel(fields.find(f=>f.name===field.afterField))+".";
           continue;
@@ -397,6 +410,7 @@ function normalizePayload(fields,values){
       result[field.name]=Number(value);continue;
     }
     if(field.type==="utcDateTime"&&!value){continue;}
+    if(field.type==="utcDateTime"){result[field.name]=momentValue(value);continue;}
     if(!field.required&&!value){continue;}
     result[field.name]=value;
   }
@@ -1251,6 +1265,16 @@ function FormField({field:declaredField,value:rawValue,onChange,choices,referenc
     const blocked=state!=="ready"&&state!=="paged";
     const title=fieldLabel(field);
     const targetLabel=referenceState?.resourceLabel??label({name:field.reference.target});
+    if(state==="typed")return <label className="field">
+      <span id={fieldId}>{title}{required?" *":""}</span>
+      <input data-testid={"create-"+field.name} type="text" value={value??""} required={required}
+        autoComplete="off" spellCheck={false} maxLength={field.maxLength} aria-invalid={Boolean(validationError)}
+        aria-describedby={[fieldId+"-typed",descriptionIds].filter(Boolean).join(" ")}
+        onChange={e=>onChange(field.name,e.target.value)}/>
+      <span id={fieldId+"-typed"} className="field-hint">Escribilo tal cual; se comprueba al guardar.</span>
+      {field.uiHelp&&<span id={fieldId+"-hint"} className="field-hint field-help-copy">{field.uiHelp}</span>}
+      {validationError&&<span id={fieldId+"-error"} className="field-hint error" role="alert">{validationError}</span>}
+    </label>;
     if(state==="paged")return <div className="field relation-field">
       <span className="field-label" id={fieldId}>{title}{required?" *":""}</span>
       <PagedReferencePicker field={field} value={value} onChange={onChange} onResolve={onReferenceResolve}
@@ -1331,7 +1355,7 @@ function FormField({field:declaredField,value:rawValue,onChange,choices,referenc
       <input data-testid={"create-"+field.name} type={isClockControl(field.uiControl)?"time":field.type==="int32"?"number":isMonthField(field)?"month":"text"}
         inputMode={field.type==="decimal"?"decimal":undefined} autoComplete={field.type==="decimal"?"off":undefined} required={required}
         aria-labelledby={fieldId} aria-invalid={Boolean(validationError)} aria-describedby={descriptionIds}
-        placeholder={field.uiPlaceholder??undefined}
+        placeholder={field.uiPlaceholder??(field.type==="utcDateTime"?"AAAA-MM-DD HH:MM":undefined)}
         min={isClockControl(field.uiControl)?clockInput(field.uiControl,field.min):field.min??undefined}
         max={isClockControl(field.uiControl)?clockInput(field.uiControl,field.max):field.max??undefined}
         maxLength={field.maxLength??undefined}
@@ -1661,7 +1685,14 @@ export default function App(){
     const base=active?.operations??{};
     const edits=(active?.patchFieldsOptions??[]).filter(op=>op.behavior?.field&&capabilities.includes(op.capability));
     const chosen=edits.find(op=>op.name===rootEditName)??edits[0];
-    return chosen?{...base,patchFields:chosen}:base;
+    if(chosen)return {...base,patchFields:chosen};
+    // An entity edited only through operations with editFields has no single
+    // field form: those operations are offered as generic edits.
+    if(base.patchFields&&!base.patchFields.behavior?.field&&
+       (active?.patchFieldsOptions??[]).some(op=>Array.isArray(op.editFields))){
+      const {patchFields,...rest}=base;return rest;
+    }
+    return base;
   },[active,rootEditName,capabilities]);
   const transitions=active?.transitions??[];
   const assignedField=active?.entity.fields.find(f=>f.assignedReviewer);
@@ -2020,7 +2051,7 @@ export default function App(){
   // Options belong to the field, but each detail row owns its selection.
   // Keep child names separate from identically named header fields.
   const detailReferenceKey=name=>"detail."+name;
-  const referenceReady=key=>["ready","paged"].includes(referenceStatus[key]?.state);
+  const referenceReady=key=>["ready","paged","typed"].includes(referenceStatus[key]?.state);
   // An optional reference with no rows yet (a first project, with no parent
   // to choose) leaves the form usable: only a required one must have choices.
   const referencesReady=(active?.entity?.fields.filter(f=>f.reference)
@@ -2222,6 +2253,12 @@ export default function App(){
       const found={},statuses={};
       for(const [key,field] of fields){
         const target=config.resources?.find(r=>r.entity.name===field.reference.target);
+        // F4.B: a reference to rows the caller cannot list (an account named by its
+        // username) is typed; the server checks that it exists and may be named.
+        if(!target&&field.type==="string"){
+          statuses[key]={state:"typed",resourceLabel:label({name:field.reference.target})};
+          continue;
+        }
         if(!target||!capabilities.includes(target.operations.listPage?.capability)){
           statuses[key]={state:"error",resourceLabel:target?.view??field.reference.target,message:"No tenés permiso de lectura sobre "+field.reference.target+"."};
           continue;
@@ -2876,14 +2913,19 @@ export default function App(){
               setDetailOpen(false);setSelected(null);setError("");setNotice("");
               pushWorkspaceRoute({resourceIndex:link.resourceIndex,offset:0,
                 appliedFilters:filters,draftFilters:filters});
-            }}>Ver {link.label} · {link.field}</button>)}
+            }}>Ver {link.label}{relatedLinks.filter(l=>l.entity===link.entity).length>1?" · "+link.field:""}</button>)}
         </section>}
         <div className="details-section"><h3>Datos generales</h3>
-          <dl>{active.entity.fields.filter(field=>!field.readCapability||capabilities.includes(field.readCapability)).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
+          <dl>{active.entity.fields.filter(field=>(!field.readCapability||capabilities.includes(field.readCapability))&&
+            // F4: a field above the caller's level is left out by the server; so is its row here.
+            !(field.readLevel&&!Object.hasOwn(selected,field.name))).map(field=><React.Fragment key={field.name}><dt>{fieldLabel(field)}</dt><dd>{displayCell(field,selected[field.name],referenceOptions)}</dd></React.Fragment>)}</dl>
         </div>
         <div className="actions record-actions">
           {mayChange(selected)&&genericEdits.map(op=>{
-            const fields=op.editFields.map(name=>active.entity.fields.find(f=>f.name===name)).filter(Boolean);
+            // A field the create form leaves to the server (serverDerived) is still
+            // sent by an edit that lists it in its editFields.
+            const fields=op.editFields.map(name=>active.entity.fields.find(f=>f.name===name)).filter(Boolean)
+              .map(f=>f.serverDerived?{...f,serverDerived:false}:f);
             const value=field=>genericEdit[op.name]?.[field.name]??(field.type==="boolean"?String(selected[field.name]??""):selected[field.name]??"");
             const replace=(op.canonicalMethod??op.method)==="PUT";
             return <form key={op.name} data-testid={"generic-edit-"+op.name} onSubmit={e=>{e.preventDefault();
@@ -2974,6 +3016,13 @@ export default function App(){
           {can("atomicIncrement")&&<form onSubmit={e=>{e.preventDefault();act("atomicIncrement",{code:selected[active.entity.publicIdentity],body:{[operations.atomicIncrement.behavior.input]:Number(increment)}});}}>
             <label className="field"><span>Incrementar {label({name:operations.atomicIncrement.behavior.field})}</span><input data-testid="increment" type="number" min={1} value={increment} onChange={e=>setIncrement(e.target.value)}/></label>
             <button type="submit" disabled={loading}>Incrementar</button></form>}
+          {/* F4: a declared recomputation derives the row's fields again on the server. */}
+          {can("recompute")&&mayChange(selected)&&<button type="button" className="ghost generated-state-action"
+            data-testid="recompute" disabled={loading}
+            onClick={()=>act("recompute",{code:selected[active.entity.publicIdentity]})}>
+            <span>Recalcular</span>
+            <span className="generated-state-target">El servidor vuelve a calcular los valores derivados.</span>
+          </button>}
           {transitions.filter(op=>capabilities.includes(op.capability) &&
             (!assignedField||(subject&&selected[assignedField.name]===subject&&
               ownerField&&selected[ownerField.name]!==subject&&can("get")))&&
