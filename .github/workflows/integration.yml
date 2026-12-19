@@ -1456,6 +1456,13 @@ jobs:
           output="${RUNNER_TEMP}/board-cards"
           npm run app:build -- examples/vnext/board-cards --target ${{ matrix.target }} --out "$output" --passport
           node scripts/vnext/probe-board-cards-http.mjs "$output" ${{ matrix.target }}
+      - name: Check that a row anyone reads names another only with the authority to write it, against OpenAPI and PostgreSQL
+        if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',pin-wall,') }}
+        timeout-minutes: 15
+        run: |
+          output="${RUNNER_TEMP}/pin-wall"
+          npm run app:build -- examples/vnext/pin-wall --target ${{ matrix.target }} --out "$output" --passport
+          node scripts/vnext/probe-pin-wall-http.mjs "$output" ${{ matrix.target }}
       - name: Check records shared per row with accounts and groups, against OpenAPI and PostgreSQL
         if: ${{ needs.scope.outputs.security == 'full' || contains(format(',{0},', needs.scope.outputs.semantic_checks), ',shared-access,') }}
         timeout-minutes: 45

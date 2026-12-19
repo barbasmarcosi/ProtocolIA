@@ -872,3 +872,13 @@ test('F2 shared access replays the reference authority profile and adds its own 
   'packages/adapters/nest/generate.mjs','packages/adapters/modular/generate.mjs']);
  assert.equal(screens.focus,'ui');assert.deepEqual(screens.checks,[]);assert.equal(screens.result.credit,'none');
 });
+test('F4.C named public rows replay the shared-access profile and add the pin-wall witness',()=>{
+ const paths=['packages/adapters/public-read.mjs','packages/adapters/guarded-write.mjs','packages/adapters/shared-access.mjs','packages/adapters/nest/templates/main.ts',
+  'tests/vnext/f4-public-named-row.test.mjs','examples/vnext/pin-wall/contracts/main.tsp','examples/vnext/pin-wall/tspconfig.yaml','scripts/vnext/probe-pin-wall-http.mjs',
+  'scripts/ci/select-suites.mjs','scripts/ci/select-suites.test.mjs','.github/workflows/integration.yml','docs/CI.md'];
+ const r=selectExecution(paths);
+ assert.equal(r.focus,'witness');
+ assert.ok(r.checks.includes('pin-wall')&&r.checks.includes('shared-access')&&r.checks.includes('reference-authority')&&r.checks.includes('owner-composition'));
+ assert.equal(assertExecutablePrScope(r),undefined);
+ assert.equal(select([...paths,'unknown.mjs']).credit,'full');
+});
