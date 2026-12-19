@@ -734,6 +734,15 @@ test('regeneration and its populated-workshop probe select the migration family 
  for(const p of guards.slice(0,2))assert.deepEqual(plan([p]),[['semantic','smoke'],['atomic','smoke']],p+' alone is routed as before');
  for(const p of guards.slice(2))assert.equal(select([p]).credit,'full',p+' alone keeps the fallback');
 });
+test('the disposable copies of the CLI replay the workshop stage and drill witness with their smoke witnesses',()=>{
+ const paths=['packages/cli/compose.mjs','packages/cli/runtime-stage.mjs','packages/cli/cutover-recovery.mjs','tests/vnext/disposable-account-secret.test.mjs'];
+ const expected=[['workshop','smoke'],['semantic','smoke'],['atomic','smoke']];
+ assert.deepEqual(plan(paths),expected);
+ assert.deepEqual(plan([...paths,'scripts/ci/select-suites.mjs','docs/CI.md']),expected);
+ assert.deepEqual(plan(['tests/vnext/disposable-account-secret.test.mjs']),expected);
+ assert.equal(assertExecutablePrScope(selectExecution(paths)),undefined);
+ assert.equal(select([...paths,'unknown.mjs']).credit,'full');
+});
 test('an unreviewed all-full fallback blocks execution before jobs, never a green skip',()=>{
  const unknown=selectExecution(['unknown-source.mjs']);
  assert.throws(()=>assertExecutablePrScope(unknown),/CI_SCOPE_REVIEW_REQUIRED/);
