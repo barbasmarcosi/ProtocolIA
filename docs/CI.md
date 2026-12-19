@@ -12,7 +12,7 @@ Five active workflow families: quality, integration, regression, research, relea
 
 ## Regression and research
 
-Regression runs Monday 05:00 UTC and on demand, not every PR. It invokes quality and full integration plus historical maintained regression jobs. Research is manual, including pinned frozen credit proof (c473add2de6a0b9724726272cac1aee656d805ac). Frozen compiler proof and live current-compiler regression remain distinct. The release workflow is byte-identical to the immutable historical version.
+Regression runs Monday 05:00 UTC and on demand, not every PR. It invokes quality and full integration plus historical maintained regression jobs. In a full integration (the regression), `semantic-operation-input-runtime` runs every F1-F4 witness as well and gets 75 minutes instead of 50; on 2026-12-19 it needed about 52 (35 at 0469ced). PR runs keep 50, and the S31 focus keeps 100. Research is manual, including pinned frozen credit proof (c473add2de6a0b9724726272cac1aee656d805ac). Frozen compiler proof and live current-compiler regression remain distinct. The release workflow is byte-identical to the immutable historical version.
 
 ## Preservation and safety
 
