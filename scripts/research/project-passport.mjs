@@ -26,7 +26,7 @@ import {bindManagedContextualPolicy,managedContextualPolicyModel} from "../../pa
 import {bindManagedTransactionLog,managedTransactionLogModel} from "../../packages/adapters/managed-transaction-log.mjs";
 import {accountRelationshipPlans} from "../../packages/adapters/account-relationships.mjs";
 const VALID_ID=/^[A-Za-z][A-Za-z0-9_]{0,79}$/;
-const KINDS=new Set("accountRole accountDelete keyAvailable importRecords exportRecords relate unrelate login managedProvision managedLogout managedPasswordChange managedPasswordResetRequest managedPasswordResetComplete managedContextRead managedContextTransition managedContextCreate managedContextList managedTransactionLog managedContextEdit managedContextReassign managedContextProfile managedContextUpsert managedCatalogCreate managedCatalogView managedCatalogList managedCatalogEdit managedCatalogDelete managedRecordCreate managedRecordView managedRecordList managedRecordEdit managedRecordDelete managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete batch compute health".split(" "));
+const KINDS=new Set("accountRole accountDelete keyAvailable importRecords exportRecords relate unrelate login managedProvision managedLogout managedPasswordChange managedPasswordResetRequest managedPasswordResetComplete managedContextRead managedContextTransition managedContextCreate managedContextList managedTransactionLog managedContextEdit managedContextReassign managedContextProfile managedContextUpsert managedCatalogCreate managedCatalogView managedCatalogList managedCatalogEdit managedCatalogDelete managedRecordCreate managedRecordView managedRecordList managedRecordEdit managedRecordDelete managedAdminView managedAdminList managedAdminUpdate managedAdminDelete currentAccount updateAccount accountProfile accountRelate accountUnrelate resourceRelate resourceUnrelate resourceChildCreate resourceChildList resourceChildDelete resourceTagList resourceFeed reset view selectOne windowedDistinctAggregate rankedTransaction rankedCollectionTransaction partitionedPendingJob atomicCommand atomicHistory exactTablePreview completedOrderDurationPage placeGroupedDocument groupedStockPage receiveFrozenOrder commitPricedDocument lookupExactAdjustment adjustExact create get listPage auditPage inboxPage ackNotification queryPage sumRelated sumDetails reconcileExact replaceDetails patchFields patchTogether atomicIncrement atomicBatchIncrement atomicRelatedDecrement ownedCollectionDelete ownedCollectionReplace transition reassignReference delete batch compute recompute health".split(" "));
 const TYPES=new Set(["string","int32","utcDateTime","decimal","boolean","object","list"]);
 const ORIGINS=new Set(["explicit_owner","approved_policy","trusted_existing_contract","source_brief_unverified","agent_assumption"]);
 const sha=v=>createHash("sha256").update(v).digest("hex");
@@ -193,7 +193,8 @@ function filesFor(ir,h,rs,rh,ds,dh){
   "- Verified C4 container/deployment topology. Do not invent it.",""];
  const entityDoc=["# Entities","","These declarations describe intent in IR, not observed production enforcement.",""];
  for(const e of entities){entityDoc.push("## "+e.name,"","Identity: "+e.publicIdentity,"",
-  ...(e.accessGrant?["Shared access grant: gives "+e.accessGrant.principal+" the level in "+e.accessGrant.level+" on "+e.accessGrant.resource+" (read < write < admin).",""]:[]),
+  ...(e.accessGrant?["Shared access grant: gives "+e.accessGrant.principal+" the level in "+e.accessGrant.level+" on "+e.accessGrant.resource+" (read < write < admin)"+
+    (e.accessGrant.roles?"; roles: "+Object.entries(e.accessGrant.roles).map(([r,l])=>r+" = "+l).join(", "):"")+".",""]:[]),
   ...(e.accessVia?["Shared access: reached through "+e.accessVia.field+"; its level is the level on that record.",""]:[]),
   "| Field | Type | Required | Nullable | Constraints |","|---|---|---|---|---|");
   for(const f of ordered(e.fields)){
@@ -204,13 +205,13 @@ function filesFor(ir,h,rs,rh,ds,dh){
    if(f.type==="object")c.push("embedded value ("+f.shape.map(x=>x.name+(x.type==="object"?" {"+x.shape.map(y=>y.name).join(", ")+"}":"")).join(", ")+")");
    if(f.type==="list"){c.push("ordered list of "+f.items.type+(f.items.choices?" choice":"")+", at most "+f.maxItems+(f.minItems?", at least "+f.minItems:""));
     if(f.distinctItems)c.push("distinct items");if(f.referenceList)c.push("links "+f.referenceList.target+"."+f.referenceList.key+" ("+f.referenceList.mode+")");}
-   if(f.computedSum)c.push("computed sum");if(f.ownerManaged)c.push("owner-managed");if(f.assignedReviewer)c.push("assigned reviewer with independent decision grant");
+   if(f.computedSum)c.push("computed sum");if(f.readLevel)c.push("answered only from shared level "+f.readLevel);if(f.ownerManaged)c.push("owner-managed");if(f.assignedReviewer)c.push("assigned reviewer with independent decision grant");
    entityDoc.push("| "+f.name+" | "+f.type+" | "+(f.required?"yes":"no")+" | "+(f.nullable?"yes":"no")+" | "+c.join("; ")+" |");
   }entityDoc.push("");
  }
  const operationDoc=["# Operations","","Declared routes and capabilities, not verified HTTP results.","",
   "| Name | Route | Entity | Behavior | Capability |","|---|---|---|---|---|"];
- for(const op of ops)operationDoc.push("| "+op.name+" | "+op.method+" "+op.path+" | "+op.entity+" | "+op.behavior.kind+(op.behavior.kind==="transition"?" ("+op.behavior.from+" → "+op.behavior.to+")":"")+" | "+op.capability+" |");
+ for(const op of ops)operationDoc.push("| "+op.name+" | "+op.method+" "+op.path+" | "+op.entity+" | "+op.behavior.kind+(op.behavior.kind==="transition"?" ("+op.behavior.from+" → "+op.behavior.to+")":"")+" | "+op.capability+(op.accessLevel?" (needs shared level "+op.accessLevel+")":"")+" |");
  // F3: an extension is owner-provided code, never native generation.
  for(const op of ops.filter(op=>op.behavior.kind==="compute")){
   const x=op.behavior.extension,list=fs=>fs.map(f=>f.name+" ("+f.type+(f.required?"":", optional")+")").join(", ");

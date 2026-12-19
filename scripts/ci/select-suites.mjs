@@ -441,7 +441,18 @@ const sharedAccessPaths=new Set([...referenceAuthorityPaths,
  'packages/adapters/stamped-field.mjs','packages/adapters/stamped-field.d.mts',
  'tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs',
  'examples/vnext/team-projects/contracts/main.tsp','examples/vnext/team-projects/tspconfig.yaml',
- 'scripts/vnext/probe-team-projects-http.mjs'
+ 'scripts/vnext/probe-team-projects-http.mjs',
+ // F4: roles mapped to levels, an operation's own level, properties answered
+ // from a level up and exact decimal edits (studio-bookings).
+ 'tests/vnext/f4-levels.test.mjs',
+ 'examples/vnext/studio-bookings/contracts/main.tsp','examples/vnext/studio-bookings/tspconfig.yaml',
+ 'scripts/vnext/probe-studio-bookings-http.mjs',
+ // F4: documents with lines, derivations, conditions and recomputation
+ // (print-quotes).
+ 'packages/adapters/derivation.mjs','packages/adapters/derivation.d.mts',
+ 'tests/vnext/f4-derivations.test.mjs',
+ 'examples/vnext/print-quotes/contracts/main.tsp','examples/vnext/print-quotes/tspconfig.yaml',
+ 'scripts/vnext/probe-print-quotes-http.mjs'
 ]);
 // F3 controlled extensibility: a declared pure calculation computed by an
 // owner-provided implementation per target (product-labels: both targets,
@@ -665,7 +676,7 @@ export function selectExecution(paths,{full=false}={}){
   // in-place evolution probe and the regeneration unit tests.
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access','extension']};
  }
- if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs','packages/adapters/stamped-field.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs'].some(p=>executable.includes(p))&&
+ if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs','packages/adapters/stamped-field.mjs','packages/adapters/derivation.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs','tests/vnext/f4-levels.test.mjs','tests/vnext/f4-derivations.test.mjs'].some(p=>executable.includes(p))&&
     executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access']};
  }

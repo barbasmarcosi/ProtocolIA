@@ -6,7 +6,9 @@ export declare function sharedAccessModel(ir: unknown): {roots: Map<string, unkn
 export declare function sharedAccessSchema(ir: unknown): string[];
 export declare function sharedAccessPlan(ir: unknown, name: string): unknown;
 export declare function sharedAccessPlans(ir: unknown): Map<string, unknown>;
+export declare function accessLevels(ir: unknown): Map<string, {level: number; field?: string}>;
 export declare function cascadeReferences(ir: unknown): Set<string>;
 export declare function hierarchyReferences(ir: unknown): Set<string>;
+export declare function optionalReferences(ir: unknown): Set<string>;
 export declare const SHARED_RESOURCE_MAXIMUM: 24;
 export declare function sharedCoverage(ir: unknown): boolean;

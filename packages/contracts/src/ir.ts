@@ -62,6 +62,10 @@ export interface IrField {
   writeLock?: true;
   /** F2: every account this reference list names holds at least this level on the owning row (checked by the database on each link). */
   principalAccess?: "read" | "write" | "admin";
+  /** F4: answered only to callers holding at least this shared level on the row. */
+  readLevel?: "write" | "admin";
+  /** F4: a unit of measure, with the family and factor of each of its values. */
+  unitScale?: Record<string,{family:number;factor:string}>;
   computedSum?: string[];
   /** Database-generated exact product of two required source decimals. */
   computedProduct?: [string,string];
@@ -108,7 +112,9 @@ export interface IrEntity {
   /** Directional local-account membership on a stable resource. */
   resourceMembership?: {relation:string;member:string;count:string};
   /** F2: each row grants `principal` (an account, or the holders of a group record) the `level` on the `resource` record. */
-  accessGrant?: {resource:string;principal:string;level:string;leave?:true};
+  accessGrant?: {resource:string;principal:string;level:string;leave?:true;
+    /** F4: the grant names roles of the domain, each giving one level. */
+    roles?:Record<string,"read"|"write"|"admin"|"none">};
   /** F2: response-only property carrying the caller's effective level (read, write, admin); never stored. */
   callerLevel?: string;
   /** F2: the row is read and changed under the access of the record its `field` references. */
@@ -201,7 +207,7 @@ export interface IrOperation {
   requestEnvelope?: string;
   responseEnvelope?: string;
   behavior: {
-    kind: "accountRole" | "batch" | "compute" | "accountDelete" | "keyAvailable" | "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedPasswordChange" | "managedPasswordResetRequest" | "managedPasswordResetComplete" | "managedContextRead" | "managedContextTransition" | "managedContextCreate" | "managedContextList" | "managedTransactionLog" | "managedContextEdit" | "managedContextReassign" | "managedContextProfile" | "managedContextUpsert" | "managedCatalogCreate" | "managedCatalogView" | "managedCatalogList" | "managedCatalogEdit" | "managedCatalogDelete" | "managedRecordCreate" | "managedRecordView" | "managedRecordList" | "managedRecordEdit" | "managedRecordDelete" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
+    kind: "accountRole" | "batch" | "compute" | "recompute" | "accountDelete" | "keyAvailable" | "importRecords" | "exportRecords" | "relate" | "unrelate" | "login" | "managedProvision" | "managedLogout" | "managedPasswordChange" | "managedPasswordResetRequest" | "managedPasswordResetComplete" | "managedContextRead" | "managedContextTransition" | "managedContextCreate" | "managedContextList" | "managedTransactionLog" | "managedContextEdit" | "managedContextReassign" | "managedContextProfile" | "managedContextUpsert" | "managedCatalogCreate" | "managedCatalogView" | "managedCatalogList" | "managedCatalogEdit" | "managedCatalogDelete" | "managedRecordCreate" | "managedRecordView" | "managedRecordList" | "managedRecordEdit" | "managedRecordDelete" | "managedAdminView" | "managedAdminList" | "managedAdminUpdate" | "managedAdminDelete" | "currentAccount" | "updateAccount" | "accountProfile" | "accountRelate" | "accountUnrelate" | "resourceRelate" | "resourceUnrelate" | "resourceChildCreate" | "resourceChildList" | "resourceChildDelete" | "resourceTagList" | "resourceFeed" | "reset" | "view" | "selectOne" | "windowedDistinctAggregate" | "rankedTransaction" | "rankedCollectionTransaction" | "partitionedPendingJob" | "atomicCommand" | "atomicHistory" | "exactTablePreview" | "completedOrderDurationPage" | "placeGroupedDocument" | "groupedStockPage" | "receiveFrozenOrder" | "commitPricedDocument" | "lookupExactAdjustment" | "adjustExact" | "create" | "get" | "listPage" | "patchFields" | "patchTogether" | "atomicIncrement" | "atomicBatchIncrement" | "atomicRelatedDecrement" | "ownedCollectionDelete" | "ownedCollectionReplace" | "transition" | "reassignReference" | "queryPage" | "auditPage" | "inboxPage" | "ackNotification" | "sumRelated" | "sumDetails" | "reconcileExact" | "replaceDetails" | "delete" | "health";
     field?: string;
     input?: string;
     relatedEffect?: {targetRef:string;amountField:string;targetField:string;input:string;difference?:{compareField:string;suppliedField:string;resultField:string}};
@@ -255,6 +261,8 @@ export interface IrOperation {
     filters?: {parameter:string;field:string;via?:string;operator:"eq"|"ne"|"gte"|"lte"|"contains"|"in"|"isNull"|"has";type:IrField["type"];
       /** F2: filters of one group match when any of them does. */
       group?:string;
+      /** F4: the value an absent "eq" filter takes (its declared default). */
+      default?:string;
       /** GEN-4: rows related to the named target row through a link entity
        *  ("field" is the target's key); on the path the target must exist. */
       link?:{entity:string;source:string;target:string};path?:true}[];
@@ -263,6 +271,13 @@ export interface IrOperation {
     sortable?: {parameter:string;fields:string[]};
   };
   capability: string;
+  /** F4: the shared level the operation needs on its row (or, to add one, on the record it is reached through). */
+  accessLevel?: "write" | "admin";
+  /** F4: values the server derives (packages/adapters/derivation.mjs), in order:
+   *  "field", "lines.field" (each line) or "reference.field" (the referenced record). */
+  derive?: {target:string;expression:string}[];
+  /** F4: conditions the written row (or each line, scope "lines") must meet. */
+  require?: {expression:string;message:string;scope?:string}[];
   /** Main task menu entry of the generated UI; presentation only. */
   uiTask?: {label:string;order:number;mode?:"startupWhenEmpty"|"saveFile"};
   uiPublication?: {brand:string;routes:string[];fields:string[];profileFields:string[];tokenStorage:string;debug:string;pageSize:number};

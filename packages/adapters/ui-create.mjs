@@ -17,7 +17,11 @@ export function createRequestFields(ir,openapi,entity){
   let schema=schemaOf(openapi,openapi?.paths?.[op.path]?.[method]?.requestBody?.content?.["application/json"]?.schema);
   if(op.requestEnvelope)schema=schemaOf(openapi,schema?.properties?.[op.requestEnvelope]);
   if(!schema||schema.type!=="object"||!schema.properties)return null;
-  return new Set(Object.keys(schema.properties));
+  const names=new Set(Object.keys(schema.properties));
+  // A parent named on the create path (/courses/{course}/lessons) is still
+  // chosen in the form; the screen sends it on the path, not in the body.
+  if(op.wire?.parent?.field)names.add(op.wire.parent.field);
+  return names;
 }
 // Fields of an entity the create form must not offer.
 export function serverAnswered(ir,openapi,entity){

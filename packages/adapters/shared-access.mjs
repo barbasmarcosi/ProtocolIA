@@ -47,7 +47,8 @@ const q=v=>'"'+snake(v)+'"';
 export const levelFunction=entity=>"protocolia_level_"+snake(entity);
 export const lockFunction=entity=>"protocolia_locked_"+snake(entity);
 const fail=(e,why)=>{throw Error("Invalid shared access "+(e?.name??"?")+": "+why);};
-const levelCase=c=>"CASE "+c+" WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END";
+const levelCase=(c,roles)=>roles?"CASE "+c+Object.entries(roles).map(([r,l])=>" WHEN '"+safe(r)+"' THEN "+(l==="none"?0:ACCESS_LEVELS[l])).join("")+" ELSE 0 END":
+  "CASE "+c+" WHEN 'read' THEN 1 WHEN 'write' THEN 2 WHEN 'admin' THEN 3 ELSE 0 END";
 
 /** The shared access model of a contract, checked; empty when nothing is shared. */
 export function sharedAccessModel(ir){
@@ -58,7 +59,11 @@ export function sharedAccessModel(ir){
   const account=entities.find(e=>e.account);
   for(const e of entities.filter(x=>x.accessGrant)){
     const g=e.accessGrant;
-    if(!g||!["level,principal,resource","leave,level,principal,resource"].includes(Object.keys(g).sort().join())||g.leave!==undefined&&g.leave!==true||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
+    const keys=Object.keys(g??{}).filter(k=>k!=="roles").sort().join();
+    // F4: roles of the domain, each giving one level ("employee=write,admin=admin").
+    const roles=g?.roles;
+    if(roles!==undefined&&(typeof roles!=="object"||Array.isArray(roles)||!Object.keys(roles).length||Object.entries(roles).some(([r,l])=>!/^[a-z][a-z0-9_]{0,31}$/.test(r)||!ACCESS_LEVELS[l]&&l!=="none")||Object.values(roles).every(l=>l==="none")))fail(e,"grant roles");
+    if(!g||!["level,principal,resource","leave,level,principal,resource"].includes(keys)||g.leave!==undefined&&g.leave!==true||![g.resource,g.principal,g.level].every(v=>typeof v==="string"&&NAME.test(v))||new Set([g.resource,g.principal,g.level]).size!==3)fail(e,"grant fields");
     const res=e.fields.find(f=>f.name===g.resource),pri=e.fields.find(f=>f.name===g.principal),lvl=e.fields.find(f=>f.name===g.level);
     if(!res?.reference||res.reference.onDelete!=="cascade"||res.reference.authority!==undefined)fail(e,"the resource must be a cascading reference with no authority");
     if(!pri?.reference||pri.reference.onDelete!=="cascade")fail(e,"the principal must be a cascading reference");
@@ -71,11 +76,12 @@ export function sharedAccessModel(ir){
     if(kind==="group"&&pri.reference.authority!=="read")fail(e,"naming a group needs the authority to read it");
     const levels=(lvl?.choices??[]).map(c=>c.value);
     if(!lvl||lvl.type!=="string"||!lvl.required||lvl.nullable||lvl.reference||lvl.ownerManaged||lvl.initial!==undefined||lvl.default!==undefined||
-       !levels.length||levels.some(v=>!ACCESS_LEVELS[v])||new Set(levels).size!==levels.length)fail(e,"the level is a required choice of read, write and admin");
+       !levels.length||(roles?levels.slice().sort().join()!==Object.keys(roles).sort().join():levels.some(v=>!ACCESS_LEVELS[v]))||new Set(levels).size!==levels.length)
+      fail(e,roles?"the level is a required choice of exactly the declared roles":"the level is a required choice of read, write and admin");
     if(e.fields.some(f=>f.ownerManaged)||e.fields.length!==4||!keyOf(e)||![res,pri,lvl,keyOf(e)].every(f=>e.fields.includes(f)))fail(e,"a grant holds its identity, resource, principal and level only");
     if((e.uniqueTogether??[]).slice().sort().join()!==[g.resource,g.principal].sort().join())fail(e,"one grant per resource and principal (@uniqueTogether)");
     if(g.leave&&kind!=="account")fail(e,"only an account leaves its own grant");
-    grants.set(e.name,{entity:e.name,resource:target.name,resourceField:res.name,principal:pri.name,principalKind:kind,principalTarget:principal.name,level:lvl.name,...(g.leave?{leave:true}:{})});
+    grants.set(e.name,{entity:e.name,resource:target.name,resourceField:res.name,principal:pri.name,principalKind:kind,principalTarget:principal.name,level:lvl.name,...(g.leave?{leave:true}:{}),...(roles?{roles:{...roles}}:{})});
   }
   for(const g of grants.values()){
     const e=byName.get(g.resource);
@@ -149,18 +155,55 @@ export function sharedAccessModel(ir){
     if(!k||!["string","int32"].includes(k.type))fail(e,"identity");
     // Reads go through the filtered get, list and query only.
     for(const o of ops.filter(x=>x.entity===name&&x.behavior?.kind!=="health")){
-      if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
+      if(!["create","get","listPage","queryPage","patchFields","transition","delete","batch","recompute"].includes(o.behavior?.kind))fail(e,"operation "+o.name);
       if(!o.capability||o.capability==="public")fail(e,"operation "+o.name+" needs an authenticated grant");
       if(o.wire?.parent!==undefined||o.audit||o.precondition||o.respondWith||o.responseMapping)fail(e,"operation shape "+o.name);
       if(o.behavior.kind==="patchFields"&&(o.behavior.field!==undefined||!Array.isArray(o.editFields)))fail(e,"edits name their fields (@editFields)");
     }
-    if(ops.filter(o=>o.entity===name&&o.behavior?.kind==="create").length!==1||ops.filter(o=>o.entity===name&&o.behavior?.kind==="get").length!==1)fail(e,"one create and one get");
+    // F4: lines of a document are created by the document's create alone (@createDetails).
+    const creates=ops.filter(o=>o.entity===name&&o.behavior?.kind==="create"||o.behavior?.createDetails?.childEntity===name&&byName.get(o.entity)?.accessVia);
+    if(creates.length!==1||ops.filter(o=>o.entity===name&&o.behavior?.kind==="get").length!==1)fail(e,"one create and one get");
   }
   // A grant's resource and principal, and a reached row's link, never move unless the new record is named with authority.
   for(const g of grants.values())for(const o of ops.filter(x=>x.entity===g.entity&&x.behavior?.kind==="patchFields"))
     if((o.editFields??[]).some(n=>n!==g.level))fail(byName.get(g.entity),"only a grant's level changes");
   for(const r of roots.values())for(const o of ops.filter(x=>x.entity===r.entity))
     if(o.behavior?.field===r.owner||(o.editFields??[]).includes(r.owner))fail(byName.get(r.entity),"the owner never changes");
+  // F4: an operation's own level (@accessLevel) only raises what it needs.
+  const defaultNeed=(name,kind)=>{
+    if(["get","listPage","queryPage"].includes(kind))return 1;
+    const g=grants.get(name),v=vias.get(name);
+    if(kind==="create")return v?ACCESS_LEVELS[v.need]:undefined;
+    if(g)return 3;
+    if(v)return v.author?undefined:ACCESS_LEVELS[v.need];
+    return kind==="delete"?3:2;
+  };
+  for(const o of ops.filter(x=>x.accessLevel!==undefined)){
+    const e=byName.get(o.entity),need=ACCESS_LEVELS[o.accessLevel];
+    if(!e||!rootOf.has(e.name)||e.account)fail(e,"@accessLevel ("+o.name+") belongs to an operation of a shared record or a row reached through one");
+    if(!["create","get","listPage","queryPage","patchFields","transition","delete","recompute"].includes(o.behavior?.kind)||!need||need<2)fail(e,"@accessLevel ("+o.name+") raises a read, a create, an edit, a transition, a recomputation or a removal to write or admin");
+    const base=defaultNeed(e.name,o.behavior.kind);
+    if(base===undefined||need<=base)fail(e,"@accessLevel ("+o.name+") must raise the level the operation already needs");
+  }
+  // F4: properties answered only from a level up (@readLevel).
+  for(const e of entities)for(const f of e.fields.filter(x=>x.readLevel!==undefined)){
+    if(!rootOf.has(e.name)||e.account||grants.has(e.name))fail(e,"@readLevel ("+f.name+") belongs to a shared record or a row reached through one");
+    if(!["write","admin"].includes(f.readLevel))fail(e,"@readLevel ("+f.name+") names write or admin");
+    if(f.required||f.name===e.publicIdentity||f.reference||f.ownerManaged||f.writeLock||f.unique||f.name===e.accessVia?.field)
+      fail(e,"@readLevel ("+f.name+") belongs to an optional plain property");
+    const level=ACCESS_LEVELS[f.readLevel];
+    // Whoever writes it may read it: an edit or a create that carries it needs its level.
+    // (A create that derives it writes it as the server: it is never the caller's.)
+    for(const o of ops.filter(x=>x.entity===e.name&&(x.editFields??[]).includes(f.name)||x.entity===e.name&&x.behavior?.kind==="create"&&!(x.derive??[]).some(d=>d.target===f.name))){
+      const need=Math.max(o.accessLevel?ACCESS_LEVELS[o.accessLevel]:0,defaultNeed(e.name,o.behavior.kind)??0);
+      if(need<level)fail(e,"writing "+f.name+" needs @accessLevel(\""+f.readLevel+"\") ("+o.name+")");
+    }
+    for(const o of ops.filter(x=>x.entity===e.name&&["queryPage","listPage"].includes(x.behavior?.kind))){
+      const b=o.behavior,need=o.accessLevel?ACCESS_LEVELS[o.accessLevel]:1;
+      const uses=(b.filters??[]).some(x=>x.field===f.name)||b.sort?.field===f.name||(b.sortable?.fields??[]).includes(f.name);
+      if(uses&&need<level)fail(e,"a query on "+f.name+" needs @accessLevel(\""+f.readLevel+"\") ("+o.name+")");
+    }
+  }
   return {roots,vias,grants,rootOf};
 }
 /** Whether a record or reached row lies under a write lock. */
@@ -192,7 +235,7 @@ export function sharedAccessSchema(ir){
   const root=r=>{
     const e=byName.get(r.entity),id=q(e.publicIdentity);
     const parts=["CASE WHEN bypass THEN 3 ELSE 0 END","CASE WHEN t."+q(r.owner)+" = subject THEN 3 ELSE 0 END",
-      ...r.grants.map(g=>"COALESCE((SELECT max("+levelCase("g."+q(g.level))+") FROM "+q(g.entity)+" g WHERE g."+q(g.resourceField)+" = t."+id+" AND "+
+      ...r.grants.map(g=>"COALESCE((SELECT max("+levelCase("g."+q(g.level),g.roles)+") FROM "+q(g.entity)+" g WHERE g."+q(g.resourceField)+" = t."+id+" AND "+
         (g.principalKind==="account"?"g."+q(g.principal)+" = subject":levelFunction(g.principalTarget)+"(subject, false, g."+q(g.principal)+") >= 1")+"), 0)")];
     if(!r.tree)return fn(r.entity,"GREATEST("+parts.join(", ")+")");
     // Levels are inherited down the hierarchy: the highest level held on the
@@ -246,6 +289,8 @@ export function sharedAccessPlan(ir,name){
     ...(root.entity===name&&root.lock?{lockField:root.lock}:{}),
     ...(g?.leave?{leave:snake(g.principal)}:{}),
     ...(e.callerLevel!==undefined?{callerLevel:e.callerLevel}:{}),
+    // F4: properties removed from an answer when the caller's level on the row is below theirs.
+    hidden:Object.fromEntries(e.fields.filter(f=>f.readLevel).map(f=>[f.name,ACCESS_LEVELS[f.readLevel]])),
     // Records named by a create or an edit, checked in the same transaction.
     named:[]};
   if(root.entity===name&&root.tree){
@@ -281,6 +326,16 @@ export function sharedAccessPlan(ir,name){
   }
   return plan;
 }
+/** F4: the level each operation with @accessLevel needs, keyed by operation:
+ * {level, field?}, where field is the reference a created row is reached through. */
+export function accessLevels(ir){
+  const m=sharedAccessModel(ir),out=new Map();
+  for(const o of (ir.operations??[]).filter(x=>x.accessLevel!==undefined)){
+    const v=m.vias.get(o.entity);
+    out.set(o.name,{level:ACCESS_LEVELS[o.accessLevel],...(o.behavior.kind==="create"?{field:v.field}:{})});
+  }
+  return out;
+}
 /** Plans of every entity under shared access, keyed by entity. */
 export function sharedAccessPlans(ir){
   const m=sharedAccessModel(ir);
@@ -292,6 +347,13 @@ export function cascadeReferences(ir){
   for(const e of ir.entities??[])if(m.rootOf.has(e.name))for(const f of e.fields)if(f.reference?.onDelete==="cascade")out.add(e.name+"."+f.name);
   for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&!out.has(e.name+"."+f.name))
     throw Error("Unsupported FK "+e.name+"."+f.name+": onDelete=cascade only between rows under shared access");
+  return out;
+}
+/** F4: optional references of rows under shared access (absent or null): "Entity.field". */
+export function optionalReferences(ir){
+  const m=sharedAccessModel(ir),out=new Set();
+  for(const e of ir.entities??[])if(m.vias.has(e.name))for(const f of e.fields)
+    if(f.reference&&!f.required&&f.nullable&&f.name!==e.accessVia?.field&&f.reference.target!==e.name)out.add(e.name+"."+f.name);
   return out;
 }
 /** Hierarchy references (a record's own optional parent, checked by the model): "Entity.field". */

@@ -120,7 +120,8 @@ export function buildQueryPlan(ir,operation){
     minLength:isNull?null:f.minLength??null,maxLength:isNull?null:f.maxLength??null,min:isNull?null:f.min??null,max:isNull?null:f.max??null,
     pattern:isNull?null:f.pattern??null,
     ...(!isNull&&Array.isArray(f.choices)&&f.choices.length?{choices:f.choices.map(c=>c.value)}:{}),
-    ...(filter.group!==undefined?{group:filter.group}:{})});
+    ...(filter.group!==undefined?{group:filter.group}:{}),
+    ...(filter.default!==undefined?{default:filter.default}:{})});
   const indexKey=owner.name+"."+f.name;
   if(f.name!==owner.publicIdentity&&!["contains","isNull","ne"].includes(filter.operator)&&f.type!=="boolean")indexes.set(indexKey,{entity:owner.name,field:f.name});
  }

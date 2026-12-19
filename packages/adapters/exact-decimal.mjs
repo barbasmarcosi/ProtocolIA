@@ -131,6 +131,8 @@ export function assertDecimalWireSchema(spec,op,entity,ir){
         [op.behavior.createDetails.chargeTotalField]:[])]:[];
   for(const f of entity.fields.filter(f=>f.type==="decimal"&&!f.computedProduct&&!f.computedRoundedProduct&&!f.computedDiscountedTotal&&!derived.includes(f.name))){
     const property=deref(model?.properties?.[f.name]);
+    // F4: an optional value left out of the create request is not on the wire.
+    if(!property&&!f.required)continue;
     // A required/optional decimal must be a JSON string (and never a JSON number).
     const leaf=property?.anyOf?.find(x=>deref(x)?.type==="string")??property?.oneOf?.find(x=>deref(x)?.type==="string")??property;
     const schema=deref(leaf);

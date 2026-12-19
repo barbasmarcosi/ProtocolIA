@@ -11,7 +11,7 @@ import {composedEntity,sharedEntity} from "./guarded-write.mjs";
 // compose with an integer identity; audit, preconditions and respondWith do not.
 // GEN-4: declared queries (parent paths and link filters) compose with it too.
 // GEN-5: so does a "writes" owner composed with guarded writes.
-const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","batch","compute","health"]);
+const PLAIN_KINDS=new Set(["create","get","listPage","queryPage","patchFields","delete","transition","batch","compute","recompute","health"]);
 const projectionOnly=m=>m===undefined||(m&&typeof m==="object"&&!Array.isArray(m)&&Object.keys(m).every(k=>["envelope","fields","count"].includes(k)));
 const snake=s=>s.replace(/([a-z0-9])([A-Z])/g,"$1_$2").toLowerCase();
 

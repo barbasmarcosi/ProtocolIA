@@ -44,8 +44,13 @@ import {compileRecipientInboxes,recipientInboxSql,assertInboxOpenApi} from "../r
 import {createHash} from "node:crypto";
 import {buildQueryPlan,assertQueryOpenApi} from "../query-plan.mjs";
 import {parentScope,scopedQuery,uiParent,uiScopedQueries} from "../parent-path.mjs";
-import {assertGuardedWrites,transitionStates} from "../guarded-write.mjs";
-import {cascadeReferences,hierarchyReferences,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+import {assertGuardedWrites,transitionStates as booleanStates} from "../guarded-write.mjs";
+// GEN-5 states set by transitions, and (F4) the fields an operation derives:
+// both the server's, refused in a create that would choose them.
+let SPEC=null;
+const transitionStates=(ir,e)=>[...new Set([...booleanStates(ir,e),...derivedFields(ir,e.name,SPEC)])];
+import {SHARED_RESOURCE_MAXIMUM,accessLevels,cascadeReferences,hierarchyReferences,levelFunction,optionalReferences,sharedAccessPlan,sharedAccessPlans,sharedAccessSchema,sharedCoverage} from "../shared-access.mjs";
+import {derivationPlans,documentOperation,derivedFields} from "../derivation.mjs";
 import {inverseLinkSchema} from "../inverse-link.mjs";
 import {stampedFieldSchema} from "../stamped-field.mjs";
 import {compileOverduePolicies,overdueSchemaSql} from "../overdue-policy.mjs";
@@ -98,6 +103,7 @@ function numberSchema(spec,op,query){
   return field;
 }
 export function generate(ir,spec,out){
+  SPEC=spec;
   for(const op of ir.operations)accountLoginWire(ir,op,spec);
   const managed=managedIdentitySql(ir,spec);
   const administration=managed?.adminOperations?managedAdministrationSql(ir,spec):null;
@@ -112,7 +118,7 @@ export function generate(ir,spec,out){
   const accountRelationships=accountRelationshipPlans(ir,spec);
   const publication=publicationUiManifest(ir,spec);
   if(ir?.irVersion!=="vnext-a0.1"||!Array.isArray(ir.entities)||
-    ir.entities.length<1||ir.entities.length>11||!Array.isArray(ir.operations))
+    ir.entities.length<1||ir.entities.length>(sharedCoverage(ir)?SHARED_RESOURCE_MAXIMUM:11)||!Array.isArray(ir.operations))
     throw Error("Unsupported canonical contract IR for NestJS");
   const relatedReads=assertPublicReadProfile(ir,spec);
   const selectedReads=new Map([...selectedReadPlans(ir),...protectedWindowRuntimePlans(ir,spec)]);
@@ -228,14 +234,14 @@ export function generate(ir,spec,out){
     }
   }
   // F2: a reference deletes with its record only under shared access.
-  const cascades=cascadeReferences(ir),trees=hierarchyReferences(ir);
+  const cascades=cascadeReferences(ir),trees=hierarchyReferences(ir),optional=optionalReferences(ir);
   for(const e of ir.entities)for(const f of e.fields)if(f.reference){
     const tree=trees.has(e.name+"."+f.name);
     const target=entities.get(f.reference.target);
     const targetField=target?.fields.find(x=>x.name===target.publicIdentity);
     const typed=targetField?.serverIdentity&&f.type==="int32"&&f.min===undefined&&f.max===undefined;
     if(!target||target===e&&!tree||!targetField||(!typed&&(targetField.type!=="string"||f.type!=="string"))||
-      !(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||!tree&&(!f.required||f.nullable)||
+      !(f.reference.onDelete==="restrict"||f.reference.onDelete==="cascade"&&cascades.has(e.name+"."+f.name))||!tree&&!optional.has(e.name+"."+f.name)&&(!f.required||f.nullable)||
       (!typed&&(f.maxLength??255)<(targetField.maxLength??255)))
       throw Error("Unsupported FK: "+e.name+"."+f.name);
   }
@@ -254,6 +260,12 @@ export function generate(ir,spec,out){
   assertTransportWire(ir);
   // GEN-5: guarded writes (owner, override, parent owner; generic edits and boolean transitions).
   const guardedWrites=assertGuardedWrites(ir);
+  // F4: the lines of a document are created by the document alone.
+  const documentLine=e=>ir.operations.some(o=>o.behavior?.createDetails?.childEntity===e.name&&documentOperation(ir,o));
+  // F4: operations that need more than the default shared level.
+  const levels=ir.entities.some(e=>e.accessGrant)?accessLevels(ir):new Map();
+  // F4: documents with lines, derivations and recomputations, run by PostgreSQL functions.
+  const derivations=ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels,spec}):{plans:new Map(),schema:[]};
   const batches=batchPlans(ir);
   const accountRoles=accountRolePlan(ir),accountAdmin=accountAdminPlans(ir);
   const numbered=sql=>{const order=[];const text=sql.replace(/:([a-z]+)\b/g,(_,n)=>{if(!order.includes(n))order.push(n);return "$"+(order.indexOf(n)+1);});return {text,params:order};};
@@ -262,9 +274,9 @@ export function generate(ir,spec,out){
   const fieldReadCapabilities=[...new Set(ir.entities.flatMap(e=>e.fields.map(f=>f.readCapability).filter(Boolean)))];
   for(const op of ir.operations)assertInboxOpenApi(spec,op);
   const methods={accountRole:"PUT",accountDelete:"DELETE",keyAvailable:"GET",importRecords:"POST",exportRecords:"GET",relate:"POST",unrelate:"DELETE",login:"POST",managedProvision:"POST",managedLogout:"POST",managedPasswordChange:"POST",managedPasswordResetRequest:"POST",managedPasswordResetComplete:"POST",managedContextRead:"POST",managedContextTransition:"POST",managedContextCreate:"POST",managedContextList:"POST",managedTransactionLog:"POST",managedContextEdit:"POST",managedContextReassign:"POST",managedContextProfile:"POST",managedContextUpsert:"POST",managedCatalogCreate:"POST",managedCatalogView:"POST",managedCatalogList:"POST",managedCatalogEdit:"POST",managedCatalogDelete:"POST",managedRecordCreate:"POST",managedRecordView:"POST",managedRecordList:"POST",managedRecordEdit:"POST",managedRecordDelete:"POST",managedAdminView:"POST",managedAdminList:"POST",managedAdminUpdate:"POST",managedAdminDelete:"POST",currentAccount:"GET",updateAccount:"PUT",accountProfile:"GET",accountRelate:"POST",accountUnrelate:"DELETE",resourceRelate:"POST",resourceUnrelate:"DELETE",resourceChildCreate:"POST",resourceChildList:"GET",resourceChildDelete:"DELETE",resourceTagList:"GET",resourceFeed:"GET",reset:"POST",view:"GET",selectOne:"GET",windowedDistinctAggregate:"POST",rankedTransaction:"POST",rankedCollectionTransaction:"POST",partitionedPendingJob:"POST",atomicHistory:"GET",atomicCommand:"POST",exactTablePreview:"POST",completedOrderDurationPage:"GET",placeGroupedDocument:"POST",groupedStockPage:"GET",receiveFrozenOrder:"POST",commitPricedDocument:"POST",lookupExactAdjustment:"GET",adjustExact:"POST",create:"POST",get:"GET",listPage:"GET",queryPage:"GET",auditPage:"GET",inboxPage:"GET",ackNotification:"POST",patchFields:"PATCH",patchTogether:"PATCH",
-    atomicIncrement:"PATCH",atomicBatchIncrement:"POST",batch:"POST",compute:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
+    atomicIncrement:"PATCH",atomicBatchIncrement:"POST",batch:"POST",compute:"POST",recompute:"POST",atomicRelatedDecrement:"POST",ownedCollectionDelete:"POST",ownedCollectionReplace:"PUT",transition:"POST",reassignReference:"PATCH",sumRelated:"GET",sumDetails:"GET",reconcileExact:"GET",replaceDetails:"PUT",delete:"DELETE",health:"GET"};
   const ok={accountRole:204,accountDelete:204,keyAvailable:200,importRecords:200,exportRecords:200,relate:200,unrelate:200,login:200,managedProvision:204,managedLogout:204,managedPasswordChange:204,managedPasswordResetRequest:204,managedPasswordResetComplete:204,managedContextRead:200,managedContextTransition:204,managedContextCreate:201,managedContextList:200,managedTransactionLog:200,managedContextEdit:200,managedContextReassign:204,managedContextProfile:200,managedContextUpsert:200,managedCatalogCreate:201,managedCatalogView:200,managedCatalogList:200,managedCatalogEdit:200,managedCatalogDelete:204,managedRecordCreate:201,managedRecordView:200,managedRecordList:200,managedRecordEdit:200,managedRecordDelete:204,managedAdminView:200,managedAdminList:200,managedAdminUpdate:204,managedAdminDelete:204,currentAccount:200,updateAccount:200,accountProfile:200,accountRelate:200,accountUnrelate:200,resourceRelate:200,resourceUnrelate:200,resourceChildCreate:201,resourceChildList:200,resourceChildDelete:204,resourceTagList:200,resourceFeed:200,reset:200,view:200,selectOne:200,windowedDistinctAggregate:200,rankedTransaction:200,rankedCollectionTransaction:200,partitionedPendingJob:202,atomicHistory:200,atomicCommand:200,exactTablePreview:200,completedOrderDurationPage:200,placeGroupedDocument:201,groupedStockPage:200,receiveFrozenOrder:201,commitPricedDocument:201,lookupExactAdjustment:200,adjustExact:201,create:201,get:200,listPage:200,queryPage:200,auditPage:200,inboxPage:200,ackNotification:200,patchFields:200,patchTogether:200,
-    atomicIncrement:200,atomicBatchIncrement:200,batch:200,compute:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
+    atomicIncrement:200,atomicBatchIncrement:200,batch:200,compute:200,recompute:200,atomicRelatedDecrement:200,ownedCollectionDelete:204,ownedCollectionReplace:200,transition:200,reassignReference:200,sumRelated:200,sumDetails:200,reconcileExact:200,replaceDetails:200,delete:204,health:200};
   const routeKeys=new Set(),of=(kind,entity)=>ir.operations.filter(o=>
     o.behavior?.kind===kind&&(!entity||o.entity===entity));
   if(of("health").length!==1)throw Error("One health operation required");
@@ -287,7 +299,7 @@ export function generate(ir,spec,out){
     if(!managedEntity)for(const op of ir.operations.filter(o=>o.entity===e.name))assertAccountResponse(ir,op,spec);
     for(const kind of ["create","get","listPage"])
       // A relation junction (S25) is written by relate/unrelate, with or without a create.
-      if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"?0:1))throw Error("Invalid "+kind+" on "+e.name);
+      if(kind==="create"&&of("relate",e.name).length?of(kind,e.name).length>1:of(kind,e.name).length!==(managedEntity||kind==="create"&&serverOwned||selfOnly&&kind!=="create"||kind==="create"&&documentLine(e)?0:1))throw Error("Invalid "+kind+" on "+e.name);
     for(const kind of ["patchTogether","atomicIncrement","atomicBatchIncrement","atomicRelatedDecrement","ownedCollectionDelete","ownedCollectionReplace","auditPage","queryPage","reassignReference","replaceDetails","delete"])
       // GEN-4: an entity may add collection reads scoped by a parent or a link on the path.
       if(of(kind,e.name).filter(o=>!scopedQuery(o)).length>1)throw Error("Duplicate "+kind+" on "+e.name);
@@ -297,7 +309,7 @@ export function generate(ir,spec,out){
       new Set(edits.map(op=>op.behavior.field)).size!==edits.length||
       edits.some(op=>op.behavior.audit?.length!==1)))
       throw Error("Only distinct audited fields support multiple PATCH operations");
-    const read=managedEntity?"public":(of("get",e.name)[0]??of("currentAccount",e.name)[0])?.capability??e.account?.capabilities[0],write=managedEntity?managed.administration:of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):of("create",e.name)[0].capability;
+    const read=managedEntity?"public":(of("get",e.name)[0]??of("currentAccount",e.name)[0])?.capability??e.account?.capabilities[0],write=managedEntity?managed.administration:of("relate",e.name)[0]&&!of("create",e.name).length?of("relate",e.name)[0].capability:atomic?atomic.commands[0].capability:rankedOwner?rankedOwner.commandCapability:serverOwned?(priced?.doc.name===e.name?priced.capability:priced?.receipt?.entity.name===e.name?priced.receipt.op.capability:placement?.order.name===e.name?placement.op.capability:placement?.receipt?.entity.name===e.name?placement.receipt.op.capability:undefined):(of("create",e.name)[0]??ir.operations.find(o=>o.behavior?.createDetails?.childEntity===e.name&&documentOperation(ir,o))).capability;
     // S26: an account is created by public sign-up; no grant writes it.
     const signUp=!!e.account&&write==="public"&&of("create",e.name).some(op=>op.password);
     if(!read||(!write&&!(priced&&priced.line.name===e.name)&&!(placement&&placement.line.name===e.name))||read===write||(write==="public"&&!signUp))
@@ -342,7 +354,7 @@ export function generate(ir,spec,out){
       // S25: relating and unrelating use the junction's write grant.
       // S27: importing creates rows (the write grant); exporting reads them.
       const cap=managedEntity&&(kind==="managedProvision"||Object.hasOwn(managed.adminOperations??{},kind))?managed.administration:managedEntity&&(kind==="managedLogout"||kind==="managedPasswordChange"||kind==="managedTransactionLog")?op.capability:relatedReads.get(op.name)?.feed?relatedReads.get(op.name).feed.capability:relatedReads.get(op.name)?.authoredChildren?(kind==="resourceChildList"?"public":relatedReads.get(op.name).authoredChildren.capability):relatedReads.get(op.name)?.membership?relatedReads.get(op.name).membership.capability:kind==="importRecords"?write:kind==="exportRecords"?read:kind==="relate"||kind==="unrelate"?write:kind==="health"||kind==="login"||kind==="managedPasswordResetRequest"||kind==="managedPasswordResetComplete"?"public":kind==="accountProfile"?"public":["currentAccount","updateAccount","accountRelate","accountUnrelate"].includes(kind)?(e.account?.capabilities.includes(op.capability)?op.capability:undefined):kind==="atomicRelatedDecrement"?relatedDecrements.get(op.name).requiredWrite:kind==="atomicCommand"?atomic.commands.find(c=>c.name===op.name)?.capability:rankedCommands.has(op.name)?op.capability:
-        ["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete","batch"].includes(kind)?write:read;
+        ["reset","atomicCommand","placeGroupedDocument","receiveFrozenOrder","commitPricedDocument","create","patchFields","patchTogether","atomicIncrement","atomicBatchIncrement","ownedCollectionDelete","ownedCollectionReplace","transition","replaceDetails","delete","batch","recompute"].includes(kind)?write:read;
       if(relatedReads.get(op.name)?.feed&&!reads.includes(op.capability))reads.push(op.capability);
       if((relatedReads.get(op.name)?.membership||relatedReads.get(op.name)?.authoredChildren&&kind!=="resourceChildList")&&!writes.includes(op.capability))writes.push(op.capability);
       const guarded=guardedWrites.get(op.name);
@@ -377,7 +389,7 @@ export function generate(ir,spec,out){
       if(op.wire?.parent)parentScope(ir,op);
       const pathKeys=new Set([op.wire?.parent?.parameter,...(kind==="queryPage"?(b.filters??[]).filter(f=>f.path).map(f=>f.parameter):[])].filter(Boolean));
       const tokens=[...op.path.matchAll(/\{([A-Za-z][A-Za-z0-9_]*)\}/g)].map(x=>x[1]).filter(x=>!pathKeys.has(x));
-      const keyed=["resourceChildCreate","resourceChildList","resourceRelate","resourceUnrelate","exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete"].includes(kind);
+      const keyed=["resourceChildCreate","resourceChildList","resourceRelate","resourceUnrelate","exportRecords","reset","view","atomicHistory","completedOrderDurationPage","groupedStockPage","get","auditPage","patchFields","patchTogether","atomicIncrement","transition","reassignReference","sumRelated","sumDetails","reconcileExact","adjustExact","ownedCollectionReplace","replaceDetails","delete","recompute"].includes(kind);
       if(kind==="resourceChildDelete"?(tokens.length!==2||tokens[0]!==e.resourceAlias?.field||tokens[1]!==relatedReads.get(op.name)?.authoredChildren?.identity):kind==="lookupExactAdjustment"?
           (tokens.length!==2||tokens[0]!==e.publicIdentity||tokens[1]!=="adjustmentId"):
           ["relate","unrelate"].includes(kind)?(tokens.length!==1||tokens[0]!==ir.entities.find(x=>x.name===e.fields.find(f=>f.name===b.field)?.reference?.target)?.publicIdentity):
@@ -401,7 +413,7 @@ export function generate(ir,spec,out){
       }
       if(b.moveUnits)assertMoveUnits(ir,e,op);
       if(b.moveBatch)assertMoveBatch(ir,e,op);
-      if(b.createDetails)assertCreateDetails(ir,e,op);
+      if(!documentOperation(ir,op))if(b.createDetails)assertCreateDetails(ir,e,op);
       if(b.reverseBatch)assertReverseBatch(ir,e,op);
       if(b.reverseUnits)assertReverseUnits(ir,e,op);
       if(b.reserve){
@@ -463,7 +475,7 @@ export function generate(ir,spec,out){
           throw Error("Unsupported mutation "+op.name);
       }
       const item={name:op.name,method:op.method,path:op.path,entity:e.name,...wireBinding(op),
-        kind,capability:op.capability,...(guarded?{guardedWrite:guarded}:{}),...(batches.has(op.name)?{batch:batches.get(op.name)}:{}),...(kind==="compute"?{compute:{...assertComputeOperation(op),file:implementationPath(op.behavior.extension.name,"nestjs")}}:{}),...(op.wire?.parent&&kind!=="queryPage"?{parentScope:parentScope(ir,op)}:{}),...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
+        kind,capability:op.capability,...(guarded?{guardedWrite:guarded}:{}),...(levels.has(op.name)?{accessLevel:levels.get(op.name)}:{}),...(derivations.plans.get(op.name)??{}),...(batches.has(op.name)?{batch:batches.get(op.name)}:{}),...(kind==="compute"?{compute:{...assertComputeOperation(op),file:implementationPath(op.behavior.extension.name,"nestjs")}}:{}),...(op.wire?.parent&&kind!=="queryPage"?{parentScope:parentScope(ir,op)}:{}),...(op.wire?.acknowledgment?{wireAcknowledgment:op.wire.acknowledgment}:{}),...(integerPathParameters(ir,op).length?{integerPath:integerPathParameters(ir,op)}:{}),...(pathIdentity(ir,op)?{pathIdentity:pathIdentity(ir,op)}:{}),...(accountAdmin.has(op.name)?{accountAdmin:adminManifest(op.name)}:{}),...(keyAvailability.has(op.name)?{keyAvailability:(({nest,spring,...k})=>({...k,sql:nest}))(keyAvailability.get(op.name))}:{}),...(accountRelationships.plans.has(op.name)?{accountProjection:accountRelationships.plans.get(op.name)}:{}),...(op.precondition?{precondition:op.precondition}:{}),...(op.responseMapping?{responseMapping:op.responseMapping}:{}),...(relatedReads.has(op.name)?{relatedReadSql:relatedReads.get(op.name).nest,...(relatedReads.get(op.name).requiredReads?{relatedReadCapabilities:relatedReads.get(op.name).requiredReads}:{}),relatedReadFilters:relatedReads.get(op.name).filters??[],...(relatedReads.get(op.name).principalIssuer?{principalIssuer:relatedReads.get(op.name).principalIssuer}:{})}:{}),...(b.audit?{audit:b.audit}:{}),...(b.field?{field:b.field}:{}),
         ...(b.input?{input:b.input}:{}),...(kind==="transition"?{from:b.from,to:b.to}:{}),
         ...(op.password?{password:op.password}:{}),...(op.passwordBounds?{passwordBounds:op.passwordBounds}:{}),...((op.password&&kind==="create"||kind==="updateAccount")?{signUpShape:accountSignUpShape(ir,op,spec)}:{}),...(op.respondWith?{respondWith:op.respondWith}:{}),...(relatedReads.get(op.name)?.authoredChildren?{resourceChildren:relatedReads.get(op.name).authoredChildren}:relatedReads.get(op.name)?.membership?{resourceMembership:relatedReads.get(op.name).membership}:relatedReads.get(op.name)?.mutation?{projectedMutation:true,editFields:op.editFields??(kind==="patchFields"?[b.field]:[])}:{}),...(op.textRecords?{textRecords:op.textRecords}:{}),...(op.textExport?{textExport:op.textExport.map(x=>({...x,table:snake(x.child),referenceColumn:snake(x.reference),
           identityColumn:snake(ir.entities.find(e=>e.name===x.child).publicIdentity),
@@ -507,7 +519,7 @@ export function generate(ir,spec,out){
           }))
         };
       }
-      if(b.createDetails){
+      if(b.createDetails&&!documentOperation(ir,op)){
         const plan=assertCreateDetails(ir,e,op);
         item.createDetails={
           versioned:b.createDetails.versioned===true,
@@ -721,6 +733,7 @@ export function generate(ir,spec,out){
   // F2: one access-level function per record kind under shared access.
   const sharedPlans=sharedAccessPlans(ir);
   schema.push(...sharedAccessSchema(ir));
+  schema.push(...(ir.entities.some(e=>e.accessGrant)?derivationPlans(ir,{sharedPlan:n=>sharedAccessPlan(ir,n),levelFunction,levels:accessLevels(ir),spec}).schema:[]));
   schema.push(...principalAccessSchema(ir));
   // F2: a directed link kept together with its declared inverse.
   schema.push(...inverseLinkSchema(ir));
@@ -768,7 +781,7 @@ export function generate(ir,spec,out){
     ...(ownerScopes.get(e.name)?.composed?{ownerComposition:ownerScopes.get(e.name).composed}:{}),
     ...(transitionStates(ir,e).length?{transitionStates:transitionStates(ir,e)}:{}),
     ...(e.versioned?{versioned:true}:{}),
-    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree,callerLevel})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{}),...(callerLevel?{callerLevel}:{})}))(sharedPlans.get(e.name))}:{}),
+    ...(sharedPlans.has(e.name)?{sharedAccess:(({function:fn,override,named,tree,callerLevel,hidden})=>({function:fn,...(override?{override}:{}),named,...(tree?{tree}:{}),...(callerLevel?{callerLevel}:{}),...(Object.keys(hidden??{}).length?{hidden}:{})}))(sharedPlans.get(e.name))}:{}),
     fields:e.fields.map(f=>({...f,column:snake(f.name),
       ...(storedValue(f)||isReferenceList(f)?{value:structuredValueSpec(f)}:{}),
       ...(isReferenceList(f)?{link:{...valueLinks.get(e.name).find(x=>x.field===f.name),read:referenceListReadSql(valueLinks.get(e.name).find(x=>x.field===f.name))}}:{}),...(allowsEmptyText(e,f)?{allowEmptyText:true}:{}),...(portableTimestampFields(ir,e).some(x=>x.name===f.name)?{portableTimestamp:true}:{})}))})),
