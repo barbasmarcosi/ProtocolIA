@@ -812,8 +812,8 @@ export function generate(ir,spec,out){
   write("package.json",JSON.stringify({name:"protocolia-nest-generated",
     private:true,version:"0.0.1",
     scripts:{build:"tsc -p tsconfig.json",start:"node dist/main.js"},
-    dependencies:{"@nestjs/common":"11.1.6","@nestjs/core":"11.1.6",
-      "@nestjs/platform-express":"11.1.6","pg":"8.16.3","jose":"5.10.0",
+    dependencies:{"@nestjs/common":"11.2.14","@nestjs/core":"11.2.14",
+      "@nestjs/platform-express":"11.2.14","pg":"8.16.3","jose":"5.10.0",
       "reflect-metadata":"0.2.2","rxjs":"7.8.2"},
     devDependencies:{"typescript":"5.9.3","@types/node":"24.3.0","@types/pg":"8.15.5"}
   },null,2)+"\n");
