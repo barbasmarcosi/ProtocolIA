@@ -3813,7 +3813,9 @@ class RuntimeService{
         }
         const e=this.entities.get(op.entity);
         // GEN-7: a public row may carry the integer key of another publicly read row under a restricting reference.
-        const publicReference=(f:Field)=>f.type==="int32"&&f.reference?.onDelete==="restrict"&&spec.operations.some(o=>o.entity===f.reference!.target&&o.kind==="get"&&o.capability==="public");
+        // F4.C (S061): or under authority "write", which may also go with its target.
+        const publicReference=(f:Field)=>f.type==="int32"&&(f.reference?.onDelete==="restrict"||(f.reference?.onDelete==="cascade"&&(f.reference as {authority?:string}).authority==="write"))&&
+          spec.operations.some(o=>o.entity===f.reference!.target&&o.kind==="get"&&o.capability==="public");
         if(!e||e.fields.some(f=>(f.ownerManaged&&f.ownerScope!=="writes")||f.readCapability||(f.reference&&!op.relatedReadSql&&!publicReference(f)))||e.ownerRelation||spec.atomicCommand||this.tenantEntity(e))
           throw new Problem(403,"Invalid public entity");
         if(op.kind==="get"&&Object.keys(req.query??{}).length)throw new Problem(400,"Unexpected query");

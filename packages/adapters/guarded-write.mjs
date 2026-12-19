@@ -51,7 +51,9 @@ export function sharedEntity(ir,e){
 export function composedReference(ir,e,f){
   const owner=ownedBy(e),target=ir.entities.find(x=>x.name===f?.reference?.target),targetOwner=target?.fields.find(x=>x.ownerManaged);
   if(!owner||(owner.ownerScope??"private")!=="writes"||!f?.reference||f===owner||f.ownerManaged||!target||target.account||target.name===e.name||
-     f.name===e.publicIdentity||f.unique||f.initial!==undefined||!f.required||f.nullable||f.reference.onDelete!=="restrict")return false;
+     f.name===e.publicIdentity||f.unique||f.initial!==undefined||!f.required||f.nullable||
+     // F4.C (S061): a row named under authority "write" may go with its target.
+     !(f.reference.onDelete==="restrict"||(f.reference.onDelete==="cascade"&&f.reference.authority==="write")))return false;
   if(!targetOwner)return f.reference.authority===undefined;
   if(targetOwner.ownerReference||(targetOwner.ownerScope??"private")!=="writes")return false;
   // F2: naming the row needs the authority to write it (checked by namedRowPlans).

@@ -345,6 +345,9 @@ export function sharedAccessPlans(ir){
 export function cascadeReferences(ir){
   const m=sharedAccessModel(ir),out=new Set();
   for(const e of ir.entities??[])if(m.rootOf.has(e.name))for(const f of e.fields)if(f.reference?.onDelete==="cascade")out.add(e.name+"."+f.name);
+  // F4.C (S061): a row that names its target under authority "write" was named
+  // by someone allowed to write the target, so removing the target may remove it.
+  for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&f.reference.authority==="write"&&!m.rootOf.has(e.name))out.add(e.name+"."+f.name);
   for(const e of ir.entities??[])for(const f of e.fields)if(f.reference?.onDelete==="cascade"&&!out.has(e.name+"."+f.name))
     throw Error("Unsupported FK "+e.name+"."+f.name+": onDelete=cascade only between rows under shared access");
   return out;

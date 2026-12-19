@@ -484,6 +484,19 @@ const extensionPaths=new Set([...sharedAccessPaths,
 // screen replays through the UI focus (which carries no witness check, as the
 // integration gate requires), and the team-projects step, which also runs
 // under that focus, walks case 27 of docs/vnext/s33r/ACCEPTANCE.md.
+// F4.C (S061): a row that anyone reads may name another publicly read row only
+// with the authority to write it, and may then go with it (cascade). It edits
+// the public-read guard, the guarded-write and shared-access planners and the
+// NestJS public read; its witness (pin-wall: anonymous reads, foreign wall 403,
+// missing wall 400 with no change on create and move, moderator override,
+// removal taking the pins, a removal racing a pin, restart) runs beside the
+// shared-access profile, which replays the reference-authority and owner
+// witnesses. No financial, tenant, JWT or provider change.
+const namedPublicRowPaths=new Set([...sharedAccessPaths,...refusalBodyPaths,
+ 'tests/vnext/f4-public-named-row.test.mjs',
+ 'examples/vnext/pin-wall/contracts/main.tsp','examples/vnext/pin-wall/tspconfig.yaml',
+ 'scripts/vnext/probe-pin-wall-http.mjs'
+]);
 // F4.B: the create-form module with its unit test also selects the UI focus on
 // its own (rows of a document created with its header offer only what the
 // row schema carries).
@@ -687,6 +700,10 @@ export function selectExecution(paths,{full=false}={}){
   // group beside it): an evolution change is replayed by the witness's own
   // in-place evolution probe and the regeneration unit tests.
   return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access','extension']};
+ }
+ if(!full&&['packages/adapters/public-read.mjs','scripts/vnext/probe-pin-wall-http.mjs','tests/vnext/f4-public-named-row.test.mjs'].every(p=>executable.includes(p))&&
+    executable.every(p=>namedPublicRowPaths.has(p)||routing.has(p))){
+  return {result:semanticOnly(),focus:'witness',checks:['account','error-format','realworld-account','related-query','aggregate-read','coffee-common','wolf-composed','typed-storage','transport-wire','relational-scope','local-account-related','owner-composition','structured-values','account-lifecycle','library-accounts','declared-binding','reference-authority','shared-access','pin-wall']};
  }
  if(!full&&['packages/adapters/shared-access.mjs','packages/adapters/inverse-link.mjs','packages/adapters/batch-write.mjs','packages/adapters/stamped-field.mjs','packages/adapters/derivation.mjs'].some(p=>executable.includes(p))&&['tests/vnext/f2-shared-access.test.mjs','tests/vnext/f2-queries.test.mjs','tests/vnext/f2-inverse-link.test.mjs','tests/vnext/f2-batch.test.mjs','tests/vnext/f2-stamped.test.mjs','tests/vnext/f2-collaboration.test.mjs','tests/vnext/f4-levels.test.mjs','tests/vnext/f4-derivations.test.mjs'].some(p=>executable.includes(p))&&
     executable.every(p=>sharedAccessPaths.has(p)||routing.has(p))){

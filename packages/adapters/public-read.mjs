@@ -81,8 +81,13 @@ export function assertPublicReadProfile(ir,api){
  // GEN-7: a public row may carry the integer key of another publicly read row
  // under a restricting reference; the key discloses nothing the target's own
  // public read does not, and deleting the target stays refused.
- const publicReference=(x,f)=>f.type==='int32'&&f.reference?.onDelete==='restrict'&&f.reference.target!==x.name&&
-  publicEntities.has(f.reference.target)&&Object.keys(f.reference).every(k=>['target','onDelete'].includes(k));
+ // F4.C (S061): with authority "write", a writer names only a target row it may
+ // itself write (its owner or a holder of its override), checked by the server;
+ // removing the target may then cascade to the public rows named under it.
+ const publicReference=(x,f)=>f.type==='int32'&&f.reference?.target!==x.name&&publicEntities.has(f.reference?.target)&&
+  ((f.reference.onDelete==='restrict'&&Object.keys(f.reference).every(k=>['target','onDelete'].includes(k)))||
+   (f.reference.authority==='write'&&['restrict','cascade'].includes(f.reference.onDelete)&&
+    Object.keys(f.reference).every(k=>['target','onDelete','authority'].includes(k))));
  const touches=o=>publicEntities.has(o.entity)||[...publicEntities].some(n=>JSON.stringify(o.behavior??{}).includes('"'+n+'"'));
  if(ir.operations.some(o=>typeof o.capability!=='string'||/\.(tenant|checked)$/.test(o.capability))||
     ir.operations.some(o=>touches(o)&&!ordinaryReadOperation(ir,o)))fail('mixed operation profile');
@@ -99,7 +104,8 @@ export function assertPublicReadProfile(ir,api){
   // referenced row exists, which its public read already discloses; deleting a
   // referenced row stays refused. Cascading or nulling references would let a
   // public row's removal change private rows, and stay outside the profile.
-  const restricting=(x,f)=>f.reference?.onDelete==='restrict'&&(!publicEntities.has(x.name)||publicReference(x,f));
+  const restricting=(x,f)=>(f.reference?.onDelete==='restrict'&&(!publicEntities.has(x.name)||publicReference(x,f)))||
+  (publicEntities.has(x.name)&&f.reference?.authority==='write'&&publicReference(x,f));
   if(ir.entities.some(x=>x.fields.some(f=>f.reference?.target===e.name&&!graphReferenceAllowed(graph,x.name,f.name,e.name)&&!relationField(x,f)&&!restricting(x,f))))fail('referenced public entity');
   const related=ir.operations.filter(x=>x.entity===e.name);
   if(related.filter(x=>x.behavior.kind==='get'&&x.capability==='public').length!==1||
