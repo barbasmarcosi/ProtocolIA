@@ -1154,7 +1154,8 @@ jobs:
     if: ${{ needs.scope.outputs.semantic != 'none' }}
     runs-on: ubuntu-24.04
     # The S31 gate runs every five-system witness plus both RealWorld browser campaigns in one job.
-    timeout-minutes: ${{ needs.scope.outputs.semantic_focus == 's31' && 100 || 50 }}
+    # A full run (the regression) also runs every F1-F4 witness: about 52 minutes on 2026-12-19.
+    timeout-minutes: ${{ needs.scope.outputs.semantic_focus == 's31' && 100 || needs.scope.outputs.semantic == 'full' && 75 || 50 }}
     strategy:
       fail-fast: false
       matrix:
