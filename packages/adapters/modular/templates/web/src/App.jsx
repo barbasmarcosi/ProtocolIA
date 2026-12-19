@@ -1757,8 +1757,10 @@ export default function App(){
   const detailPlan=operations.create?.behavior?.createDetails;
   const detailResource=detailPlan?config?.resources?.find(r=>
     r.entity.name===detailPlan.childEntity):null;
+  // A row offers only what the document's row schema carries (serverDerived
+  // marks the rest: the row's identity, amounts derived by the server).
   const detailFields=detailResource?.entity.fields.filter(f=>
-    f.name!==detailPlan?.parentField&&!f.computedSum&&!f.computedProduct&&
+    f.name!==detailPlan?.parentField&&!f.serverDerived&&!f.computedSum&&!f.computedProduct&&
     !f.computedRoundedProduct&&!f.computedDiscountedTotal)??[];
   const detailQuery=detailResource?.operations?.queryPage;
   // Only use an explicit local FK equality filter, never unfiltered listPage.

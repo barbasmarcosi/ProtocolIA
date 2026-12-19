@@ -10,9 +10,23 @@ const schemaOf=(openapi,schema)=>{
   }
   return schema;
 };
+// The rows of a document created with its header (createDetails) are typed by
+// the row schema of the header's create request: a row field it does not carry
+// (the row's identity, a derived amount) is answered by the server too.
+function documentRowFields(ir,openapi,entity){
+  const op=(ir.operations??[]).find(o=>o.behavior?.kind==="create"&&o.behavior.createDetails?.childEntity===entity.name);
+  if(!op)return null;
+  const method=String(op.wire?.method??op.method).toLowerCase();
+  let schema=schemaOf(openapi,openapi?.paths?.[op.path]?.[method]?.requestBody?.content?.["application/json"]?.schema);
+  if(op.requestEnvelope)schema=schemaOf(openapi,schema?.properties?.[op.requestEnvelope]);
+  const rows=schemaOf(openapi,schema?.properties?.[op.behavior.createDetails.rowsField]);
+  const row=schemaOf(openapi,rows?.type==="array"?rows.items:undefined);
+  if(!row||row.type!=="object"||!row.properties)return null;
+  return new Set([...Object.keys(row.properties),op.behavior.createDetails.parentField]);
+}
 export function createRequestFields(ir,openapi,entity){
   const op=(ir.operations??[]).find(o=>o.entity===entity.name&&o.behavior?.kind==="create"&&!o.password);
-  if(!op)return null;
+  if(!op)return documentRowFields(ir,openapi,entity);
   const method=String(op.wire?.method??op.method).toLowerCase();
   let schema=schemaOf(openapi,openapi?.paths?.[op.path]?.[method]?.requestBody?.content?.["application/json"]?.schema);
   if(op.requestEnvelope)schema=schemaOf(openapi,schema?.properties?.[op.requestEnvelope]);
