@@ -76,6 +76,8 @@ export async function composeAction(action,path){
     PROTOCOLIA_READER_PASSWORD:randomBytes(24).toString("hex"),
     PROTOCOLIA_MANAGER_USERNAME:managerName,
     PROTOCOLIA_MANAGER_PASSWORD:randomBytes(24).toString("hex"),
+    // Applications with accounts sign tokens with this; a test gets its own.
+    PROTOCOLIA_ACCOUNT_SECRET:randomBytes(32).toString("hex"),
     PROTOCOLIA_HOST_PORT:String(port),
   };
   // Opt-in isolated demo presenter for reviewed source-bounded submit/decide

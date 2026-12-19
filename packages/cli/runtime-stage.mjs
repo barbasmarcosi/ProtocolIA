@@ -171,6 +171,9 @@ export async function stageRuntime(args,{inspect}={}){
     PROTOCOLIA_MANAGER_PASSWORD:managerPassword,
     PROTOCOLIA_READER_USERNAME:"reader",
     PROTOCOLIA_READER_PASSWORD:randomBytes(24).toString("hex"),
+    // A fresh signing secret for an application with accounts: the disposable
+    // copy never sees the live secret, and tokens from the live app do not work here.
+    PROTOCOLIA_ACCOUNT_SECRET:randomBytes(32).toString("hex"),
     PROTOCOLIA_HOST_PORT:String(port),
     // Ensure the disposable test never inherits a consumer OIDC or BFF mode.
     PROTOCOLIA_AUTH_MODE:"demo",

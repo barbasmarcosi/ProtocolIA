@@ -127,7 +127,9 @@ export async function rehearseRecovery(args,{inspectOld=checkImage}={}){
     "PROTOCOLIA_MANAGER_USERNAME=manager",
     "PROTOCOLIA_MANAGER_PASSWORD="+manager,
     "PROTOCOLIA_READER_USERNAME=reader",
-    "PROTOCOLIA_READER_PASSWORD="+randomBytes(24).toString("hex")
+    "PROTOCOLIA_READER_PASSWORD="+randomBytes(24).toString("hex"),
+    // A fresh signing secret for an application with accounts; never the live one.
+    "PROTOCOLIA_ACCOUNT_SECRET="+randomBytes(32).toString("hex")
   ].join("\n")+"\n",{mode:0o600,flag:"wx"});
   writeFileSync(overlay,pinnedOverlay(checkpoint.sourceAppImageId),
     {mode:0o600,flag:"wx"});
