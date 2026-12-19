@@ -115,8 +115,10 @@ try{
   const detail=leo.getByTestId('detail-dialog');await detail.waitFor();
   const shown=await detail.locator('time').first().getAttribute('datetime');
   assert.equal(shown,quote.quotedAt);
-  assert.equal(await detail.locator('time').first().innerText(),
-    new Date(quote.quotedAt).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'}));
+  // Chromium and Node may space the time with different blanks (U+202F, U+00A0).
+  const plain=t=>t.replace(/[\s\u00a0\u202f]+/g,' ').trim();
+  assert.equal(plain(await detail.locator('time').first().innerText()),
+    plain(new Date(quote.quotedAt).toLocaleString('es-AR',{dateStyle:'short',timeStyle:'short',timeZone:'America/Argentina/Buenos_Aires'})));
   assert.equal(await detail.getByText('Line count',{exact:true}).count(),0,'no row for a field above the reader');
   await leo.keyboard.press('Escape');
   // A new price, then the quote's value recomputed from its record.
