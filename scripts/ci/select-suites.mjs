@@ -20,6 +20,10 @@ const evolutionPaths=new Set(["packages/cli/regeneration.mjs","scripts/vnext/pro
 // every evolution step. They ride it only together with a regeneration change,
 // keeping their own selection too; alone they are routed as before.
 const evolutionGuards=new Set(["packages/cli/database-preflight.mjs","packages/cli/evolution-approval.mjs","tests/vnext/database-preflight.test.mjs","tests/vnext/evolution-approval.test.mjs"]);
+// The disposable copies the CLI starts (app:test, the runtime stage and the
+// recovery drill) share their environment setup. The workshop witness runs the
+// stage and the drill on both targets; app:test keeps its smoke witnesses.
+const disposablePaths=new Set(["packages/cli/compose.mjs","packages/cli/runtime-stage.mjs","packages/cli/cutover-recovery.mjs","tests/vnext/disposable-account-secret.test.mjs"]);
 const evolutionScope=paths=>paths.some(p=>evolutionPaths.has(p))&&paths.every(p=>evolutionPaths.has(p)||evolutionGuards.has(p)||routing.has(p));
 export function select(paths,{full=false}={}){
  const result=Object.fromEntries(groups.map(g=>[g,full?'full':'none']));
@@ -31,6 +35,10 @@ export function select(paths,{full=false}={}){
   mark('workshop');
   // The guard modules keep the witnesses they select on their own as well.
   if(executable.some(p=>p.startsWith('packages/cli/')&&evolutionGuards.has(p))){mark('semantic');mark('atomic');}
+  return result;
+ }
+ if(executable.length&&executable.some(p=>disposablePaths.has(p))&&executable.every(p=>disposablePaths.has(p)||routing.has(p))){
+  mark('workshop');mark('semantic');mark('atomic');
   return result;
  }
  const inputAnchor=executable.some(p=>/^packages\/adapters\/create-integer-bounds\.(mjs|d\.mts)$/.test(p));
