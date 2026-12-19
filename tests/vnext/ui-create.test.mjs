@@ -21,3 +21,15 @@ test('a parent carried on the create path stays in the create form', () => {
 test('a field neither in the body nor on the path is answered by the server', () => {
   assert.deepEqual(serverAnswered(create(),openapi,entity),['course','createdAt','state']);
 });
+
+test('a row of a document offers only what the row schema of the header create carries', () => {
+  const item={name:'SaleItem',fields:[
+    {name:'id',type:'int32',serverIdentity:true},{name:'sale',type:'int32'},{name:'product',type:'int32'},
+    {name:'quantity',type:'string'},{name:'lineTotal',type:'string'}]};
+  const ir={operations:[{name:'createSale',entity:'Sale',method:'POST',path:'/api/sales',
+    behavior:{kind:'create',createDetails:{childEntity:'SaleItem',parentField:'sale',rowsField:'items',maxRows:50}}}]};
+  const api={paths:{'/api/sales':{post:{requestBody:{content:{'application/json':{schema:{$ref:'#/components/schemas/SaleInput'}}}}}}},
+    components:{schemas:{SaleInput:{type:'object',properties:{note:{type:'string'},items:{type:'array',items:{$ref:'#/components/schemas/SaleItemInput'}}}},
+      SaleItemInput:{type:'object',properties:{product:{type:'integer'},quantity:{type:'string'}}}}}};
+  assert.deepEqual(serverAnswered(ir,api,item),['lineTotal']);
+});
